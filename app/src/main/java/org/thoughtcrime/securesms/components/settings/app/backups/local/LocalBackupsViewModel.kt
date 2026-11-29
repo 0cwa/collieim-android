@@ -22,7 +22,10 @@ import org.thoughtcrime.securesms.backup.LocalExportProgress
 import org.thoughtcrime.securesms.components.settings.app.backups.remote.BackupKeyCredentialManagerHandler
 import org.thoughtcrime.securesms.components.settings.app.backups.remote.BackupKeySaveState
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob
+import org.thoughtcrime.securesms.jobs.LocalArchiveJob
 import org.thoughtcrime.securesms.jobs.LocalBackupJob
+import org.thoughtcrime.securesms.jobs.LocalBackupJobApi29
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
 import org.thoughtcrime.securesms.preferences.RoundSyncBackupSettings
@@ -111,15 +114,16 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
       if (!BackupUtil.canUserAccessUnifiedBackupDirectory(context)) {
         Log.w(TAG, "Lost access to backup directory, disabling backups")
         SignalStore.backup.newLocalBackupsEnabled = false
-        LocalBackupJob.cancelOnDeviceBackups()
+        cancelOnDeviceBackups()
       }
     } else {
-      LocalBackupJob.cancelOnDeviceBackups()
+      cancelOnDeviceBackups()
     }
 
     internalSettingsState.update {
       it.copy(
         canTurnOn = canTurnOn,
+        barkupEnabled = CollieRemoteArchiveJob.isEnabled(),
         scheduleTimeLabel = backupTime,
         roundSyncSummary = roundSyncSummary,
         optimizeStorageEnabled = SignalStore.backup.optimizeStorage
@@ -144,7 +148,7 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
         SignalStore.backup.newLocalBackupsEnabled = false
         val path = SignalStore.backup.newLocalBackupsDirectory
         SignalStore.backup.newLocalBackupsDirectory = null
-        LocalBackupJob.cancelOnDeviceBackups()
+        cancelOnDeviceBackups()
         BackupUtil.deleteUnifiedBackups(context, path) { completed, total ->
           internalSettingsState.update { it.copy(deleteCompleted = completed, deleteTotal = total) }
         }
@@ -161,7 +165,7 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
   suspend fun handleUpgrade(context: Context) {
     if (SignalStore.settings.isBackupEnabled) {
       withContext(Dispatchers.IO) {
-        LocalBackupJob.cancelOnDeviceBackups()
+        cancelOnDeviceBackups()
         AppDependencies.jobManager.flush()
 
         SignalStore.backup.newLocalBackupsDirectory = SignalStore.settings.signalBackupDirectory?.toString()
@@ -203,4 +207,8 @@ private fun calculateLastBackupTimeString(context: Context, lastBackupTimestamp:
   } else {
     context.getString(R.string.RemoteBackupsSettingsFragment__never)
   }
+}
+
+private fun cancelOnDeviceBackups() {
+  AppDependencies.jobManager.cancelInQueue(LocalBackupJob.QUEUE, LocalBackupJob.KEY, LocalBackupJobApi29.KEY, LocalArchiveJob.KEY)
 }

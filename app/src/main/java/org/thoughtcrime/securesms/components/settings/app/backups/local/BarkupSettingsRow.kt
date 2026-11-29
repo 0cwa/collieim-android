@@ -48,7 +48,7 @@ import org.thoughtcrime.securesms.service.LocalBackupListener
 import java.io.IOException
 
 @Composable
-internal fun BarkupSettingsRow(canPair: Boolean, viewRecoveryKey: () -> Unit) {
+internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit, viewRecoveryKey: () -> Unit) {
   if (!CollieFlags.barkupRemoteBackup) return
 
   val context = LocalContext.current
@@ -139,6 +139,7 @@ internal fun BarkupSettingsRow(canPair: Boolean, viewRecoveryKey: () -> Unit) {
                 try {
                   if (withContext(Dispatchers.IO) { CollieRemoteArchiveJob.disconnect() }) {
                     summary = null
+                    onEnrollmentChanged()
                     dismiss()
                   } else {
                     error = R.string.BarkupSettings__disconnect_failed
@@ -180,6 +181,7 @@ internal fun BarkupSettingsRow(canPair: Boolean, viewRecoveryKey: () -> Unit) {
                   LocalBackupListener.schedule(context.applicationContext)
                 }
                 summary = currentSummary()
+                onEnrollmentChanged()
               } catch (failure: IOException) {
                 error = if (failure is BarkupHttpException && failure.status == 403) {
                   R.string.BarkupSettings__offer_unavailable

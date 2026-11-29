@@ -14,6 +14,7 @@ import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
  */
 data class LocalBackupsSettingsState(
   val backupsEnabled: Boolean = false,
+  val barkupEnabled: Boolean = false,
   val canTurnOn: Boolean = true,
   val optimizeStorageEnabled: Boolean = false,
   val lastBackupLabel: String? = null,
@@ -24,4 +25,6 @@ data class LocalBackupsSettingsState(
   val deleteCompleted: Int = 0,
   val deleteTotal: Int = 0,
   val roundSyncSummary: String? = null
-)
+) {
+  val showBackupTime: Boolean get() = backupsEnabled || barkupEnabled
+}

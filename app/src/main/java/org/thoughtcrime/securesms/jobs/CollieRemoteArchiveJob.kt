@@ -26,8 +26,8 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 /**
- * Serializes database export with on-device backup. Network transfers and their retries use
- * a separate queue so an unavailable Barkup service cannot block scheduled on-device backups.
+ * Serializes V2 database exports with on-device backup. Preparation and transfer use
+ * separate queues so retries cannot block scheduled on-device backups.
  */
 class CollieRemoteArchiveJob private constructor(
   parameters: Parameters,
@@ -39,7 +39,10 @@ class CollieRemoteArchiveJob private constructor(
 
   companion object {
     const val KEY = "CollieRemoteArchiveJob"
+    const val PREPARATION_QUEUE = "__BARKUP_PREPARATION__"
     const val TRANSFER_QUEUE = "__BARKUP_TRANSFER__"
+    internal fun shouldRetry(status: Int?): Boolean = status == null || status == 408 || status == 429 || (status in 500..599 && status != 507)
+
     private val TAG = Log.tag(CollieRemoteArchiveJob::class)
     private val archiveLock = ReentrantLock()
 
@@ -66,7 +69,7 @@ class CollieRemoteArchiveJob private constructor(
 
     private fun enqueue(id: String, transfer: Boolean) {
       val parameters = Parameters.Builder()
-        .setQueue(if (transfer) TRANSFER_QUEUE else LocalBackupJob.QUEUE)
+        .setQueue(if (transfer) TRANSFER_QUEUE else PREPARATION_QUEUE)
         // Allow one replacement to wait while a revoked enrollment's job leaves the queue.
         .setMaxInstancesForQueue(2)
         .setMaxAttempts(if (transfer) 5 else Parameters.UNLIMITED)
@@ -81,6 +84,7 @@ class CollieRemoteArchiveJob private constructor(
         SignalStore.collieBarkup.disable { revoked ->
           val jobs = AppDependencies.jobManager
           jobs.cancelInQueue(LocalBackupJob.QUEUE, KEY)
+          jobs.cancelAllInQueue(PREPARATION_QUEUE)
           jobs.cancelAllInQueue(TRANSFER_QUEUE)
           SignalExecutors.BOUNDED_IO.execute {
             archiveLock.withLock {
@@ -114,6 +118,10 @@ class CollieRemoteArchiveJob private constructor(
   override fun run(): Result {
     if (!CollieFlags.barkupRemoteBackup) return Result.success()
     val enrollment = activeEnrollment()?.takeIf { it.id == enrollmentId } ?: return Result.success()
+    if (!transfer && parameters.queue == LocalBackupJob.QUEUE) {
+      enqueue(enrollment.id, false)
+      return Result.success()
+    }
     if (!archiveLock.tryLock()) {
       // A request for the archive already being uploaded is covered by that backup.
       if (!transfer && archiveOwner == enrollment.id) return Result.success()
@@ -140,7 +148,11 @@ class CollieRemoteArchiveJob private constructor(
       } else {
         if (!archive.hasPending(archiveScope)) {
           SignalStore.collieBarkup.setStatus(enrollment, CollieBarkupValues.Status.WORKING)
-          archive.prepare(archiveScope, enrollment.id, client.mediaInventory(), checkActive)
+          val inventory = client.mediaInventory()
+          LocalArchiveJob.exportLock.withLock {
+            checkActive()
+            archive.prepare(archiveScope, enrollment.id, inventory, checkActive)
+          }
         }
         checkActive()
         enqueue(enrollment.id, true)
@@ -155,7 +167,7 @@ class CollieRemoteArchiveJob private constructor(
     } catch (error: IOException) {
       val status = (error as? BarkupHttpException)?.status
       Log.w(TAG, if (status != null) "Barkup request failed with HTTP $status" else "Barkup backup failed")
-      return if (transfer && status != 401 && status != 403 && status != 507) Result.retry(defaultBackoff()) else Result.failure()
+      return if (shouldRetry(status)) Result.retry(defaultBackoff()) else Result.failure()
     } finally {
       runningClient = null
       archiveOwner = null

@@ -26,6 +26,8 @@ import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.service.GenericForegroundService
 import org.thoughtcrime.securesms.service.NotificationController
 import java.io.IOException
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import org.signal.appsettings.R as AppSettingsR
 import org.signal.core.ui.R as CoreUiR
 
@@ -38,6 +40,7 @@ class LocalArchiveJob internal constructor(parameters: Parameters) : Job(paramet
 
   companion object {
     const val KEY: String = "LocalArchiveJob"
+    internal val exportLock = ReentrantLock()
 
     private val TAG = Log.tag(LocalArchiveJob::class.java)
   }
@@ -50,7 +53,9 @@ class LocalArchiveJob internal constructor(parameters: Parameters) : Job(paramet
     return KEY
   }
 
-  override fun run(): Result {
+  override fun run(): Result = exportLock.withLock { if (isCanceled) Result.failure() else runArchive() }
+
+  private fun runArchive(): Result {
     Log.i(TAG, "Executing backup job...")
 
     BackupFileIOError.clearNotification(context)

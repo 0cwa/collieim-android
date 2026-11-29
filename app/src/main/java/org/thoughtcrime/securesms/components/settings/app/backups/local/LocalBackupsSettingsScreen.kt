@@ -168,14 +168,6 @@ internal fun LocalBackupsSettingsScreen(
 
         item {
           Rows.TextRow(
-            text = stringResource(id = R.string.BackupsPreferenceFragment__backup_time),
-            label = state.scheduleTimeLabel,
-            onClick = callback::onPickTimeClick
-          )
-        }
-
-        item {
-          Rows.TextRow(
             text = stringResource(id = R.string.RoundSyncBackup__title),
             label = state.roundSyncSummary,
             onClick = callback::onRoundSyncClick
@@ -199,6 +191,17 @@ internal fun LocalBackupsSettingsScreen(
         }
       }
 
+      if (state.showBackupTime) {
+        item {
+          Rows.TextRow(
+            text = stringResource(id = R.string.BackupsPreferenceFragment__backup_time),
+            label = state.scheduleTimeLabel,
+            onClick = callback::onPickTimeClick
+          )
+        }
+
+      }
+
       if (state.backupsEnabled) {
         item {
           Rows.TextRow(
@@ -211,7 +214,7 @@ internal fun LocalBackupsSettingsScreen(
 
       if (CollieFlags.barkupRemoteBackup) {
         item {
-          BarkupSettingsRow(state.canTurnOn) {
+          BarkupSettingsRow(state.canTurnOn, callback::onBarkupChanged) {
             biometrics.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
           }
         }

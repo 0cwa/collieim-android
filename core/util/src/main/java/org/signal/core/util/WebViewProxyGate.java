@@ -2,8 +2,9 @@ package org.signal.core.util;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.util.Log;
 import android.webkit.WebView;
+
+import org.signal.core.util.logging.Log;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.function.Consumer;
 
 /** Serializes process-wide WebView proxy changes and keeps registered pages offline until applied. */
 public final class WebViewProxyGate {
+  private static final String TAG = Log.tag(WebViewProxyGate.class);
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   private static final List<Page> PAGES = new ArrayList<>();
   private static long generation;
@@ -92,7 +94,7 @@ public final class WebViewProxyGate {
       operation.accept(() -> MAIN.post(() -> complete(started)));
     } catch (RuntimeException e) {
       running = false;
-      Log.e("WebViewProxyGate", "Unable to apply WebView proxy policy", e);
+      Log.e(TAG, "Unable to apply WebView proxy policy", e);
       // Leave network loads blocked if the platform rejects the override.
     }
   }

@@ -56,6 +56,24 @@ class MollySocketRepositoryTest {
   }
 
   @Test
+  fun `setup failure gives the created device to the cleanup callback`() {
+    every { MollySocketRepository["loadPreKeys"](newDeviceId) } throws prekeyFailure
+    val cleanupFailure = IOException("cleanup failed")
+    var cleaned: MollySocketDevice? = null
+    val failure = runCatching {
+      MollySocketRepository.createDevice { device ->
+        cleaned = device
+        throw cleanupFailure
+      }
+    }.exceptionOrNull()
+
+    assertSame(prekeyFailure, failure)
+    assertSame(cleanupFailure, failure!!.suppressed.single())
+    assertEquals(newDeviceId, cleaned!!.deviceId)
+    assertTrue(!cleaned.toString().contains(cleaned!!.password))
+  }
+
+  @Test
   fun `new device is kept when prekey setup succeeds`() {
     every { MollySocketRepository["loadPreKeys"](newDeviceId) } returns Unit
 
@@ -123,7 +141,7 @@ class MollySocketRepositoryTest {
     val executor = Executors.newSingleThreadExecutor()
     return try {
       executor.submit<Result<MollySocketDevice>> {
-        runCatching { MollySocketRepository.createDevice() }
+        runCatching { MollySocketRepository.createDevice(MollySocketRepository::removeDevice) }
       }.get(5, TimeUnit.SECONDS)
     } finally {
       executor.shutdownNow()

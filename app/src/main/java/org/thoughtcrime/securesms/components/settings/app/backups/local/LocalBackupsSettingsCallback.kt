@@ -28,6 +28,7 @@ import org.thoughtcrime.securesms.util.BackupUtil
 import org.thoughtcrime.securesms.util.CommunicationActions
 
 sealed interface LocalBackupsSettingsCallback {
+  fun onBarkupChanged()
   fun onNavigationClick()
   fun onTurnOnClick()
   fun onCreateBackupClick()
@@ -40,6 +41,7 @@ sealed interface LocalBackupsSettingsCallback {
   fun onViewOptimizeStorageSettingClick()
 
   object Empty : LocalBackupsSettingsCallback {
+    override fun onBarkupChanged() = Unit
     override fun onNavigationClick() = Unit
     override fun onTurnOnClick() = Unit
     override fun onCreateBackupClick() = Unit
@@ -63,6 +65,8 @@ class DefaultLocalBackupsSettingsCallback(
   companion object {
     private val TAG = Log.tag(LocalBackupsSettingsCallback::class)
   }
+
+  override fun onBarkupChanged() = viewModel.refreshSettingsState()
 
   override fun onNavigationClick() {
     parentEventEmitter.navigateBack()

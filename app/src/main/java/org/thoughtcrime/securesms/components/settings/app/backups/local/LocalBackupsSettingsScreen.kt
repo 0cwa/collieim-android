@@ -40,6 +40,7 @@ import org.signal.core.ui.compose.Snackbars
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.backup.isIdle
 import org.thoughtcrime.securesms.backup.toBackupCreationProgress
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
 import org.thoughtcrime.securesms.util.BackupUtil
 import org.signal.core.ui.R as CoreUiR
@@ -167,14 +168,6 @@ internal fun LocalBackupsSettingsScreen(
 
         item {
           Rows.TextRow(
-            text = stringResource(id = R.string.BackupsPreferenceFragment__backup_time),
-            label = state.scheduleTimeLabel,
-            onClick = callback::onPickTimeClick
-          )
-        }
-
-        item {
-          Rows.TextRow(
             text = stringResource(id = R.string.RoundSyncBackup__title),
             label = state.roundSyncSummary,
             onClick = callback::onRoundSyncClick
@@ -198,6 +191,17 @@ internal fun LocalBackupsSettingsScreen(
         }
       }
 
+      if (state.showBackupTime) {
+        item {
+          Rows.TextRow(
+            text = stringResource(id = R.string.BackupsPreferenceFragment__backup_time),
+            label = state.scheduleTimeLabel,
+            onClick = callback::onPickTimeClick
+          )
+        }
+
+      }
+
       if (state.backupsEnabled) {
         item {
           Rows.TextRow(
@@ -205,6 +209,14 @@ internal fun LocalBackupsSettingsScreen(
             foregroundTint = MaterialTheme.colorScheme.error,
             onClick = { showTurnOffAndDeleteDialog = true }
           )
+        }
+      }
+
+      if (CollieFlags.barkupRemoteBackup) {
+        item {
+          BarkupSettingsRow(state.canTurnOn, callback::onBarkupChanged) {
+            biometrics.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
+          }
         }
       }
 

@@ -80,11 +80,75 @@ class EncryptedPushFuzzTest {
     assertTrue(first.size in (ControlFrame.HEADER_SIZE + ControlFrame.NONCE_SIZE + 16)..ControlFrame.MAX_FRAME)
   }
 
-  @MethodSource("v3EventSeeds")
+  @Test
+  fun `v4 fixtures and malformed shapes follow parser and decision gates`() {
+    val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+    val state = EncryptedPush.ReplayState(0, emptyList())
+    for (name in listOf("wake", "updated", "imported")) {
+      val bytes = javaClass.getResourceAsStream("/colliesocket-encrypted-push-v4/fixtures/$name.json")!!.use { it.readBytes() }
+      val event = EncryptedPush.parse(bytes, FIXED_NOW, setOf(4))!!
+      assertEquals(4, event.version)
+      assertNull(EncryptedPush.parse(bytes, FIXED_NOW, setOf(1, 2, 3)))
+      val outcome = EncryptedPush.decide(bytes, true, FIXED_NOW, { false }, event.instance, setOf(event.epoch), state, versionsForEpoch = { setOf(4) })
+      assertTrue(outcome.decision.accepted)
+      assertEquals(event, outcome.event)
+      assertEquals(EncryptedPush.Decision.DROP_INVALID, EncryptedPush.decide(bytes, true, FIXED_NOW, { false }, event.instance, setOf(event.epoch), state, versionsForEpoch = { setOf(1, 2, 3) }).decision)
+      val root = mapper.readTree(bytes) as com.fasterxml.jackson.databind.node.ObjectNode
+      val invalidShapes = listOf(
+        root.deepCopy().also { it.put("extra", true) },
+        root.deepCopy().also { it.put("receiver_id", "invalid") },
+        root.deepCopy().also { it.put("subscription_epoch", 0) },
+        root.deepCopy().also { it.put("issued_at", FIXED_NOW - 1); it.put("expires_at", FIXED_NOW) },
+        root.deepCopy().also { it.put("expires_at", FIXED_NOW + 301) },
+        root.deepCopy().also { it.put("kind", "status"); it.remove("code") },
+        root.deepCopy().also { it.put("kind", "status"); it.put("code", "unknown") },
+      )
+      for (shape in invalidShapes) {
+        val invalid = mapper.writeValueAsBytes(shape)
+        assertNull(EncryptedPush.parse(invalid, FIXED_NOW, setOf(4)))
+        assertEquals(EncryptedPush.Decision.DROP_INVALID, EncryptedPush.decide(invalid, true, FIXED_NOW, { false }, event.instance, setOf(event.epoch), state, versionsForEpoch = { setOf(4) }).decision)
+      }
+      for (field in listOf("receiver_id", "import_id")) {
+        val invalid = root.deepCopy().also { it.remove(field) }.toString().toByteArray()
+        assertNull(EncryptedPush.parse(invalid, FIXED_NOW, setOf(4)))
+        assertEquals(EncryptedPush.Decision.DROP_INVALID, EncryptedPush.decide(invalid, true, FIXED_NOW, { false }, event.instance, setOf(event.epoch), state, versionsForEpoch = { setOf(4) }).decision)
+      }
+    }
+  }
+
+  private fun generatedV4Events(value: Int) {
+    val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+    val root = javaClass.getResourceAsStream("/colliesocket-encrypted-push-v4/fixtures/wake.json")!!.use {
+      mapper.readTree(it) as com.fasterxml.jackson.databind.node.ObjectNode
+    }
+    val epoch = (value.toLong() and 0xffffffffL) + 1
+    root.put("subscription_epoch", epoch)
+    when ((value.toLong() and 0xffffffffL) % 3) {
+      1L -> root.put("kind", "test")
+      2L -> { root.put("kind", "status"); root.put("code", "connection_conflict") }
+    }
+    val bytes = mapper.writeValueAsBytes(root)
+    val event = EncryptedPush.parse(bytes, FIXED_NOW, setOf(4))!!
+    assertEquals(epoch, event.epoch)
+    assertEquals(root["kind"].asText().uppercase(), event.kind.name)
+    assertEquals(root.get("code")?.asText(), event.code)
+    val state = EncryptedPush.ReplayState(0, emptyList())
+    val result = EncryptedPush.decide(bytes, true, FIXED_NOW, { false }, event.instance, setOf(event.epoch), state, versionsForEpoch = { setOf(4) })
+    assertTrue(result.decision.accepted)
+    assertEquals(event, result.event)
+  }
+
+  @Test
+  fun `generated v4 events cover kinds and epoch boundaries`() {
+    listOf(0, 1, 2, Int.MIN_VALUE, Int.MAX_VALUE, -1).forEach(::generatedV4Events)
+  }
+
+  @MethodSource("eventSeeds")
   @FuzzTest(maxDuration = "60s")
   fun parseArbitraryBoundedBytes(input: @NotNull @WithSize(max = MAX_FUZZ_INPUT) ByteArray) {
+    generatedV4Events(input.contentHashCode())
     // This is the actual incoming event parser. Invalid inputs are expected to return null; uncaught failures fail fuzzing.
-    val parsed = EncryptedPush.parse(input, FIXED_NOW, setOf(1, 2, 3))
+    val parsed = EncryptedPush.parse(input, FIXED_NOW, setOf(1, 2, 3, 4))
     val initialState = EncryptedPush.ReplayState(0, emptyList())
     val first = EncryptedPush.decide(
       input,
@@ -94,7 +158,7 @@ class EncryptedPushFuzzTest {
       activeInstance = parsed?.instance ?: "fixture-instance",
       acceptedEpochs = parsed?.let { setOf(it.epoch) } ?: emptySet(),
       state = initialState,
-      versionsForEpoch = { setOf(1, 2, 3) },
+      versionsForEpoch = { setOf(1, 2, 3, 4) },
     )
     if (parsed == null) {
       assertEquals(EncryptedPush.Decision.DROP_INVALID, first.decision)
@@ -108,7 +172,7 @@ class EncryptedPushFuzzTest {
       assertEquals(expected, first.decision)
       val replay = EncryptedPush.decide(
         input, true, FIXED_NOW, { false }, parsed.instance, setOf(parsed.epoch), first.state,
-        versionsForEpoch = { setOf(1, 2, 3) },
+        versionsForEpoch = { setOf(1, 2, 3, 4) },
       )
       assertEquals(EncryptedPush.Decision.DROP_DUPLICATE, replay.decision)
       assertEquals(first.state, replay.state)
@@ -121,7 +185,7 @@ class EncryptedPushFuzzTest {
     const val ACCOUNT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
     @JvmStatic
-    fun v3EventSeeds(): Stream<Arguments> = listOf(
+    fun eventSeeds(): Stream<Arguments> = listOf(
       "event-enrollment-imported-v3.json",
       "event-first-v3-adoption-v3.json",
       "event-independent-account-b-v3.json",
@@ -132,6 +196,8 @@ class EncryptedPushFuzzTest {
       val bytes = EncryptedPushFuzzTest::class.java
         .getResourceAsStream("/colliesocket-contract-v3/fixtures/$path")!!.use { it.readBytes() }
       Arguments.of(bytes)
-    }
+    }.let { v3 -> Stream.concat(v3, listOf("wake.json", "updated.json", "imported.json").stream().map { path ->
+      Arguments.of(EncryptedPushFuzzTest::class.java.getResourceAsStream("/colliesocket-encrypted-push-v4/fixtures/$path")!!.use { it.readBytes() })
+    }) }
   }
 }

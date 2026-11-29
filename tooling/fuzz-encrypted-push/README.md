@@ -17,8 +17,8 @@ Run the bounded Jazzer discovery target with:
 ```
 
 The incoming event parser and receiver `decide` function receive at most 4096 bytes, use a fixed clock and permit
-protocol versions 1 through 3. The target checks accepted valid events, replay rejection, and unchanged state for
-invalid events. It has a 60 second discovery limit. Six pinned v3 event fixtures are explicit initial seeds. Both
+protocol versions 1 through 4. The target checks accepted valid events, replay rejection, and unchanged state for
+invalid events. It has a 60 second discovery limit. Six pinned v3 and three pinned v4 event fixtures are explicit initial seeds. Both
 workflow jobs run in a container capped at 4 GiB memory with swap disabled and two CPUs; Gradle uses one worker and
 a 1 GiB daemon heap, and each JVM test worker heap is capped at 1 GiB. Track
 minimized regression crashes in `src/test/resources/im/molly/unifiedpush/receiver/EncryptedPushFuzzTestInputs/`; when

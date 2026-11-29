@@ -50,7 +50,7 @@ object MollySocketRepository {
   private const val DEVICE_NAME = "MollySocket"
 
   @Throws(IOException::class, DeviceLimitExceededException::class)
-  fun createDevice(): MollySocketDevice {
+  fun createDevice(cleanupDevice: (MollySocketDevice) -> Unit): MollySocketDevice {
     Log.d(TAG, "Creating device for MollySocket")
 
     val password = Util.getSecret(18)
@@ -63,13 +63,16 @@ object MollySocketRepository {
       loadPreKeys(device.deviceId)
       SignalStore.account.isMultiDevice = true
     } catch (e: Exception) {
-      // The caller never learns this device ID, so nothing else could remove it. Do it now, under the caller's lease.
-      Log.w(TAG, "Post-registration setup failed for new $device, removing it.", e)
+      // Hand the new ID to the caller's account-scoped cleanup while its lease still pins the account.
+      Log.w(TAG, "Post-registration setup failed for new $device, cleaning it up.", e)
+      val interrupted = Thread.interrupted()
       try {
-        removeDevice(device)
+        cleanupDevice(device)
       } catch (cleanup: Exception) {
         Log.w(TAG, "Could not remove $device after failed post-registration setup.", cleanup)
         e.addSuppressed(cleanup)
+      } finally {
+        if (interrupted) Thread.currentThread().interrupt()
       }
       throw e
     }

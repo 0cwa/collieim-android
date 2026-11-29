@@ -244,8 +244,31 @@ class UnifiedPushRefreshJob private constructor(
   internal fun provisionBridgeCredential(
     context: Context,
     lease: UnifiedPushLifecycle.Lease<UnifiedPushAccountTransition.AccountContext>,
-  ): MollySocketDevice? = lease.snapshot.pushDevice ?: try {
-      val created = MollySocketRepository.createDevice()
+  ): MollySocketDevice? {
+    lease.snapshot.pushDevice?.let { return it }
+    // Never wait while holding a lease: a cleanup transition may be draining leases.
+    if (!provisioningLock.tryLock()) return null
+    try {
+      return provisionBridgeCredentialLocked(context, lease)
+    } finally {
+      provisioningLock.unlock()
+    }
+  }
+
+  private fun provisionBridgeCredentialLocked(
+    context: Context,
+    lease: UnifiedPushLifecycle.Lease<UnifiedPushAccountTransition.AccountContext>,
+  ): MollySocketDevice? = try {
+      synchronized(UnifiedPushLifecycle.monitor) {
+        if (!UnifiedPushLifecycle.isReadyLocked() || UnifiedPushLifecycle.currentGeneration() != lease.generation ||
+          !UnifiedPushAccountTransition.accountAndLocalDeviceMatchLocked(lease.snapshot) ||
+          SignalStore.unifiedpush.pendingRelayCleanup != null || SignalStore.unifiedpush.device != null) return null
+      }
+      val created = MollySocketRepository.createDevice { device ->
+        if (clearDevice(device, lease, unlinkConfirmed = false, compensating = true) == null) {
+          throw IOException("Could not claim cleanup of new linked device")
+        }
+      }
       val published = try {
         synchronized(UnifiedPushLifecycle.monitor) {
           val values = SignalStore.unifiedpush
@@ -401,8 +424,9 @@ class UnifiedPushRefreshJob private constructor(
     unlinkConfirmed: Boolean = true,
     compensating: Boolean = false,
   ): Long? {
+    var writingIntent = false
     val cleanup = try {
-      val intent = synchronized(UnifiedPushLifecycle.monitor) {
+      val intent = try { synchronized(UnifiedPushLifecycle.monitor) {
         val values = SignalStore.unifiedpush
         val current = values.device
         val ownsReadyGeneration = UnifiedPushLifecycle.isReadyLocked() && UnifiedPushLifecycle.currentGeneration() == lease.generation
@@ -422,7 +446,19 @@ class UnifiedPushRefreshJob private constructor(
           invalidationGeneration,
           unlinkConfirmed = unlinkConfirmed,
           clearControlUpdate = current != null,
-        ).also { values.setRelayCleanup(it, pending = true) }
+        ).also {
+          writingIntent = true
+          values.setRelayCleanup(it, pending = true)
+        }
+      } } catch (failure: Exception) {
+        if (writingIntent && compensating && !unlinkConfirmed) {
+          try {
+            MollySocketRepository.removeDevice(device)
+          } catch (unlinkFailure: Exception) {
+            failure.addSuppressed(unlinkFailure)
+          }
+        }
+        throw failure
       }
 
       if (!intent.unlinkConfirmed) {
@@ -537,6 +573,7 @@ class UnifiedPushRefreshJob private constructor(
 
   companion object {
     private val TAG = Log.tag(UnifiedPushRefreshJob::class.java)
+    private val provisioningLock = java.util.concurrent.locks.ReentrantLock()
 
     @JvmStatic
     fun configurePreferredDelivery(): UnifiedPushRefreshJob = UnifiedPushRefreshJob(false, false, null, configureDelivery = true)

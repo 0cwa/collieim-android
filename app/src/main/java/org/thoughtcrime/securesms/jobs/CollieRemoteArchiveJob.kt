@@ -25,6 +25,71 @@ import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
+/** Serializes queue additions with backup key rotation and rejects work from an older epoch. */
+internal class BarkupQueueGate {
+  private var epoch = 0L
+  private var barred = false
+  private var deferredRequest = false
+
+  @Synchronized
+  fun currentEpoch(): Long? = if (barred) null else epoch
+
+  @Synchronized
+  fun isCurrent(expectedEpoch: Long): Boolean = !barred && epoch == expectedEpoch
+
+  @Synchronized
+  fun beginExternalRequest(): Long? {
+    if (barred) {
+      deferredRequest = true
+      return null
+    }
+    return epoch
+  }
+
+  @Synchronized
+  fun schedule(expectedEpoch: Long? = null, deferIfBarred: Boolean = false, action: () -> Unit): Boolean {
+    if (barred) {
+      if (deferIfBarred) deferredRequest = true
+      return false
+    }
+    if (expectedEpoch != null && epoch != expectedEpoch) return false
+    action()
+    return true
+  }
+
+  @Synchronized
+  fun beginBarrier(): Long {
+    epoch += 1
+    barred = true
+    return epoch
+  }
+
+  @Synchronized
+  fun endBarrier(barrierEpoch: Long): Boolean {
+    if (!barred || epoch != barrierEpoch) return false
+    barred = false
+    val shouldReplay = deferredRequest
+    deferredRequest = false
+    return shouldReplay
+  }
+}
+
+internal fun enqueueFresh(
+  gate: BarkupQueueGate,
+  executor: (Runnable) -> Unit,
+  isEnabled: () -> Boolean,
+  submit: () -> Unit
+) {
+  if (!isEnabled()) return
+  val requestEpoch = gate.beginExternalRequest() ?: return
+  executor(
+    Runnable {
+      if (!isEnabled()) return@Runnable
+      gate.schedule(expectedEpoch = requestEpoch, deferIfBarred = true) { submit() }
+    }
+  )
+}
+
 /**
  * Serializes V2 database exports with on-device backup. Preparation and transfer use
  * separate queues so retries cannot block scheduled on-device backups.
@@ -45,6 +110,7 @@ class CollieRemoteArchiveJob private constructor(
 
     private val TAG = Log.tag(CollieRemoteArchiveJob::class)
     private val archiveLock = ReentrantLock()
+    private val queueGate = BarkupQueueGate()
 
     @Volatile
     private var archiveOwner: String? = null
@@ -63,11 +129,15 @@ class CollieRemoteArchiveJob private constructor(
 
     @JvmStatic
     fun enqueue() {
-      if (!CollieFlags.barkupRemoteBackup) return
-      activeEnrollment()?.let { enqueue(it.id, false) }
+      enqueueFresh(
+        gate = queueGate,
+        executor = SignalExecutors.BOUNDED_IO::execute,
+        isEnabled = { CollieFlags.barkupRemoteBackup && activeEnrollment() != null },
+        submit = { activeEnrollment()?.let { addJob(it.id, false) } }
+      )
     }
 
-    private fun enqueue(id: String, transfer: Boolean) {
+    private fun addJob(id: String, transfer: Boolean) {
       val parameters = Parameters.Builder()
         .setQueue(if (transfer) TRANSFER_QUEUE else PREPARATION_QUEUE)
         // Allow one replacement to wait while a revoked enrollment's job leaves the queue.
@@ -75,6 +145,22 @@ class CollieRemoteArchiveJob private constructor(
         .setMaxAttempts(if (transfer) 5 else Parameters.UNLIMITED)
       if (transfer) parameters.addConstraint(NetworkConstraint.KEY)
       AppDependencies.jobManager.add(CollieRemoteArchiveJob(parameters.build(), id, transfer))
+    }
+
+    private fun enqueue(id: String, transfer: Boolean, expectedEpoch: Long) {
+      SignalExecutors.BOUNDED_IO.execute {
+        queueGate.schedule(expectedEpoch) {
+          addJob(id, transfer)
+        }
+      }
+    }
+
+    /** Closes Barkup scheduling before callers cancel and drain its queues. */
+    internal fun beginKeyRotationBarrier(): Long = queueGate.beginBarrier()
+
+    /** Reopens Barkup scheduling after the key rotation has completed. */
+    internal fun endKeyRotationBarrier(epoch: Long) {
+      if (queueGate.endBarrier(epoch)) enqueue()
     }
 
     @JvmStatic
@@ -117,9 +203,10 @@ class CollieRemoteArchiveJob private constructor(
 
   override fun run(): Result {
     if (!CollieFlags.barkupRemoteBackup) return Result.success()
+    val queueEpoch = queueGate.currentEpoch() ?: return Result.success()
     val enrollment = activeEnrollment()?.takeIf { it.id == enrollmentId } ?: return Result.success()
     if (!transfer && parameters.queue == LocalBackupJob.QUEUE) {
-      enqueue(enrollment.id, false)
+      enqueue(enrollment.id, false, queueEpoch)
       return Result.success()
     }
     if (!archiveLock.tryLock()) {
@@ -133,7 +220,7 @@ class CollieRemoteArchiveJob private constructor(
       val entropyPool = SignalStore.account.accountEntropyPoolOrNull?.value ?: return Result.failure()
       val archiveScope = scope(enrollment)
       val checkActive = {
-        if (isCanceled || activeEnrollment()?.id != enrollment.id || SignalStore.account.accountEntropyPoolOrNull?.value != entropyPool) throw BarkupInactive()
+        if (isCanceled || !queueGate.isCurrent(queueEpoch) || activeEnrollment()?.id != enrollment.id || SignalStore.account.accountEntropyPoolOrNull?.value != entropyPool) throw BarkupInactive()
       }
       checkActive()
       val archive = archive()
@@ -155,14 +242,14 @@ class CollieRemoteArchiveJob private constructor(
           }
         }
         checkActive()
-        enqueue(enrollment.id, true)
+        enqueue(enrollment.id, true, queueEpoch)
       }
       return Result.success()
     } catch (_: BarkupInactive) {
       return Result.success()
     } catch (_: BarkupMissingMedia) {
       archive().clear()
-      enqueue(enrollment.id, false)
+      enqueue(enrollment.id, false, queueEpoch)
       return Result.success()
     } catch (error: IOException) {
       val status = (error as? BarkupHttpException)?.status

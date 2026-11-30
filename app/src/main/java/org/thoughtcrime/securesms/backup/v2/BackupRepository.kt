@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
@@ -134,6 +136,7 @@ import org.thoughtcrime.securesms.jobs.BackupRestoreMediaJob
 import org.thoughtcrime.securesms.jobs.CancelRestoreMediaJob
 import org.thoughtcrime.securesms.jobs.CreateReleaseChannelJob
 import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob
+import org.thoughtcrime.securesms.jobs.LocalArchiveJob
 import org.thoughtcrime.securesms.jobs.LocalBackupJob
 import org.thoughtcrime.securesms.jobs.MultiDeviceKeysUpdateJob
 import org.thoughtcrime.securesms.jobs.RefreshGroupsAfterRestoreJob
@@ -174,6 +177,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.withLock
 import kotlin.jvm.optionals.getOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -182,6 +186,7 @@ import kotlin.time.Duration.Companion.seconds
 import org.signal.registration.R as RegistrationR
 
 object BackupRepository {
+  private val keyRotationMutex = Mutex()
 
   private val TAG = Log.tag(BackupRepository::class.java)
   const val VERSION = 1L
@@ -235,15 +240,23 @@ object BackupRepository {
   /**
    * Saves the AEP to the local storage and kicks off a backup upload.
    */
-  suspend fun commitAEPKeyRotation(stagedKeyRotations: StagedBackupKeyRotations) {
-    haltAllJobs()
-    resetInitializedStateAndAuthCredentials()
-    SignalStore.account.rotateAccountEntropyPool(stagedKeyRotations.aep)
-    SignalStore.backup.mediaRootBackupKey = stagedKeyRotations.mediaRootBackupKey
-    resetSvrBChain()
+  suspend fun commitAEPKeyRotation(stagedKeyRotations: StagedBackupKeyRotations) = keyRotationMutex.withLock {
+    val barkupBarrier = haltAllJobs()
+    try {
+      withContext(Dispatchers.IO) {
+        LocalArchiveJob.exportLock.withLock {
+          resetInitializedStateAndAuthCredentials()
+          SignalStore.account.rotateAccountEntropyPool(stagedKeyRotations.aep)
+          SignalStore.backup.mediaRootBackupKey = stagedKeyRotations.mediaRootBackupKey
+          resetSvrBChain()
 
-    refreshMasterKeyDependents()
-    BackupMessagesJob.enqueue()
+          refreshMasterKeyDependents()
+          BackupMessagesJob.enqueue()
+        }
+      }
+    } finally {
+      CollieRemoteArchiveJob.endKeyRotationBarrier(barkupBarrier)
+    }
   }
 
   /**
@@ -288,14 +301,20 @@ object BackupRepository {
     SignalStore.backup.cachedMediaCdnPath = null
   }
 
-  private suspend fun haltAllJobs() {
-    ArchiveUploadProgress.cancelAndBlock()
-    val queues = setOf(LocalBackupJob.QUEUE, CollieRemoteArchiveJob.TRANSFER_QUEUE)
-    AppDependencies.jobManager.cancelAllInQueues(queues)
-
-    Log.d(TAG, "Waiting for local backup job cancelations to occur...")
-    while (!AppDependencies.jobManager.areQueuesEmpty(queues)) {
-      delay(1.seconds)
+  private suspend fun haltAllJobs(): Long {
+    val barkupBarrier = CollieRemoteArchiveJob.beginKeyRotationBarrier()
+    try {
+      ArchiveUploadProgress.cancelAndBlock()
+      Log.d(TAG, "Waiting for backup job cancelations to occur...")
+      drainBackupQueues(
+        cancel = { queues -> withContext(Dispatchers.IO) { AppDependencies.jobManager.cancelAllInQueues(queues) } },
+        isEmpty = { queues -> AppDependencies.jobManager.areQueuesEmpty(queues) },
+        wait = { delay(1.seconds) }
+      )
+      return barkupBarrier
+    } catch (error: Throwable) {
+      CollieRemoteArchiveJob.endKeyRotationBarrier(barkupBarrier)
+      throw error
     }
   }
 
@@ -2282,6 +2301,14 @@ object BackupRepository {
     fun onFavoriteStickerList()
     fun onMessage(currentProgress: Long, approximateCount: Long)
     fun onAttachment(currentProgress: Long, totalCount: Long)
+  }
+}
+
+internal suspend fun drainBackupQueues(cancel: suspend (Set<String>) -> Unit, isEmpty: (Set<String>) -> Boolean, wait: suspend () -> Unit) {
+  val queues = setOf(LocalBackupJob.QUEUE, CollieRemoteArchiveJob.PREPARATION_QUEUE, CollieRemoteArchiveJob.TRANSFER_QUEUE)
+  cancel(queues)
+  while (!isEmpty(queues)) {
+    wait()
   }
 }
 

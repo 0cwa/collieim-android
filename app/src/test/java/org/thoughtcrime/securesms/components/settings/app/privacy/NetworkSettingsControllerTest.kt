@@ -50,7 +50,7 @@ class NetworkSettingsControllerTest {
   @Test
   fun `connection check applies and restarts the selected network before a ten second test`() {
     every { networkManager.isProxyEnabled } returns true
-    every { networkManager.applyProxyConfig() } returns false
+    every { networkManager.applyProxyConfig(any(), any()) } returns NetworkManager.ProxyApplyResult.UNCHANGED
 
     var timeoutMillis = 0L
     var resetCount = 0
@@ -75,8 +75,7 @@ class NetworkSettingsControllerTest {
     assertEquals(listOf(true), checkingProxyStates)
     assertTrue(results.isEmpty())
     assertEquals(10_000L, timeoutMillis)
-    verify { networkManager.applyProxyConfig() }
-    verify { networkManager.setNetworkEnabled(true) }
+    verify { networkManager.applyProxyConfig(true, true) }
     assertEquals(1, resetCount)
 
     completeCheck!!(true)
@@ -86,7 +85,7 @@ class NetworkSettingsControllerTest {
   @Test
   fun `a result from a cleared check is ignored`() {
     every { networkManager.isProxyEnabled } returns false
-    every { networkManager.applyProxyConfig() } returns false
+    every { networkManager.applyProxyConfig(any(), any()) } returns NetworkManager.ProxyApplyResult.UNCHANGED
 
     var completeCheck: ((Boolean) -> Unit)? = null
     val results = mutableListOf<Boolean>()
@@ -105,11 +104,56 @@ class NetworkSettingsControllerTest {
 
   @Test
   fun `unchanged proxy configuration does not restart networking unless requested`() {
-    every { networkManager.applyProxyConfig() } returns false
+    every { networkManager.applyProxyConfig(any(), any()) } returns NetworkManager.ProxyApplyResult.UNCHANGED
     val controller = NetworkSettingsController(networkManager, resetNetwork = {})
 
     controller.applyProxyChanges(alwaysRestart = false)
 
+    verify { networkManager.applyProxyConfig(true, false) }
+  }
+  @Test
+  fun `superseded apply does not restart or run a connection test`() {
+    every { networkManager.isProxyEnabled } returns true
+    every { networkManager.applyProxyConfig(any(), any()) } returns NetworkManager.ProxyApplyResult.SUPERSEDED
+    var resets = 0
+    var tasks = 0
+    val controller = NetworkSettingsController(networkManager, resetNetwork = { resets++ }, runTask = { _, _, _ -> tasks++ })
+    controller.applyProxyChanges(true)
+    controller.startConnectionCheck(lifecycle, Consumer {}, Consumer {})
+    assertEquals(0, resets)
+    assertEquals(0, tasks)
     verify(exactly = 0) { networkManager.setNetworkEnabled(any()) }
   }
+
+  @Test
+  fun `applied configuration restarts even without forced restart`() {
+    every { networkManager.applyProxyConfig(true, false) } returns NetworkManager.ProxyApplyResult.APPLIED
+    var resets = 0
+    val controller = NetworkSettingsController(networkManager, resetNetwork = { resets++ })
+    assertTrue(controller.applyProxyChanges(false))
+    assertEquals(1, resets)
+  }
+
+  @Test
+  fun `superseded check leaves previous check and checking state untouched`() {
+    every { networkManager.isProxyEnabled } returns true
+    every { networkManager.applyProxyConfig(true, true) } returnsMany listOf(NetworkManager.ProxyApplyResult.UNCHANGED, NetworkManager.ProxyApplyResult.SUPERSEDED)
+    var completion: ((Boolean) -> Unit)? = null
+    var resets = 0
+    var tasks = 0
+    var checking = 0
+    val results = mutableListOf<Boolean>()
+    val controller = NetworkSettingsController(networkManager, resetNetwork = { resets++ }, runTask = { _, _, onComplete ->
+      tasks++
+      completion = onComplete
+    })
+    controller.startConnectionCheck(lifecycle, Consumer { checking++ }, Consumer { results += it })
+    controller.startConnectionCheck(lifecycle, Consumer { checking++ }, Consumer { results += it })
+    completion!!(true)
+    assertEquals(1, checking)
+    assertEquals(1, resets)
+    assertEquals(1, tasks)
+    assertEquals(listOf(true), results)
+  }
+
 }

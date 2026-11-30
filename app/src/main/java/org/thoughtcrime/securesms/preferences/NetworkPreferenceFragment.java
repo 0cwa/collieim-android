@@ -210,11 +210,12 @@ public class NetworkPreferenceFragment extends PreferenceFragmentCompat {
   }
 
   public boolean onTestConnectionClicked(Preference preference) {
-    preference.setOnPreferenceClickListener(null);
-
     networkSettingsController.startConnectionCheck(
         getViewLifecycleOwner().getLifecycle(),
-        isProxyConfigured -> preference.setSummary(isProxyConfigured ? R.string.preferences_connecting_to_proxy : R.string.preferences_network__connecting),
+        isProxyConfigured -> {
+          preference.setOnPreferenceClickListener(null);
+          preference.setSummary(isProxyConfigured ? R.string.preferences_connecting_to_proxy : R.string.preferences_network__connecting);
+        },
         succeeded -> {
           preference.setSummary(getTestResultString(succeeded));
           preference.setOnPreferenceClickListener(this::onTestConnectionClicked);

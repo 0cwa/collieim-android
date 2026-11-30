@@ -33,26 +33,36 @@ public class NetworkManager {
   private final Application application;
   private final OrbotHelper orbotHelper;
 
-  private OrbotStatusCallback orbotStatusCallback;
+  private static final Object ORBOT_LOCK = new Object();
+  private static final Object POLICY_LOCK = new Object();
+  private static OrbotStatusCallback orbotStatusCallback;
+  private static ProxyType proxyType = ProxyType.NONE;
+  private static String proxySocksHost = SocksProxy.LOCAL_HOST;
+  private static int proxySocksPort = SocksProxy.INVALID_PORT;
+  private static int proxyOrbotPort = SocksProxy.INVALID_PORT;
+  private static boolean webViewProxyInitialized;
+  private static boolean unacknowledgedRouteChange;
+  private static long proxyChoiceRevision;
 
-  private ProxyType proxyType;
+  static void resetForTesting() {
+    synchronized (POLICY_LOCK) {
+      orbotStatusCallback = null;
+      proxyType = ProxyType.NONE;
+      proxySocksHost = SocksProxy.LOCAL_HOST;
+      proxySocksPort = SocksProxy.INVALID_PORT;
+      proxyOrbotPort = SocksProxy.INVALID_PORT;
+      webViewProxyInitialized = false;
+      unacknowledgedRouteChange = false;
+      proxyChoiceRevision = 0;
+    }
+  }
 
-  private String proxySocksHost;
-  private int proxySocksPort;
-  private int proxyOrbotPort;
-
-  private SocksProxy existingProxy;
-  private boolean webViewProxyInitialized;
-  private long proxyChoiceRevision;
+  public enum ProxyApplyResult { APPLIED, UNCHANGED, SUPERSEDED }
 
   private NetworkManager(@NonNull Application application,
                          @NonNull OrbotHelper orbotHelper) {
     this.application    = application;
     this.orbotHelper    = orbotHelper;
-    this.proxyType      = ProxyType.NONE;
-    this.proxySocksHost = SocksProxy.LOCAL_HOST;
-    this.proxySocksPort = SocksProxy.INVALID_PORT;
-    this.proxyOrbotPort = SocksProxy.INVALID_PORT;
   }
 
   @NonNull
@@ -60,48 +70,64 @@ public class NetworkManager {
     return new NetworkManager(AppDependencies.getApplication(), OrbotHelper.get(context));
   }
 
-  public synchronized void setNetworkEnabled(boolean enabled) {
-    if (Networking.isEnabled() != enabled) {
-      BarkupNetworkPolicy.transition(() -> Networking.setEnabled(enabled));
+  public void setNetworkEnabled(boolean enabled) {
+    synchronized (POLICY_LOCK) {
+      if (Networking.isEnabled() != enabled) {
+        BarkupNetworkPolicy.transition(() -> Networking.setEnabled(enabled));
+      }
     }
-    if (enabled) {
-      onNetworkEnabled();
-    }
+    if (enabled) onNetworkEnabled();
   }
 
   public boolean isProxyEnabled() {
-    return proxyType != ProxyType.NONE;
+    synchronized (POLICY_LOCK) {
+      return proxyType != ProxyType.NONE;
+    }
   }
 
   public boolean isOrbotAvailable() {
     return orbotHelper.init();
   }
 
-  public synchronized void setProxyChoice(ProxyType type) {
-    proxyChoiceRevision++;
-    if (orbotStatusCallback != null) {
-      orbotHelper.removeStatusCallback(orbotStatusCallback);
-      orbotStatusCallback = null;
-    }
-
-    proxyOrbotPort = SocksProxy.INVALID_PORT;
-    proxyType = type;
-
-    if (type == ProxyType.ORBOT && isOrbotAvailable()) {
-      orbotStatusCallback = new OrbotStatusCallback();
-      orbotHelper.addStatusCallback(orbotStatusCallback);
-      orbotHelper.requestStart(application);
+  public void setProxyChoice(ProxyType type) {
+    synchronized (ORBOT_LOCK) {
+      OrbotStatusCallback previous;
+      OrbotStatusCallback callback = type == ProxyType.ORBOT ? new OrbotStatusCallback() : null;
+      synchronized (POLICY_LOCK) {
+        proxyChoiceRevision++;
+        previous = orbotStatusCallback;
+        orbotStatusCallback = callback;
+        proxyOrbotPort = SocksProxy.INVALID_PORT;
+        proxyType = type;
+      }
+      if (previous != null) previous.remove();
+      if (callback != null && isOrbotAvailable()) {
+        if (!callback.isCurrent()) {
+          callback.remove();
+          return;
+        }
+        orbotHelper.addStatusCallback(callback);
+        if (!callback.isCurrent()) {
+          callback.remove();
+          return;
+        }
+        orbotHelper.requestStart(application);
+      }
     }
   }
 
-  public synchronized void setProxySocksPort(int port) {
-    proxyChoiceRevision++;
-    proxySocksPort = port;
+  public void setProxySocksPort(int port) {
+    synchronized (POLICY_LOCK) {
+      proxyChoiceRevision++;
+      proxySocksPort = port;
+    }
   }
 
-  public synchronized void setProxySocksHost(String host) {
-    proxyChoiceRevision++;
-    proxySocksHost = host;
+  public void setProxySocksHost(String host) {
+    synchronized (POLICY_LOCK) {
+      proxyChoiceRevision++;
+      proxySocksHost = host;
+    }
   }
 
   public String getDefaultProxySocksHost() {
@@ -113,9 +139,17 @@ public class NetworkManager {
   }
 
   public boolean applyProxyConfig() {
+    return applyProxyConfig(false, false) == ProxyApplyResult.APPLIED;
+  }
+
+  public ProxyApplyResult applyProxyConfig(boolean enableIfApplied, boolean enableIfUnchanged) {
+    return applyProxyConfig(enableIfApplied, enableIfUnchanged, false);
+  }
+
+  private ProxyApplyResult applyProxyConfig(boolean enableIfApplied, boolean enableIfUnchanged, boolean reconcileOnly) {
     SocksProxy newProxy;
     long revision;
-    synchronized (this) {
+    synchronized (POLICY_LOCK) {
       revision = proxyChoiceRevision;
       if (proxyType == ProxyType.SOCKS5) {
         newProxy = new SocksProxy(proxySocksHost, proxySocksPort);
@@ -125,52 +159,82 @@ public class NetworkManager {
         newProxy = null;
       }
     }
-    return configureProxy(newProxy, revision);
+    return configureProxy(newProxy, revision, enableIfApplied, enableIfUnchanged, reconcileOnly);
   }
 
-  private boolean configureProxy(SocksProxy newProxy, long expectedRevision) {
-    synchronized (this) {
-      if (expectedRevision != proxyChoiceRevision) return false;
-      if (webViewProxyInitialized && !hasProxyChanged(existingProxy, newProxy) &&
-          !hasProxyChanged(Networking.getSocksProxy(), newProxy) && WebViewProxyGate.isReady()) return false;
-    }
-    long transition = WebViewProxyGate.beginTransition();
-    Consumer<Runnable> operation;
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-      operation = completion -> {
-        if (newProxy != null) {
-          String newProxyUrl = newProxy.getUrl();
-          if (newProxyUrl == null) {
-            newProxyUrl = "socks://proxy.invalid";
+  private ProxyApplyResult configureProxy(SocksProxy newProxy, long expectedRevision, boolean enableIfApplied, boolean enableIfUnchanged, boolean reconcileOnly) {
+    while (true) {
+      boolean postAvailable = false;
+      boolean unchanged;
+      boolean fastChange = false;
+      synchronized (POLICY_LOCK) {
+        if (expectedRevision != proxyChoiceRevision) return ProxyApplyResult.SUPERSEDED;
+        unchanged = webViewProxyInitialized && !hasProxyChanged(Networking.getSocksProxy(), newProxy) && WebViewProxyGate.isReady();
+        if (unchanged) {
+          fastChange = !reconcileOnly && unacknowledgedRouteChange;
+          if (fastChange && (enableIfApplied || Networking.isEnabled())) unacknowledgedRouteChange = false;
+          if (!reconcileOnly && (fastChange ? enableIfApplied : enableIfUnchanged)) {
+            if (!Networking.isEnabled()) BarkupNetworkPolicy.transition(() -> Networking.setEnabled(true));
+            postAvailable = true;
           }
-          final ProxyConfig proxyConfig = new ProxyConfig.Builder()
-                                                         .addProxyRule(newProxyUrl)
-                                                         .removeImplicitRules()
-                                                         .build();
-          ProxyController.getInstance().setProxyOverride(proxyConfig, Runnable::run, completion);
-        } else {
-          ProxyController.getInstance().clearProxyOverride(Runnable::run, completion);
         }
-      };
-    } else {
-      operation = newProxy == null ? Runnable::run : null;
-    }
-    synchronized (this) {
-      if (expectedRevision == proxyChoiceRevision) {
-        boolean[] proxyChanged = { false };
-        boolean committed = WebViewProxyGate.commitTransition(transition, () -> {
-          proxyChanged[0] = hasProxyChanged(existingProxy, newProxy) || hasProxyChanged(Networking.getSocksProxy(), newProxy);
-          if (hasProxyChanged(Networking.getSocksProxy(), newProxy)) {
-            BarkupNetworkPolicy.transition(() -> Networking.setSocksProxy(newProxy));
+      }
+      if (unchanged) {
+        if (postAvailable) onNetworkEnabled();
+        return fastChange ? ProxyApplyResult.APPLIED : ProxyApplyResult.UNCHANGED;
+      }
+      long transition = WebViewProxyGate.beginTransition();
+      Consumer<Runnable> operation;
+      if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+        operation = completion -> {
+          if (newProxy != null) {
+            String newProxyUrl = newProxy.getUrl();
+            if (newProxyUrl == null) {
+              newProxyUrl = "socks://proxy.invalid";
+            }
+            final ProxyConfig proxyConfig = new ProxyConfig.Builder()
+                                                           .addProxyRule(newProxyUrl)
+                                                           .removeImplicitRules()
+                                                           .build();
+            ProxyController.getInstance().setProxyOverride(proxyConfig, Runnable::run, completion);
+          } else {
+            ProxyController.getInstance().clearProxyOverride(Runnable::run, completion);
           }
-          existingProxy = newProxy;
-          webViewProxyInitialized = true;
-        }, operation);
-        return committed && proxyChanged[0];
+        };
+      } else {
+        operation = newProxy == null ? Runnable::run : null;
+      }
+      boolean stale;
+      boolean committed = false;
+      boolean[] routeChanged = { false };
+      boolean[] enabled = { false };
+      boolean[] effectiveChange = { false };
+      synchronized (POLICY_LOCK) {
+        stale = expectedRevision != proxyChoiceRevision;
+        if (!stale) {
+          committed = WebViewProxyGate.commitTransition(transition, () -> {
+            routeChanged[0] = hasProxyChanged(Networking.getSocksProxy(), newProxy);
+            if (routeChanged[0]) BarkupNetworkPolicy.transition(() -> Networking.setSocksProxy(newProxy));
+            webViewProxyInitialized = true;
+            if (reconcileOnly && routeChanged[0]) unacknowledgedRouteChange = true;
+            effectiveChange[0] = routeChanged[0] || (!reconcileOnly && unacknowledgedRouteChange);
+            if (!reconcileOnly && (enableIfApplied || Networking.isEnabled())) unacknowledgedRouteChange = false;
+            if (!reconcileOnly && (effectiveChange[0] ? enableIfApplied : enableIfUnchanged)) {
+              if (!Networking.isEnabled()) BarkupNetworkPolicy.transition(() -> Networking.setEnabled(true));
+              enabled[0] = true;
+            }
+          }, operation);
+        }
+      }
+      if (stale) {
+        if (applyProxyConfig(false, false, true) == ProxyApplyResult.APPLIED && Networking.isEnabled()) AppDependencies.resetNetwork(true);
+        return ProxyApplyResult.SUPERSEDED;
+      }
+      if (committed) {
+        if (enabled[0]) onNetworkEnabled();
+        return effectiveChange[0] ? ProxyApplyResult.APPLIED : ProxyApplyResult.UNCHANGED;
       }
     }
-    if (applyProxyConfig()) AppDependencies.resetNetwork(true);
-    return false;
   }
 
   static private boolean hasProxyChanged(SocksProxy existingProxy, SocksProxy newProxy) {
@@ -186,17 +250,22 @@ public class NetworkManager {
       boolean changed;
       boolean useOrbot;
       long revision;
-      synchronized (NetworkManager.this) {
-        if (orbotStatusCallback != this || proxyType != ProxyType.ORBOT) return;
-        changed = proxyOrbotPort != socksPort;
-        proxyOrbotPort = socksPort;
-        if (changed) proxyChoiceRevision++;
-        useOrbot = proxyType == ProxyType.ORBOT;
-        revision = proxyChoiceRevision;
+      synchronized (POLICY_LOCK) {
+        if (orbotStatusCallback != this || proxyType != ProxyType.ORBOT) {
+          changed = false;
+          useOrbot = false;
+          revision = proxyChoiceRevision;
+        } else {
+          changed = proxyOrbotPort != socksPort;
+          proxyOrbotPort = socksPort;
+          if (changed) proxyChoiceRevision++;
+          useOrbot = true;
+          revision = proxyChoiceRevision;
+        }
       }
       if (changed) {
         if (useOrbot) new Handler(Looper.getMainLooper()).post(() -> {
-          if (configureProxy(new SocksProxy(OrbotHelper.DEFAULT_PROXY_HOST, socksPort), revision)) {
+          if (configureProxy(new SocksProxy(OrbotHelper.DEFAULT_PROXY_HOST, socksPort), revision, false, false, false) == ProxyApplyResult.APPLIED) {
             AppDependencies.resetNetwork(true);
           }
         });
@@ -210,11 +279,23 @@ public class NetworkManager {
     @Override
     public void onStatusTimeout() {
       Log.i(TAG, "[OrbotHelper] onStatusTimeout");
-      if (isOrbotAvailable()) {
-        orbotHelper.requestStart(application);
-      } else {
-        orbotHelper.removeStatusCallback(this);
+      synchronized (ORBOT_LOCK) {
+        if (!isCurrent() || !isOrbotAvailable() || !isCurrent()) {
+          remove();
+        } else {
+          orbotHelper.requestStart(application);
+        }
       }
+    }
+
+    private boolean isCurrent() {
+      synchronized (POLICY_LOCK) {
+        return orbotStatusCallback == this && proxyType == ProxyType.ORBOT;
+      }
+    }
+
+    private void remove() {
+      orbotHelper.removeStatusCallback(this);
     }
 
     private int getSocksPort(Intent status) {

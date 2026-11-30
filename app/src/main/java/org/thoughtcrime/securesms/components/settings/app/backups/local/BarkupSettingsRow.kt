@@ -171,8 +171,8 @@ internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit
               offerText = ""
               error = null
               try {
+                val credentials = BarkupClient(code.api).redeemCancellable(code)
                 withContext(Dispatchers.IO) {
-                  val credentials = BarkupClient(code.api).redeem(code)
                   currentCoroutineContext().ensureActive()
                   if (!SignalStore.collieBarkup.enable(attempt, code.api, credentials) { CollieRemoteArchiveJob.account() }) {
                     throw IOException("Barkup pairing was interrupted")

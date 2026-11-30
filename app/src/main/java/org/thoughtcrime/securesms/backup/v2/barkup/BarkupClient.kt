@@ -8,7 +8,12 @@ import com.fasterxml.jackson.core.JsonParser
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.HttpUrl
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -100,6 +105,11 @@ internal class BarkupClient(
   private val http: OkHttpClient = newHttpClient(),
   private val checkActive: () -> Unit = {}
 ) {
+  private val networkGeneration = BarkupNetworkPolicy.register(http).let { registered ->
+    (http.dns as? BarkupDns)?.generation ?: registered
+  }
+  private val activeCalls = mutableSetOf<Call>()
+  private var canceled = false
   companion object {
     private val JSON = "application/json".toMediaType()
     private val BINARY = "application/octet-stream".toMediaType()
@@ -108,15 +118,22 @@ internal class BarkupClient(
     private const val SEND_CHUNK = 4 * 1024 * 1024
     private const val MAX_CONTROL_RESPONSE = 16 * 1024 * 1024L
 
-    internal fun newHttpClient(): OkHttpClient = OkHttpClient.Builder()
-      .socketFactory(Networking.socketFactory)
+    internal fun newHttpClient(): OkHttpClient {
+      val dns = BarkupDns.create()
+      return OkHttpClient.Builder()
+      .socketFactory(BarkupSocketFactory(dns.socketOwner))
       .proxySelector(Networking.proxySelectorForSocks)
-      .dns(Networking.dns)
+      .dns(dns)
+      .addInterceptor { chain ->
+        if (!Networking.isEnabled) throw IOException("Network is disabled")
+        chain.proceed(chain.request())
+      }
       .followRedirects(false)
       .followSslRedirects(false)
       .retryOnConnectionFailure(false)
       .callTimeout(90, TimeUnit.SECONDS)
       .build()
+    }
   }
 
   init {
@@ -134,6 +151,18 @@ internal class BarkupClient(
         throw IOException("Invalid Barkup pairing response")
       }
       BarkupCredentials(deviceId, node.bearer("token"))
+    }
+  }
+
+  suspend fun redeemCancellable(offer: BarkupOffer): BarkupCredentials = coroutineScope {
+    suspendCancellableCoroutine { continuation ->
+      val worker = launch(Dispatchers.IO) {
+        continuation.resumeWith(runCatching { redeem(offer) })
+      }
+      continuation.invokeOnCancellation {
+        cancel()
+        worker.cancel()
+      }
     }
   }
 
@@ -196,7 +225,12 @@ internal class BarkupClient(
     }
   }
 
-  fun cancel() = http.dispatcher.cancelAll()
+  @Synchronized
+  fun cancel() {
+    canceled = true
+    (http.dns as? BarkupDns)?.cancel()
+    activeCalls.toList().forEach { it.cancel() }
+  }
 
   fun matchesSnapshot(timestamp: String, members: Map<String, File>): Boolean {
     require(BARKUP_TIMESTAMP.matches(timestamp) && members.keys == setOf("metadata", "main", "files"))
@@ -287,7 +321,21 @@ internal class BarkupClient(
     val builder = Request.Builder().url(url).method(method, body).header("Accept-Encoding", "identity")
     token?.let { builder.header("Authorization", "Bearer $it") }
     offset?.let { builder.header("Upload-Offset", it.toString()) }
-    return http.newCall(builder.build()).execute().use(read)
+    val call = synchronized(this) {
+      if (canceled) throw IOException("Barkup client canceled")
+      BarkupNetworkPolicy.newCall(http, networkGeneration, builder.build()).also { activeCalls.add(it) }
+    }
+    try {
+      val result = call.execute().use(read)
+      synchronized(this) {
+        if (canceled) throw IOException("Barkup client canceled")
+        BarkupNetworkPolicy.complete(call, networkGeneration)
+      }
+      return result
+    } finally {
+      BarkupNetworkPolicy.finish(call)
+      synchronized(this) { activeCalls.remove(call) }
+    }
   }
 
   private fun json(fields: Map<String, Any>): RequestBody = JsonUtil.toJson(fields).toRequestBody(JSON)

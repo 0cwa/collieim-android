@@ -1,0 +1,3 @@
+topic: look
+pr: 302
+Choose a pure black palette in Appearance settings.

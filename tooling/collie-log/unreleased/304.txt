@@ -1,0 +1,3 @@
+topic: look
+pr: 304
+Let a photo wallpaper set your default chat bubble color.

@@ -30,6 +30,7 @@ internal class BarkupQueueGate {
   private var epoch = 0L
   private var barred = false
   private var deferredRequest = false
+  private var pendingReplayEpoch: Long? = null
 
   @Synchronized
   fun currentEpoch(): Long? = if (barred) null else epoch
@@ -43,34 +44,43 @@ internal class BarkupQueueGate {
       deferredRequest = true
       return null
     }
-    return epoch
+    return if (pendingReplayEpoch == epoch) null else epoch
   }
 
   @Synchronized
-  fun schedule(expectedEpoch: Long? = null, deferIfBarred: Boolean = false, action: () -> Unit): Boolean {
+  fun schedule(expectedEpoch: Long? = null, deferIfBarred: Boolean = false, replay: Boolean = false, action: () -> Unit): Boolean {
     if (barred) {
       if (deferIfBarred) deferredRequest = true
       return false
     }
     if (expectedEpoch != null && epoch != expectedEpoch) return false
+    if (replay) {
+      if (pendingReplayEpoch != expectedEpoch) return false
+      pendingReplayEpoch = null
+    }
     action()
     return true
   }
 
   @Synchronized
   fun beginBarrier(): Long {
+    if (pendingReplayEpoch != null) {
+      deferredRequest = true
+      pendingReplayEpoch = null
+    }
     epoch += 1
     barred = true
     return epoch
   }
 
   @Synchronized
-  fun endBarrier(barrierEpoch: Long): Boolean {
-    if (!barred || epoch != barrierEpoch) return false
+  fun endBarrier(barrierEpoch: Long): Long? {
+    if (!barred || epoch != barrierEpoch) return null
     barred = false
-    val shouldReplay = deferredRequest
+    if (!deferredRequest) return null
     deferredRequest = false
-    return shouldReplay
+    pendingReplayEpoch = epoch
+    return epoch
   }
 }
 
@@ -86,6 +96,22 @@ internal fun enqueueFresh(
     Runnable {
       if (!isEnabled()) return@Runnable
       gate.schedule(expectedEpoch = requestEpoch, deferIfBarred = true) { submit() }
+    }
+  )
+}
+
+internal fun enqueueReplay(
+  gate: BarkupQueueGate,
+  replayEpoch: Long,
+  executor: (Runnable) -> Unit,
+  isEnabled: () -> Boolean,
+  submit: () -> Unit
+) {
+  executor(
+    Runnable {
+      gate.schedule(expectedEpoch = replayEpoch, replay = true) {
+        if (isEnabled()) submit()
+      }
     }
   )
 }
@@ -160,7 +186,14 @@ class CollieRemoteArchiveJob private constructor(
 
     /** Reopens Barkup scheduling after the key rotation has completed. */
     internal fun endKeyRotationBarrier(epoch: Long) {
-      if (queueGate.endBarrier(epoch)) enqueue()
+      val replayEpoch = queueGate.endBarrier(epoch) ?: return
+      enqueueReplay(
+        gate = queueGate,
+        replayEpoch = replayEpoch,
+        executor = SignalExecutors.BOUNDED_IO::execute,
+        isEnabled = { CollieFlags.barkupRemoteBackup && activeEnrollment() != null },
+        submit = { activeEnrollment()?.let { addJob(it.id, false) } }
+      )
     }
 
     @JvmStatic

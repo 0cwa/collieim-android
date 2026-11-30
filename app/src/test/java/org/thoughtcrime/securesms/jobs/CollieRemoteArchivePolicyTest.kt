@@ -28,7 +28,7 @@ class CollieRemoteArchivePolicyTest {
     request()
     request()
     assertEquals(1, workers.size)
-    if (gate.endBarrier(barrier)) request()
+    gate.endBarrier(barrier)?.let { enqueueReplay(gate, it, { worker -> workers.addLast(worker) }, { true }, { submissions++ }) }
     while (workers.isNotEmpty()) workers.removeFirst().run()
     assertEquals(1, submissions)
   }
@@ -44,11 +44,113 @@ class CollieRemoteArchivePolicyTest {
     val barrier = gate.beginBarrier()
     request()
     enabled = false
-    assertTrue(gate.endBarrier(barrier))
+    gate.endBarrier(barrier)?.let { enqueueReplay(gate, it, { worker -> workers.addLast(worker) }, { enabled }, { submissions++ }) }
     request()
     while (workers.isNotEmpty()) workers.removeFirst().run()
     assertEquals(0, submissions)
     assertTrue(workers.isEmpty())
+  }
+
+  @Test
+  fun replaySurvivesSuccessiveRotationsInEitherWorkerOrder() {
+    for (reverse in listOf(false, true)) {
+      val gate = BarkupQueueGate()
+      val workers = ArrayDeque<Runnable>()
+      var submissions = 0
+      fun request() = enqueueFresh(gate, { workers.addLast(it) }, { true }, { submissions++ })
+      fun release(epoch: Long) = gate.endBarrier(epoch)?.let { enqueueReplay(gate, it, { worker -> workers.addLast(worker) }, { true }, { submissions++ }) }
+      val first = gate.beginBarrier()
+      request()
+      release(first)
+      release(gate.beginBarrier())
+      request() // A fresh request is covered by the pending replay.
+      while (workers.isNotEmpty()) (if (reverse) workers.removeLast() else workers.removeFirst()).run()
+      assertEquals(1, submissions)
+    }
+  }
+
+  @Test
+  fun ordinarySchedulingDoesNotConsumePendingReplay() {
+    val gate = BarkupQueueGate()
+    val workers = ArrayDeque<Runnable>()
+    var submissions = 0
+    val barrier = gate.beginBarrier()
+    enqueueFresh(gate, { workers.addLast(it) }, { true }, { submissions++ })
+    val replay = checkNotNull(gate.endBarrier(barrier))
+    enqueueReplay(gate, replay, { workers.addLast(it) }, { true }, { submissions++ })
+    var ordinaryActions = 0
+    assertTrue(gate.schedule(replay) { ordinaryActions++ })
+    workers.removeFirst().run()
+    assertEquals(1, ordinaryActions)
+    assertEquals(1, submissions)
+  }
+
+  @Test
+  fun replaySurvivesThreeRotations() {
+    val gate = BarkupQueueGate()
+    val workers = ArrayDeque<Runnable>()
+    var submissions = 0
+    val first = gate.beginBarrier()
+    enqueueFresh(gate, { workers.addLast(it) }, { true }, { submissions++ })
+    var epoch = first
+    repeat(3) {
+      gate.endBarrier(epoch)?.let { enqueueReplay(gate, it, { worker -> workers.addLast(worker) }, { true }, { submissions++ }) }
+      if (it < 2) epoch = gate.beginBarrier()
+    }
+    while (workers.isNotEmpty()) workers.removeFirst().run()
+    assertEquals(1, submissions)
+  }
+
+  @Test
+  fun revokedReplayDoesNotSurviveLaterRotation() {
+    val gate = BarkupQueueGate()
+    val workers = ArrayDeque<Runnable>()
+    var enabled = true
+    var submissions = 0
+    val first = gate.beginBarrier()
+    enqueueFresh(gate, { workers.addLast(it) }, { enabled }, { submissions++ })
+    gate.endBarrier(first)?.let { enqueueReplay(gate, it, { worker -> workers.addLast(worker) }, { enabled }, { submissions++ }) }
+    enabled = false
+    workers.removeFirst().run()
+    enabled = true
+    assertEquals(null, gate.endBarrier(gate.beginBarrier()))
+    assertEquals(0, submissions)
+  }
+
+  @Test
+  fun freshRequestWaitsForDisabledReplayToReleaseGate() {
+    val gate = BarkupQueueGate()
+    val workers = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+    val replayChecked = CountDownLatch(1)
+    val releaseReplay = CountDownLatch(1)
+    val freshChecked = CountDownLatch(1)
+    val executor = Executors.newFixedThreadPool(2)
+    val submissions = java.util.concurrent.atomic.AtomicInteger()
+    try {
+      val barrier = gate.beginBarrier()
+      enqueueFresh(gate, { workers.add(it) }, { true }, { submissions.incrementAndGet() })
+      val replay = checkNotNull(gate.endBarrier(barrier))
+      enqueueReplay(gate, replay, { workers.add(it) }, {
+        assertTrue(Thread.holdsLock(gate))
+        replayChecked.countDown()
+        check(releaseReplay.await(5, TimeUnit.SECONDS))
+        false
+      }, { submissions.incrementAndGet() })
+      val replayWorker = executor.submit { checkNotNull(workers.poll(5, TimeUnit.SECONDS)).run() }
+      assertTrue(replayChecked.await(5, TimeUnit.SECONDS))
+      val fresh = executor.submit {
+        enqueueFresh(gate, { workers.add(it) }, { freshChecked.countDown(); true }, { submissions.incrementAndGet() })
+      }
+      assertTrue(freshChecked.await(5, TimeUnit.SECONDS))
+      releaseReplay.countDown()
+      replayWorker.get(5, TimeUnit.SECONDS)
+      fresh.get(5, TimeUnit.SECONDS)
+      checkNotNull(workers.poll(5, TimeUnit.SECONDS)).run()
+      assertEquals(1, submissions.get())
+    } finally {
+      releaseReplay.countDown()
+      executor.shutdownNow()
+    }
   }
 
   @Test
@@ -156,7 +258,7 @@ class CollieRemoteArchivePolicyTest {
     assertFalse(gate.schedule(beforeBarrier) { scheduled += "stale transfer" })
     assertEquals(listOf("preparation"), scheduled)
 
-    assertFalse(gate.endBarrier(barrier))
+    assertEquals(null, gate.endBarrier(barrier))
     val afterBarrier = checkNotNull(gate.currentEpoch())
     assertFalse(gate.schedule(beforeBarrier) { scheduled += "stale transfer" })
     assertTrue(gate.schedule(afterBarrier) { scheduled += "new preparation" })
@@ -169,9 +271,10 @@ class CollieRemoteArchivePolicyTest {
     val barrier = gate.beginBarrier()
     assertFalse(gate.schedule(deferIfBarred = true) { error("Scheduled while barred") })
     assertFalse(gate.schedule(deferIfBarred = true) { error("Scheduled while barred") })
-    assertTrue(gate.endBarrier(barrier))
-    assertFalse(gate.endBarrier(barrier))
-    assertFalse(gate.endBarrier(gate.beginBarrier()))
+    val replay = checkNotNull(gate.endBarrier(barrier))
+    assertEquals(null, gate.endBarrier(barrier))
+    assertTrue(gate.schedule(replay, replay = true) { })
+    assertEquals(null, gate.endBarrier(gate.beginBarrier()))
   }
 
   @Test
@@ -180,7 +283,7 @@ class CollieRemoteArchivePolicyTest {
     val oldEpoch = checkNotNull(gate.currentEpoch())
     val barrier = gate.beginBarrier()
     assertFalse(gate.schedule(oldEpoch) { error("Scheduled while barred") })
-    assertFalse(gate.endBarrier(barrier))
+    assertEquals(null, gate.endBarrier(barrier))
     assertFalse(gate.schedule(oldEpoch) { error("Scheduled after rotation") })
   }
 
@@ -191,13 +294,13 @@ class CollieRemoteArchivePolicyTest {
     assertFalse(gate.schedule(deferIfBarred = true) { error("Scheduled while barred") })
     val secondBarrier = gate.beginBarrier()
 
-    assertFalse(gate.endBarrier(firstBarrier))
+    assertEquals(null, gate.endBarrier(firstBarrier))
 
     assertEquals(null, gate.currentEpoch())
     assertFalse(gate.schedule { })
 
-    assertTrue(gate.endBarrier(secondBarrier))
-    assertFalse(gate.endBarrier(secondBarrier))
+    assertTrue(gate.endBarrier(secondBarrier) != null)
+    assertEquals(null, gate.endBarrier(secondBarrier))
     assertTrue(gate.currentEpoch() != null)
   }
 }

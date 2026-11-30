@@ -12,7 +12,19 @@ SOURCE = 'app/src/hardened/aidl/org/collie/translation/ipc/v1/'
 MIRROR = ROOT / 'app/src/main/aidl/org/collie/translation/ipc/v1'
 
 
+def reject_symlink_components(path):
+    current = ROOT
+    for part in path.relative_to(ROOT).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError(f'symlink in contract path: {current}')
+
+
 def main():
+    reject_symlink_components(MANIFEST)
+    reject_symlink_components(MIRROR)
+    if not MANIFEST.is_file():
+        raise ValueError('manifest must be a regular file')
     data = MANIFEST.read_bytes()
     if hashlib.sha256(data).hexdigest() != PIN:
         raise ValueError('canonical manifest digest differs from the pinned revision')

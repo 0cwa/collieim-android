@@ -86,6 +86,8 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Verify translation AIDL parity
+        run: python3 tooling/ci/check_translation_aidl.py
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin

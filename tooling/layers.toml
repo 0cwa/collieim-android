@@ -14,7 +14,7 @@
 
 [layers.selected-message-translation]
 kind = "feature"
-about = "Translation of a selected message through a verified external provider"
+about = "Translation through a verified external provider"
 
 [layers.unifiedpush]
 kind = "feature"

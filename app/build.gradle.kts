@@ -167,6 +167,7 @@ android {
   }
 
   buildFeatures {
+    aidl = true
     buildConfig = true
     resValues = true
     viewBinding = true

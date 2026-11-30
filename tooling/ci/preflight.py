@@ -223,6 +223,7 @@ def main(argv=None):
     report_soft_fork_advisories(base)
 
     checks = [
+        run_check("Translation AIDL parity", [sys.executable, "tooling/ci/check_translation_aidl.py"]),
         check_pairing_manifest(),
         check_v4_contract_manifest(),
         run_check("Layer trailers", [sys.executable, "tooling/git-hooks/collie_check_layer_trailers.py",

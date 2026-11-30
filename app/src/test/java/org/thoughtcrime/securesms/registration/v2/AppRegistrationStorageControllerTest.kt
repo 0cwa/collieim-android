@@ -18,6 +18,9 @@ import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
+import im.molly.unifiedpush.enrollment.RelayDisclosure
+import im.molly.unifiedpush.lifecycle.UnifiedPushAccountTransition
+import im.molly.unifiedpush.lifecycle.UnifiedPushLifecycle
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -58,6 +61,7 @@ import org.signal.storage.keyvalue.NewAccount
 import org.signal.storage.keyvalue.Skipped
 import org.signal.storage.protos.RestoreDecisionState
 import org.thoughtcrime.securesms.backup.FullBackupImporter
+import org.thoughtcrime.securesms.backup.v2.ImportResult
 import org.thoughtcrime.securesms.backup.v2.local.ArchiveFileSystem
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
 import org.thoughtcrime.securesms.crypto.PreKeyUtil
@@ -861,6 +865,79 @@ class AppRegistrationStorageControllerTest {
   }
 
   @Test
+  fun `v2 restore after account commit - makes UnifiedPush ready again`() = runBlocking<Unit> {
+    commitThenSetUpV2Restore(RegistrationData(accountData = accountData(), accountEntropyPool = aep.value, pin = PIN))
+    assertThat(UnifiedPushLifecycle.isReady()).isTrue()
+    stubV2ArchiveImport {
+      assertThat(SignalStore.unifiedpush.hasIncompleteAccountTransition).isTrue()
+      assertThat(UnifiedPushLifecycle.isReady()).isFalse()
+      mockk<ImportResult.Success>()
+    }
+
+    runV2Restore(aep)
+    assertThat(UnifiedPushLifecycle.isReady()).isTrue()
+    controller.commitRegistrationData()
+    UnifiedPushAccountTransition.initializeFromSignalStore()
+
+    assertThat(SignalStore.unifiedpush.hasIncompleteAccountTransition).isFalse()
+    assertThat(RelayDisclosure.capture(context)).isNotNull()
+  }
+
+  @Test
+  fun `v2 restore preserves an earlier incomplete account transition`() = runBlocking<Unit> {
+    commitThenSetUpV2Restore(RegistrationData(accountData = accountData(), accountEntropyPool = aep.value, pin = PIN))
+    SignalStore.unifiedpush.setIncompleteAccountTransition(true)
+    UnifiedPushAccountTransition.initializeFromSignalStore()
+
+    runV2Restore(aep)
+
+    assertThat(SignalStore.unifiedpush.hasIncompleteAccountTransition).isTrue()
+    assertThat(UnifiedPushLifecycle.isReady()).isFalse()
+  }
+
+  @Test
+  fun `v2 restore keeps UnifiedPush blocked if the archive import fails`() = runBlocking<Unit> {
+    commitThenSetUpV2Restore(RegistrationData(accountData = accountData(), accountEntropyPool = aep.value, pin = PIN))
+    stubV2ArchiveImport { ImportResult.Failure }
+
+    val result = controller.restoreLocalBackupV2(BACKUP_ROOT_URI, BACKUP_URI, aep).toList().last()
+
+    assertThat(result).isInstanceOf<LocalBackupRestoreProgress.Error>()
+    assertThat(SignalStore.unifiedpush.hasIncompleteAccountTransition).isTrue()
+    assertThat(UnifiedPushLifecycle.isReady()).isFalse()
+  }
+
+  @Test
+  fun `v2 restore preparation failure leaves a registered account ready`() = runBlocking<Unit> {
+    commitThenSetUpV2Restore(RegistrationData(accountData = accountData(), accountEntropyPool = aep.value, pin = PIN))
+    coEvery { LocalArchiver.import(any(), any(), any(), any()) } throws IOException("Could not open backup stream")
+
+    val result = controller.restoreLocalBackupV2(BACKUP_ROOT_URI, BACKUP_URI, aep).toList().last()
+
+    assertThat(result).isInstanceOf<LocalBackupRestoreProgress.Error>()
+    assertThat(SignalStore.unifiedpush.hasIncompleteAccountTransition).isFalse()
+    assertThat(UnifiedPushLifecycle.isReady()).isTrue()
+  }
+
+  @Test
+  fun `v2 restore rejects a new account generation before mutating the archive`() = runBlocking<Unit> {
+    commitThenSetUpV2Restore(RegistrationData(accountData = accountData(), accountEntropyPool = aep.value, pin = PIN))
+    coEvery { LocalArchiver.import(any(), any(), any(), any()) } coAnswers {
+      UnifiedPushAccountTransition.withTransition { }
+      val runImport = arg<suspend (() -> ImportResult) -> ImportResult>(3)
+      runImport { error("A stale snapshot must not reach archive import") }
+      Result.success(LocalArchiver.RestoreSuccess.FullSuccess)
+    }
+
+    val result = controller.restoreLocalBackupV2(BACKUP_ROOT_URI, BACKUP_URI, aep).toList().last()
+
+    assertThat(result).isInstanceOf<LocalBackupRestoreProgress.Error>()
+    assertThat((result as LocalBackupRestoreProgress.Error).cause).isInstanceOf<UnifiedPushLifecycle.StaleLifecycleGenerationException>()
+    assertThat(SignalStore.unifiedpush.hasIncompleteAccountTransition).isFalse()
+    assertThat(UnifiedPushLifecycle.isReady()).isTrue()
+  }
+
+  @Test
   fun `v2 restore with a different aep - adopts it and refreshes master key dependents`() = runBlocking<Unit> {
     commitThenSetUpV2Restore(RegistrationData(accountData = accountData(), accountEntropyPool = aep.value, pin = PIN))
     val backupAep = AccountEntropyPool.generate()
@@ -925,13 +1002,21 @@ class AppRegistrationStorageControllerTest {
 
     mockkObject(LocalArchiver)
     every { LocalArchiver.canDecryptMainArchive(any(), any()) } returns true
-    every { LocalArchiver.import(any(), any(), any()) } returns Result.success(LocalArchiver.RestoreSuccess.FullSuccess)
+    stubV2ArchiveImport { mockk<ImportResult.Success>() }
 
     mockkObject(ArchiveFileSystem)
     every { ArchiveFileSystem.openForRestore(any(), any<Uri>()) } returns null
 
     mockkObject(BackupProgressService)
     every { BackupProgressService.start(any(), any()) } returns mockk(relaxed = true)
+  }
+
+  private fun stubV2ArchiveImport(importBackup: () -> ImportResult) {
+    coEvery { LocalArchiver.import(any(), any(), any(), any()) } coAnswers {
+      val runImport = arg<suspend (() -> ImportResult) -> ImportResult>(3)
+      runImport(importBackup)
+      Result.success(LocalArchiver.RestoreSuccess.FullSuccess)
+    }
   }
 
   private suspend fun runV2Restore(aep: AccountEntropyPool) {

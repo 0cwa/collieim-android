@@ -14,7 +14,7 @@ import java.io.InputStream
 private const val TAG = "EncryptedBackupSnapshot"
 
 /** Stages one encrypted provider stream so authentication and decryption see the same bytes. */
-internal fun <T> withEncryptedBackupSnapshot(
+internal inline fun <T> withEncryptedBackupSnapshot(
   snapshot: File,
   length: Long,
   inputStreamFactory: () -> InputStream,

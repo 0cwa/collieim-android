@@ -1133,10 +1133,17 @@ object BackupRepository {
     }
   }
 
-  /**
-   * Imports a local backup file that was exported to disk.
-   */
-  fun importLocal(mainStreamFactory: () -> InputStream, mainStreamLength: Long, selfData: SelfData, backupId: BackupId, messageBackupKey: MessageBackupKey): ImportResult {
+  /** Invokes [runImport] after the archive has been authenticated, immediately before modifying account data. */
+  internal inline fun importLocal(
+    noinline mainStreamFactory: () -> InputStream,
+    mainStreamLength: Long,
+    selfData: SelfData,
+    backupId: BackupId,
+    messageBackupKey: MessageBackupKey,
+    runImport: (() -> ImportResult) -> ImportResult = { importBackup ->
+      UnifiedPushAccountTransition.withTransitionBlocking(keepIncompleteMarker = true, block = importBackup)
+    },
+  ): ImportResult {
     val backupKey = messageBackupKey
 
     val frameReader = try {
@@ -1152,11 +1159,7 @@ object BackupRepository {
     }
 
     return frameReader.use { reader ->
-      // Restored identity data is only staged here. Keep push unavailable until the local registration
-      // commit explicitly verifies and publishes the restored account context.
-      UnifiedPushAccountTransition.withTransitionBlocking(keepIncompleteMarker = true) {
-        import(reader, selfData, backupMode = BackupMode.LOCAL, cancellationSignal = { false })
-      }
+      runImport { import(reader, selfData, backupMode = BackupMode.LOCAL, cancellationSignal = { false }) }
     }
   }
 

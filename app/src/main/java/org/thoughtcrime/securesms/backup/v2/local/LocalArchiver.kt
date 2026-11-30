@@ -249,10 +249,13 @@ object LocalArchiver {
     return data
   }
 
-  /**
-   * Import archive data from a folder on the system. Does not restore attachments.
-   */
-  fun import(snapshotFileSystem: SnapshotFileSystem, selfData: BackupRepository.SelfData, messageBackupKey: MessageBackupKey): RestoreResult {
+  /** Import archive data, letting the caller guard the authenticated database mutation. */
+  suspend fun import(
+    snapshotFileSystem: SnapshotFileSystem,
+    selfData: BackupRepository.SelfData,
+    messageBackupKey: MessageBackupKey,
+    runImport: suspend (() -> ImportResult) -> ImportResult,
+  ): RestoreResult {
     var metadataStream: InputStream? = null
 
     try {
@@ -282,7 +285,7 @@ object LocalArchiver {
           selfData = selfData,
           backupId = backupId,
           messageBackupKey = messageBackupKey
-        )
+        ) { importBackup -> runImport(importBackup) }
       }
 
       if (importResult is ImportResult.Failure) {

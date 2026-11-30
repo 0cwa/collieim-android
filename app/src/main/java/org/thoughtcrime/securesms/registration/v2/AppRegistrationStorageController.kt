@@ -62,6 +62,7 @@ import org.thoughtcrime.securesms.backup.BackupEvent
 import org.thoughtcrime.securesms.backup.CollieRestoredPreferences
 import org.thoughtcrime.securesms.backup.FullBackupImporter
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
+import org.thoughtcrime.securesms.backup.v2.ImportResult
 import org.thoughtcrime.securesms.backup.v2.RemoteRestoreResult
 import org.thoughtcrime.securesms.backup.v2.RestoreV2Event
 import org.thoughtcrime.securesms.backup.v2.local.ArchiveFileSystem
@@ -487,65 +488,69 @@ class AppRegistrationStorageController(private val context: Context) : StorageCo
           return@launch
         }
 
-        val selfAci = SignalStore.account.aci
-        val selfPni = SignalStore.account.pni
-        val selfE164 = SignalStore.account.e164
-
-        if (selfAci == null) {
-          trySend(LocalBackupRestoreProgress.Error(IllegalStateException("Account not registered, cannot restore V2 backup")))
-          return@launch
-        }
-
-        val selfData = BackupRepository.SelfData(selfAci, selfPni, selfE164, ProfileKeyUtil.getSelfProfileKey())
-        val messageBackupKey = aep.deriveMessageBackupKey()
         val snapshotFileSystem = SnapshotFileSystem(context, backupDir)
+        val messageBackupKey = aep.deriveMessageBackupKey()
+        val restoreResult = withRegistrationDataOperationLock {
+          val selfAci: ACI
+          val selfPni: PNI?
+          val selfE164: String?
+          val generation: Long
+          val wasCoherentlyRegistered: Boolean
+          synchronized(UnifiedPushLifecycle.monitor) {
+            check(!UnifiedPushLifecycle.isTransitionInProgressLocked()) { "Account changed during local backup restore" }
+            selfAci = checkNotNull(SignalStore.account.aci) { "Account not registered, cannot restore V2 backup" }
+            selfPni = SignalStore.account.pni
+            selfE164 = SignalStore.account.e164
+            generation = UnifiedPushLifecycle.currentGeneration()
+            wasCoherentlyRegistered = UnifiedPushAccountTransition.hasCoherentRegisteredContext()
+          }
+          val selfData = BackupRepository.SelfData(selfAci, selfPni, selfE164, ProfileKeyUtil.getSelfProfileKey())
+          if (!LocalArchiver.canDecryptMainArchive(snapshotFileSystem, messageBackupKey)) {
+            Log.w(TAG, "V2 restore failed: recovery key cannot decrypt backup")
+            trySend(LocalBackupRestoreProgress.IncorrectCredential)
+            return@withRegistrationDataOperationLock null
+          }
 
-        if (!LocalArchiver.canDecryptMainArchive(snapshotFileSystem, messageBackupKey)) {
-          Log.w(TAG, "V2 restore failed: recovery key cannot decrypt backup")
-          trySend(LocalBackupRestoreProgress.IncorrectCredential)
+          LocalArchiver.import(snapshotFileSystem, selfData, messageBackupKey) { importBackup ->
+            // Keep push unavailable until both the archive and its recovery key have been applied.
+            // If registration was incomplete before this restore, its commit still owns readiness.
+            UnifiedPushAccountTransition.withTransition(expectedGeneration = generation, keepIncompleteMarker = !wasCoherentlyRegistered) {
+              val result = importBackup()
+              if (result is ImportResult.Failure) {
+                throw IOException("V2 restore failed: ${LocalArchiver.RestoreFailure.ImportFailed}")
+              }
+
+              val aepChanged = adoptAccountEntropyPool(aep)
+              updateInProgressRegistrationDataWhileOperationLocked { this.accountEntropyPool = aep.value }
+              if (aepChanged) {
+                Log.i(TAG, "V2 restore changed the account's AEP. Refreshing state derived from the master key.")
+                BackupRepository.refreshMasterKeyDependents()
+              }
+              AppDependencies.jobManager.add(LocalBackupRestoreMediaJob.create(rootUri))
+              result
+            }
+          }
+        } ?: return@launch
+        if (restoreResult is Result.Failure) {
+          Log.w(TAG, "V2 restore failed: ${restoreResult.failure}")
+          trySend(LocalBackupRestoreProgress.Error(IOException("V2 restore failed: ${restoreResult.failure}")))
           return@launch
         }
 
-        when (val result = LocalArchiver.import(snapshotFileSystem, selfData, messageBackupKey)) {
-          is Result.Success -> {
-            // The entered recovery key becomes the AEP for the account that imported the backup.
-            withRegistrationDataOperationLock {
-              val generation = synchronized(UnifiedPushLifecycle.monitor) {
-                check(SignalStore.account.aci == selfAci) { "Account changed during local backup restore" }
-                UnifiedPushLifecycle.currentGeneration()
-              }
-              UnifiedPushAccountTransition.withTransition(expectedGeneration = generation) {
-                check(SignalStore.account.aci == selfAci) { "Account changed during local backup restore" }
-                val aepChanged = adoptAccountEntropyPool(aep)
-                updateInProgressRegistrationDataWhileOperationLocked { this.accountEntropyPool = aep.value }
-                if (aepChanged) {
-                  Log.i(TAG, "V2 restore changed the account's AEP. Refreshing state derived from the master key.")
-                  BackupRepository.refreshMasterKeyDependents()
-                }
-                AppDependencies.jobManager.add(LocalBackupRestoreMediaJob.create(rootUri))
-              }
-            }
-
-            // Re-enable new-style local backups pointing at the restored location, so the user keeps getting backups.
-            // Skip it if the folder is the SignalBackups directory itself, since it can't be reused as a destination.
-            val archiveFileSystem = ArchiveFileSystem.openForRestore(context, rootUri)
-            if (archiveFileSystem != null && !archiveFileSystem.isRootedAtSignalBackups) {
-              SignalStore.backup.newLocalBackupsDirectory = rootUri.toString()
-              SignalStore.backup.newLocalBackupsEnabled = true
-              LocalBackupListener.setNextBackupTimeToIntervalFromNow(context)
-              LocalBackupListener.schedule(context)
-            } else {
-              Log.w(TAG, "V2 local backup directory can't be reused as a destination; not re-enabling local backups.")
-            }
-
-            trySend(readRestoredLocalBackupState())
-            Log.d(TAG, "V2 restore complete.")
-          }
-          is Result.Failure -> {
-            Log.w(TAG, "V2 restore failed: ${result.failure}")
-            trySend(LocalBackupRestoreProgress.Error(IOException("V2 restore failed: ${result.failure}")))
-          }
+        // Re-enable new-style local backups pointing at the restored location, so the user keeps getting backups.
+        // Skip it if the folder is the SignalBackups directory itself, since it can't be reused as a destination.
+        val archiveFileSystem = ArchiveFileSystem.openForRestore(context, rootUri)
+        if (archiveFileSystem != null && !archiveFileSystem.isRootedAtSignalBackups) {
+          SignalStore.backup.newLocalBackupsDirectory = rootUri.toString()
+          SignalStore.backup.newLocalBackupsEnabled = true
+          LocalBackupListener.setNextBackupTimeToIntervalFromNow(context)
+          LocalBackupListener.schedule(context)
+        } else {
+          Log.w(TAG, "V2 local backup directory can't be reused as a destination; not re-enabling local backups.")
         }
+
+        trySend(readRestoredLocalBackupState())
+        Log.d(TAG, "V2 restore complete.")
       } catch (e: Exception) {
         Log.w(TAG, "V2 restore failed", e)
         trySend(LocalBackupRestoreProgress.Error(e))

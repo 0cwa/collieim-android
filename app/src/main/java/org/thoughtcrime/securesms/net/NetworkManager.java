@@ -17,6 +17,7 @@ import org.signal.core.util.WebViewProxyGate;
 import org.signal.core.util.eventbus.EventBus;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.R;
+import org.thoughtcrime.securesms.backup.v2.barkup.BarkupNetworkPolicy;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.events.NetworkAvailableEvent;
 
@@ -59,8 +60,10 @@ public class NetworkManager {
     return new NetworkManager(AppDependencies.getApplication(), OrbotHelper.get(context));
   }
 
-  public void setNetworkEnabled(boolean enabled) {
-    Networking.setEnabled(enabled);
+  public synchronized void setNetworkEnabled(boolean enabled) {
+    if (Networking.isEnabled() != enabled) {
+      BarkupNetworkPolicy.transition(() -> Networking.setEnabled(enabled));
+    }
     if (enabled) {
       onNetworkEnabled();
     }
@@ -128,7 +131,8 @@ public class NetworkManager {
   private boolean configureProxy(SocksProxy newProxy, long expectedRevision) {
     synchronized (this) {
       if (expectedRevision != proxyChoiceRevision) return false;
-      if (webViewProxyInitialized && !hasProxyChanged(existingProxy, newProxy) && WebViewProxyGate.isReady()) return false;
+      if (webViewProxyInitialized && !hasProxyChanged(existingProxy, newProxy) &&
+          !hasProxyChanged(Networking.getSocksProxy(), newProxy) && WebViewProxyGate.isReady()) return false;
     }
     long transition = WebViewProxyGate.beginTransition();
     Consumer<Runnable> operation;
@@ -153,13 +157,16 @@ public class NetworkManager {
     }
     synchronized (this) {
       if (expectedRevision == proxyChoiceRevision) {
-        boolean proxyChanged = hasProxyChanged(existingProxy, newProxy);
+        boolean[] proxyChanged = { false };
         boolean committed = WebViewProxyGate.commitTransition(transition, () -> {
-          Networking.setSocksProxy(newProxy);
+          proxyChanged[0] = hasProxyChanged(existingProxy, newProxy) || hasProxyChanged(Networking.getSocksProxy(), newProxy);
+          if (hasProxyChanged(Networking.getSocksProxy(), newProxy)) {
+            BarkupNetworkPolicy.transition(() -> Networking.setSocksProxy(newProxy));
+          }
           existingProxy = newProxy;
           webViewProxyInitialized = true;
         }, operation);
-        return committed && proxyChanged;
+        return committed && proxyChanged[0];
       }
     }
     if (applyProxyConfig()) AppDependencies.resetNetwork(true);

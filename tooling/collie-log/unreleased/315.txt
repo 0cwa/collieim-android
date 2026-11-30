@@ -1,3 +1,0 @@
-topic: updates
-pr: 315
-Stable now ships a single download, collie.apk. Update older Obtainium filters to match that filename.

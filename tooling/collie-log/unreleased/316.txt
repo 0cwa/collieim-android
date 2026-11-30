@@ -1,3 +1,0 @@
-topic: signal
-pr: 316
-Updated to Signal Android 8.37.3, with improvements to linked devices, media handling, and calls.

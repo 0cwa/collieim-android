@@ -1,3 +1,0 @@
-topic: push
-pr: 333
-A successful on-device backup restore no longer leaves UnifiedPush setup blocked.

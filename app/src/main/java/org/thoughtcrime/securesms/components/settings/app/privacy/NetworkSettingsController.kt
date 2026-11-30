@@ -30,12 +30,13 @@ class NetworkSettingsController(
 
   private val checkGeneration = AtomicLong()
 
-  fun applyProxyChanges(alwaysRestart: Boolean) {
-    val changed = networkManager.applyProxyConfig()
-    if (changed || alwaysRestart) {
-      networkManager.setNetworkEnabled(true)
+  fun applyProxyChanges(alwaysRestart: Boolean): Boolean {
+    val result = networkManager.applyProxyConfig(true, alwaysRestart)
+    if (result == NetworkManager.ProxyApplyResult.APPLIED || (result == NetworkManager.ProxyApplyResult.UNCHANGED && alwaysRestart)) {
       resetNetwork()
+      return true
     }
+    return false
   }
 
   fun invalidateConnectionCheck() {
@@ -48,11 +49,13 @@ class NetworkSettingsController(
     onChecking: Consumer<Boolean>,
     onResult: Consumer<Boolean>
   ) {
+    if (!applyProxyChanges(alwaysRestart = true)) return
+
     val generation = checkGeneration.incrementAndGet()
     val isProxyConfigured = networkManager.isProxyEnabled
     onChecking.accept(isProxyConfigured)
 
-    applyProxyChanges(alwaysRestart = true)
+    if (checkGeneration.get() != generation) return
 
     runTask(lifecycle, { connectionTest(CONNECTION_TEST_TIMEOUT_MILLIS) }) { succeeded ->
       if (checkGeneration.get() == generation) {

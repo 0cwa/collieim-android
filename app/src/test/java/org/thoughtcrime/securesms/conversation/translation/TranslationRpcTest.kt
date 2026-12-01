@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 
@@ -44,16 +45,18 @@ class TranslationRpcTest {
   }
 
   @Test
-  fun cancellationReportsALateSessionTokenForCleanup() = runBlocking {
+  fun cancellationClosesATokenThatTheWorkerHasNotYetReturned() = runBlocking {
     val release = CountDownLatch(1)
     val started = CompletableDeferred<Unit>()
     val abandoned = CompletableDeferred<String>()
 
     val inFlight = async {
-      TranslationRpc.call<String>(onUndelivered = { abandoned.complete(it) }) {
-        started.complete(Unit)
-        release.await()
-        "late-session-token"
+      UnclaimedSessionToken { abandoned.complete(it) }.use { unclaimed ->
+        TranslationRpc.call {
+          started.complete(Unit)
+          release.await()
+          "late-session-token".also(unclaimed::offer)
+        }
       }
     }
 
@@ -66,5 +69,67 @@ class TranslationRpcTest {
     }
 
     assertEquals("late-session-token", withTimeout(3_000L) { abandoned.await() })
+  }
+
+  @Test
+  fun timeoutClosesAnOfferedTokenBeforeTheCallerCanClaimIt() = runBlocking {
+    val release = CountDownLatch(1)
+    val offered = CompletableDeferred<Unit>()
+    val abandoned = CompletableDeferred<String>()
+    val inFlight = async {
+      UnclaimedSessionToken { abandoned.complete(it) }.use { unclaimed ->
+        TranslationRpc.call(timeoutMs = 1_000L) {
+          unclaimed.offer("already-offered-token")
+          offered.complete(Unit)
+          release.await()
+          "already-offered-token"
+        }
+      }
+    }
+
+    try {
+      withTimeout(3_000L) { offered.await() }
+      assertNull(withTimeout(3_000L) { inFlight.await() })
+      assertEquals("already-offered-token", withTimeout(3_000L) { abandoned.await() })
+    } finally {
+      release.countDown()
+    }
+  }
+
+  @Test
+  fun cleanupCanRunWhileBothCallWorkersAreBlocked() = runBlocking {
+    val release = CountDownLatch(1)
+    val started = List(2) { CompletableDeferred<Unit>() }
+    val calls = started.map { worker ->
+      async {
+        TranslationRpc.call {
+          worker.complete(Unit)
+          release.await()
+          Unit
+        }
+      }
+    }
+
+    try {
+      withTimeout(3_000L) { started.forEach { it.await() } }
+      val cleaned = CompletableDeferred<Unit>()
+      TranslationRpc.finish { cleaned.complete(Unit) }
+      withTimeout(500L) { cleaned.await() }
+      assertEquals(1L, release.count)
+    } finally {
+      release.countDown()
+    }
+
+    withTimeout(3_000L) { calls.forEach { it.await() } }
+  }
+
+  @Test
+  fun successfulClaimTransfersCleanupToTheSession() {
+    val abandoned = mutableListOf<String>()
+    UnclaimedSessionToken { abandoned.add(it) }.use { unclaimed ->
+      unclaimed.offer("claimed-session-token")
+      assertTrue(unclaimed.claim("claimed-session-token"))
+    }
+    assertTrue(abandoned.isEmpty())
   }
 }

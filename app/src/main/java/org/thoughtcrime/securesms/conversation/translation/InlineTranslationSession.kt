@@ -20,6 +20,7 @@ import org.collie.translation.ipc.v1.ITranslationProvider
 import org.collie.translation.ipc.v1.TranslationContract
 import org.collie.translation.ipc.v1.TranslationRequest
 import org.collie.translation.ipc.v1.TranslationResult
+import java.io.Closeable
 import java.util.UUID
 
 /** One foreground session. The caller serializes submissions and supplies a fresh eligibility check. */
@@ -73,24 +74,27 @@ internal class InlineTranslationSession(
     provider = remote
 
     val caps = getCapabilities(remote) ?: return false
-    val open = TranslationRpc.call(
-      onUndelivered = { abandoned -> abandoned.sessionToken?.let { closeRemoteSession(remote, it) } }
-    ) { active ->
-      if (invalid || identity.service() != endpoint || !active()) null
-      else remote.openSession(callback, InlineTranslationCapabilities.VERSION)
-    } ?: return false
-    val token = open.sessionToken?.takeIf { InlineTranslationCapabilities.sessionToken.matches(it) }
-    if (open.statusCode != TranslationContract.STATUS_OK ||
-      open.negotiatedProtocolVersion != InlineTranslationCapabilities.VERSION ||
-      !caps.matches(open.capabilityEpoch, open.grantEpoch) ||
-      token == null ||
-      invalid
-    ) {
-      if (token != null) closeRemoteSession(remote, token)
-      return false
+    UnclaimedSessionToken { closeRemoteSession(remote, it) }.use { unclaimed ->
+      val open = TranslationRpc.call { active ->
+        if (invalid || identity.service() != endpoint || !active()) {
+          null
+        } else {
+          remote.openSession(callback, InlineTranslationCapabilities.VERSION)?.also { reply ->
+            reply.sessionToken?.takeIf(InlineTranslationCapabilities.sessionToken::matches)?.let(unclaimed::offer)
+          }
+        }
+      } ?: return false
+      val token = open.sessionToken ?: return false
+      if (open.statusCode != TranslationContract.STATUS_OK ||
+        open.negotiatedProtocolVersion != InlineTranslationCapabilities.VERSION ||
+        !caps.matches(open.capabilityEpoch, open.grantEpoch) ||
+        invalid ||
+        !unclaimed.claim(token)
+      ) return false
+
+      session = Session(token, caps)
+      return true
     }
-    session = Session(token, caps)
-    return true
   }
 
   fun isCurrent(): Boolean = !invalid && session != null
@@ -215,5 +219,44 @@ internal class InlineTranslationSession(
 
   companion object {
     private const val TRANSLATION_TIMEOUT_MS = 15_000L
+  }
+}
+
+/** Holds a remote token until it is claimed outside the timed call that opened the session. */
+internal class UnclaimedSessionToken(private val closeToken: (String) -> Unit) : Closeable {
+  private val lock = Any()
+  private var finished = false
+  private var token: String? = null
+
+  fun offer(value: String) {
+    val accepted = synchronized(lock) {
+      if (finished || token != null) {
+        false
+      } else {
+        token = value
+        true
+      }
+    }
+    if (!accepted) closeToken(value)
+  }
+
+  fun claim(value: String): Boolean = synchronized(lock) {
+    if (finished || token != value) {
+      false
+    } else {
+      finished = true
+      token = null
+      true
+    }
+  }
+
+  override fun close() {
+    val unclaimed = synchronized(lock) {
+      finished = true
+      val previous = token
+      token = null
+      previous
+    }
+    unclaimed?.let(closeToken)
   }
 }

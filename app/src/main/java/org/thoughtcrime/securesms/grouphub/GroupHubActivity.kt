@@ -32,7 +32,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,9 +92,10 @@ class GroupHubActivity : PassphraseRequiredActivity() {
   @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   private fun Content() {
-    var hubId by rememberSaveable { mutableStateOf<String?>(null) }
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var sharing by rememberSaveable { mutableStateOf(false) }
+    // Keep unsaved selections in memory so Android cannot restore them into another account.
+    var hubId by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
@@ -277,9 +277,9 @@ class GroupHubActivity : PassphraseRequiredActivity() {
 
   @Composable
   private fun EditHub(hub: GroupHub?, chats: List<GroupHubChat>, busy: Boolean, save: (GroupHub) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(hub?.name.orEmpty()) }
-    var general by rememberSaveable { mutableStateOf(hub?.general) }
-    var selected by rememberSaveable { mutableStateOf(ArrayList(hub?.subgroups.orEmpty())) }
+    var name by remember { mutableStateOf(hub?.name.orEmpty()) }
+    var general by remember { mutableStateOf(hub?.general) }
+    var selected by remember { mutableStateOf(hub?.subgroups.orEmpty()) }
     val generalId = general
     LazyColumn(Modifier.testTag("group-hub-list")) {
       item {
@@ -297,7 +297,7 @@ class GroupHubActivity : PassphraseRequiredActivity() {
         val checked = general == chat.id
         val pick = {
           general = chat.id
-          selected = ArrayList(selected - chat.id)
+          selected = selected - chat.id
         }
         Row(
           modifier = Modifier.fillMaxWidth().selectable(checked, enabled = !busy, role = Role.RadioButton, onClick = pick).padding(horizontal = 16.dp),
@@ -311,19 +311,19 @@ class GroupHubActivity : PassphraseRequiredActivity() {
       heading(R.string.GroupHub__choose_subgroups)
       items(chats.filter { it.id != general }, key = { "subgroup-${it.id}" }) { chat ->
         ToggleRow(chat.displayName(), chat.id in selected, enabled = !busy) {
-          selected = ArrayList(if (it) selected + chat.id else selected - chat.id)
+          selected = if (it) selected + chat.id else selected - chat.id
         }
       }
       val unknown = selected.filter { id -> chats.none { it.id == id } }
       items(unknown, key = { "missing-$it" }) { id ->
         ToggleRow(stringResource(R.string.GroupHub__group_unavailable), true, enabled = !busy) {
-          selected = ArrayList(selected - id)
+          selected = selected - id
         }
       }
       item {
         Button(
           onClick = {
-            val value = GroupHub(name = name.trim(), general = requireNotNull(generalId), subgroups = selected.toList())
+            val value = GroupHub(name = name.trim(), general = requireNotNull(generalId), subgroups = selected)
             save(if (hub == null) value else value.copy(id = hub.id))
           },
           enabled = !busy && name.isNotBlank() && chats.any { it.id == generalId },
@@ -341,8 +341,8 @@ class GroupHubActivity : PassphraseRequiredActivity() {
     busy: Boolean,
     openComposer: (List<String>, List<String>, String) -> Unit
   ) {
-    var entries by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    var linked by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var entries by remember { mutableStateOf(emptyList<String>()) }
+    var linked by remember { mutableStateOf(emptyList<String>()) }
     var preview by remember { mutableStateOf<String?>(null) }
     val heading = stringResource(R.string.GroupHub__directory_heading)
     val previewText = preview
@@ -358,13 +358,13 @@ class GroupHubActivity : PassphraseRequiredActivity() {
         item { Text(stringResource(R.string.GroupHub__share_description), Modifier.padding(horizontal = 16.dp)) }
         items(groups.filter { it.name != null }, key = { it.id }) { chat ->
           ToggleRow(chat.displayName(), chat.id in entries, enabled = !busy) {
-            entries = ArrayList(if (it) entries + chat.id else entries - chat.id)
-            if (!it) linked = ArrayList(linked - chat.id)
+            entries = if (it) entries + chat.id else entries - chat.id
+            if (!it) linked = linked - chat.id
           }
           if (chat.id in entries) {
             if (chat.inviteLink != null) {
               ToggleRow(stringResource(R.string.GroupHub__include_link), chat.id in linked, enabled = !busy) {
-                linked = ArrayList(if (it) linked + chat.id else linked - chat.id)
+                linked = if (it) linked + chat.id else linked - chat.id
               }
             } else {
               Text(stringResource(R.string.GroupHub__no_link), Modifier.padding(start = 48.dp, bottom = 8.dp))

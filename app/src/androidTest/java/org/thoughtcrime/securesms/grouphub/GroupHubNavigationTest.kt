@@ -56,7 +56,7 @@ class GroupHubNavigationTest {
     val link = checkNotNull(included.link)
     val expected = "Group directory\n\nTrail Cleanup\n$link"
     val generalTimerSeconds = 3_600
-    SignalDatabase.recipients.setExpireMessages(general.recipientId, generalTimerSeconds, 1)
+    SignalDatabase.recipients.setExpireMessagesForGroup(general.recipientId, generalTimerSeconds)
     val timerDescription = ExpirationUtil.getExpirationDisplayValue(harness.context, generalTimerSeconds)
     val oldSecurity = SignalStore.settings.isScreenSecurityEnabled
     val oldHubs = SignalStore.misc.groupHubs
@@ -66,6 +66,16 @@ class GroupHubNavigationTest {
       ActivityScenario.launch(MainActivity::class.java).use { main ->
         openHubs()
         compose.onNodeWithText("Other account hub").assertDoesNotExist()
+        clickRow("New hub")
+        compose.onNodeWithText("Hub name").performTextInput("Unsaved neighborhood")
+        compose.runOnUiThread {
+          ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<GroupHubActivity>()
+            .single()
+            .recreate()
+        }
+        awaitHubList()
+        compose.onNodeWithText("Unsaved neighborhood").assertDoesNotExist()
         clickRow("New hub")
         compose.onNodeWithText("Hub name").performTextInput("Neighborhood")
         clickRow("Neighborhood General")
@@ -132,7 +142,11 @@ class GroupHubNavigationTest {
     compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(overflow)).fetchSemanticsNodes().isNotEmpty() }
     compose.onNodeWithContentDescription(overflow).performClick()
     compose.onNodeWithText("Group hubs").performClick()
-    compose.waitUntil(10_000) { compose.onAllNodes(hasText("New hub")).fetchSemanticsNodes().isNotEmpty() }
+    awaitHubList()
+  }
+
+  private fun awaitHubList() {
+    compose.waitUntil(10_000) { compose.onAllNodes(hasText("Organize existing Signal groups on this device.")).fetchSemanticsNodes().isNotEmpty() }
   }
 
   private fun awaitConversation(threadId: Long, isReady: (ConversationFragment) -> Boolean) {

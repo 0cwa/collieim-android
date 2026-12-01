@@ -8454,36 +8454,4 @@
     <string name="BackupKeyRotationDialogs__limit_exceeded_body_no_backups">You\'ve exhausted the number of new keys you can create. You will be able to create a new recovery key in 7 days.</string>
 
     <!-- EOF -->
-    <string name="GroupHub__title">Group hubs</string>
-    <string name="GroupHub__new">New hub</string>
-    <string name="GroupHub__edit">Edit hub</string>
-    <string name="GroupHub__name">Hub name</string>
-    <string name="GroupHub__local_description">Organize existing Signal groups on this device.</string>
-    <string name="GroupHub__general">General</string>
-    <string name="GroupHub__subgroups">Subgroups</string>
-    <string name="GroupHub__choose_general">Choose a General chat</string>
-    <string name="GroupHub__choose_subgroups">Choose subgroups</string>
-    <string name="GroupHub__no_subgroups">No subgroups added</string>
-    <string name="GroupHub__no_available_groups">Join or create a Signal group to start a hub.</string>
-    <string name="GroupHub__unnamed">Unnamed group</string>
-    <string name="GroupHub__group_unavailable">Group unavailable</string>
-    <string name="GroupHub__general_unavailable">General is unavailable for sharing.</string>
-    <string name="GroupHub__save">Save hub</string>
-    <string name="GroupHub__remove">Remove hub</string>
-    <string name="GroupHub__remove_body">Remove this hub from your device? The groups and their messages will stay in Chats.</string>
-    <string name="GroupHub__back">Back</string>
-    <string name="GroupHub__retry">Retry</string>
-    <string name="GroupHub__error">Could not load or update group hubs.</string>
-    <string name="GroupHub__share">Share directory</string>
-    <string name="GroupHub__destination">General chat: %1$s</string>
-    <string name="GroupHub__share_description">Choose which group names and links to share in General. Anyone who gets a link can use it with the group’s existing join settings.</string>
-    <string name="GroupHub__include_link">Include invite link</string>
-    <string name="GroupHub__no_link">No active invite link</string>
-    <string name="GroupHub__preview">Preview directory</string>
-    <string name="GroupHub__directory_heading">Group directory</string>
-    <string name="GroupHub__send_description">Open General to send this as a chat message. General’s disappearing message timer applies.</string>
-    <string name="GroupHub__open_composer">Open General composer</string>
-    <string name="GroupHub__edit_entries">Edit entries</string>
-    <string name="GroupHub__draft_exists">General already has a draft. Send or clear that draft first.</string>
-    <string name="GroupHub__directory_changed">A group changed. Choose entries again to preview the current directory.</string>
 </resources>

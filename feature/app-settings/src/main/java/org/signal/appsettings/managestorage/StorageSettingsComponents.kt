@@ -5,7 +5,6 @@
 
 package org.signal.appsettings.managestorage
 
-import androidx.annotation.StringRes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,13 +31,15 @@ internal fun ChatLimitWarning(text: String) {
   )
 }
 
-internal val KeepMessagesDuration.labelRes: Int
-  @StringRes get() = when (this) {
-    KeepMessagesDuration.FOREVER -> R.string.preferences_storage__forever
-    KeepMessagesDuration.ONE_YEAR -> R.string.preferences_storage__one_year
-    KeepMessagesDuration.SIX_MONTHS -> R.string.preferences_storage__six_months
-    KeepMessagesDuration.THIRTY_DAYS -> R.string.preferences_storage__thirty_days
-  }
+@Composable
+internal fun KeepMessagesDuration.label(): String = when (this) {
+  KeepMessagesDuration.FOREVER -> stringResource(R.string.preferences_storage__forever)
+  KeepMessagesDuration.ONE_YEAR -> stringResource(R.string.preferences_storage__one_year)
+  KeepMessagesDuration.SIX_MONTHS -> stringResource(R.string.preferences_storage__six_months)
+  KeepMessagesDuration.THIRTY_DAYS -> stringResource(R.string.preferences_storage__thirty_days)
+  is KeepMessagesDuration.Custom -> pluralStringResource(R.plurals.preferences_storage__custom_days, days, NumberFormat.getInstance().format(days))
+  is KeepMessagesDuration.Preset -> error("Unknown retention preset")
+}
 
 /** The label for a chat length [limit], which reads as "None" when there isn't one. */
 @Composable

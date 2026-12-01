@@ -47,6 +47,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     const val LINK_PREVIEWS = "settings.link_previews"
     const val WEB_LINK_PREVIEW_IMAGES = "settings.web_link_preview_images"
     const val KEEP_MESSAGES_DURATION = "settings.keep_messages_duration"
+    const val KEEP_MESSAGES_CUSTOM_DAYS = "settings.keep_messages_custom_days"
 
     const val PREFER_SYSTEM_CONTACT_PHOTOS = "settings.prefer.system.contact.photos"
 
@@ -154,6 +155,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     LINK_PREVIEWS,
     WEB_LINK_PREVIEW_IMAGES,
     KEEP_MESSAGES_DURATION,
+    KEEP_MESSAGES_CUSTOM_DAYS,
     PREFER_SYSTEM_CONTACT_PHOTOS,
     CALL_DATA_MODE,
     THREAD_TRIM_LENGTH,
@@ -204,9 +206,25 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var isAutoplayStickersAndGifsEnabled: Boolean by booleanValue(AUTOPLAY_STICKERS_AND_GIFS, true)
 
   var keepMessagesDuration: KeepMessagesDuration
-    get() = KeepMessagesDuration.fromId(getInteger(KEEP_MESSAGES_DURATION, 0))
+    get() {
+      val preset = KeepMessagesDuration.fromId(getInteger(KEEP_MESSAGES_DURATION, 0))
+      val customDays = getInteger(KEEP_MESSAGES_CUSTOM_DAYS, 0)
+      return if (preset == KeepMessagesDuration.FOREVER && customDays > 0) KeepMessagesDuration.Custom(customDays) else preset
+    }
     set(value) {
-      putInteger(KEEP_MESSAGES_DURATION, value.id)
+      // Older versions only understand preset IDs. On restore, let them keep messages indefinitely.
+      val writer = store.beginWrite()
+      when (value) {
+        is KeepMessagesDuration.Preset -> {
+          writer.putInteger(KEEP_MESSAGES_DURATION, value.id)
+          writer.putInteger(KEEP_MESSAGES_CUSTOM_DAYS, 0)
+        }
+        is KeepMessagesDuration.Custom -> {
+          writer.putInteger(KEEP_MESSAGES_DURATION, KeepMessagesDuration.FOREVER.id)
+          writer.putInteger(KEEP_MESSAGES_CUSTOM_DAYS, value.days)
+        }
+      }
+      writer.commit()
     }
 
   var isTrimByLengthEnabled: Boolean by booleanValue(THREAD_TRIM_ENABLED, false)

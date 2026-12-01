@@ -803,6 +803,14 @@
     <string name="EditProfileNameScreen__failed_to_save_due_to_network_issues">Failed to save due to network issues. Try again later.</string>
 
     <!-- KeepMessagesSettingsScreen -->
+    <string name="preferences_storage__custom_retention">Custom duration</string>
+    <string name="preferences_storage__retention_days">Number of days</string>
+    <string name="preferences_storage__linked_device_retention_warning">If chat limits apply to linked devices, these deletions can also apply there.</string>
+    <string name="preferences_storage__invalid_retention_days">Enter a positive whole number of days.</string>
+    <plurals name="preferences_storage__custom_days">
+        <item quantity="one">%s day</item>
+        <item quantity="other">%s days</item>
+    </plurals>
     <string name="preferences__keep_messages">Keep messages</string>
     <!-- Option for keeping messages forever when managing storage -->
     <string name="preferences_storage__forever">Forever</string>

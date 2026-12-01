@@ -142,6 +142,23 @@ class BarkupConformanceTest {
       assertEquals(403, assertThrows(BarkupHttpException::class.java) { pairer.redeem(offer) }.status)
       val client = BarkupClient(offer.api, credentials.token, http)
       assertTrue(client.snapshots().isEmpty())
+      System.getenv("COLLIE_BARKUP_SELECTIVE_FIXTURE")?.let { fixture ->
+        val directory = temp.newFolder()
+        assertTrue(File(fixture).copyRecursively(directory))
+        var droppedFinalizeResponse = false
+        val interrupted = http.newBuilder().addInterceptor { chain ->
+          val response = chain.proceed(chain.request())
+          if (!droppedFinalizeResponse && response.code == 201 && chain.request().url.encodedPath.endsWith("/finalize")) {
+            droppedFinalizeResponse = true
+            response.close()
+            throw IOException("Lost finalize response after the daemon published the device archive")
+          }
+          response
+        }.build()
+        verifySelectiveDeviceArchiveOnServer(directory, client, BarkupClient(offer.api, credentials.token, interrupted), control)
+        assertTrue(droppedFinalizeResponse)
+        return
+      }
 
       val key = MessageBackupKey(Util.getSecretBytes(32))
       val backupId = BackupId(Util.getSecretBytes(16))
@@ -230,10 +247,6 @@ class BarkupConformanceTest {
         incrementalMacChunkSize = 0
       ).use { assertArrayEquals(plain, it.readBytes()) }
 
-      System.getenv("COLLIE_BARKUP_SELECTIVE_FIXTURE")?.let { fixture ->
-        verifySelectiveDeviceArchiveOnServer(File(fixture), client, control)
-      }
-
       Networking.isEnabled = false
       assertThrows(IOException::class.java) { BarkupClient(offer.api, credentials.token, localTlsClient(File(control, "tls/ca.pem"))).snapshots() }
       Networking.isEnabled = true
@@ -246,7 +259,7 @@ class BarkupConformanceTest {
   }
 
   // The Android test has already imported this exact ciphertext and hydrated its included photo and sent sticker.
-  private fun verifySelectiveDeviceArchiveOnServer(directory: File, client: BarkupClient, control: File) {
+  private fun verifySelectiveDeviceArchiveOnServer(directory: File, client: BarkupClient, interrupted: BarkupClient, control: File) {
     val scope = "selective-device-proof"
     val clock = Clock.fixed(Instant.now().plusSeconds(5), ZoneOffset.UTC)
     val archive = BarkupArchive(directory, clock)
@@ -256,8 +269,11 @@ class BarkupConformanceTest {
     assertEquals(2, expectedMedia.size)
     val previousSnapshots = client.snapshots().toSet()
 
-    archive.publish(scope, client) {}
+    assertThrows(IOException::class.java) { archive.publish(scope, interrupted) {} }
+    val finalizedBeforeRetry = (client.snapshots().toSet() - previousSnapshots).single()
+    BarkupArchive(directory, clock).publish(scope, client) {}
     val timestamp = (client.snapshots().toSet() - previousSnapshots).single()
+    assertEquals(finalizedBeforeRetry, timestamp)
     val stored = File(control, "storage/SignalBackups")
     val snapshot = File(stored, "signal-backup-$timestamp")
     for (name in listOf("metadata", "main", "files")) {

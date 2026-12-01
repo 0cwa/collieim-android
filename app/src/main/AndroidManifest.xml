@@ -429,6 +429,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".grouphub.GroupHubActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Signal.DayNight.NoActionBar" />
+
+        <activity
             android:name=".calls.new.NewCallActivity"
             android:exported="false"
             android:theme="@style/Theme.Signal.DayNight.NoActionBar" />

@@ -1,0 +1,156 @@
+package org.thoughtcrime.securesms.grouphub
+
+import android.graphics.Bitmap
+import android.widget.TextView
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import okio.ByteString.Companion.toByteString
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.signal.libsignal.zkgroup.groups.GroupMasterKey
+import org.signal.storageservice.storage.protos.groups.AccessControl
+import org.signal.storageservice.storage.protos.groups.local.DecryptedGroup
+import org.thoughtcrime.securesms.MainActivity
+import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.groups.v2.GroupInviteLinkUrl
+import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.recipients.Recipient
+import org.thoughtcrime.securesms.testing.GroupTestingUtils.asMember
+import org.thoughtcrime.securesms.testing.SignalActivityRule
+import java.io.File
+import kotlin.random.Random
+
+@RunWith(AndroidJUnit4::class)
+class GroupHubNavigationTest {
+  @get:Rule val harness = SignalActivityRule(othersCount = 1, networkEnabled = false)
+  @get:Rule val compose = createEmptyComposeRule()
+
+  @Test
+  fun organizesExistingChatsAndStagesOnlyPreviewedEntriesInGeneral() {
+    val general = insertGroup("Neighborhood General")
+    val included = insertGroup("Trail Cleanup", linkEnabled = true)
+    val omitted = insertGroup("Book Swap")
+    val link = checkNotNull(included.link)
+    val expected = "Group directory\n\nTrail Cleanup\n$link"
+    val oldSecurity = SignalStore.settings.isScreenSecurityEnabled
+    val oldHubs = SignalStore.misc.groupHubs
+    SignalStore.settings.isScreenSecurityEnabled = false
+    try {
+      SignalStore.misc.groupHubs = """{"account":"a-different-account","hubs":[{"id":"other","name":"Other account hub","general":"foreign","subgroups":[]}]}"""
+      ActivityScenario.launch(MainActivity::class.java).use {
+        val overflow = harness.context.getString(R.string.MainToolbar__more_options_content_description)
+        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(overflow)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription(overflow).performClick()
+        compose.onNodeWithText("Group hubs").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("New hub")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Other account hub").assertDoesNotExist()
+        clickRow("New hub")
+        compose.onNodeWithText("Hub name").performTextInput("Neighborhood")
+        clickRow("Neighborhood General")
+        // Scroll to the subgroup section before selecting rows that also appeared as General options.
+        for (name in listOf("Trail Cleanup", "Book Swap")) {
+          val matcher = hasText(name) and isToggleable()
+          compose.onNodeWithTag("group-hub-list").performScrollToNode(matcher)
+          compose.onNode(matcher).performClick()
+        }
+        clickRow("Save hub")
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Share directory")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
+        screenshot("group-hub")
+        clickRow("Share directory")
+        clickRow("Trail Cleanup")
+        clickRow("Include invite link")
+        clickRow("Preview directory")
+        compose.onNodeWithText("General chat: Neighborhood General").assertIsDisplayed()
+        compose.onNodeWithText(expected).assertIsDisplayed()
+        compose.onNodeWithText("Book Swap").assertDoesNotExist()
+        screenshot("group-hub-directory-preview")
+
+        val existingDraft = DraftTable.Draft(DraftTable.Draft.TEXT, "An unrelated draft")
+        SignalDatabase.drafts.replaceDrafts(general.threadId, listOf(existingDraft))
+        clickRow("Open General composer")
+        compose.waitUntil(10_000) {
+          compose.onAllNodes(hasText("General already has a draft. Send or clear that draft first.")).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("An unrelated draft", SignalDatabase.drafts.getDrafts(general.threadId).single().value)
+        compose.onNodeWithText(harness.context.getString(android.R.string.ok)).performClick()
+        SignalDatabase.drafts.clearDrafts(general.threadId)
+        clickRow("Share directory")
+        clickRow("Trail Cleanup")
+        clickRow("Include invite link")
+        clickRow("Preview directory")
+        clickRow("Open General composer")
+
+        compose.waitUntil(15_000) {
+          compose.runOnUiThread {
+            val main = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+              .filterIsInstance<MainActivity>()
+              .singleOrNull()
+            main?.findViewById<TextView>(R.id.embedded_text_editor)?.text?.toString() == expected
+          }
+        }
+        assertEquals(0, SignalDatabase.messages.getMessageCountForThread(general.threadId))
+        assertEquals(0, SignalDatabase.messages.getMessageCountForThread(included.threadId))
+        assertEquals(0, SignalDatabase.messages.getMessageCountForThread(omitted.threadId))
+        screenshot("group-hub-general-composer")
+      }
+    } finally {
+      SignalStore.settings.isScreenSecurityEnabled = oldSecurity
+      SignalStore.misc.groupHubs = oldHubs
+    }
+  }
+
+  private fun clickRow(text: String) {
+    compose.onNodeWithTag("group-hub-list").performScrollToNode(hasText(text))
+    compose.onNodeWithText(text).performClick()
+  }
+
+  private fun insertGroup(name: String, linkEnabled: Boolean = false): Fixture {
+    val key = GroupMasterKey(Random.nextBytes(GroupMasterKey.SIZE))
+    val group = DecryptedGroup.Builder()
+      .title(name)
+      .members(listOf(harness.self.asMember(), harness.others.single().asMember()))
+      .accessControl(AccessControl(addFromInviteLink = if (linkEnabled) AccessControl.AccessRequired.ADMINISTRATOR else AccessControl.AccessRequired.UNSATISFIABLE))
+      .inviteLinkPassword(if (linkEnabled) Random.nextBytes(16).toByteString() else okio.ByteString.EMPTY)
+      .build()
+    val groupId = checkNotNull(SignalDatabase.groups.create(key, group, null))
+    val id = SignalDatabase.recipients.getOrInsertFromGroupId(groupId)
+    SignalDatabase.recipients.setProfileSharing(id, true)
+    val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(id))
+    return Fixture(threadId, if (linkEnabled) GroupInviteLinkUrl.forGroup(key, group).url else null)
+  }
+
+  private fun screenshot(name: String) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.uiAutomation.waitForIdle(500, 5_000)
+    val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+    try {
+      val directory = checkNotNull(harness.context.getExternalFilesDir("group-hubs"))
+      File(directory, "$name.png").outputStream().use { output ->
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+      }
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private data class Fixture(val threadId: Long, val link: String?)
+}

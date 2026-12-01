@@ -5,15 +5,17 @@
 
 package org.thoughtcrime.securesms.components
 
+import android.content.Intent
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.WindowManager
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,18 +60,15 @@ class ComposerTextSizeCaptureTest {
         val intent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId)
           .withDraftText("The composer stays local for this screenshot.")
           .build()
-        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-          instrumentation.waitForIdleSync()
-          scenario.onActivity { activity ->
-            val editor = activity.findViewById<ComposeText>(R.id.embedded_text_editor)
-            assertTrue("The offline fixture must show the composer", editor.isShown)
-            val expectedSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), editor.resources.displayMetrics)
-            assertEquals(expectedSize, editor.textSize, 0.01f)
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-          }
+        harness.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val activity = awaitComposer(size)
+        try {
           println("COMPOSER_CAPTURE_READY size=$size holdSeconds=30")
           // The coordinator captures with agent-device while this test keeps the activity resumed.
           TimeUnit.SECONDS.sleep(30)
+        } finally {
+          instrumentation.runOnMainSync { activity.finish() }
+          instrumentation.waitForIdleSync()
         }
       }
     } finally {
@@ -78,4 +77,26 @@ class ComposerTextSizeCaptureTest {
       SignalStore.blockUntilAllWritesFinished()
     }
   }
+
+  private fun awaitComposer(size: Int): MainActivity {
+    val deadline = SystemClock.uptimeMillis() + 15_000
+    while (SystemClock.uptimeMillis() < deadline) {
+      var ready: MainActivity? = null
+      instrumentation.runOnMainSync {
+        val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+          .filterIsInstance<MainActivity>()
+          .singleOrNull() ?: return@runOnMainSync
+        val editor = activity.findViewById<ComposeText>(R.id.embedded_text_editor)
+        if (editor == null || !editor.isShown) return@runOnMainSync
+        val expectedSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size.toFloat(), editor.resources.displayMetrics)
+        assertEquals(expectedSize, editor.textSize, 0.01f)
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ready = activity
+      }
+      ready?.let { return it }
+      SystemClock.sleep(100)
+    }
+    error("The offline fixture did not display the conversation composer")
+  }
+
 }

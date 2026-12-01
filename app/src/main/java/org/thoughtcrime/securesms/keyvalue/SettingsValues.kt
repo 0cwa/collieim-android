@@ -155,7 +155,6 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     LINK_PREVIEWS,
     WEB_LINK_PREVIEW_IMAGES,
     KEEP_MESSAGES_DURATION,
-    KEEP_MESSAGES_CUSTOM_DAYS,
     PREFER_SYSTEM_CONTACT_PHOTOS,
     CALL_DATA_MODE,
     THREAD_TRIM_LENGTH,

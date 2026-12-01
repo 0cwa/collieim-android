@@ -7,6 +7,8 @@ package org.thoughtcrime.securesms.keyvalue
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +50,8 @@ class KeepMessagesSettingsPersistenceTest {
     val reopened = SettingsValues(reopenedStore, context)
     assertEquals(KeepMessagesDuration.FOREVER.id, reopenedStore.getInteger(SettingsValues.KEEP_MESSAGES_DURATION, -1))
     assertEquals(KeepMessagesDuration.Custom(14), reopened.keepMessagesDuration)
+    assertTrue(SettingsValues.KEEP_MESSAGES_DURATION in reopened.keysToIncludeInBackup)
+    assertFalse(SettingsValues.KEEP_MESSAGES_CUSTOM_DAYS in reopened.keysToIncludeInBackup)
 
     reopened.keepMessagesDuration = KeepMessagesDuration.FOREVER
     assertEquals(KeepMessagesDuration.FOREVER, SettingsValues(KeyValueStore(storage, DirectExecutor()), context).keepMessagesDuration)

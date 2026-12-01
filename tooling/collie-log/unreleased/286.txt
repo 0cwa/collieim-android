@@ -1,0 +1,3 @@
+topic: fixes
+pr: 286
+Polls keep votes that arrive before the poll itself.

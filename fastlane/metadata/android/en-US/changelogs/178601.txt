@@ -1,5 +1,0 @@
-- A successful on-device backup restore no longer leaves UnifiedPush setup blocked.
-- Stable now ships a single download, collie.apk. Update older Obtainium filters to match that filename.
-- Let a photo wallpaper set your default chat bubble color.
-- Choose a pure black palette in Appearance settings.
-- Updated to Signal Android 8.37.3, with improvements to linked devices, media handling, and calls.

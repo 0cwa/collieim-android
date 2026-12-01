@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from pathlib import PurePosixPath
+import re
 import subprocess
 import sys
 import time
@@ -53,9 +55,12 @@ def parse_instrumentation(raw, classname):
     failures = [e for e in ended if e['code'] == '-2']
     skips = [e for e in ended if e['code'] in ('-3', '-4')]
     passed = [e for e in ended if e['code'] == '0']
-    if any(e['class'] != classname for e in starts + ended):
+    if any(e['class'] != classname or not e['test'] for e in starts + ended):
         raise ValueError('instrumentation reported an unexpected class')
-    if not starts or len(starts) != len(ended) or failures or skips or len(passed) != len(starts) or run_codes != ['-1']:
+    if [event['test'] for event in starts] != [event['test'] for event in ended]:
+        raise ValueError('instrumentation start and end events did not match exactly')
+    if (not starts or len(starts) != len(ended) or failures or skips or len(passed) != len(starts)
+            or len({event['test'] for event in passed}) != len(passed) or run_codes != ['-1']):
         raise ValueError(f'instrumentation not clean: started={len(starts)} passed={len(passed)} failures={len(failures)} skips={len(skips)} run_codes={run_codes}')
     return [event['test'] for event in passed]
 
@@ -73,13 +78,42 @@ def manifest_xml(apk, output):
     output.write_text(result.stdout)
 
 
+def retain_download_screenshots(output, serial=None):
+    listing = run(['adb', 'shell', 'find', '/sdcard/Download', '-type', 'f', '-name', '*.png'],
+                  serial=serial, timeout=60, check=False)
+    if listing.returncode != 0:
+        raise ValueError(f'could not list device screenshots: {listing.stdout}')
+    paths = sorted(set(line.strip() for line in (listing.stdout or '').splitlines() if line.strip()))
+    if len(paths) > 20:
+        raise ValueError('device has more than 20 downloadable screenshots')
+    destination = output / 'screenshots'
+    total = 0
+    for path in paths:
+        relative = PurePosixPath(path.removeprefix('/sdcard/Download/'))
+        if not path.startswith('/sdcard/Download/') or '..' in relative.parts or relative.is_absolute():
+            raise ValueError('device returned an unsafe screenshot path')
+        size = run(['adb', 'shell', 'stat', '-c', '%s', path], serial=serial, timeout=30).stdout.strip()
+        if not size.isdigit() or int(size) <= 0 or int(size) > 5 * 1024 * 1024:
+            raise ValueError(f'screenshot is empty or larger than 5 MiB: {relative.name}')
+        total += int(size)
+        if total > 20 * 1024 * 1024:
+            raise ValueError('device screenshots exceed the 20 MiB evidence limit')
+        target = destination.joinpath(*relative.parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        run(['adb', 'pull', path, str(target)], serial=serial, timeout=60)
+    print(f'Retained {len(paths)} device screenshots ({total} bytes)')
+
+
 def execute(args):
     manifest = json.loads(MANIFEST.read_text())
     edition = manifest['editions'][args.edition]
     expected_api = args.expected_api_level or manifest['api_level']
     classes = args.classes or edition['classes']
-    if len(classes) != len(set(classes)) or any(c not in edition['classes'] for c in classes):
-        raise ValueError('--classes must be a unique subset of the edition manifest')
+    allow_unlisted = getattr(args, 'allow_unlisted_classes', False)
+    if len(classes) != len(set(classes)) or any(
+            (not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', classname)
+             if allow_unlisted else classname not in edition['classes']) for classname in classes):
+        raise ValueError('--classes must be unique fully qualified classes in the edition manifest')
     output = Path(args.output_dir).resolve()
     output.mkdir(parents=True, exist_ok=True)
     app_apk = Path(args.app_apk or ROOT / edition['app_apk']).resolve()
@@ -92,8 +126,14 @@ def execute(args):
     (output / 'apk-before.txt').write_text(''.join(f'{sha}  {path}\n' for path, sha in hashes.items()))
     manifest_xml(app_apk, output / 'app-manifest.xml')
     manifest_xml(test_apk, output / 'test-manifest.xml')
-    source = run(['git', 'rev-parse', 'HEAD']).stdout.strip()
-    tree = run(['git', 'rev-parse', 'HEAD^{tree}']).stdout.strip()
+    source_sha = getattr(args, 'source_sha', None)
+    source_tree = getattr(args, 'source_tree', None)
+    if bool(source_sha) != bool(source_tree):
+        raise ValueError('--source-sha and --source-tree must be supplied together')
+    source = source_sha or run(['git', 'rev-parse', 'HEAD']).stdout.strip()
+    tree = source_tree or run(['git', 'rev-parse', 'HEAD^{tree}']).stdout.strip()
+    if not re.fullmatch(r'[0-9a-f]{40}', source) or not re.fullmatch(r'[0-9a-f]{40}', tree):
+        raise ValueError('source SHA and tree must be full Git object IDs')
     (output / 'source.txt').write_text(f'{source}\n{tree}\n')
     api = run(['adb', 'shell', 'getprop', 'ro.build.version.sdk'], serial=args.serial).stdout.strip()
     fingerprint = run(['adb', 'shell', 'getprop', 'ro.build.fingerprint'], serial=args.serial).stdout.strip()
@@ -142,8 +182,8 @@ def execute(args):
             raw = result.stdout or ''
             log.write_text(raw)
             passing_tests = parse_instrumentation(result.stdout or '', classname)
-            expected_tests = edition['methods'][classname]
-            if sorted(passing_tests) != sorted(expected_tests):
+            expected_tests = edition['methods'].get(classname)
+            if expected_tests is not None and sorted(passing_tests) != sorted(expected_tests):
                 raise ValueError(f'expected test methods {expected_tests}; observed {passing_tests}')
             if result.returncode != 0:
                 raise ValueError(f'adb exited {result.returncode}')
@@ -176,6 +216,11 @@ def execute(args):
                         animation_restore_failures.append(f'{setting}: adb exited {restored.returncode}')
                 except (OSError, subprocess.SubprocessError) as error:
                     animation_restore_failures.append(f'{setting}: {error}')
+    if getattr(args, 'retain_screenshots', False):
+        try:
+            retain_download_screenshots(output, args.serial)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            run_failures.append(f'screenshot retention failed: {error}')
     if animation_restore_failures:
         run_failures.append('could not restore device animation settings: ' + '; '.join(animation_restore_failures))
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
@@ -195,8 +240,14 @@ def main(argv=None):
     parser.add_argument('--serial')
     parser.add_argument('--output-dir', default='build/ui-smoke')
     parser.add_argument('--classes', nargs='+')
+    parser.add_argument('--allow-unlisted-classes', action='store_true',
+                        help='allow any fully qualified class instead of only manifest classes')
     parser.add_argument('--expected-api-level', type=int)
+    parser.add_argument('--source-sha', help='record the Git SHA proven for the supplied APKs')
+    parser.add_argument('--source-tree', help='record the Git tree proven for the supplied APKs')
     parser.add_argument('--skip-install', action='store_true')
+    parser.add_argument('--retain-screenshots', action='store_true',
+                        help='copy at most 20 MiB of PNGs from the emulator Download directory')
     args = parser.parse_args(argv)
     try:
         return execute(args)

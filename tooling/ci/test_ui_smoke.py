@@ -42,6 +42,16 @@ class RunnerTests(unittest.TestCase):
         name = 'sample.Test'
         self.assertEqual(runner.parse_instrumentation(good_log(name), name), ['case'])
 
+    def test_unlisted_fully_qualified_class_still_requires_exact_reporter_pairing(self):
+        name = 'org.example.FeatureInstrumentationTest'
+        self.assertEqual(runner.parse_instrumentation(good_class_log(name, ['doesTheFeatureWork']), name),
+                         ['doesTheFeatureWork'])
+        mismatched = good_class_log(name, ['doesTheFeatureWork']).replace(
+            'INSTRUMENTATION_STATUS: test=doesTheFeatureWork',
+            'INSTRUMENTATION_STATUS: test=other', 1)
+        with self.assertRaisesRegex(ValueError, 'start and end events'):
+            runner.parse_instrumentation(mismatched, name)
+
     def test_zero_tests_fails(self):
         with self.assertRaises(ValueError):
             runner.parse_instrumentation('INSTRUMENTATION_CODE: -1\n', 'sample.Test')
@@ -61,6 +71,25 @@ class RunnerTests(unittest.TestCase):
     def test_adb_command_uses_requested_serial(self, subprocess_run):
         runner.run(['adb', 'shell', 'getprop'], serial='emulator-5560')
         self.assertEqual(subprocess_run.call_args.args[0], ['adb', '-s', 'emulator-5560', 'shell', 'getprop'])
+
+    def test_retains_only_bounded_download_screenshots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            screenshot = '/sdcard/Download/collie-release-notes/release.png'
+
+            def fake_run(argv, **kwargs):
+                if 'find' in argv:
+                    return runner.subprocess.CompletedProcess(argv, 0, screenshot + '\n')
+                if 'stat' in argv:
+                    return runner.subprocess.CompletedProcess(argv, 0, '12\n')
+                if 'pull' in argv:
+                    Path(argv[-1]).write_bytes(b'png bytes')
+                    return runner.subprocess.CompletedProcess(argv, 0, '')
+                self.fail(f'unexpected adb command: {argv}')
+
+            with mock.patch.object(runner, 'run', side_effect=fake_run):
+                runner.retain_download_screenshots(output)
+            self.assertEqual((output / 'screenshots/collie-release-notes/release.png').read_bytes(), b'png bytes')
 
     def test_execute_reads_both_manifests_and_records_clean_subsets(self):
         manifest = json.loads(runner.MANIFEST.read_text())
@@ -205,6 +234,30 @@ class ValidatorTests(unittest.TestCase):
         for name in beta['classes']:
             (self.root / (name.replace('.', '_') + '.log')).write_text(good_class_log(name, beta['methods'][name]))
         validator.check(self.root, 'beta', self.expected_sha)
+
+    def test_selected_class_is_accepted_as_exact_manifest_subset(self):
+        classname = self.config['classes'][0]
+        for item in self.root.iterdir():
+            if item.is_file() and item.name.endswith('.log') and item.name != classname.replace('.', '_') + '.log':
+                item.unlink()
+        (self.root / 'classes.json').write_text(json.dumps([classname]))
+        methods = self.config['methods'][classname]
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': len(methods), 'tests': methods, 'seconds': 0.1}
+        ]))
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
+        with self.assertRaisesRegex(ValueError, 'selected edition manifest classes'):
+            validator.check(self.root, 'stable', self.expected_sha, selected_class='sample.Unknown')
+
+    def test_unlisted_fully_qualified_class_uses_exact_reporter_results(self):
+        classname = 'org.example.FeatureInstrumentationTest'
+        methods = ['doesTheFeatureWork', 'showsTheExpectedState']
+        (self.root / 'classes.json').write_text(json.dumps([classname]))
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': len(methods), 'tests': methods, 'seconds': 0.1}
+        ]))
+        (self.root / (classname.replace('.', '_') + '.log')).write_text(good_class_log(classname, methods))
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
 
     def test_rejects_missing_class_skipped_failed_zero_tests_and_crash(self):
         original = json.loads((self.root / 'summary.json').read_text())

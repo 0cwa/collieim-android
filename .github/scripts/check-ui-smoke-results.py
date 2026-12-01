@@ -26,7 +26,8 @@ def hashes(path):
     return result
 
 
-def check(root, edition, expected_sha, build_outcome='success', device_outcome='success', expected_api=35):
+def check(root, edition, expected_sha, build_outcome='success', device_outcome='success', expected_api=35,
+          selected_class=None):
     if (build_outcome, device_outcome) != ('success', 'success'):
         raise ValueError('build or API 35 device step failed')
     config = json.loads(MANIFEST.read_text())['editions'][edition]
@@ -56,13 +57,14 @@ def check(root, edition, expected_sha, build_outcome='success', device_outcome='
         raise ValueError('expected matching edition app and Android test APKs')
     expected_classes = (evidence / 'classes.json')
     classes = json.loads(expected_classes.read_text())
-    if classes != config['classes']:
-        raise ValueError('run class list differs from the exact edition manifest')
+    expected_class_list = config['classes'] if selected_class is None else [selected_class]
+    if selected_class is not None and not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', selected_class):
+        raise ValueError('selected class is not a fully qualified class name')
+    if classes != expected_class_list:
+        raise ValueError('run class list differs from the selected edition manifest classes')
     summary = json.loads((evidence / 'summary.json').read_text())
     if [item.get('class') for item in summary] != classes:
         raise ValueError('missing, duplicate, or unexpected class runs')
-    if set(config['methods']) != set(classes):
-        raise ValueError('manifest test methods do not cover the exact class list')
     total = 0
     seconds = 0.0
     for item in summary:
@@ -89,9 +91,14 @@ def check(root, edition, expected_sha, build_outcome='success', device_outcome='
                 runs.append(value)
             elif kind == 'INSTRUMENTATION_FAILED' or line.startswith('INSTRUMENTATION_RESULT: shortMsg='):
                 raise ValueError(f'instrumentation crash in {item["class"]}: {line}')
-        expected_tests = config['methods'][item['class']]
+        expected_tests = config['methods'].get(item['class'])
         observed_tests = [event[2] for event in passes]
-        if item.get('tests') != observed_tests or sorted(observed_tests) != sorted(expected_tests) or len(starts) != item['passed'] or len(passes) != item['passed'] or bad or skips or runs != ['-1'] or any(e[1] != item['class'] for e in starts + passes):
+        if (item.get('tests') != observed_tests or not observed_tests
+                or (expected_tests is not None and sorted(observed_tests) != sorted(expected_tests))
+                or len(set(observed_tests)) != len(observed_tests)
+                or [event[2] for event in starts] != observed_tests
+                or len(starts) != item['passed'] or len(passes) != item['passed']
+                or bad or skips or runs != ['-1'] or any(e[1] != item['class'] or not e[2] for e in starts + passes)):
             raise ValueError(f'failed, skipped, zero-test, or malformed run for {item["class"]}')
         total += item['passed']
         seconds += item['seconds']
@@ -103,10 +110,12 @@ def main():
     parser.add_argument('--edition', choices=('stable', 'beta'), required=True)
     parser.add_argument('--evidence-dir', default='build/ui-smoke')
     parser.add_argument('--expected-api-level', type=int, default=35)
+    parser.add_argument('--class', dest='selected_class')
     args = parser.parse_args()
     try:
         check(args.evidence_dir, args.edition, os.environ.get('EXPECTED_SHA', ''),
-              os.environ.get('BUILD_OUTCOME', 'success'), os.environ.get('DEVICE_OUTCOME', 'success'), args.expected_api_level)
+              os.environ.get('BUILD_OUTCOME', 'success'), os.environ.get('DEVICE_OUTCOME', 'success'),
+              args.expected_api_level, args.selected_class)
     except (OSError, ValueError, KeyError, ET.ParseError, json.JSONDecodeError) as error:
         print(f'UI smoke validation failed: {error}', file=sys.stderr)
         return 1

@@ -17,6 +17,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -39,6 +40,8 @@ import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.collie.CollieSettingsTestTags
 import org.signal.appsettings.help.HelpSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
+import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestTags
+import org.signal.appsettings.privacy.PrivacySettingsTestTags
 import org.signal.appsettings.routes.AppSettingsNavigation
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
@@ -51,6 +54,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.testing.RawFlag
 import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.Espresso.pressBackUnconditionally
 import org.junit.Assert.assertTrue
@@ -58,6 +62,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.signal.mediaviewer.MediaViewerScreenTestTags
 import org.signal.core.models.media.TransformProperties
 import org.thoughtcrime.securesms.attachments.UriAttachment
@@ -139,6 +147,72 @@ class AppSettingsNavigationDeviceTest {
         }
         compose.onNodeWithTag(AppSettingsTestTags.ROW_APPEARANCE).assertIsDisplayed()
       }
+    }
+  }
+
+  @Test
+  fun phoneNumberExposureChangesRequireConfirmationAndCaptureApi35Evidence() {
+    var sharing = false
+    var discoverable = false
+    mockkObject(PhoneNumberPrivacySettingsRepository)
+    every { PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled() } answers { sharing }
+    every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } answers { discoverable }
+    coEvery { PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(any()) } coAnswers { sharing = firstArg() }
+    coEvery { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) } coAnswers { discoverable = firstArg() }
+
+    try {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_PRIVACY)
+        compose.onNodeWithTag(AppSettingsTestTags.ROW_PRIVACY).performClick()
+        awaitNode(PrivacySettingsTestTags.ROW_PHONE_NUMBER)
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_PHONE_NUMBER).performClick()
+        awaitNode(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "phone-exposure-settings-before")
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).performClick()
+          compose.onNodeWithText("Continue (5)").assertIsDisplayed()
+          captureScreenshot(scenario, "phone-exposure-sharing-confirmation")
+          compose.onNodeWithText("Cancel").performClick()
+          assertEquals(false, sharing)
+          assertEquals(false, discoverable)
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_SEE).assertIsSelected()
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).performClick()
+          awaitConfirmationCountdown()
+          compose.onNodeWithText("Continue").performClick()
+          compose.waitUntil(10_000) { sharing && discoverable }
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).assertIsSelected()
+          captureScreenshot(scenario, "phone-exposure-sharing-after-accept")
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_SEE).performClick()
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND).performClick()
+          compose.onNodeWithText("Are you sure?").assertIsDisplayed()
+          compose.onNodeWithText("OK").performClick()
+          compose.waitUntil(10_000) { !sharing && !discoverable }
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).performClick()
+          compose.onNodeWithText("Continue (5)").assertIsDisplayed()
+          captureScreenshot(scenario, "phone-exposure-discoverability-confirmation")
+          compose.onNodeWithText("Cancel").performClick()
+          assertEquals(false, sharing)
+          assertEquals(false, discoverable)
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).performClick()
+          awaitConfirmationCountdown()
+          compose.onNodeWithText("Continue").performClick()
+          compose.waitUntil(10_000) { !sharing && discoverable }
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).assertIsSelected()
+          captureScreenshot(scenario, "phone-exposure-discoverability-after-accept")
+        }
+      }
+    } finally {
+      unmockkObject(PhoneNumberPrivacySettingsRepository)
     }
   }
 
@@ -279,6 +353,12 @@ class AppSettingsNavigationDeviceTest {
   private fun awaitNode(tag: String) {
     compose.waitUntil(15_000) {
       compose.onAllNodesWithTag(tag).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    }
+  }
+
+  private fun awaitConfirmationCountdown() {
+    compose.waitUntil(7_000) {
+      compose.onAllNodesWithText("Continue").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
     }
   }
 

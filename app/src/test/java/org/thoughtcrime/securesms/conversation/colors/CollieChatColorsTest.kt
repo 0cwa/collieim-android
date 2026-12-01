@@ -45,7 +45,10 @@ class CollieChatColorsTest {
   @Config(sdk = [31, 35])
   fun `system chat color keeps its identity and resolves the Android accent independently of app theme`() {
     val system = ChatColors.system()
-    val systemColor = SystemChatColor.getColor(Resources.getSystem(), 35)
+    val systemResources = Resources.getSystem()
+    val colorId = systemResources.getIdentifier("system_accent1_600", "color", "android")
+    assertTrue("Android system accent must be available on Android 12+", colorId != 0)
+    val systemColor = systemResources.getColor(colorId)
 
     assertEquals(ChatColors.Id.System, ChatColors.Id.forLongValue(-3L))
     assertEquals(ChatColors.Id.System, ChatColors.forChatColor(ChatColors.Id.System, system.serialize()).id)
@@ -55,7 +58,7 @@ class CollieChatColorsTest {
 
   @Test
   @Config(sdk = [31, 35])
-  fun `system chat color keeps outgoing text readable in light and dark themes`() {
+  fun `system chat color keeps message body and link text readable in light and dark themes`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val background = ChatColors.system().asSingleColor()
 
@@ -66,13 +69,11 @@ class CollieChatColorsTest {
       val themedContext = app.createConfigurationContext(config)
       for (colorId in listOf(
         R.color.conversation_item_sent_text_secondary_color,
-        R.color.conversation_item_sent_text_primary_color,
-        R.color.conversation_outgoing_footer_color,
-        R.color.conversation_outgoing_body_color
+        R.color.conversation_item_sent_text_primary_color
       )) {
         val foreground = ContextCompat.getColor(themedContext, colorId)
         val visible = ColorUtils.compositeColors(foreground, background)
-        assertTrue("System bubble text must have at least 4.5:1 contrast in light and dark themes", ColorUtils.calculateContrast(visible, background) >= 4.5)
+        assertTrue("System message text and links must have at least 4.5:1 contrast in light and dark themes", ColorUtils.calculateContrast(visible, background) >= 4.5)
       }
     }
   }

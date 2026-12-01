@@ -23,19 +23,31 @@ private const val NOTIFICATION_CATEGORY = "android.intent.category.NOTIFICATION_
 internal const val EXTRA_PERFORM_ACTION_ON_CREATE = "extra_perform_action_on_create"
 internal const val EXTRA_FOCUS_PUSH_NOTIFICATIONS = "app.settings.args.FOCUS_PUSH_NOTIFICATIONS"
 
+/** Routes delegated to the fragment settings host, including when the new navigation is enabled. */
+internal fun AppSettingsRoute?.usesLegacySettingsHost(): Boolean = when (this) {
+  AppSettingsRoute.NotificationsRoute.Notifications,
+  is AppSettingsRoute.NotificationsRoute.PlayServicesProblem,
+  AppSettingsRoute.NotificationsRoute.UnifiedPushSettings,
+  AppSettingsRoute.DataAndStorageRoute.DataAndStorage,
+  AppSettingsRoute.DataAndStorageRoute.Proxy,
+  AppSettingsRoute.LinkDeviceRoute.LinkDevice -> true
+  else -> false
+}
+
 class AppSettingsActivity : NavGraphHostActivity() {
 
   private val TAG = Log.tag(AppSettingsActivity::class)
 
   override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
-    if (savedInstanceState == null && RemoteConfig.useAppSettingsNavigation) {
-      openInNavigationActivity()
+    val startRoute = resolveStartRoute()
+    if (savedInstanceState == null && RemoteConfig.useAppSettingsNavigation && !startRoute.usesLegacySettingsHost()) {
+      openInNavigationActivity(startRoute ?: AppSettingsRoute.Empty)
       return
     }
 
     super.onCreate(savedInstanceState, ready)
 
-    val startingAction: NavDirections? = when (val appSettingsRoute: AppSettingsRoute? = resolveStartRoute()) {
+    val startingAction: NavDirections? = when (val appSettingsRoute = startRoute) {
       null, AppSettingsRoute.Empty -> null
       is AppSettingsRoute.BackupsRoute.Local -> {
         if (appSettingsRoute.usesOnDeviceBackupsScreen()) {
@@ -98,11 +110,10 @@ class AppSettingsActivity : NavGraphHostActivity() {
 
   /**
    * Hands this launch to [AppSettingsNavigationActivity] before anything is drawn, for launches that still reach this
-   * activity directly, such as the system's notification settings for the app or a notification posted before the
-   * flag changed.
+   * activity directly, such as a notification posted before the flag changed.
    */
-  private fun openInNavigationActivity() {
-    val navigationIntent = AppSettingsNavigationActivity.createIntent(this, resolveStartRoute() ?: AppSettingsRoute.Empty)
+  private fun openInNavigationActivity(startRoute: AppSettingsRoute) {
+    val navigationIntent = AppSettingsNavigationActivity.createIntent(this, startRoute)
       .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
 
     if (!isExternalLaunch()) {
@@ -161,14 +172,10 @@ class AppSettingsActivity : NavGraphHostActivity() {
     }
 
     @JvmStatic
-    fun proxy(context: Context): Intent = Intent(context, AppSettingsActivity::class.java)
-      .putExtra(ARG_NAV_GRAPH, R.navigation.app_settings_with_change_number)
-      .putExtra(START_ROUTE, AppSettingsRoute.DataAndStorageRoute.Proxy)
+    fun proxy(context: Context): Intent = legacyIntent(context, AppSettingsRoute.DataAndStorageRoute.Proxy)
 
     @JvmStatic
-    fun notifications(context: Context): Intent = Intent(context, AppSettingsActivity::class.java)
-      .putExtra(ARG_NAV_GRAPH, R.navigation.app_settings_with_change_number)
-      .putExtra(START_ROUTE, AppSettingsRoute.NotificationsRoute.Notifications)
+    fun notifications(context: Context): Intent = legacyIntent(context, AppSettingsRoute.NotificationsRoute.Notifications)
 
     /** Setup-only navigation to delivery controls. Regular Notifications entry keeps its default position. */
     @JvmStatic
@@ -176,19 +183,13 @@ class AppSettingsActivity : NavGraphHostActivity() {
       .putExtra(EXTRA_FOCUS_PUSH_NOTIFICATIONS, true)
 
     @JvmStatic
-    fun unifiedPush(context: Context): Intent = Intent(context, AppSettingsActivity::class.java)
-      .putExtra(ARG_NAV_GRAPH, R.navigation.app_settings_with_change_number)
-      .putExtra(START_ROUTE, AppSettingsRoute.NotificationsRoute.UnifiedPushSettings)
+    fun unifiedPush(context: Context): Intent = legacyIntent(context, AppSettingsRoute.NotificationsRoute.UnifiedPushSettings)
 
     @JvmStatic
     fun appUpdates(context: Context): Intent = getIntentForStartLocation(context, AppSettingsRoute.AppUpdates)
 
     @JvmStatic
-    fun playServicesProblem(context: Context, errorCode: Int): Intent {
-      return Intent(context, AppSettingsActivity::class.java)
-        .putExtra(ARG_NAV_GRAPH, R.navigation.app_settings_with_change_number)
-        .putExtra(START_ROUTE, AppSettingsRoute.NotificationsRoute.PlayServicesProblem(errorCode = errorCode))
-    }
+    fun playServicesProblem(context: Context, errorCode: Int): Intent = legacyIntent(context, AppSettingsRoute.NotificationsRoute.PlayServicesProblem(errorCode = errorCode))
 
     @JvmStatic
     fun changeNumber(context: Context): Intent = getIntentForStartLocation(context, AppSettingsRoute.ChangeNumberRoute.Start)
@@ -196,9 +197,7 @@ class AppSettingsActivity : NavGraphHostActivity() {
     @JvmStatic
     fun account(context: Context): Intent = getIntentForStartLocation(context, AppSettingsRoute.AccountRoute.Account)
 
-    fun manageStorage(context: Context): Intent = Intent(context, AppSettingsActivity::class.java)
-      .putExtra(ARG_NAV_GRAPH, R.navigation.app_settings_with_change_number)
-      .putExtra(START_ROUTE, AppSettingsRoute.DataAndStorageRoute.DataAndStorage)
+    fun manageStorage(context: Context): Intent = legacyIntent(context, AppSettingsRoute.DataAndStorageRoute.DataAndStorage)
 
     @JvmStatic
     fun notificationProfiles(context: Context): Intent = getIntentForStartLocation(context, AppSettingsRoute.NotificationsRoute.NotificationProfiles)
@@ -217,7 +216,7 @@ class AppSettingsActivity : NavGraphHostActivity() {
     }
 
     @JvmStatic
-    fun linkedDevices(context: Context): Intent = getIntentForStartLocation(context, AppSettingsRoute.LinkDeviceRoute.LinkDevice)
+    fun linkedDevices(context: Context): Intent = legacyIntent(context, AppSettingsRoute.LinkDeviceRoute.LinkDevice)
 
     @JvmStatic
     fun usernameLinkSettings(context: Context): Intent = getIntentForStartLocation(context, AppSettingsRoute.UsernameLinkRoute.UsernameLink)
@@ -261,6 +260,10 @@ class AppSettingsActivity : NavGraphHostActivity() {
         return AppSettingsNavigationActivity.createIntent(context, startRoute)
       }
 
+      return legacyIntent(context, startRoute)
+    }
+
+    internal fun legacyIntent(context: Context, startRoute: AppSettingsRoute): Intent {
       return Intent(context, AppSettingsActivity::class.java)
         .putExtra(ARG_NAV_GRAPH, R.navigation.app_settings_with_change_number)
         .putExtra(START_ROUTE, startRoute)

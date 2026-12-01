@@ -1,0 +1,7 @@
+version: 8.37.3-2
+date: 2026-12-01
+tag: v8.37.3-2
+highlights: stable-8.37.3-2
+
+topic: settings
+Fixed crashes when opening Notifications, Data and Storage, and Linked devices.

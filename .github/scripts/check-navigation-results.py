@@ -18,14 +18,20 @@ HOST_METHODS = {
     'a phone pops its only detail',
     'a route the host opens as an activity stays off the back stack',
     'home selection follows a replaced section',
+    'discarding edits carries out the section change they held',
+    'cancelling keeps the edited screen open',
 }
 DEVICE_CLASS = 'org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest'
 RELEASE_NOTES_CLASS = 'org.thoughtcrime.securesms.main.setup.StableReleaseNotesScreenshotTest'
-RELEASE_NOTES_METHODS = {'stableReleaseActionOpensWhatsNewHighlightsAndCapturesBothScreens'}
+RELEASE_NOTES_METHODS = {
+    'stableHotfixShowsSettingsFixAndRoundSync',
+    'stableReleaseActionOpensWhatsNewHighlightsAndCapturesBothScreens',
+}
 DEVICE_METHODS = {
     'splitPaneHomeSelectionFollowsSectionChange',
     'settingsHomeOpensAppearanceAndBackMatchesLayout',
     'accountAndSupportRemainAvailableWithoutSignalCheckout',
+    'navigationOpensNotificationsStorageAndLinkedDevices',
     'stableCollieSettingsAndProjectLogAreVisibleWithoutBetaFeatures',
     'stableMediaMenuDoesNotOfferLocalAttachmentRemoval',
 }
@@ -33,6 +39,8 @@ SCREENSHOTS = {
     'settings-home.png', 'appearance-settings.png', 'settings-support.png', 'account-settings.png',
     'stable-collie-settings.png', 'stable-project-log.png', 'stable-media-menu.png',
     'stable-release-action.png', 'stable-whats-new-highlights.png',
+    'stable-hotfix-whats-new.png',
+    'notifications-settings.png', 'data-and-storage.png', 'linked-devices.png',
 }
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 
@@ -107,7 +115,7 @@ def check(root, host_outcome, build_outcome, device_outcome, expected_sha):
             content = image.crop((0, inset, image.width, image.height - inset))
             if min(image.size) < 50 or max(ImageStat.Stat(content.convert('RGB')).var) < 1:
                 raise ValueError(f'blank or undersized Settings screenshot: {path.name}')
-    print('Passed eight host navigation cases, five API 35 navigation cases, and one Stable release-notes case with matching APKs and decoded screenshots')
+    print(f'Passed {len(HOST_METHODS)} host navigation cases, {len(DEVICE_METHODS)} API 35 navigation cases, and {len(RELEASE_NOTES_METHODS)} Stable release-notes cases with matching APKs and decoded screenshots')
 
 
 if __name__ == '__main__':

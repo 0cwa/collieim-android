@@ -14,6 +14,7 @@ import org.thoughtcrime.securesms.R
 object CollieReleaseNotes {
   const val SETUP_AND_PUSH_HEALTH = "2026-11-setup-and-push-health"
   const val STABLE_8_36_3_3 = "stable-8.36.3-3"
+  const val STABLE_8_37_3_2 = "stable-8.37.3-2"
 
   data class Highlight(@StringRes val title: Int, @StringRes val body: Int, val titleIncludesSignalVersion: Boolean = false)
 
@@ -65,10 +66,22 @@ object CollieReleaseNotes {
     )
   )
 
+  private val stable83732 = Edition(
+    id = STABLE_8_37_3_2,
+    highlights = listOf(
+      Highlight(R.string.CollieWhatsNew__settings_crash_fix_title, R.string.CollieWhatsNew__settings_crash_fix_body),
+      Highlight(R.string.CollieWhatsNew__round_sync_title, R.string.CollieWhatsNew__round_sync_body),
+      Highlight(R.string.CollieWhatsNew__chat_improvements_title, R.string.CollieWhatsNew__chat_improvements_body),
+      Highlight(R.string.CollieWhatsNew__wallpaper_bubbles_title, R.string.CollieWhatsNew__wallpaper_bubbles_body),
+      Highlight(R.string.CollieWhatsNew__call_and_media_fixes_title, R.string.CollieWhatsNew__call_and_media_fixes_body)
+    )
+  )
+
   /** Missing or unknown editions never fall back to another release's highlights. */
   fun edition(id: String?): Edition? = when (id) {
     SETUP_AND_PUSH_HEALTH -> setupAndPushHealth
     STABLE_8_36_3_3 -> stable83633
+    STABLE_8_37_3_2 -> stable83732
     else -> null
   }
 }

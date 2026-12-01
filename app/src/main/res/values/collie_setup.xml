@@ -107,6 +107,16 @@
     <string name="CollieWhatsNew__stable_unifiedpush_body">Pair with one QR scan, including linked-device push.</string>
     <string name="CollieWhatsNew__stable_signal_title">Based on Signal 8.36.3</string>
     <string name="CollieWhatsNew__stable_signal_body">Includes fixes from Signal.</string>
+    <string name="CollieWhatsNew__settings_crash_fix_title">Settings screens open again</string>
+    <string name="CollieWhatsNew__settings_crash_fix_body">Fixed crashes when opening Notifications, Data and Storage, or Linked devices.</string>
+    <string name="CollieWhatsNew__round_sync_title">Copy backups with Round Sync</string>
+    <string name="CollieWhatsNew__round_sync_body">Choose a Round Sync task in On-device backups to copy each successful V2 backup to your chosen destination.</string>
+    <string name="CollieWhatsNew__chat_improvements_title">Easier-to-use chats</string>
+    <string name="CollieWhatsNew__chat_improvements_body">Sharing an image keeps your draft, screen readers can reach more chat and reaction actions, and polls keep votes that arrive early.</string>
+    <string name="CollieWhatsNew__wallpaper_bubbles_title">Match chat bubbles to your wallpaper</string>
+    <string name="CollieWhatsNew__wallpaper_bubbles_body">Set outgoing bubble colors to Automatic to pick up colors from the chat’s photo wallpaper.</string>
+    <string name="CollieWhatsNew__call_and_media_fixes_title">More reliable calls and media</string>
+    <string name="CollieWhatsNew__call_and_media_fixes_body">This update handles overlapping calls and HDR videos more reliably and shows downloaded media in storage management.</string>
 
     <!-- Stable APK naming notice -->
     <string name="CollieReleaseAction__stable_apk_title">Update your Stable download source</string>

@@ -70,6 +70,16 @@ class AppSettingsActivityIntentsTest {
   }
 
   @Test
+  fun `linked devices opens the host that contains its fragment in both navigation modes`() {
+    listOf(true, false).forEach { navigationEnabled ->
+      every { RemoteConfig.useAppSettingsNavigation } returns navigationEnabled
+      val intent = AppSettingsActivity.linkedDevices(context)
+      assertThat(intent.component?.className).isEqualTo(AppSettingsActivity::class.java.name)
+      assertThat(intent.startRoute()).isEqualTo(AppSettingsRoute.LinkDeviceRoute.LinkDevice)
+    }
+  }
+
+  @Test
   fun `notifications and play services errors use Molly notification settings in both modes`() {
     listOf(false, true).forEach { navigationEnabled ->
       every { RemoteConfig.useAppSettingsNavigation } returns navigationEnabled

@@ -9,6 +9,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.Window
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,6 +28,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.Lifecycle
+import androidx.navigation.fragment.NavHostFragment
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -163,6 +167,27 @@ class AppSettingsNavigationDeviceTest {
   }
 
   @Test
+  fun navigationOpensNotificationsStorageAndLinkedDevices() {
+    assertTrue(RemoteConfig.useAppSettingsNavigation)
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use {
+      fun openHomeRow(tag: String) {
+        awaitNode(AppSettingsTestTags.SCROLLER)
+        compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performClick()
+      }
+
+      openHomeRow(AppSettingsTestTags.ROW_NOTIFICATIONS)
+      captureLegacyDestination(R.id.notificationsSettingsFragment, "notifications-settings")
+      openHomeRow(AppSettingsTestTags.ROW_DATA_AND_STORAGE)
+      captureLegacyDestination(R.id.storagePreferenceFragment, "data-and-storage")
+      openHomeRow(AppSettingsTestTags.ROW_ACCOUNT)
+      awaitNode(AccountSettingsTestTags.ROW_LINKED_DEVICES)
+      compose.onNodeWithTag(AccountSettingsTestTags.ROW_LINKED_DEVICES).performClick()
+      captureLegacyDestination(R.id.linkDeviceFragment, "linked-devices")
+    }
+  }
+
+  @Test
   fun stableCollieSettingsAndProjectLogAreVisibleWithoutBetaFeatures() {
     val context = harness.context
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
@@ -257,19 +282,52 @@ class AppSettingsNavigationDeviceTest {
     }
   }
 
+  private fun captureLegacyDestination(destination: Int, name: String) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    var legacyHost: AppSettingsActivity? = null
+    compose.waitUntil(15_000) {
+      instrumentation.runOnMainSync {
+        legacyHost = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+          .filterIsInstance<AppSettingsActivity>()
+          .firstOrNull { activity ->
+            val navHost = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+            activity.hasWindowFocus() && navHost?.navController?.currentDestination?.id == destination
+          }
+      }
+      legacyHost != null
+    }
+    val activity = checkNotNull(legacyHost)
+    val onActivity: ((Activity) -> Unit) -> Unit = { action ->
+      instrumentation.runOnMainSync { action(activity) }
+    }
+    try {
+      withScreenSecurityTemporarilyDisabled(onActivity) {
+        captureScreenshot(name, targetWindow = activity.window, onActivity = onActivity)
+      }
+    } finally {
+      instrumentation.runOnMainSync { activity.finish() }
+      compose.waitForIdle()
+    }
+  }
+
   private fun <T : Activity> withScreenSecurityTemporarilyDisabled(
     scenario: ActivityScenario<T>,
     block: () -> Unit
+  ) = withScreenSecurityTemporarilyDisabled({ action -> scenario.onActivity { action(it) } }, block)
+
+  private fun withScreenSecurityTemporarilyDisabled(
+    onActivity: ((Activity) -> Unit) -> Unit,
+    block: () -> Unit
   ) {
     val hadSecureFlag = AtomicBoolean()
-    scenario.onActivity { activity ->
+    onActivity { activity ->
       hadSecureFlag.set(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
       activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
     try {
       block()
     } finally {
-      scenario.onActivity { activity ->
+      onActivity { activity ->
         if (hadSecureFlag.get()) {
           activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
@@ -279,13 +337,13 @@ class AppSettingsNavigationDeviceTest {
     }
   }
 
-  private fun <T : Activity> awaitScreenshotFrame(scenario: ActivityScenario<T>) {
+  private fun awaitScreenshotFrame(onActivity: ((Activity) -> Unit) -> Unit) {
     compose.waitForIdle()
 
     // Compose can report idle before the window submits a frame with the new content or security flags.
     val frameCommitted = CountDownLatch(1)
     val callback = Runnable { frameCommitted.countDown() }
-    scenario.onActivity { activity ->
+    onActivity { activity ->
       val decor = activity.window.decorView
       assertTrue("Settings must use hardware rendering for frame capture", decor.isHardwareAccelerated)
       decor.viewTreeObserver.registerFrameCommitCallback(callback)
@@ -294,7 +352,7 @@ class AppSettingsNavigationDeviceTest {
     try {
       assertTrue("Settings did not submit its rendered frame", frameCommitted.await(15, TimeUnit.SECONDS))
     } finally {
-      scenario.onActivity { activity ->
+      onActivity { activity ->
         val observer = activity.window.decorView.viewTreeObserver
         if (observer.isAlive) observer.unregisterFrameCommitCallback(callback)
       }
@@ -305,14 +363,21 @@ class AppSettingsNavigationDeviceTest {
   private fun <T : Activity> captureScreenshot(
     scenario: ActivityScenario<T>,
     name: String
+  ) = captureScreenshot(name) { action -> scenario.onActivity { action(it) } }
+
+  private fun captureScreenshot(
+    name: String,
+    targetWindow: Window? = null,
+    onActivity: ((Activity) -> Unit) -> Unit
   ) {
-    awaitScreenshotFrame(scenario)
-    val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+    awaitScreenshotFrame(onActivity)
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val bitmap = checkNotNull(if (targetWindow == null) automation.takeScreenshot() else automation.takeScreenshot(targetWindow)) {
       "Could not capture Settings screenshot"
     }
     val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/collie-settings-navigation/"
     try {
-      scenario.onActivity { activity ->
+      onActivity { activity ->
         val resolver = activity.contentResolver
         resolver.delete(
           MediaStore.Downloads.EXTERNAL_CONTENT_URI,

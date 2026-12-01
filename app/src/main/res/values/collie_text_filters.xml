@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="TextFiltersDialog__title">Text filters</string>
-    <string name="TextFiltersDialog__description">Enter one word or phrase per line. Matching messages are hidden in the conversation until you reveal them.</string>
+    <string name="TextFiltersDialog__description">Enter one word or phrase per line. Matching messages collapse in the open conversation until you reveal them. Their text can still appear in search, notifications, chat previews, and replies that quote them.</string>
     <string name="TextFiltersDialog__rules">Words and phrases</string>
     <string name="ConversationTextFilters__reveal">Message hidden by a text filter. Reveal</string>
     <string name="ConversationTextFilters__hide_again">Hide again</string>

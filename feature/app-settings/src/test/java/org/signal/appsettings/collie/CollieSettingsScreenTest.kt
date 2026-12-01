@@ -168,6 +168,44 @@ class CollieSettingsScreenTest {
   }
 
   @Test
+  fun `keep music playing while recording is off by default and can be enabled`() {
+    var enabled = false
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        keepMusicPlayingWhileRecording = false,
+        onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
+      )
+    }
+
+    val tag = CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS
+    scrollTo(tag)
+    switchIn(tag).assertIsOff()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(enabled).isTrue()
+  }
+
+  @Test
+  fun `enabled keep music playing setting can be disabled`() {
+    var enabled = true
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        keepMusicPlayingWhileRecording = true,
+        onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
+      )
+    }
+
+    val tag = CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS
+    scrollTo(tag)
+    switchIn(tag).assertIsOn()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(enabled).isFalse()
+  }
+
+  @Test
   fun `the three public features emit their enable events`() {
     setContent(LabsSettingsState())
 

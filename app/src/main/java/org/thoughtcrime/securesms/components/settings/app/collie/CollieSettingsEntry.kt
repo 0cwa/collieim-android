@@ -33,6 +33,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   val context = LocalContext.current
   var recoveryPinGuardEnabled by remember { mutableStateOf(SignalStore.pin.recoveryPinGuardEnabled) }
   var protectBackupKey by remember { mutableStateOf(BackupKeyAuthentication.isEnabled(context)) }
+  var keepMusicPlayingWhileRecording by remember { mutableStateOf(SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording) }
   val authenticate = rememberBackupKeyPhoneAuthentication(stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key))
 
   CollieSettingsScreen(
@@ -56,6 +57,11 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
         BackupKeyAuthentication.setEnabled(context, desired)
         protectBackupKey = desired
       }
+    },
+    keepMusicPlayingWhileRecording = keepMusicPlayingWhileRecording,
+    onKeepMusicPlayingWhileRecordingChanged = { enabled ->
+      SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording = enabled
+      keepMusicPlayingWhileRecording = enabled
     }
   )
 }

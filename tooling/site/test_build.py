@@ -31,7 +31,7 @@ class RoadmapTest(unittest.TestCase):
         self.assertIn('&amp; more', result)
 
     def test_mapping_uses_discussion_number_before_cleaning(self):
-        self.assertEqual('UnifiedPush on linked devices', build.display_roadmap_title(discussion(55, '[Enhancement] Changed title')))
+        self.assertEqual('Primary-phone approval for linked-device UnifiedPush', build.display_roadmap_title(discussion(55, '[Enhancement] Changed title')))
         self.assertEqual('Send a text with its own timer', build.display_roadmap_title(discussion(106, 'Press and hold for one-time message duration')))
 
     def test_cleaner_removes_editorial_prefixes(self):

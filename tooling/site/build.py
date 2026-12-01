@@ -34,11 +34,11 @@ TAG_RE = re.compile(r"^v[0-9][0-9A-Za-z.\-]*$")
 BETA_TAG_RE = re.compile(r"^trailblazer-v[0-9][0-9A-Za-z.\-]*$")
 ROADMAP_CATEGORY = "upcoming-planned-features"
 ROADMAP_TITLES = {
-    55: "UnifiedPush on linked devices",
+    55: "Primary-phone approval for linked-device UnifiedPush",
     57: "Silent notifications for reactions",
     53: "Shorter disappearing timers per chat and device",
-    52: "Security hardening settings",
-    97: "Custom themes",
+    52: "More controls for calls and voice messages",
+    97: "More appearance customization",
     56: "On-device translation",
     54: "On-device voice message transcription",
     106: "Send a text with its own timer",

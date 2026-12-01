@@ -53,16 +53,26 @@ The releases retain Signal's messaging and calling features and Molly's addition
 - Blocking messages and calls from unknown contacts.
 - Scheduled local backups.
 - Proxy and Tor support.
-- WebSocket and UnifiedPush notifications as alternatives to Google's push service.
+- WebSocket and [UnifiedPush](#free-and-open-source) notifications as alternatives to Google's push service, with encrypted push for linked Android devices.
+- Opt-in controls that require your current PIN to change recovery PIN settings and phone authentication to access or rotate your backup recovery key.
+- A setup checklist, delivery alerts, and an offline release history under **Settings → Collie** and **Settings → Help**.
 
 > [!CAUTION]
-> ***If you use Unifiedpush only do so with a server you entrust your entire account and all the metadata of your account.*** (I found, reported, and verified this new major security risk to the Mollysocket developer - more details will be disclosed at a later date.)
+> ***If you use legacy UnifiedPush enrollment with MollySocket, only do so with a server you entrust your entire account and all the metadata of your account.*** (I found, reported, and verified this new major security risk to the Mollysocket developer - more details will be disclosed at a later date.)
+
+### TrailBlazer Beta
+
+Try these features in [Collie TrailBlazer](https://github.com/0cwa/collieim-android/releases/tag/trailblazer-v8.37.3-1-beta1).
+
+- Choose an appearance palette or Pure black, and let photo wallpapers set your outgoing bubble color.
+- Find shared links in a chat's Links tab even when previews are off, and remove selected local attachments while keeping their messages.
+- Choose whose group additions Collie accepts automatically.
 
 ## Free and open source
 
 Collie is free and open-source software. Optional FCM notifications use an open-source client and Google's FCM service; WebSocket and [UnifiedPush](https://unifiedpush.org/) are alternatives.
 
-UnifiedPush lets you choose a notification provider. It requires access to a [MollySocket](https://github.com/mollyim/mollysocket) server, *use your own!* **Do not use a public one!** UnifiedPush has never been available on linked devices, [this is a planned Collie feature.](https://github.com/0cwa/collieim-android/issues/21) Android battery restrictions can affect notification delivery.
+UnifiedPush lets you choose a notification provider. With a compatible Collie Pack relay, you can pair by scanning a QR code and receive encrypted push on linked Android devices. Existing [MollySocket](https://github.com/mollyim/mollysocket) setups can keep using their current relay. Android battery restrictions can affect notification delivery. [See what shipped in Stable 8.36.3-3](https://github.com/0cwa/collieim-android/releases/tag/v8.36.3-3).
 
 ## Compatibility with Signal
 
@@ -79,6 +89,8 @@ See the [source verification guide](docs/security/VERIFY.md) to verify the sourc
 ## Backups
 
 Collie supports local Signal-format backups. Restoring a backup requires an app version that supports the version of the backup being imported.
+
+Uploading encrypted on-device backups to a paired Collie Pack server is planned for a future TrailBlazer Beta. [Follow the remote backup work](https://github.com/0cwa/collieim-android/pull/318).
 
 ## Feedback
 

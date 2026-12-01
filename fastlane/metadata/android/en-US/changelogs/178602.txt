@@ -1,9 +1,0 @@
-- Fix crashes in Notifications, Data and Storage, and Linked devices.
-- Copy completed on-device backups with Round Sync.
-- Match outgoing bubble colors to a photo wallpaper.
-- Keep your draft when sharing an image into a chat.
-- Reach more chat and reaction actions with a screen reader.
-- Keep early poll votes and open shared location links.
-- Signal 8.37.3 brings call, media and storage fixes.
-- Registration waits for your configured proxy.
-- Fix UnifiedPush setup after a V2 backup restore.

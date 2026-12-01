@@ -18,6 +18,8 @@ HOST_METHODS = {
     'a phone pops its only detail',
     'a route the host opens as an activity stays off the back stack',
     'home selection follows a replaced section',
+    'discarding edits carries out the section change they held',
+    'cancelling keeps the edited screen open',
 }
 DEVICE_CLASS = 'org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest'
 RELEASE_NOTES_CLASS = 'org.thoughtcrime.securesms.main.setup.StableReleaseNotesScreenshotTest'

@@ -9,6 +9,7 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.Window
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -290,7 +291,7 @@ class AppSettingsNavigationDeviceTest {
           .filterIsInstance<AppSettingsActivity>()
           .firstOrNull { activity ->
             val navHost = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
-            navHost?.navController?.currentDestination?.id == destination
+            activity.hasWindowFocus() && navHost?.navController?.currentDestination?.id == destination
           }
       }
       legacyHost != null
@@ -301,7 +302,7 @@ class AppSettingsNavigationDeviceTest {
     }
     try {
       withScreenSecurityTemporarilyDisabled(onActivity) {
-        captureScreenshot(name, onActivity)
+        captureScreenshot(name, targetWindow = activity.window, onActivity = onActivity)
       }
     } finally {
       instrumentation.runOnMainSync { activity.finish() }
@@ -366,10 +367,12 @@ class AppSettingsNavigationDeviceTest {
 
   private fun captureScreenshot(
     name: String,
+    targetWindow: Window? = null,
     onActivity: ((Activity) -> Unit) -> Unit
   ) {
     awaitScreenshotFrame(onActivity)
-    val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()) {
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val bitmap = checkNotNull(if (targetWindow == null) automation.takeScreenshot() else automation.takeScreenshot(targetWindow)) {
       "Could not capture Settings screenshot"
     }
     val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/collie-settings-navigation/"

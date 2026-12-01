@@ -613,6 +613,12 @@ class ConversationRepository(
     }.subscribeOn(Schedulers.io())
   }
 
+  fun getConversationTimestampRange(threadId: Long): Maybe<LongRange> {
+    return Maybe.fromCallable {
+      SignalDatabase.messages.getConversationTimestampRange(threadId)
+    }.subscribeOn(Schedulers.io())
+  }
+
   fun getNextMentionPosition(threadId: Long): Single<Int> {
     return Single.fromCallable {
       val details = SignalDatabase.messages.getOldestUnreadMentionDetails(threadId)

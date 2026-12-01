@@ -552,6 +552,10 @@ class ConversationViewModel(
     return repository.getMessageResultPosition(threadId, receivedTimestamp)
   }
 
+  fun getConversationTimestampRange(): Maybe<LongRange> {
+    return repository.getConversationTimestampRange(threadId)
+  }
+
   fun getNextMentionPosition(): Single<Int> {
     return repository.getNextMentionPosition(threadId)
   }

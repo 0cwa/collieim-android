@@ -5304,6 +5304,21 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     return getMessagePositionInConversation(threadId, 0, receivedTimestamp)
   }
 
+  /** Timestamp bounds for the messages that contribute positions to a conversation. */
+  fun getConversationTimestampRange(threadId: Long): LongRange? {
+    return readableDatabase
+      .select("MIN($DATE_RECEIVED) AS oldest, MAX($DATE_RECEIVED) AS newest")
+      .from(TABLE_NAME)
+      .where("$THREAD_ID = $threadId AND $STORY_TYPE = 0 AND $PARENT_STORY_ID <= 0 AND $SCHEDULED_DATE = -1 AND $LATEST_REVISION_ID IS NULL AND $COLLAPSED_STATE != ${CollapsedState.COLLAPSED.id}")
+      .run()
+      .readToSingleObject { cursor ->
+        cursor.requireLongOrNull("oldest") to cursor.requireLongOrNull("newest")
+      }
+      ?.let { (oldest, newest) ->
+        if (oldest != null && newest != null) oldest..newest else null
+      }
+  }
+
   /**
    * Every local calendar day the thread has a message on, as epoch day numbers.
    *

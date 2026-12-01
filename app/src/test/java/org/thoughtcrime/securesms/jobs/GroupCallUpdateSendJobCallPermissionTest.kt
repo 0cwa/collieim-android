@@ -73,11 +73,12 @@ class GroupCallUpdateSendJobCallPermissionTest {
   }
 
   @Test
-  fun `legacy queued update cannot borrow a later outgoing session`() {
-    every { CallPermissions.canReceiveGroup(groupId) } returns false
+  fun `legacy queued update cannot borrow current group admission or a later outgoing session`() {
+    every { CallPermissions.canReceiveGroup(groupId) } returns true
     every { CallPermissions.canContinueCall(groupId) } returns true
     assertTrue(restored(null).run().isSuccess)
     verify(exactly = 0) { Recipient.self() }
+    verify(exactly = 0) { CallPermissions.canReceiveGroup(any()) }
     verify(exactly = 0) { CallPermissions.canContinueCall(any()) }
   }
 

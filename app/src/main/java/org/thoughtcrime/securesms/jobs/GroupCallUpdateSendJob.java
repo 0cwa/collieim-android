@@ -234,7 +234,7 @@ public class GroupCallUpdateSendJob extends BaseJob {
 
     // A normal local hangup must still notify this exact explicitly joined group.
     // The cleanup permit never admits incoming data and is invalid after revocation/restart.
-    return cleanupPermit != null ? CallPermissions.isGroupCleanupPermitValid(cleanupPermit, recipientId) : CallPermissions.canReceiveGroup(recipientId);
+    return cleanupPermit != null && CallPermissions.isGroupCleanupPermitValid(cleanupPermit, recipientId);
   }
 
   public static class Factory implements Job.Factory<GroupCallUpdateSendJob> {

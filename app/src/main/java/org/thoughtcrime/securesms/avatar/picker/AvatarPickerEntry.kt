@@ -89,7 +89,7 @@ fun AvatarPickerEntry(
     }
   }
 
-  val fileSelectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+  val fileSelectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) {
       photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForExternalImage(context, externalImage(uri)))
     }
@@ -101,7 +101,7 @@ fun AvatarPickerEntry(
       AvatarPickerActions.ShowSaveFailed -> scope.launch { snackbarHostState.showSnackbar(saveFailedMessage) }
       AvatarPickerActions.LaunchCameraCapture -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForCameraCapture(context))
       AvatarPickerActions.LaunchPhotoSelection -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForGallery(context))
-      AvatarPickerActions.LaunchFileSelection -> fileSelectionLauncher.launch("image/*")
+      AvatarPickerActions.LaunchFileSelection -> fileSelectionLauncher.launch(arrayOf("image/*"))
       AvatarPickerActions.LaunchTextAvatarCreation -> parentEventEmitter(AppSettingsNavigationEvent.NavigateToScreen(textAvatarEditorRoute(null)))
       is AvatarPickerActions.LaunchAvatarEditor -> when (val avatar = action.avatar) {
         is Avatar.Photo -> photoEditorLauncher.launch(avatar)

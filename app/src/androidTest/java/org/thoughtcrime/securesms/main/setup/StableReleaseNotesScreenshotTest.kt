@@ -49,6 +49,33 @@ class StableReleaseNotesScreenshotTest {
   private val context: Context get() = instrumentation.targetContext
 
   @Test
+  fun stableHotfixShowsSettingsFixAndRoundSync() {
+    val release = context.assets.open("${ProjectLog.ASSET_DIR}/${ProjectLog.RELEASES_DIR}/stable/8.37.3-2.txt")
+      .bufferedReader().use { it.readText() }
+    val notes = ProjectLog.notes(listOf(release), emptyList(), "8.37.3-2", prepared = true)
+    assertEquals(CollieReleaseNotes.STABLE_8_37_3_2, notes.current.highlightsId)
+
+    compose.setContent {
+      SignalTheme {
+        WhatsNewContent(
+          notes = notes,
+          startTab = WhatsNewTab.THIS_UPDATE,
+          onBack = {},
+          onReleaseAction = {},
+          onFullNotes = {},
+          onSupport = {},
+          onOpenPullRequest = {},
+          onHighlightsSeen = {}
+        )
+      }
+    }
+
+    compose.onNodeWithText(context.getString(R.string.CollieWhatsNew__settings_crash_fix_title)).assertIsDisplayed()
+    compose.onNodeWithText(context.getString(R.string.CollieWhatsNew__round_sync_title)).assertIsDisplayed()
+    saveScreenshot("stable-hotfix-whats-new")
+  }
+
+  @Test
   fun stableReleaseActionOpensWhatsNewHighlightsAndCapturesBothScreens() {
     val notes = ProjectLog.notes(
       releaseFiles = listOf(

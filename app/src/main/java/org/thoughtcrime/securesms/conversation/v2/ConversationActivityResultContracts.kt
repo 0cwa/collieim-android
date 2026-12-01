@@ -303,7 +303,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
         action = when (input) {
           SelectFileMode.DOCUMENT -> Intent.ACTION_OPEN_DOCUMENT
-          SelectFileMode.GALLERY -> Intent.ACTION_PICK
+          SelectFileMode.CONTENT -> Intent.ACTION_GET_CONTENT
         }
       }
     }
@@ -318,7 +318,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
     enum class SelectFileMode {
       DOCUMENT,
-      GALLERY
+      CONTENT
     }
   }
 

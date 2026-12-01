@@ -42,13 +42,16 @@ public class ExpiringMessageManager {
   }
 
   public void scheduleDeletion(long id, boolean mms, long startedAtTimestamp, long expiresInMillis) {
-    scheduleDeletionAt(id, startedAtTimestamp + expiresInMillis);
+    scheduleDeletionAt(id, startedAtTimestamp + expiresInMillis, false);
   }
 
-  public void scheduleDeletionAt(long id, long expiresAtMillis) {
+  public void scheduleLocalEventDeletion(long id, long expiresAtMillis) {
+    scheduleDeletionAt(id, expiresAtMillis, true);
+  }
 
+  private void scheduleDeletionAt(long id, long expiresAtMillis, boolean localEvent) {
     synchronized (expiringMessageReferences) {
-      expiringMessageReferences.add(new ExpiringMessageReference(id, expiresAtMillis));
+      expiringMessageReferences.add(new ExpiringMessageReference(id, expiresAtMillis, localEvent));
       expiringMessageReferences.notifyAll();
     }
   }
@@ -83,7 +86,7 @@ public class ExpiringMessageManager {
 
       mmsReader.close();
 
-      messageTable.getLocalEventExpiryDeadlines().forEach((id, deadline) -> scheduleDeletionAt(id, deadline));
+      messageTable.getLocalEventExpiryDeadlines().forEach((id, deadline) -> scheduleLocalEventDeletion(id, deadline));
     }
   }
 
@@ -115,7 +118,11 @@ public class ExpiringMessageManager {
         }
 
         if (expiredMessage != null) {
-          messageTable.deleteMessage(expiredMessage.id);
+          if (expiredMessage.localEvent) {
+            messageTable.deleteLocalEventIfExpired(expiredMessage.id, expiredMessage.expiresAtMillis);
+          } else {
+            messageTable.deleteMessage(expiredMessage.id);
+          }
         }
       }
     }
@@ -124,9 +131,15 @@ public class ExpiringMessageManager {
   private static class ExpiringMessageReference {
     private final long    id;
     private final long    expiresAtMillis;
+    private final boolean localEvent;
 
     private ExpiringMessageReference(long id, long expiresAtMillis) {
+      this(id, expiresAtMillis, false);
+    }
+
+    private ExpiringMessageReference(long id, long expiresAtMillis, boolean localEvent) {
       this.id = id;
+      this.localEvent = localEvent;
       this.expiresAtMillis = expiresAtMillis;
     }
 
@@ -135,12 +148,12 @@ public class ExpiringMessageManager {
       if (other == null) return false;
       if (!(other instanceof final ExpiringMessageReference that)) return false;
 
-      return this.id == that.id && this.expiresAtMillis == that.expiresAtMillis;
+      return this.id == that.id && this.expiresAtMillis == that.expiresAtMillis && this.localEvent == that.localEvent;
     }
 
     @Override
     public int hashCode() {
-      return (int)this.id ^ (int)expiresAtMillis;
+      return (int)this.id ^ (int)expiresAtMillis ^ Boolean.hashCode(localEvent);
     }
   }
 
@@ -149,7 +162,8 @@ public class ExpiringMessageManager {
     public int compare(ExpiringMessageReference lhs, ExpiringMessageReference rhs) {
       if      (lhs.expiresAtMillis < rhs.expiresAtMillis) return -1;
       else if (lhs.expiresAtMillis > rhs.expiresAtMillis) return 1;
-      else return Long.compare(lhs.id, rhs.id);
+      else if (lhs.id != rhs.id) return Long.compare(lhs.id, rhs.id);
+      else return Boolean.compare(lhs.localEvent, rhs.localEvent);
     }
   }
 

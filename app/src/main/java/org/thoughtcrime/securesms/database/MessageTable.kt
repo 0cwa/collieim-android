@@ -191,6 +191,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     const val EXPIRES_IN = "expires_in"
     const val EXPIRE_STARTED = "expire_started"
     const val LOCAL_EVENT_EXPIRES_AT = "local_event_expires_at"
+    private const val LOCAL_EVENT_EXPIRY_ELIGIBLE_TYPE = "($TYPE & ${MessageTypes.BASE_TYPE_MASK}) IN (${MessageTypes.BASE_INBOX_TYPE}, ${MessageTypes.BASE_SENT_TYPE})"
     const val EXPIRE_TIMER_VERSION = "expire_timer_version"
     const val NOTIFIED = "notified"
     const val NOTIFIED_TIMESTAMP = "notified_timestamp"
@@ -680,7 +681,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   private fun scheduleLocalEventExpiry(messageId: Long, deadline: Long) {
     if (deadline > 0) {
       writableDatabase.runPostSuccessfulTransaction {
-        AppDependencies.expiringMessageManager.scheduleDeletionAt(messageId, deadline)
+        AppDependencies.expiringMessageManager.scheduleLocalEventDeletion(messageId, deadline)
       }
     }
   }
@@ -695,11 +696,29 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     scheduleLocalEventExpiry(messageId, deadline)
   }
 
+  fun deleteLocalEventIfExpired(messageId: Long, expectedDeadline: Long) {
+    writableDatabase.withinTransaction { db ->
+      val threadId = db
+        .select(THREAD_ID)
+        .from(TABLE_NAME)
+        .where(
+          "$ID = ? AND $LOCAL_EVENT_EXPIRES_AT = ? AND $LOCAL_EVENT_EXPIRES_AT <= ? AND $LOCAL_EVENT_EXPIRY_ELIGIBLE_TYPE",
+          messageId,
+          expectedDeadline,
+          System.currentTimeMillis()
+        )
+        .run()
+        .readToSingleLongOrNull() ?: return@withinTransaction
+
+      deleteMessage(messageId, threadId)
+    }
+  }
+
   fun getLocalEventExpiryDeadlines(): Map<Long, Long> {
     return readableDatabase
       .select(ID, LOCAL_EVENT_EXPIRES_AT)
       .from(TABLE_NAME)
-      .where("$LOCAL_EVENT_EXPIRES_AT > 0 AND ($TYPE & ${MessageTypes.BASE_TYPE_MASK}) IN (${MessageTypes.BASE_INBOX_TYPE}, ${MessageTypes.BASE_SENT_TYPE})")
+      .where("$LOCAL_EVENT_EXPIRES_AT > 0 AND $LOCAL_EVENT_EXPIRY_ELIGIBLE_TYPE")
       .run()
       .use { cursor ->
         buildMap {
@@ -2925,7 +2944,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     val messageDeleteCount = writableDatabase
       .delete(TABLE_NAME)
       .where(
-        "($EXPIRE_STARTED > 0 AND $EXPIRES_IN > 0 AND ($EXPIRE_STARTED + $EXPIRES_IN) <= ?) OR ($LOCAL_EVENT_EXPIRES_AT > 0 AND $LOCAL_EVENT_EXPIRES_AT <= ? AND ($TYPE & ${MessageTypes.BASE_TYPE_MASK}) IN (${MessageTypes.BASE_INBOX_TYPE}, ${MessageTypes.BASE_SENT_TYPE}))",
+        "($EXPIRE_STARTED > 0 AND $EXPIRES_IN > 0 AND ($EXPIRE_STARTED + $EXPIRES_IN) <= ?) OR ($LOCAL_EVENT_EXPIRES_AT > 0 AND $LOCAL_EVENT_EXPIRES_AT <= ? AND $LOCAL_EVENT_EXPIRY_ELIGIBLE_TYPE)",
         now,
         now
       )

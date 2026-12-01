@@ -6,6 +6,7 @@
 package org.thoughtcrime.securesms.conversation.translation
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -22,8 +23,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.containsString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -31,6 +36,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.core.models.recipients.RecipientId
+import org.signal.core.util.Hex
+import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.conversation.ConversationSettingsActivity
@@ -41,9 +48,10 @@ import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.testing.actions.scrollToDescendant
+import java.security.MessageDigest
 import java.util.Locale
 
-/** Requires the approved Collieglot APK with its verified es → en pack installed. */
+/** API 35 tests for the pinned development APKs and their supported provider states. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35)
 class InlineTranslationDeviceTest {
@@ -99,6 +107,49 @@ class InlineTranslationDeviceTest {
       instrumentation.runOnMainSync { preferences.write(null) }
       listOf(disappearing, viewOnce, ordinary).forEach { SignalDatabase.messages.deleteMessage(it) }
     }
+  }
+
+  @Test
+  fun unavailableOrWrongSignerProviderCannotBeBound() {
+    val fixture = InstrumentationRegistry.getArguments().getString("collieglotIdentityFixture")
+    assumeTrue("Set collieglotIdentityFixture to absent or wrong-signer", fixture != null)
+    assertTrue("Use the pinned TrailBlazer APK", CollieglotIdentity.configured)
+    assertTrue("Unknown provider fixture: $fixture", fixture == "absent" || fixture == "wrong-signer")
+
+    val context = harness.context
+    val info = try {
+      context.packageManager.getPackageInfo(CollieglotIdentity.PACKAGE, PackageManager.GET_SIGNING_CERTIFICATES)
+    } catch (_: PackageManager.NameNotFoundException) {
+      null
+    }
+    assertEquals("Fixture must have the expected package installation state", fixture == "wrong-signer", info != null)
+    if (info != null) {
+      val signer = requireNotNull(info.signingInfo?.apkContentsSigners?.singleOrNull())
+      val actual = Hex.toStringCondensed(MessageDigest.getInstance("SHA-256").digest(signer.toByteArray()))
+      assertFalse("Fixture must have a different current signer", actual == BuildConfig.COLLIEGLOT_SIGNER_SHA256)
+    }
+
+    val identity = CollieglotIdentity(context)
+    assertNull(identity.service())
+    assertNull(identity.onboardingIntent())
+  }
+
+  @Test
+  fun approvedProviderStopsAdvertisingSpanishWhenThePackIsMissing() {
+    val fixture = InstrumentationRegistry.getArguments().getString("collieglotPackFixture")
+    assumeTrue("Set collieglotPackFixture to removed", fixture != null)
+    assertTrue("Unknown pack fixture: $fixture", fixture == "removed")
+    val context = harness.context
+    val endpoint = requireNotNull(CollieglotIdentity(context).service()) { "Install the pinned Collieglot APK" }
+    val capabilities = runBlocking(Dispatchers.Main) {
+      CollieglotBinding(context, endpoint).use { binding ->
+        val remote = requireNotNull(binding.open())
+        val caps = requireNotNull(TranslationRpc.call { remote.getCapabilities(InlineTranslationCapabilities.VERSION) })
+        requireNotNull(InlineTranslationCapabilities.parse(caps)) { "Approve TrailBlazer first" }
+      }
+    }
+
+    assertFalse(TranslationDirection("es", "en") in capabilities.readyDirections)
   }
 
   private fun enableSpanishThroughSettings(from: RecipientId) {

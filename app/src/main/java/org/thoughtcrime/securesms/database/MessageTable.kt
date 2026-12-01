@@ -276,7 +276,6 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
         $NETWORK_FAILURES TEXT DEFAULT NULL,
         $EXPIRES_IN INTEGER DEFAULT 0,
         $EXPIRE_STARTED INTEGER DEFAULT 0,
-        $LOCAL_EVENT_EXPIRES_AT INTEGER NOT NULL DEFAULT 0,
         $NOTIFIED INTEGER DEFAULT 0,
         $QUOTE_ID INTEGER DEFAULT 0,
         $QUOTE_AUTHOR INTEGER DEFAULT 0,
@@ -314,7 +313,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
         $STORY_ARCHIVED INTEGER DEFAULT 0,
         $STARRED INTEGER DEFAULT 0,
         $COLLAPSED_STATE INTEGER DEFAULT 0,
-        $COLLAPSED_HEAD_ID INTEGER DEFAULT 0
+        $COLLAPSED_HEAD_ID INTEGER DEFAULT 0,
+        $LOCAL_EVENT_EXPIRES_AT INTEGER NOT NULL DEFAULT 0
       )
     """
 

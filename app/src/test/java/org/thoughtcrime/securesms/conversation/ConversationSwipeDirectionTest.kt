@@ -32,20 +32,21 @@ class ConversationSwipeDirectionTest {
     val bubble = View(context).apply { layout(20, 0, 140, 50) }
     val icon = View(context).apply { layout(20, 0, 60, 40) }
     val distance = ConversationSwipeAnimationHelper.TRIGGER_DX
+    val progressAtThreshold = 1f
 
-    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, distance, 1f, false)
+    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, distance, progressAtThreshold, 1f, false)
     val movement = icon.translationX
     assertEquals(0f, icon.rotationY, 0f)
 
-    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, distance, -1f, true)
+    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, distance, progressAtThreshold, -1f, true)
     assertEquals(100f - movement, icon.x, 0f)
     assertEquals(180f, icon.rotationY, 0f)
 
     icon.layout(100, 0, 140, 40)
-    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, distance, 1f, true)
+    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, distance, progressAtThreshold, 1f, true)
     assertEquals(20f + movement, icon.x, 0f)
 
-    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, 0f, 1f, false)
+    ConversationSwipeAnimationHelper.updateReplyIconTransition(icon, bubble, 0f, 0f, 1f, false)
     assertEquals(0f, icon.translationX, 0f)
     assertEquals(0f, icon.rotationY, 0f)
     assertEquals(0f, icon.alpha, 0f)

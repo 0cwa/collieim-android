@@ -8,6 +8,7 @@ package org.thoughtcrime.securesms.mediaoverview.v2
 import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -136,6 +137,20 @@ class MediaOverviewActivity : PassphraseRequiredActivity() {
           .createChooserIntent()
           .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startShareChooser(shareIntent)
+      }
+      is MediaOverviewAction.ShareSelectedMedia -> {
+        val streams = action.media.map { PartAuthority.getAttachmentPublicUri(it.uri) }
+        val mimeTypes = action.media.map { Intent.normalizeMimeType(it.contentType) ?: "*/*" }.distinct()
+        val mimeType = mimeTypes.singleOrNull() ?: "*/*"
+        val sendIntent = if (streams.size == 1) {
+          Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, streams.single())
+        } else {
+          Intent(Intent.ACTION_SEND_MULTIPLE).setType(mimeType).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(streams))
+        }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        sendIntent.clipData = ClipData.newUri(contentResolver, "attachments", streams.first()).also { clipData ->
+          streams.drop(1).forEach { clipData.addItem(ClipData.Item(it)) }
+        }
+        startShareChooser(Intent.createChooser(sendIntent, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
       }
       is MediaOverviewAction.ShareLink -> {
         val shareIntent = ShareCompat.IntentBuilder(this)

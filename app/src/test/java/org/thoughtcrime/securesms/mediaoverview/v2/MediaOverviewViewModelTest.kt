@@ -296,6 +296,26 @@ class MediaOverviewViewModelTest {
   }
 
   @Test
+  fun `sharing selected media passes only available attachments to the host`() = runTest(testDispatcher) {
+    val first = image(1)
+    val second = image(2)
+    val offloaded = image(3, transferState = MediaOverviewItem.TransferState.OFFLOADED)
+    val selected = setOf(first.key, second.key, offloaded.key)
+    coEvery { repository.getItems(selected) } returns listOf(first, second, offloaded)
+    val viewModel = createViewModel()
+    val actions = collectActions(viewModel.actions)
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(first))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+    viewModel.onEvent(MediaOverviewEvent.ItemClicked(second))
+    viewModel.onEvent(MediaOverviewEvent.ItemClicked(offloaded))
+
+    viewModel.onEvent(MediaOverviewEvent.ShareSelectedClicked)
+
+    assertThat((actions.single() as MediaOverviewAction.ShareSelectedMedia).media.size).isEqualTo(2)
+    coVerify(exactly = 1) { repository.getSaveableMedia(listOf(first.key, second.key)) }
+  }
+
+  @Test
   fun `saving only offloaded media explains that it can't`() = runTest(testDispatcher) {
     every { repository.isOptimizeStorageEnabled() } returns true
     val image = image(1, transferState = MediaOverviewItem.TransferState.OFFLOADED)

@@ -215,6 +215,10 @@ about = "Older catch-all name; new commits should name the specific feature"
 kind = "feature"
 about = "Preserving conversation text drafts across external media shares"
 
+[layers.share-selected-storage-media]
+kind = "feature"
+about = "Sharing multiple selected attachments from storage media selection"
+
 # Infrastructure
 
 [layers.ci]

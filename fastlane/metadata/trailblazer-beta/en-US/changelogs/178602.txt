@@ -1,0 +1,4 @@
+- Preview scheduled encrypted backups to a compatible self-hosted server.
+- TrailBlazer checks the shared Collie F-Droid repository for updates.
+- Registration waits for your configured proxy, and proxy settings keep your latest choice.
+- Retry interrupted UnifiedPush setup more easily. Fix setup after a V2 backup restore.

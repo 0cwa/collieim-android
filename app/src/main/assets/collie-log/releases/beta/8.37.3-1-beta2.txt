@@ -1,0 +1,27 @@
+version: 8.37.3-1-beta2
+date: 2026-12-01
+tag: trailblazer-v8.37.3-1-beta2
+
+topic: push
+pr: 333
+Fixed UnifiedPush setup after V2 on-device backup restores.
+
+topic: push
+pr: 320
+Retry an interrupted UnifiedPush relay setup with clearer steps.
+
+topic: backups
+pr: 318
+Preview scheduled encrypted backups to a compatible self-hosted server.
+
+topic: privacy
+pr: 329
+Old proxy choices no longer override your latest network settings.
+
+topic: privacy
+pr: 325
+Registration waits for your configured proxy before opening the CAPTCHA.
+
+topic: updates
+pr: 319
+TrailBlazer now checks the shared Collie F-Droid repository for updates.

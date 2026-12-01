@@ -2,13 +2,17 @@ package org.thoughtcrime.securesms.conversation.colors
 
 import android.app.Application
 import android.content.res.Configuration
-import android.content.res.Resources
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.test.core.app.ApplicationProvider
+import im.molly.app.base.ApplicationInstance
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +26,16 @@ import org.thoughtcrime.securesms.wallpaper.UriChatWallpaper
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, application = Application::class)
 class CollieChatColorsTest {
+  @Before
+  fun setApplication() {
+    ApplicationInstance.setForTests(ApplicationProvider.getApplicationContext())
+  }
+
+  @After
+  fun clearApplication() {
+    ApplicationInstance.clearForTests()
+  }
+
   @Test
   fun `automatic photo without a derived color and sunset wallpapers use Collie Redwood`() {
     val photo = UriChatWallpaper(Uri.parse("content://wallpaper/example"), 0f)
@@ -45,15 +59,27 @@ class CollieChatColorsTest {
   @Config(sdk = [31, 35])
   fun `system chat color keeps its identity and resolves the Android accent independently of app theme`() {
     val system = ChatColors.system()
-    val systemResources = Resources.getSystem()
-    val colorId = systemResources.getIdentifier("system_accent1_700", "color", "android")
-    assertTrue("Android system accent must be available on Android 12+", colorId != 0)
-    val systemColor = systemResources.getColor(colorId)
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val systemColor = app.getColor(android.R.color.system_accent1_700)
 
     assertEquals(ChatColors.Id.System, ChatColors.Id.forLongValue(-3L))
     assertEquals(ChatColors.Id.System, ChatColors.forChatColor(ChatColors.Id.System, system.serialize()).id)
     assertEquals(systemColor, system.asSingleColor())
     assertTrue(systemColor != 0)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun `system chat color reads the current application accent on each render`() {
+    val app = mockk<Application>()
+    val firstAccent = 0xff2f4578.toInt()
+    val secondAccent = 0xff62374b.toInt()
+    every { app.getColor(android.R.color.system_accent1_700) } returnsMany listOf(firstAccent, secondAccent)
+    ApplicationInstance.setForTests(app)
+
+    val system = ChatColors.system()
+    assertEquals(firstAccent, system.asSingleColor())
+    assertEquals(secondAccent, system.asSingleColor())
   }
 
   @Test
@@ -86,7 +112,7 @@ class CollieChatColorsTest {
   fun `system chat color falls back to the Collie palette on unsupported Android`() {
     assertEquals(
       ChatColorsPalette.Bubbles.default.asSingleColor(),
-      SystemChatColor.getColor(Resources.getSystem(), 30)
+      ChatColors.system().asSingleColor()
     )
   }
 

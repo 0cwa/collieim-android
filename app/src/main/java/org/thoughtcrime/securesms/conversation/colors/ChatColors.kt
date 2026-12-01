@@ -1,6 +1,5 @@
 package org.thoughtcrime.securesms.conversation.colors
 
-import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Path
@@ -21,6 +20,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import com.google.common.base.Objects
+import im.molly.app.base.ApplicationInstance
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import org.thoughtcrime.securesms.components.RotatableGradientDrawable
@@ -313,15 +313,10 @@ class ChatColors(
 
 /** Resolves the Android wallpaper-derived accent independently of the app's selected palette. */
 internal object SystemChatColor {
-  fun getColor(
-    systemResources: Resources = Resources.getSystem(),
-    sdkInt: Int = Build.VERSION.SDK_INT
-  ): Int {
-    val fallback = ChatColorsPalette.Bubbles.default.asSingleColor()
-    if (sdkInt < 31) return fallback
+  fun getColor(): Int {
+    if (Build.VERSION.SDK_INT < 31) return ChatColorsPalette.Bubbles.default.asSingleColor()
 
-    val colorId = systemResources.getIdentifier("system_accent1_700", "color", "android")
-    return if (colorId != 0) systemResources.getColor(colorId) else fallback
+    return ApplicationInstance.get().getColor(android.R.color.system_accent1_700)
   }
 }
 

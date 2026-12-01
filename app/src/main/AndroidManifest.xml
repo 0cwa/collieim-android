@@ -934,6 +934,11 @@
             android:theme="@style/TextSecure.DialogActivity" />
 
         <activity
+            android:name="im.molly.unifiedpush.UnifiedPushRecoveryDistributorLinkActivity"
+            android:exported="false"
+            android:theme="@style/TextSecure.DialogActivity" />
+
+        <activity
             android:name=".groups.memberlabel.MemberLabelActivity"
             android:exported="false"
             android:theme="@style/Theme.Signal.DayNight.NoActionBar" />

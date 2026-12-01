@@ -3,11 +3,10 @@ package im.molly.unifiedpush
 import android.content.Context
 import im.molly.unifiedpush.enrollment.PairingRegistrationGate
 import im.molly.unifiedpush.lifecycle.UnifiedPushLifecycle
+import im.molly.unifiedpush.receiver.LockedPushState
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.unifiedpush.android.connector.UnifiedPush
-import org.unifiedpush.android.connector.ui.SelectDistributorDialogsBuilder
-import org.unifiedpush.android.connector.ui.UnifiedPushFunctions
 import org.thoughtcrime.securesms.service.KeyCachingService
 
 object UnifiedPushDistributor {
@@ -70,26 +69,20 @@ object UnifiedPushDistributor {
     }
   }
 
-  @JvmStatic
-  fun showSelectDistributorDialog(context: Context) {
-    SelectDistributorDialogsBuilder(
-      context,
-      object : UnifiedPushFunctions {
-        override fun getAckDistributor(): String? = UnifiedPush.getAckDistributor(context)
-        override fun getDistributors(): List<String> = UnifiedPush.getDistributors(context)
-        override fun registerApp(instance: String) {
-          synchronized(UnifiedPushLifecycle.monitor) {
-            if (pairingRouteProtectedLocked()) return
-            UnifiedPush.registerApp(context, instance)
-          }
-        }
-        override fun saveDistributor(distributor: String) { UnifiedPushDistributor.saveDistributor(context, distributor) }
-        override fun tryUseDefaultDistributor(callback: (Boolean) -> Unit) = UnifiedPush.tryUseDefaultDistributor(context, callback)
-      }
-    ).apply {
-      mayUseCurrent = false
-      mayUseDefault = false
-    }.run()
+  /** Read-only view of the pinned connector's saved package; its public getter may remove a stale package. */
+  internal fun savedDistributorSnapshot(context: Context): String? =
+    context.getSharedPreferences("unifiedpush.connector", Context.MODE_PRIVATE).getString("unifiedpush.distributor", null)
+
+  internal fun canSelectForRecovery(context: Context, distributor: String): Boolean = synchronized(UnifiedPushLifecycle.monitor) {
+    if (KeyCachingService.isLocked()) {
+      LockedPushState.protectedPairingDistributor(context)?.let { return@synchronized it == distributor }
+      true
+    } else {
+      val pairing = SignalStore.unifiedpush.pairingEndpointBinding
+      val scopedOwner = pairing?.distributorId ?: SignalStore.unifiedpush.endpointInstance
+        ?.takeIf { PairingRegistrationGate.isPairingInstance(it) }?.let { savedDistributorSnapshot(context) }
+      scopedOwner == null || scopedOwner == distributor
+    }
   }
 
   fun checkIfActive(): Boolean {

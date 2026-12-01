@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import im.molly.unifiedpush.UnifiedPushNotificationBuilder
+import im.molly.unifiedpush.UnifiedPushDistributor
 import im.molly.unifiedpush.control.ControlFrame
 import im.molly.unifiedpush.control.EndpointReconciler
 import im.molly.unifiedpush.control.EndpointUpdates
@@ -52,6 +53,52 @@ class UnifiedPushReceiver : MessagingReceiver() {
   companion object {
     private val TAG = Log.tag(UnifiedPushReceiver::class.java)
     private var pendingAirGappedWarning: UnifiedPushLifecycle.TransitionResult<AirGappedWarning>? = null
+    private val activeSelections = mutableSetOf<String>()
+
+    /** Persist the newest endpoint event and serialize it against active push work. Caller holds the lifecycle monitor. */
+    internal fun recordEndpointLocked(
+      context: Context,
+      endpoint: LockedPushState.Endpoint,
+      selectionId: String? = null,
+    ): Boolean? {
+      check(Thread.holdsLock(UnifiedPushLifecycle.monitor))
+      val saved = if (selectionId == null) LockedPushState.trySavePending(context, endpoint)
+      else LockedPushState.trySaveSelection(context, endpoint, selectionId)
+      if (!saved) return null
+      if (selectionId != null) activeSelections += selectionId
+      if (UnifiedPushLifecycle.isReadyLocked()) UnifiedPushLifecycle.invalidateLocked()
+      return !KeyCachingService.isLocked() && UnifiedPushLifecycle.hasPendingEndpointInvalidationLocked()
+    }
+
+    internal fun finishSelection(context: Context, id: String): Boolean = synchronized(UnifiedPushLifecycle.monitor) {
+      try {
+        LockedPushState.markRegistrationReady(context, id)
+      } finally {
+        activeSelections.remove(id)
+      }
+    }
+
+    private fun enqueuePendingRegistration(context: Context) {
+      val pending = synchronized(UnifiedPushLifecycle.monitor) {
+        if (KeyCachingService.isLocked() || !UnifiedPushLifecycle.isReadyLocked() || LockedPushState.hasPending(context)) return
+        val registration = LockedPushState.pendingRegistration(context) ?: return
+        if (!registration.ready && registration.id in activeSelections) return
+        registration
+      }
+      if (UnifiedPushDistributor.savedDistributorSnapshot(context) == null || KeyCachingService.isLocked()) return
+      val lease = UnifiedPushAccountTransition.acquireLease() ?: return
+      try {
+        val current = synchronized(UnifiedPushLifecycle.monitor) {
+          !KeyCachingService.isLocked() && UnifiedPushLifecycle.isCurrentGeneration(lease.generation) &&
+            LockedPushState.pendingRegistration(context)?.id == pending.id
+        }
+        if (!current) return
+        AppDependencies.jobManager.add(UnifiedPushRefreshJob())
+        synchronized(UnifiedPushLifecycle.monitor) { LockedPushState.clearRegistrationIfCurrent(context, pending.id) }
+      } finally {
+        lease.close()
+      }
+    }
 
     /** Applies an endpoint that arrived while the app was locked. Called after unlock. */
     @JvmStatic
@@ -73,6 +120,7 @@ class UnifiedPushReceiver : MessagingReceiver() {
       // Now that the app can read its state: make sure the server holds the current endpoint, and send an update
       // that was built but never confirmed again.
       if (UnifiedPushLifecycle.isReady()) EndpointReconciler.reconcile(resume = true)
+      enqueuePendingRegistration(context)
     }
 
     /** Complete a committed v4 receiver promotion if process death interrupted its connector preference write. */
@@ -436,8 +484,12 @@ class UnifiedPushReceiver : MessagingReceiver() {
 
   private fun pendingEndpointAllowedLocked(context: Context, pending: LockedPushState.Endpoint): Boolean {
     check(Thread.holdsLock(UnifiedPushLifecycle.monitor))
-    val owner = UnifiedPush.getSavedDistributor(context)
-    if (owner != UnifiedPush.getAckDistributor(context)) return false
+    val owner = UnifiedPushDistributor.savedDistributorSnapshot(context)
+    // The durable registration intent is written with the tombstone before the SDK save. If the
+    // process dies in that window, unlock recovery must still clear the old route and register
+    // whichever distributor the connector actually retained.
+    val selectedTombstone = pending.url == null && LockedPushState.pendingRegistration(context) != null
+    if (owner != UnifiedPush.getAckDistributor(context) && !selectedTombstone) return false
     val values = SignalStore.unifiedpush
     val pairing = values.pairingEndpointBinding ?: return !PairingRegistrationGate.isPairingInstance(pending.instance)
     if (pending.instance != pairing.instance || owner != pairing.distributorId ||

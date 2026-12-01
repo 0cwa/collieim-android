@@ -16,6 +16,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.signal.archive.proto.ChatItem
+import org.signal.archive.stream.EncryptedBackupReader
 import org.signal.core.models.backup.MediaName
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.util.Base64.decodeBase64OrThrow
@@ -46,6 +48,7 @@ import org.whispersystems.signalservice.api.messages.SignalServiceAttachmentRemo
 import java.io.File
 import java.nio.file.Files
 import java.util.Optional
+import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class SelectiveLocalBackupTest {
@@ -59,6 +62,80 @@ class SelectiveLocalBackupTest {
   @Test
   fun allCategoriesUncheckedPreservesTextAndSentStickers() = runBlocking {
     roundTrip(harness.context.cacheDir, keepArchive = false, includePhotos = false, export = ::exportLocal)
+  }
+
+  @Test
+  fun selectionKeepsFullBackupExpiryAndViewOnceRules() = runBlocking {
+    val now = System.currentTimeMillis()
+    val duration = TimeUnit.DAYS.toMillis(2)
+    val keptStart = now - TimeUnit.HOURS.toMillis(12)
+    val cutoffStart = now - TimeUnit.HOURS.toMillis(36)
+    val keptSent = keptStart - 1
+    val cutoffSent = cutoffStart - 1
+    val viewOnceSent = now - 1
+    val recipient = harness.others.single()
+
+    val kept = seedSelectiveBackupMessage(
+      recipient, keptSent, "Deadline retained",
+      listOf(SelectiveBackupMedia("image/jpeg", "kept.jpg", byteArrayOf(31, 32, 33))),
+      expiresIn = duration
+    )
+    val cutoff = seedSelectiveBackupMessage(
+      recipient, cutoffSent, "Deadline too close",
+      listOf(SelectiveBackupMedia("video/mp4", "cutoff.mp4", byteArrayOf(34, 35, 36))),
+      expiresIn = duration
+    )
+    seedSelectiveBackupMessage(
+      recipient, viewOnceSent, null,
+      listOf(SelectiveBackupMedia("image/jpeg", "view-once.jpg", byteArrayOf(37, 38, 39))),
+      isViewOnce = true
+    )
+    SignalDatabase.messages.markExpireStarted(kept, keptStart)
+    SignalDatabase.messages.markExpireStarted(cutoff, cutoffStart)
+
+    // Ordinary full backups backfill these keys before export. Seed once so both
+    // exports use the same media names and their payload sets are comparable.
+    SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
+    SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
+
+    val directory = Files.createTempDirectory(harness.context.cacheDir.toPath(), "selective-expiry").toFile()
+    try {
+      val full = exportLocal(File(directory, "full").apply { mkdir() }, BackupMediaSelection.ALL)
+      val photos = BackupMediaSelection.fromMask(0).toggle(BackupMediaSelection.Category.PHOTOS)
+      val selective = exportLocal(File(directory, "selective").apply { mkdir() }, photos)
+      val timestamps = setOf(keptSent, cutoffSent, viewOnceSent)
+      val fullItems = chatItems(full.snapshot, timestamps)
+      val selectedItems = chatItems(selective.snapshot, timestamps)
+
+      assertEquals(setOf(keptSent, viewOnceSent), fullItems.keys)
+      assertEquals(fullItems, selectedItems)
+      val keptItem = selectedItems.getValue(keptSent)
+      assertEquals(keptStart, keptItem.expireStartDate)
+      assertEquals(duration, keptItem.expiresInMs)
+      checkNotNull(keptItem.standardMessage?.attachments?.singleOrNull()?.pointer?.locatorInfo?.plaintextHash)
+      assertNull(checkNotNull(selectedItems.getValue(viewOnceSent).viewOnceMessage).attachment)
+      assertTrue(full.files.keys.containsAll(selective.files.keys))
+
+      assertTrue(LocalArchiver.import(selective.snapshot, selfData(), SignalStore.backup.messageBackupKey) { it() } is Result.Success)
+      val restored = SignalDatabase.messages.getMessagesBySentTimestamp(keptSent).single()
+      assertEquals(keptStart, restored.expireStarted)
+      assertEquals(duration, restored.expiresIn)
+      assertTrue(SignalDatabase.messages.getMessagesBySentTimestamp(cutoffSent).isEmpty())
+      val viewOnce = SignalDatabase.messages.getMessagesBySentTimestamp(viewOnceSent).single()
+      assertTrue(SignalDatabase.attachments.getAttachmentsForMessage(viewOnce.id).isEmpty())
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  private fun chatItems(snapshot: SnapshotFileSystem, timestamps: Set<Long>): Map<Long, ChatItem> {
+    return EncryptedBackupReader.createForLocalOrLinking(
+      SignalStore.backup.messageBackupKey,
+      SignalStore.account.requireAci(),
+      checkNotNull(snapshot.mainLength())
+    ) { checkNotNull(snapshot.mainInputStream()) }.use { reader ->
+      reader.asSequence().mapNotNull { it.chatItem }.filter { it.dateSent in timestamps }.associateBy { it.dateSent }
+    }
   }
 
   private fun exportLocal(directory: File, selection: BackupMediaSelection): ExportedArchive {
@@ -123,14 +200,8 @@ class SelectiveLocalBackupTest {
       assertLiveAttachments(voiceMessageId, listOf(voice))
       assertLiveAttachments(stickerMessageId, listOf(sentSticker))
 
-      val self = BackupRepository.SelfData(
-        SignalStore.account.requireAci(),
-        SignalStore.account.requirePni(),
-        SignalStore.account.e164,
-        ProfileKey(checkNotNull(harness.self.profileKey))
-      )
       val key = SignalStore.backup.messageBackupKey
-      assertTrue(LocalArchiver.import(snapshot, self, key) { it() } is Result.Success)
+      assertTrue(LocalArchiver.import(snapshot, selfData(), key) { it() } is Result.Success)
       val message = SignalDatabase.messages.getMessagesBySentTimestamp(timestamp).single()
       assertEquals("Mixed media message", message.body)
       val restored = SignalDatabase.attachments.getAttachmentsForMessage(message.id)
@@ -165,6 +236,13 @@ class SelectiveLocalBackupTest {
       if (!keepArchive || !restoredSuccessfully) directory.deleteRecursively()
     }
   }
+
+  private fun selfData(): BackupRepository.SelfData = BackupRepository.SelfData(
+    SignalStore.account.requireAci(),
+    SignalStore.account.requirePni(),
+    SignalStore.account.e164,
+    ProfileKey(checkNotNull(harness.self.profileKey))
+  )
 
   private fun assertLiveAttachments(messageId: Long, fixtures: List<SelectiveBackupMedia>) {
     val attachments = SignalDatabase.attachments.getAttachmentsForMessage(messageId)
@@ -206,7 +284,14 @@ class SelectiveLocalBackupTest {
   private data class ExportedArchive(val snapshot: SnapshotFileSystem, val files: Map<String, DocumentFileInfo>)
 }
 
-internal fun seedSelectiveBackupMessage(recipient: RecipientId, timestamp: Long, body: String?, fixtures: List<SelectiveBackupMedia>): Long {
+internal fun seedSelectiveBackupMessage(
+  recipient: RecipientId,
+  timestamp: Long,
+  body: String?,
+  fixtures: List<SelectiveBackupMedia>,
+  expiresIn: Long = 0,
+  isViewOnce: Boolean = false
+): Long {
   val pointers = fixtures.map { it.pointer() }
   val inserted = SignalDatabase.messages.insertMessageInbox(
     IncomingMessage(
@@ -216,6 +301,8 @@ internal fun seedSelectiveBackupMessage(recipient: RecipientId, timestamp: Long,
       serverTimeMillis = timestamp,
       receivedTimeMillis = timestamp,
       body = body,
+      expiresIn = expiresIn,
+      isViewOnce = isViewOnce,
       attachments = pointers
     )
   ).get()

@@ -9,19 +9,33 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.backup.v2.drainBackupQueues
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.components.settings.app.backups.local.LocalBackupsSettingsState
+import org.thoughtcrime.securesms.jobmanager.Job
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class CollieRemoteArchivePolicyTest {
   @Test
+  fun rotationReplaysManualFullAndScheduledFullAsDistinctRequests() {
+    val gate = BarkupQueueGate()
+    val barrier = gate.beginBarrier()
+    assertEquals(null, gate.beginExternalRequest())
+    assertTrue(gate.deferSelection(BackupMediaSelection.ALL))
+    val replay = checkNotNull(gate.endBarrier(barrier))
+    assertTrue(gate.schedule(replay, replay = true) {
+      assertEquals(setOf(null, BackupMediaSelection.ALL), gate.replaySelections())
+    })
+    assertEquals(null, gate.endBarrier(gate.beginBarrier()))
+  }
+
+  @Test
   fun selectiveJobPreservesItsPolicyAcrossPersistenceAndLegacyJobsStayFull() {
     val factory = CollieRemoteArchiveJob.Factory()
     val parameters = Job.Parameters.Builder().build()
-    for (state in listOf("Eold-enrollment", "Told-enrollment", "Eselected-enrollment:0", "Eselected-enrollment:5")) {
+    for (state in listOf("Eold-enrollment", "Told-enrollment", "Eselected-enrollment:0", "Eselected-enrollment:5", "Eselected-enrollment:15")) {
       val restored = factory.create(parameters, state.toByteArray(Charsets.US_ASCII))
       assertEquals(state, restored.serialize().toString(Charsets.US_ASCII))
     }
@@ -221,8 +235,8 @@ class CollieRemoteArchivePolicyTest {
   fun rotationWaitsForAllCanceledBarkupQueuesBeforeWritingKeys() = runBlocking {
     val preparation = CollieRemoteArchiveJob.PREPARATION_QUEUE
     val transfer = CollieRemoteArchiveJob.TRANSFER_QUEUE
-    val selective = CollieRemoteArchiveJob.SELECTIVE_QUEUE
-    val activeJobs = linkedSetOf(preparation, transfer, selective)
+    val manual = CollieRemoteArchiveJob.MANUAL_QUEUE
+    val activeJobs = linkedSetOf(preparation, transfer, manual)
     val writes = mutableListOf<String>()
     var canceled: Set<String> = emptySet()
 
@@ -237,7 +251,7 @@ class CollieRemoteArchivePolicyTest {
     writes += "account entropy pool"
     writes += "media root key"
 
-    assertEquals(setOf(LocalBackupJob.QUEUE, preparation, transfer, selective), canceled)
+    assertEquals(setOf(LocalBackupJob.QUEUE, preparation, transfer, manual), canceled)
     assertTrue(activeJobs.isEmpty())
     assertEquals(listOf("account entropy pool", "media root key"), writes)
   }

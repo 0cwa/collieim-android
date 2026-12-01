@@ -69,6 +69,24 @@ class BarkupConformanceTest {
   @get:Rule val dependencies = MockAppDependenciesRule()
 
   @Test
+  fun `completed manual backup survives staging cleanup and archive recreation`() {
+    val directory = temp.newFolder()
+    val archive = BarkupArchive(directory)
+    archive.prepare("first-request", "enrollment", emptyMap(), {}, byteArrayOf(1)) { main, _ -> main.write(2) }
+    archive.markCompleted("first-request", "enrollment", 42)
+    archive.clearStaging()
+
+    val reopened = BarkupArchive(directory)
+    assertFalse(reopened.hasPending("first-request"))
+    assertEquals(42L, reopened.completedAt("first-request"))
+    assertEquals(null, reopened.completedAt("another-request"))
+    reopened.discardEnrollment("replacement")
+    assertEquals(42L, reopened.completedAt("first-request"))
+    reopened.discardEnrollment("enrollment")
+    assertEquals(null, reopened.completedAt("first-request"))
+  }
+
+  @Test
   fun `deferred cleanup cannot remove a replacement enrollment archive`() {
     val archive = BarkupArchive(temp.newFolder())
     archive.prepare("new-scope", "new-enrollment", emptyMap(), {}, byteArrayOf(1)) { main, _ -> main.write(1) }

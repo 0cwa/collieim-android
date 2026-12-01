@@ -2321,7 +2321,7 @@ internal suspend fun drainBackupQueues(cancel: suspend (Set<String>) -> Unit, is
     LocalBackupJob.QUEUE,
     CollieRemoteArchiveJob.PREPARATION_QUEUE,
     CollieRemoteArchiveJob.TRANSFER_QUEUE,
-    CollieRemoteArchiveJob.SELECTIVE_QUEUE
+    CollieRemoteArchiveJob.MANUAL_QUEUE
   )
   cancel(queues)
   while (!isEmpty(queues)) {

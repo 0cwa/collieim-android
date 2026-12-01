@@ -31,7 +31,8 @@ internal class BarkupQueueGate {
   private var epoch = 0L
   private var barred = false
   private var deferredRequest = false
-  private val deferredSelections = linkedSetOf<BackupMediaSelection>()
+  // A null selection represents the scheduled full-backup request.
+  private val deferredSelections = linkedSetOf<BackupMediaSelection?>()
   private var pendingReplayEpoch: Long? = null
 
   @Synchronized
@@ -48,7 +49,7 @@ internal class BarkupQueueGate {
   }
 
   @Synchronized
-  fun replaySelections(): Set<BackupMediaSelection> = deferredSelections.toSet()
+  fun replaySelections(): Set<BackupMediaSelection?> = deferredSelections.toSet()
 
   @Synchronized
   fun beginExternalRequest(): Long? {
@@ -95,7 +96,7 @@ internal class BarkupQueueGate {
     if (!barred || epoch != barrierEpoch) return null
     barred = false
     if (!deferredRequest && deferredSelections.isEmpty()) return null
-    if (deferredRequest) deferredSelections.add(BackupMediaSelection.ALL)
+    if (deferredRequest) deferredSelections.add(null)
     deferredRequest = false
     pendingReplayEpoch = epoch
     return epoch
@@ -142,7 +143,7 @@ class CollieRemoteArchiveJob private constructor(
   parameters: Parameters,
   private val enrollmentId: String,
   private val transfer: Boolean,
-  private val mediaSelection: BackupMediaSelection
+  private val manualSelection: BackupMediaSelection?
 ) : Job(parameters) {
   @Volatile
   private var runningClient: BarkupClient? = null
@@ -151,7 +152,7 @@ class CollieRemoteArchiveJob private constructor(
     const val KEY = "CollieRemoteArchiveJob"
     const val PREPARATION_QUEUE = "__BARKUP_PREPARATION__"
     const val TRANSFER_QUEUE = "__BARKUP_TRANSFER__"
-    const val SELECTIVE_QUEUE = "__BARKUP_SELECTIVE__"
+    const val MANUAL_QUEUE = "__BARKUP_MANUAL__"
     internal fun shouldRetry(status: Int?): Boolean = status == null || status == 408 || status == 429 || (status in 500..599 && status != 507)
 
     private val TAG = Log.tag(CollieRemoteArchiveJob::class)
@@ -184,10 +185,6 @@ class CollieRemoteArchiveJob private constructor(
     }
 
     fun enqueueManual(selection: BackupMediaSelection) {
-      if (selection == BackupMediaSelection.ALL) {
-        enqueue()
-        return
-      }
       SignalExecutors.BOUNDED_IO.execute {
         synchronized(queueGate) {
           if (!queueGate.deferSelection(selection)) {
@@ -197,25 +194,25 @@ class CollieRemoteArchiveJob private constructor(
       }
     }
 
-    private fun addJob(id: String, transfer: Boolean, selection: BackupMediaSelection = BackupMediaSelection.ALL) {
-      val selective = selection != BackupMediaSelection.ALL
+    private fun addJob(id: String, transfer: Boolean, selection: BackupMediaSelection? = null) {
+      val manual = selection != null
       val parameters = Parameters.Builder()
         .setQueue(when {
-          selective -> SELECTIVE_QUEUE
+          manual -> MANUAL_QUEUE
           transfer -> TRANSFER_QUEUE
           else -> PREPARATION_QUEUE
         })
-        .setMaxAttempts(if (transfer || selective) 5 else Parameters.UNLIMITED)
+        .setMaxAttempts(if (transfer || manual) 5 else Parameters.UNLIMITED)
       // Allow one replacement to wait while a revoked enrollment's job leaves the queue.
-      if (!selective) parameters.setMaxInstancesForQueue(2)
-      if (transfer || selective) parameters.addConstraint(NetworkConstraint.KEY)
+      if (!manual) parameters.setMaxInstancesForQueue(2)
+      if (transfer || manual) parameters.addConstraint(NetworkConstraint.KEY)
       AppDependencies.jobManager.add(CollieRemoteArchiveJob(parameters.build(), id, transfer, selection))
     }
 
-    private fun enqueue(id: String, transfer: Boolean, expectedEpoch: Long, selection: BackupMediaSelection) {
+    private fun enqueue(id: String, transfer: Boolean, expectedEpoch: Long) {
       SignalExecutors.BOUNDED_IO.execute {
         queueGate.schedule(expectedEpoch) {
-          addJob(id, transfer, selection)
+          addJob(id, transfer)
         }
       }
     }
@@ -249,13 +246,12 @@ class CollieRemoteArchiveJob private constructor(
           jobs.cancelInQueue(LocalBackupJob.QUEUE, KEY)
           jobs.cancelAllInQueue(PREPARATION_QUEUE)
           jobs.cancelAllInQueue(TRANSFER_QUEUE)
-          jobs.cancelAllInQueue(SELECTIVE_QUEUE)
+          jobs.cancelAllInQueue(MANUAL_QUEUE)
           SignalExecutors.BOUNDED_IO.execute {
             archiveLock.withLock {
               try {
-                for (mask in 0..BackupMediaSelection.ALL.mask) {
-                  archive(BackupMediaSelection.fromMask(mask)).discardEnrollment(revoked)
-                }
+                archive(manual = false).discardEnrollment(revoked)
+                archive(manual = true).discardEnrollment(revoked)
               } catch (_: IOException) {
                 Log.w(TAG, "Unable to discard staged Barkup files")
               }
@@ -269,23 +265,24 @@ class CollieRemoteArchiveJob private constructor(
       }
     }
 
-    private fun archive(selection: BackupMediaSelection): BarkupArchive {
-      val path = if (selection == BackupMediaSelection.ALL) "barkup" else "barkup-selective/${selection.mask}"
+    private fun archive(manual: Boolean): BarkupArchive {
+      val path = if (manual) "barkup-manual" else "barkup"
       return BarkupArchive(File(AppDependencies.application.noBackupFilesDir, path))
     }
 
-    private fun scope(enrollment: CollieBarkupValues.Enrollment, selection: BackupMediaSelection): String {
-      val backupId = SignalStore.backup.messageBackupKey.deriveBackupId(SignalStore.account.requireAci())
-      val fullScope = "${enrollment.id}:${backupId.value.toByteString().hex()}"
-      val identity = if (selection == BackupMediaSelection.ALL) fullScope else "$fullScope:${selection.mask}"
-      return identity.encodeUtf8().sha256().hex()
-    }
+  }
+
+  private fun scope(enrollment: CollieBarkupValues.Enrollment): String {
+    val backupId = SignalStore.backup.messageBackupKey.deriveBackupId(SignalStore.account.requireAci())
+    val fullScope = "${enrollment.id}:${backupId.value.toByteString().hex()}"
+    val identity = manualSelection?.let { "$fullScope:$id:${it.mask}" } ?: fullScope
+    return identity.encodeUtf8().sha256().hex()
   }
 
   override fun getFactoryKey(): String = KEY
 
   override fun serialize(): ByteArray {
-    val policy = if (mediaSelection == BackupMediaSelection.ALL) "" else ":${mediaSelection.mask}"
+    val policy = manualSelection?.let { ":${it.mask}" }.orEmpty()
     return "${if (transfer) "T" else "E"}$enrollmentId$policy".toByteArray(Charsets.US_ASCII)
   }
 
@@ -294,15 +291,16 @@ class CollieRemoteArchiveJob private constructor(
     val queueEpoch = queueGate.currentEpoch() ?: return Result.success()
     val enrollment = activeEnrollment()?.takeIf { it.id == enrollmentId } ?: return Result.success()
     if (!transfer && parameters.queue == LocalBackupJob.QUEUE) {
-      enqueue(enrollment.id, false, queueEpoch, mediaSelection)
+      enqueue(enrollment.id, false, queueEpoch)
       return Result.success()
     }
-    val archiveScope = scope(enrollment, mediaSelection)
-    val selective = mediaSelection != BackupMediaSelection.ALL
+    val archiveScope = scope(enrollment)
+    val manual = manualSelection != null
+    val archive = archive(manual)
     if (!archiveLock.tryLock()) {
       // A request for the archive already being uploaded is covered by that backup.
-      if (!selective && !transfer && archiveOwner == archiveScope) return Result.success()
-      return Result.retry(if (transfer || selective) defaultBackoff() else 1000)
+      if (!manual && !transfer && archiveOwner == archiveScope) return Result.success()
+      return Result.retry(if (transfer || manual) defaultBackoff() else 1000)
     }
 
     try {
@@ -312,7 +310,13 @@ class CollieRemoteArchiveJob private constructor(
         if (isCanceled || !queueGate.isCurrent(queueEpoch) || activeEnrollment()?.id != enrollment.id || SignalStore.account.accountEntropyPoolOrNull?.value != entropyPool) throw BarkupInactive()
       }
       checkActive()
-      val archive = archive(mediaSelection)
+      if (manual) {
+        archive.completedAt(archiveScope)?.let { completedAt ->
+          archive.clearStaging()
+          SignalStore.collieBarkup.setStatus(enrollment, CollieBarkupValues.Status.READY, completedAt)
+          return Result.success()
+        }
+      }
       val client = BarkupClient(enrollment.api, enrollment.token, checkActive = checkActive)
       runningClient = client
       if (!transfer && !archive.hasPending(archiveScope)) {
@@ -320,31 +324,37 @@ class CollieRemoteArchiveJob private constructor(
         val inventory = client.mediaInventory()
         LocalArchiveJob.exportLock.withLock {
           checkActive()
-          archive.prepare(archiveScope, enrollment.id, inventory, mediaSelection, checkActive)
+          archive.prepare(archiveScope, enrollment.id, inventory, manualSelection ?: BackupMediaSelection.ALL, checkActive)
         }
       }
       checkActive()
-      if (transfer || selective) {
+      if (transfer || manual) {
         if (!archive.hasPending(archiveScope)) return Result.success()
         archive.publish(archiveScope, client, checkActive)
         checkActive()
-        archive.clear()
-        SignalStore.collieBarkup.setStatus(enrollment, CollieBarkupValues.Status.READY, System.currentTimeMillis())
+        val completedAt = System.currentTimeMillis()
+        if (manual) {
+          archive.markCompleted(archiveScope, enrollment.id, completedAt)
+          archive.clearStaging()
+        } else {
+          archive.clear()
+        }
+        SignalStore.collieBarkup.setStatus(enrollment, CollieBarkupValues.Status.READY, completedAt)
       } else {
-        enqueue(enrollment.id, true, queueEpoch, mediaSelection)
+        enqueue(enrollment.id, true, queueEpoch)
       }
       return Result.success()
     } catch (_: BarkupInactive) {
       return Result.success()
     } catch (_: BarkupMissingMedia) {
-      archive(mediaSelection).clear()
-      if (selective) return Result.retry(defaultBackoff())
-      enqueue(enrollment.id, false, queueEpoch, mediaSelection)
+      archive.clear()
+      if (manual) return Result.retry(defaultBackoff())
+      enqueue(enrollment.id, false, queueEpoch)
       return Result.success()
     } catch (error: IOException) {
       val status = (error as? BarkupHttpException)?.status
       Log.w(TAG, if (status != null) "Barkup request failed with HTTP $status" else "Barkup backup failed")
-      return if (shouldRetry(status) || (selective && status == 409)) Result.retry(defaultBackoff()) else Result.failure()
+      return if (shouldRetry(status) || (manual && status == 409)) Result.retry(defaultBackoff()) else Result.failure()
     } finally {
       runningClient = null
       archiveOwner = null
@@ -366,7 +376,7 @@ class CollieRemoteArchiveJob private constructor(
     override fun create(parameters: Parameters, serializedData: ByteArray?): CollieRemoteArchiveJob {
       val state = serializedData?.toString(Charsets.US_ASCII).orEmpty()
       val parts = state.drop(1).split(':', limit = 2)
-      val selection = if (parts.size == 2) BackupMediaSelection.fromMask(parts[1].toInt()) else BackupMediaSelection.ALL
+      val selection = parts.getOrNull(1)?.let { BackupMediaSelection.fromMask(it.toInt()) }
       return CollieRemoteArchiveJob(parameters, parts[0], state.firstOrNull() == 'T', selection)
     }
   }

@@ -38,6 +38,29 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
 
   private val pending = File(root, "pending")
   private val preparing = File(root, "preparing")
+  private val completed = File(root, "completed")
+
+  /**
+   * The manual queue advances only after successful jobs leave persistent storage. Retain
+   * the last receipt through that boundary, even after deleting its larger staged files.
+   */
+  fun completedAt(scope: String): Long? {
+    val receipt = File(completed, "receipt")
+    if (!receipt.isFile) return null
+    val record = AtomicFile(receipt).readFully().toString(Charsets.US_ASCII)
+    return record.substringAfter(' ', "").toLongOrNull().takeIf { record.substringBefore(' ') == scope }
+  }
+
+  fun markCompleted(scope: String, enrollmentId: String, completedAt: Long) {
+    atomicText(File(completed, "owner"), enrollmentId)
+    atomicText(File(completed, "receipt"), "$scope $completedAt")
+  }
+
+  fun clearStaging() {
+    for (directory in listOf(preparing, pending)) {
+      if (!directory.deleteRecursively()) throw IOException("Unable to remove staged Barkup files")
+    }
+  }
 
   fun hasPending(scope: String): Boolean {
     return File(pending, "scope").takeIf(File::isFile)?.readText() == scope
@@ -48,7 +71,7 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
   }
 
   fun discardEnrollment(enrollmentId: String) {
-    for (directory in listOf(preparing, pending)) {
+    for (directory in listOf(preparing, pending, completed)) {
       val owner = File(directory, "owner").takeIf(File::isFile)?.readText()
       if (owner == enrollmentId && !directory.deleteRecursively()) throw IOException("Unable to discard the Barkup archive")
     }

@@ -43,6 +43,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     showHardening = CollieFlags.hardeningSettings,
     onAppUpdatesClick = { parentEventEmitter.navigateTo(AppSettingsRoute.AppUpdates) },
     onGroupPrivacyClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.GroupPrivacy) },
+    onCallsClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieCalls) },
     recoveryPinGuardEnabled = recoveryPinGuardEnabled,
     onRecoveryPinGuardChanged = { desired ->
       RecoveryPinGuard.verify(context) {

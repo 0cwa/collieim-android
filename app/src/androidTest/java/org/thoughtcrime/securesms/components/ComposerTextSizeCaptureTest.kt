@@ -18,9 +18,9 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.conversation.ConversationIntents
-import org.thoughtcrime.securesms.conversation.v2.ConversationActivity
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.SignalStore
@@ -58,7 +58,7 @@ class ComposerTextSizeCaptureTest {
         val intent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId)
           .withDraftText("The composer stays local for this screenshot.")
           .build()
-        ActivityScenario.launch<ConversationActivity>(intent).use { scenario ->
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
           instrumentation.waitForIdleSync()
           scenario.onActivity { activity ->
             val editor = activity.findViewById<ComposeText>(R.id.embedded_text_editor)

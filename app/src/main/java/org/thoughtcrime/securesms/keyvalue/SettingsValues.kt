@@ -92,6 +92,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     private const val CENSORSHIP_CIRCUMVENTION_ENABLED = "settings.censorshipCircumventionEnabled"
     private const val KEEP_MUTED_CHATS_ARCHIVED = "settings.keepMutedChatsArchived"
     private const val USE_COMPACT_NAVIGATION_BAR = "settings.useCompactNavigationBar"
+    private const val SWIPE_TO_REPLY_TOWARD_START = "settings.swipeToReplyTowardStart"
     private const val THREAD_TRIM_SYNC_TO_LINKED_DEVICES = "settings.storage.syncThreadTrimDeletes"
     private const val PASSPHRASE_TIMEOUT_ENABLED = "settings.passphrase.timeout.enabled"
     private const val PASSPHRASE_TIMEOUT = "settings.passphrase.timeout"
@@ -494,6 +495,8 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var keepMutedChatsArchived: Boolean by booleanValue(KEEP_MUTED_CHATS_ARCHIVED, false)
 
   var useCompactNavigationBar: Boolean by booleanValue(USE_COMPACT_NAVIGATION_BAR, false)
+
+  var swipeToReplyTowardStart: Boolean by booleanValue(SWIPE_TO_REPLY_TOWARD_START, false)
 
   /** MOLLY: For Signal compatibility only. */
   var syncedScreenLockTimeoutMinutes: Long? by nullableLongValue(SCREEN_LOCK_TIMEOUT_MINUTES_SYNCED, null)

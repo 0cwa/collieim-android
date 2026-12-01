@@ -26,7 +26,7 @@ TrailBlazer's local instrumentation variant can opt in to one independently inst
 
 In an individual or group chat's conversation settings, open **Incoming message translation**. Use **Set up Collieglot** to grant access and install a verified model. Return to the chat settings and explicitly select an available direction. Selecting **Off** cancels work for that chat and clears translated rows. Chat selections stay on the device and are keyed to the approved APK.
 
-`InlineTranslationDeviceTest` uses the real conversation view and provider. Run the focused beta instrumentation test on API 35 with the approved app installed, its Spanish-to-English pack ready, and the TrailBlazer grant active. Use matched beta app and test APKs. The test starts with a synthetic chat whose setting is Off, enables the direction, and verifies that the offline translation and original are visible together. It then turns the direction Off and checks that the original stays visible.
+`InlineTranslationDeviceTest` uses the real conversation view and provider. Run the focused beta instrumentation test on API 35 with the approved app installed, and its Spanish-to-English pack ready. Use matched beta app and test APKs. The test starts with a synthetic chat whose setting is Off, grants access if needed, enables the direction from the chat settings, and verifies that the offline translation and original are visible together. It then turns the direction Off and checks that the original stays visible.
 
 ## Verification and maintenance
 

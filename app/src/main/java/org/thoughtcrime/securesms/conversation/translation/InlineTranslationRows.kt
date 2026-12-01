@@ -20,7 +20,6 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -145,11 +144,7 @@ internal class InlineTranslationRows(
     val old = session
     session = null
     attemptedSession = false
-    if (old != null) {
-      old.retire()
-      // Closing goes through an already-retired local gate even if the view is destroyed now.
-      scope.launch(start = CoroutineStart.UNDISPATCHED) { old.close() }
-    }
+    old?.close()
   }
 
   private suspend fun getSession(): InlineTranslationSession? {
@@ -170,9 +165,14 @@ internal class InlineTranslationRows(
     }
     session = candidate
     attemptedSession = true
-    if (candidate.open() && session === candidate && permitted) return candidate
-    candidate.close()
-    if (session === candidate) session = null
+    try {
+      if (candidate.open() && session === candidate && permitted) return candidate
+    } finally {
+      if (!candidate.isCurrent() || session !== candidate || !permitted) {
+        candidate.close()
+        if (session === candidate) session = null
+      }
+    }
     return null
   }
 
@@ -194,7 +194,8 @@ internal class InlineTranslationRows(
           val translated = remote.translate(
             direction,
             message.body,
-            maySend = { canSend(direction) && message.isCurrentInDatabase() && canSend(direction) },
+            isCurrentMessage = message::isCurrentInDatabase,
+            maySend = { canSend(direction) },
             stillVisible = { mayRender(direction) }
           ) ?: return@withLock
 

@@ -128,9 +128,8 @@ private suspend fun CollieglotIdentity.loadChoices(context: android.content.Cont
   if (endpoint == null) return ProviderChoices(emptyList(), onboarding)
   return CollieglotBinding(context, endpoint).use { binding ->
     val provider = binding.open() ?: return@use ProviderChoices(emptyList(), onboarding)
-    val caps = withContext(Dispatchers.IO) {
-      if (service() != endpoint) null
-      else binderCall { provider.getCapabilities(InlineTranslationCapabilities.VERSION) }
+    val caps = TranslationRpc.call { active ->
+      if (service() != endpoint || !active()) null else provider.getCapabilities(InlineTranslationCapabilities.VERSION)
     }
     val routes = caps?.let(InlineTranslationCapabilities::parse)?.readyDirections.orEmpty()
     val canSetUp = onboarding && (routes.isNotEmpty() || caps?.statusCode in setOf(TranslationContract.STATUS_OK, TranslationContract.STATUS_GRANT_REQUIRED))

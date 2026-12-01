@@ -12,8 +12,6 @@ import android.content.ServiceConnection
 import android.os.IBinder
 import androidx.annotation.MainThread
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.collie.translation.ipc.v1.ITranslationProvider
 import java.io.Closeable
@@ -41,10 +39,8 @@ internal class CollieglotBinding(
     }
 
     val binder = withTimeoutOrNull(BIND_TIMEOUT_MS) { connected.await() } ?: return null
-    return withContext(Dispatchers.IO) {
-      binderCall {
-        if (binder.interfaceDescriptor != DESCRIPTOR) null else ITranslationProvider.Stub.asInterface(binder)
-      }
+    return TranslationRpc.call {
+      if (binder.interfaceDescriptor != DESCRIPTOR) null else ITranslationProvider.Stub.asInterface(binder)
     }
   }
 

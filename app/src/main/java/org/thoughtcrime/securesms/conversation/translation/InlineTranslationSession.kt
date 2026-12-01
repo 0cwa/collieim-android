@@ -12,8 +12,6 @@ import android.os.Looper
 import androidx.annotation.MainThread
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.collie.translation.ipc.v1.CapabilityChangeEvent
@@ -74,29 +72,25 @@ internal class InlineTranslationSession(
     val remote = binding.open() ?: return false
     provider = remote
 
-    // Keep ownership of any token returned while the view is being retired.
-    return withContext(NonCancellable) {
-      val caps = withContext(Dispatchers.IO) {
-        if (invalid || identity.service() != endpoint) null
-        else binderCall { remote.getCapabilities(InlineTranslationCapabilities.VERSION) }?.let(InlineTranslationCapabilities::parse)
-      } ?: return@withContext false
-      val open = withContext(Dispatchers.IO) {
-        if (invalid || identity.service() != endpoint) null
-        else binderCall { remote.openSession(callback, InlineTranslationCapabilities.VERSION) }
-      } ?: return@withContext false
-      val token = open.sessionToken?.takeIf { InlineTranslationCapabilities.sessionToken.matches(it) }
-      if (open.statusCode != TranslationContract.STATUS_OK ||
-        open.negotiatedProtocolVersion != InlineTranslationCapabilities.VERSION ||
-        !caps.matches(open.capabilityEpoch, open.grantEpoch) ||
-        token == null ||
-        invalid
-      ) {
-        if (token != null) withContext(Dispatchers.IO) { binderCall { remote.closeSession(token) } }
-        return@withContext false
-      }
-      session = Session(token, caps)
-      true
+    val caps = getCapabilities(remote) ?: return false
+    val open = TranslationRpc.call(
+      onUndelivered = { abandoned -> abandoned.sessionToken?.let { closeRemoteSession(remote, it) } }
+    ) { active ->
+      if (invalid || identity.service() != endpoint || !active()) null
+      else remote.openSession(callback, InlineTranslationCapabilities.VERSION)
+    } ?: return false
+    val token = open.sessionToken?.takeIf { InlineTranslationCapabilities.sessionToken.matches(it) }
+    if (open.statusCode != TranslationContract.STATUS_OK ||
+      open.negotiatedProtocolVersion != InlineTranslationCapabilities.VERSION ||
+      !caps.matches(open.capabilityEpoch, open.grantEpoch) ||
+      token == null ||
+      invalid
+    ) {
+      if (token != null) closeRemoteSession(remote, token)
+      return false
     }
+    session = Session(token, caps)
+    return true
   }
 
   fun isCurrent(): Boolean = !invalid && session != null
@@ -104,8 +98,9 @@ internal class InlineTranslationSession(
   suspend fun translate(
     direction: TranslationDirection,
     body: String,
+    isCurrentMessage: () -> Boolean,
     maySend: () -> Boolean,
-    stillVisible: suspend () -> Boolean
+    stillVisible: () -> Boolean
   ): String? {
     val remote = provider ?: return null
     val current = session ?: return null
@@ -113,32 +108,30 @@ internal class InlineTranslationSession(
 
     val request = Pending(UUID.randomUUID().toString())
     pending = request
-    var dispatched = false
     var completed = false
     try {
       if (!revalidate(direction)) return null
+      if (!withContext(Dispatchers.IO) { maySend() && isCurrentMessage() }) return null
       if (!stillVisible()) return null
 
-      val ack = withContext(Dispatchers.IO) {
-        if (invalid || !maySend()) return@withContext null
-        // The database eligibility check may have overlapped an opt-out or a lifecycle change.
-        if (invalid || !isActive) return@withContext null
-        dispatched = true
-        binderCall {
-          remote.submitTranslation(
-            TranslationRequest().apply {
-              sessionToken = current.token
-              requestToken = request.token
-              detectionMode = TranslationContract.DETECTION_FIXED_SOURCE
-              sourceTag = direction.source
-              targetTag = direction.target
-              text = body
-            }
-          )
-        }
+      val ack = TranslationRpc.call { active ->
+        if (invalid || !maySend() || !active()) return@call null
+        request.dispatched = true
+        // Retirement may race the transition out of the local request queue.
+        if (invalid || !maySend() || !active()) return@call null
+        remote.submitTranslation(
+          TranslationRequest().apply {
+            sessionToken = current.token
+            requestToken = request.token
+            detectionMode = TranslationContract.DETECTION_FIXED_SOURCE
+            sourceTag = direction.source
+            targetTag = direction.target
+            text = body
+          }
+        )
       }
 
-      if (!dispatched) return null
+      if (!maySend() && !request.dispatched) return null
       if (ack == null || !current.capabilities.matches(ack.capabilityEpoch, ack.grantEpoch)) {
         invalidate()
         return null
@@ -155,24 +148,20 @@ internal class InlineTranslationSession(
       return result?.text
     } finally {
       pending = null
-      if (dispatched && !completed) {
-        withContext(NonCancellable + Dispatchers.IO) {
-          binderCall { remote.cancelRequest(current.token, request.token) }
-        }
+      if (request.dispatched && !completed) {
+        TranslationRpc.finish { remote.cancelRequest(current.token, request.token) }
       }
     }
   }
 
-  suspend fun close() {
+  fun close() {
     retire()
     val remote = provider
     val token = session?.token
     provider = null
     session = null
     binding.close()
-    if (remote != null && token != null) {
-      withContext(NonCancellable + Dispatchers.IO) { binderCall { remote.closeSession(token) } }
-    }
+    if (remote != null && token != null) closeRemoteSession(remote, token)
   }
 
   fun retire() {
@@ -184,10 +173,7 @@ internal class InlineTranslationSession(
     val remote = provider ?: return false
     val current = session ?: return false
     if (invalid) return false
-    val latest = withContext(Dispatchers.IO) {
-      if (invalid || identity.service() != endpoint) null
-      else binderCall { remote.getCapabilities(InlineTranslationCapabilities.VERSION) }?.let(InlineTranslationCapabilities::parse)
-    }
+    val latest = getCapabilities(remote)
     if (latest != null && latest == current.capabilities) return direction in latest.readyDirections && !invalid
 
     if (!invalid) {
@@ -200,6 +186,18 @@ internal class InlineTranslationSession(
     return false
   }
 
+  private suspend fun getCapabilities(remote: ITranslationProvider): InlineTranslationCapabilities? =
+    TranslationRpc.call { active ->
+      if (invalid || identity.service() != endpoint || !active()) null
+      else remote.getCapabilities(InlineTranslationCapabilities.VERSION)?.let(InlineTranslationCapabilities::parse)
+    }
+
+  private fun closeRemoteSession(remote: ITranslationProvider, token: String) {
+    if (InlineTranslationCapabilities.sessionToken.matches(token)) {
+      TranslationRpc.finish { remote.closeSession(token) }
+    }
+  }
+
   private fun invalidate() {
     if (invalid) return
     retire()
@@ -207,7 +205,12 @@ internal class InlineTranslationSession(
   }
 
   private data class Session(val token: String, val capabilities: InlineTranslationCapabilities)
-  private data class Pending(val token: String, val result: CompletableDeferred<String?> = CompletableDeferred())
+  private class Pending(val token: String) {
+    val result = CompletableDeferred<String?>()
+
+    @Volatile
+    var dispatched = false
+  }
   private data class Terminal(val text: String?)
 
   companion object {

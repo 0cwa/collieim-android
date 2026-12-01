@@ -19,6 +19,9 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.containsString
 import org.junit.Assert.assertNull
@@ -30,6 +33,7 @@ import org.junit.runner.RunWith
 import org.signal.core.models.recipients.RecipientId
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.components.settings.conversation.ConversationSettingsActivity
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.MessageType
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -37,8 +41,9 @@ import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.testing.actions.scrollToDescendant
+import java.util.Locale
 
-/** Requires the approved Collieglot APK with its verified es → en pack and grant already installed. */
+/** Requires the approved Collieglot APK with its verified es → en pack installed. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35)
 class InlineTranslationDeviceTest {
@@ -78,7 +83,7 @@ class InlineTranslationDeviceTest {
         scrollToDescendant(R.id.conversation_item_recycler, original, timeoutMs = 20_000)
         onView(translation).check(matches(withEffectiveVisibility(Visibility.GONE)))
 
-        instrumentation.runOnMainSync { preferences.write(TranslationDirection("es", "en")) }
+        enableSpanishThroughSettings(from)
         scrollToDescendant(
           R.id.conversation_item_recycler,
           allOf(translation, isDisplayed(), withText(containsString("Good morning"))),
@@ -93,6 +98,36 @@ class InlineTranslationDeviceTest {
     } finally {
       instrumentation.runOnMainSync { preferences.write(null) }
       listOf(disappearing, viewOnce, ordinary).forEach { SignalDatabase.messages.deleteMessage(it) }
+    }
+  }
+
+  private fun enableSpanishThroughSettings(from: RecipientId) {
+    val context = harness.context
+    val intent = ConversationSettingsActivity.forRecipient(context, Recipient.resolved(from))
+    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    val locale = context.resources.configuration.locales[0]
+    val spanish = Locale.forLanguageTag("es").getDisplayName(locale)
+    val english = Locale.forLanguageTag("en").getDisplayName(locale)
+    val direction = By.text("$spanish → $english")
+    ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
+      checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)) {
+        "The beta conversation settings did not expose incoming translation"
+      }.click()
+
+      val ready = device.wait(Until.findObject(direction), 5_000L)
+      if (ready != null) {
+        ready.click()
+      } else {
+        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__set_up))), 10_000L)) {
+          "The approved provider could not be opened for pairing"
+        }.click()
+        checkNotNull(device.wait(Until.findObject(By.pkg(CollieglotIdentity.PACKAGE).text("Allow access")), 10_000L)) {
+          "Collieglot did not recognize the signed TrailBlazer caller"
+        }.click()
+        checkNotNull(device.wait(Until.findObject(direction), 15_000L)) {
+          "Collieglot did not expose the verified Spanish to English pack after pairing"
+        }.click()
+      }
     }
   }
 

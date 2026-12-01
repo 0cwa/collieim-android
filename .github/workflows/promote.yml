@@ -150,12 +150,18 @@ jobs:
           result=$(env -u GH_TOKEN bash "$GITHUB_WORKSPACE/tooling/release/verify-apk-match.sh" "${apks[0]}" "$PUBLISHED_APK")
           printf '%s\n' "$result" > "$RUNNER_TEMP/promotion-evidence/apk-match.txt"
       - name: Reverify unchanged identity, compare the rebuild and promote to Latest
+        env:
+          REUSE_CI_ARTIFACT: ${{ inputs.reuse_ci_artifact }}
         run: |
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          args=()
+          if [[ "$REUSE_CI_ARTIFACT" == true ]]; then
+            args+=(--reuse-ci-evidence "$RUNNER_TEMP/promotion-evidence")
+          fi
           python3 tooling/release/publication.py promote \
             --identity "$RUNNER_TEMP/promotion-evidence/before.json" --rebuilt-directory "$RUNNER_TEMP/rebuilt" \
-            --source-branch main \
+            --source-branch main "${args[@]}" \
             --run-url "$run_url" --scratch "$RUNNER_TEMP/release-assets" --build-tools "$bt" \
             --output "$RUNNER_TEMP/promotion-evidence/promoted.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -455,7 +455,7 @@ class Publication:
         require(self.github.latest_id() == latest_before, "Prerelease unexpectedly changed Latest")
         return {"status": "PRERELEASE_PUBLISHED", "identity": after}
 
-    def promote(self, expected, rebuilt, run_url, source_branch=None):
+    def promote(self, expected, rebuilt, run_url, source_branch=None, *, reuse_ci_evidence=None):
         require(source_branch in (None, "main"), "Release promotion requires the main source branch")
         require(re.fullmatch(r"https://github\.com/0cwa/collieim-android/actions/runs/[1-9][0-9]*", run_url) is not None,
                 "Invalid rebuild workflow URL")
@@ -478,6 +478,20 @@ class Publication:
         require(release_state(release) == before["release"] and isinstance(release.get("body"), str),
                 "Release changed before promotion")
         body = release["body"].rstrip() + f"\n\nReproduced on GitHub: {run_url}\n"
+        if reuse_ci_evidence is not None:
+            evidence = Path(reuse_ci_evidence).absolute()
+            ci_at_promotion = evidence / "ci-at-promotion.json"
+            build_at_promotion = evidence / "bound-build-at-promotion.json"
+            self.run([sys.executable, self.root / "tooling/ci/verify_release_readiness.py",
+                      "--repository", REPOSITORY, "--sha", before["source_commit"],
+                      "--source-branch", "main", "--report", ci_at_promotion])
+            require(ci_at_promotion.read_bytes() == (evidence / "ci.json").read_bytes(),
+                    "Approved CI changed before promotion")
+            self.run([sys.executable, self.root / "tooling/release/apk_evidence.py",
+                      "--ci-report", ci_at_promotion, "--source-branch", "main",
+                      "--output", build_at_promotion])
+            require(build_at_promotion.read_bytes() == (evidence / "bound-build.json").read_bytes(),
+                    "Approved CI artifact changed before promotion")
         self.github.transition(before["release"]["id"], prerelease=False, body=body)
         after = self.inspect(before["release"]["tag_name"], "full")
         self.unchanged({**before, "release": {**before["release"], "prerelease": False}}, after)
@@ -498,6 +512,7 @@ def main():
     parser.add_argument("--ci-report", type=Path)
     parser.add_argument("--notes", type=Path)
     parser.add_argument("--rebuilt-directory", type=Path)
+    parser.add_argument("--reuse-ci-evidence", type=Path)
     parser.add_argument("--run-url")
     parser.add_argument("--scratch", required=True, type=Path)
     parser.add_argument("--build-tools", required=True, type=Path)
@@ -530,7 +545,8 @@ def main():
                     "Promote requires identity, rebuilt APK directory and run URL")
             apks = list(args.rebuilt_directory.glob("*.apk"))
             require(len(apks) == 1, "Expected exactly one rebuilt APK")
-            result = helper.promote(read_json(args.identity), apks[0], args.run_url, args.source_branch)
+            result = helper.promote(read_json(args.identity), apks[0], args.run_url, args.source_branch,
+                                    reuse_ci_evidence=args.reuse_ci_evidence)
         write_json(args.output, result)
         print(result.get("status", "RELEASE_IDENTITY_VERIFIED"))
     except (Failure, OSError, KeyError, TypeError, json.JSONDecodeError, subprocess.CalledProcessError) as exc:

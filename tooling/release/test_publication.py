@@ -508,6 +508,53 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(self.github.writes[writes:], [("transition", 20, False)])
         self.assertEqual(result["identity"]["publication"], expected["publication"])
 
+    def test_reuse_rechecks_ci_and_artifact_at_the_release_update(self):
+        self.publish()
+        expected = self.inspect("promote")
+        ci = {"run_id": 25, "run_attempt": 1}
+        build = {"build_run_id": 25, "run_attempt": 1, "job_id": 36,
+                 "artifact_id": 42, "artifact_digest": "sha256:" + "a" * 64}
+        run = self.helper.run
+        writes = list(self.github.writes)
+        apk_compared = False
+
+        def finish_comparison():
+            nonlocal apk_compared
+            apk_compared = True
+
+        for superseded in ("ci", "artifact", None):
+            with self.subTest(superseded=superseded):
+                evidence = self.helper.scratch / f"promotion-evidence-{superseded}"
+                evidence.mkdir()
+                p.write_json(evidence / "ci.json", ci)
+                p.write_json(evidence / "bound-build.json", build)
+                self.helper.after_compare = finish_comparison
+                apk_compared = False
+
+                def verify(command, **kwargs):
+                    script = Path(command[1]).name
+                    if script == "verify_release_readiness.py":
+                        self.assertTrue(apk_compared)
+                        self.assertEqual(self.github.writes, writes)
+                        refreshed = {**ci, "run_attempt": 2} if superseded == "ci" else ci
+                        p.write_json(Path(command[command.index("--report") + 1]), refreshed)
+                    elif script == "apk_evidence.py":
+                        self.assertTrue(apk_compared)
+                        self.assertEqual(self.github.writes, writes)
+                        refreshed = {**build, "artifact_id": 43} if superseded == "artifact" else build
+                        p.write_json(Path(command[command.index("--output") + 1]), refreshed)
+                    else:
+                        return run(command, **kwargs)
+
+                with patch.object(self.helper, "run", side_effect=verify):
+                    if superseded:
+                        with self.assertRaisesRegex(p.Failure, "changed before promotion"):
+                            self.helper.promote(expected, self.rebuilt(), RUN, reuse_ci_evidence=evidence)
+                        self.assertEqual(self.github.writes, writes)
+                    else:
+                        self.helper.promote(expected, self.rebuilt(), RUN, reuse_ci_evidence=evidence)
+                        self.assertEqual(self.github.writes[len(writes):], [("transition", 20, False)])
+
     def test_notes_cannot_change_structured_build_origin(self):
         self.publish("github")
         self.github.rows[20]["body"] = "Built on: local. Reproducibility: not yet verified."
@@ -837,6 +884,7 @@ class PromotionWorkflowTests(unittest.TestCase):
         self.assertLess(final.index("apk_evidence.py --ci-report"), final.index("apk_evidence.py --tag"))
         self.assertLess(final.index("apk_evidence.py --verify-artifact-dir"), final.index("verify-apk-match.sh"))
         self.assertLess(final.index("verify-apk-match.sh"), final.index("publication.py promote"))
+        self.assertIn('--reuse-ci-evidence "$RUNNER_TEMP/promotion-evidence"', final)
         self.assertIn("env -u GH_TOKEN bash", final)
 
 

@@ -30,10 +30,15 @@ import java.util.concurrent.TimeUnit
  *
  * @param manual True when the user asked for the test: the verdict is stored even when nothing could be sent.
  */
-class UnifiedPushHealthJob private constructor(private val manual: Boolean, parameters: Parameters) : BaseJob(parameters) {
+class UnifiedPushHealthJob private constructor(
+  private val manual: Boolean,
+  private val v4Only: Boolean,
+  parameters: Parameters,
+) : BaseJob(parameters) {
 
-  private constructor(manual: Boolean) : this(
+  private constructor(manual: Boolean, v4Only: Boolean = false) : this(
     manual,
+    v4Only,
     Parameters.Builder()
       .setQueue(KEY)
       .setMaxInstancesForQueue(1)
@@ -43,7 +48,10 @@ class UnifiedPushHealthJob private constructor(private val manual: Boolean, para
       .build()
   )
 
-  override fun serialize(): ByteArray? = JsonJobData.Builder().putBoolean(KEY_MANUAL, manual).serialize()
+  override fun serialize(): ByteArray? = JsonJobData.Builder()
+    .putBoolean(KEY_MANUAL, manual)
+    .putBoolean(KEY_V4_ONLY, v4Only)
+    .serialize()
 
   override fun getFactoryKey(): String = KEY
 
@@ -62,7 +70,8 @@ class UnifiedPushHealthJob private constructor(private val manual: Boolean, para
   }
 
   private fun runPing() {
-    if (runV4PingIfCurrent()) return
+    val v4Applicable = runV4PingIfCurrent()
+    if (!PushHealth.shouldUseLegacyProbe(v4Only, v4Applicable)) return
     val values = SignalStore.unifiedpush
     val store = UnifiedPushControlStore(values)
     val state = try {
@@ -290,14 +299,17 @@ class UnifiedPushHealthJob private constructor(private val manual: Boolean, para
   }
 
   class Factory : Job.Factory<UnifiedPushHealthJob> {
-    override fun create(parameters: Parameters, serializedData: ByteArray?) =
-      UnifiedPushHealthJob(JsonJobData.deserialize(serializedData).getBoolean(KEY_MANUAL), parameters)
+    override fun create(parameters: Parameters, serializedData: ByteArray?): UnifiedPushHealthJob {
+      val data = JsonJobData.deserialize(serializedData)
+      return UnifiedPushHealthJob(data.getBoolean(KEY_MANUAL), data.getBooleanOrDefault(KEY_V4_ONLY, false), parameters)
+    }
   }
 
   companion object {
     private val TAG = Log.tag(UnifiedPushHealthJob::class.java)
     const val KEY = "UnifiedPushHealthJob"
     private const val KEY_MANUAL = "manual"
+    private const val KEY_V4_ONLY = "v4_only"
     private const val POLL_MS = 500L
 
     /** How long a ping may wait for its confirmation. A test may shorten it. */
@@ -313,6 +325,12 @@ class UnifiedPushHealthJob private constructor(private val manual: Boolean, para
     @JvmStatic
     fun enqueue(manual: Boolean) {
       AppDependencies.jobManager.add(UnifiedPushHealthJob(manual))
+    }
+
+    /** Enqueues a scheduled health check that may use only a currently confirmed v4 receiver route. */
+    @JvmStatic
+    fun enqueueScheduledV4() {
+      AppDependencies.jobManager.add(UnifiedPushHealthJob(manual = false, v4Only = true))
     }
   }
 }

@@ -1,5 +1,7 @@
 package org.thoughtcrime.securesms.grouphub
 
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -28,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,9 +52,19 @@ import org.thoughtcrime.securesms.PassphraseRequiredActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 class GroupHubActivity : PassphraseRequiredActivity() {
+  companion object {
+    private const val EXTRA_GENERAL = "group-hubs.general"
+
+    internal fun forGeneral(context: Context, groupId: GroupId): Intent {
+      return Intent(context, GroupHubActivity::class.java).putExtra(EXTRA_GENERAL, groupId.toString())
+    }
+  }
+
+  private val requestedGeneral by lazy { intent.getStringExtra(EXTRA_GENERAL) }
   private var accountId: String? = null
   private val store by lazy { GroupHubStore(checkNotNull(accountId)) }
   private var snapshot by mutableStateOf<HubSnapshot?>(null)
@@ -93,7 +106,8 @@ class GroupHubActivity : PassphraseRequiredActivity() {
   @Composable
   private fun Content() {
     // Keep unsaved selections in memory so Android cannot restore them into another account.
-    var hubId by remember { mutableStateOf<String?>(null) }
+    var hubGeneral by remember { mutableStateOf<String?>(null) }
+    var openingRequestedGeneral by remember { mutableStateOf(requestedGeneral != null) }
     var editing by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -101,17 +115,29 @@ class GroupHubActivity : PassphraseRequiredActivity() {
     var error by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val data = snapshot
-    val hub = data?.hubs?.find { it.id == hubId }
+    val hub = data?.hubs?.find { it.general == hubGeneral }
     val chats = data?.chats.orEmpty()
     val chatById = chats.associateBy { it.id }
     val general = chatById[hub?.general]
     val groups = hub?.subgroups.orEmpty().mapNotNull(chatById::get)
+    val existingGenerals = data?.hubs.orEmpty().mapTo(mutableSetOf()) { it.general }
+    val generalChoices = chats.filter { it.canBeGeneral && it.id !in existingGenerals }
+
+    LaunchedEffect(data, openingRequestedGeneral) {
+      val target = requestedGeneral
+      if (data != null && target != null && openingRequestedGeneral) {
+        hubGeneral = data.hubs.find { it.general == target }?.general
+        editing = hubGeneral == null && chatById[target]?.canBeGeneral == true
+        openingRequestedGeneral = false
+      }
+    }
 
     fun back() {
       when {
         sharing -> sharing = false
-        editing -> editing = false
-        hubId != null -> hubId = null
+        editing && (hub != null || requestedGeneral == null) -> editing = false
+        requestedGeneral != null -> finish()
+        hubGeneral != null -> hubGeneral = null
         else -> finish()
       }
     }
@@ -135,7 +161,7 @@ class GroupHubActivity : PassphraseRequiredActivity() {
       }
     }
 
-    BackHandler(enabled = editing || sharing || hubId != null) { if (!busy) back() }
+    BackHandler(enabled = editing || sharing || hubGeneral != null) { if (!busy) back() }
     Scaffold(
       topBar = {
         TopAppBar(
@@ -169,7 +195,10 @@ class GroupHubActivity : PassphraseRequiredActivity() {
             confirmButton = {
               TextButton(onClick = {
                 removing = false
-                modifyStore({ store.delete(hub.id) }) { hubId = null }
+                modifyStore({ store.delete(hub.general) }) {
+                  hubGeneral = null
+                  if (requestedGeneral != null) finish()
+                }
               }) { Text(stringResource(R.string.GroupHub__remove)) }
             },
             dismissButton = { TextButton(onClick = { removing = false }) { Text(stringResource(android.R.string.cancel)) } }
@@ -181,7 +210,7 @@ class GroupHubActivity : PassphraseRequiredActivity() {
             Text(stringResource(R.string.GroupHub__error), Modifier.padding(16.dp))
             TextButton(onClick = ::refresh) { Text(stringResource(R.string.GroupHub__retry)) }
           }
-          data == null -> CircularProgressIndicator(Modifier.padding(16.dp))
+          data == null || openingRequestedGeneral -> CircularProgressIndicator(Modifier.padding(16.dp))
           sharing && hub != null -> Directory(hub, general, groups, busy) { entries, linked, shown ->
             busy = true
             val heading = getString(R.string.GroupHub__directory_heading)
@@ -214,10 +243,10 @@ class GroupHubActivity : PassphraseRequiredActivity() {
               }
             }
           }
-          editing -> EditHub(hub, chats, busy) { saved ->
-            modifyStore({ store.save(saved) }) {
+          editing -> EditHub(hub, requestedGeneral, chats, generalChoices, busy) { saved ->
+            modifyStore({ store.save(saved, isEditing = hub != null) }) {
               editing = false
-              hubId = saved.id
+              hubGeneral = saved.general
             }
           }
           hub != null -> LazyColumn(Modifier.testTag("group-hub-list")) {
@@ -245,17 +274,21 @@ class GroupHubActivity : PassphraseRequiredActivity() {
               }
             }
           }
+          requestedGeneral != null -> Text(stringResource(R.string.GroupHub__general_unavailable), Modifier.padding(16.dp))
           else -> LazyColumn(Modifier.testTag("group-hub-list")) {
             item {
               Text(stringResource(R.string.GroupHub__local_description), Modifier.padding(16.dp))
-              Button(onClick = { editing = true }, modifier = Modifier.padding(horizontal = 16.dp), enabled = !busy) {
+              Button(onClick = { editing = true }, modifier = Modifier.padding(horizontal = 16.dp), enabled = !busy && generalChoices.isNotEmpty()) {
                 Text(stringResource(R.string.GroupHub__new))
               }
+              if (generalChoices.isEmpty()) {
+                Text(stringResource(R.string.GroupHub__no_available_general), Modifier.padding(16.dp))
+              }
             }
-            items(data.hubs, key = { it.id }) { saved ->
+            items(data.hubs, key = { it.general }) { saved ->
               Text(
                 saved.name,
-                Modifier.fillMaxWidth().clickable { hubId = saved.id }.padding(16.dp),
+                Modifier.fillMaxWidth().clickable { hubGeneral = saved.general }.padding(16.dp),
                 style = MaterialTheme.typography.titleMedium
               )
             }
@@ -276,9 +309,17 @@ class GroupHubActivity : PassphraseRequiredActivity() {
   }
 
   @Composable
-  private fun EditHub(hub: GroupHub?, chats: List<GroupHubChat>, busy: Boolean, save: (GroupHub) -> Unit) {
+  private fun EditHub(
+    hub: GroupHub?,
+    preselectedGeneral: String?,
+    chats: List<GroupHubChat>,
+    generalChoices: List<GroupHubChat>,
+    busy: Boolean,
+    save: (GroupHub) -> Unit
+  ) {
     var name by remember { mutableStateOf(hub?.name.orEmpty()) }
-    var general by remember { mutableStateOf(hub?.general) }
+    val fixedGeneral = hub?.general ?: preselectedGeneral
+    var general by remember { mutableStateOf(fixedGeneral) }
     var selected by remember { mutableStateOf(hub?.subgroups.orEmpty()) }
     val generalId = general
     LazyColumn(Modifier.testTag("group-hub-list")) {
@@ -292,22 +333,30 @@ class GroupHubActivity : PassphraseRequiredActivity() {
           enabled = !busy
         )
       }
-      heading(R.string.GroupHub__choose_general)
-      items(chats, key = { "general-${it.id}" }) { chat ->
-        val checked = general == chat.id
-        val pick = {
-          general = chat.id
-          selected = selected - chat.id
+      if (fixedGeneral != null) {
+        heading(R.string.GroupHub__general)
+        item {
+          val chat = chats.find { it.id == fixedGeneral }
+          Text(chat?.displayName() ?: stringResource(R.string.GroupHub__group_unavailable), Modifier.padding(16.dp))
         }
-        Row(
-          modifier = Modifier.fillMaxWidth().selectable(checked, enabled = !busy, role = Role.RadioButton, onClick = pick).padding(horizontal = 16.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          RadioButton(selected = checked, onClick = null, modifier = Modifier.padding(vertical = 12.dp))
-          Text(chat.displayName(), Modifier.padding(start = 16.dp))
+      } else {
+        heading(R.string.GroupHub__choose_general)
+        items(generalChoices, key = { "general-${it.id}" }) { chat ->
+          val checked = general == chat.id
+          val pick = {
+            general = chat.id
+            selected = selected - chat.id
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth().selectable(checked, enabled = !busy, role = Role.RadioButton, onClick = pick).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            RadioButton(selected = checked, onClick = null, modifier = Modifier.padding(vertical = 12.dp))
+            Text(chat.displayName(), Modifier.padding(start = 16.dp))
+          }
         }
+        if (generalChoices.isEmpty()) item { Text(stringResource(R.string.GroupHub__no_available_general), Modifier.padding(16.dp)) }
       }
-      if (chats.isEmpty()) item { Text(stringResource(R.string.GroupHub__no_available_groups), Modifier.padding(16.dp)) }
       heading(R.string.GroupHub__choose_subgroups)
       items(chats.filter { it.id != general }, key = { "subgroup-${it.id}" }) { chat ->
         ToggleRow(chat.displayName(), chat.id in selected, enabled = !busy) {
@@ -323,10 +372,9 @@ class GroupHubActivity : PassphraseRequiredActivity() {
       item {
         Button(
           onClick = {
-            val value = GroupHub(name = name.trim(), general = requireNotNull(generalId), subgroups = selected)
-            save(if (hub == null) value else value.copy(id = hub.id))
+            save(GroupHub(name = name.trim(), general = requireNotNull(generalId), subgroups = selected))
           },
-          enabled = !busy && name.isNotBlank() && chats.any { it.id == generalId },
+          enabled = !busy && name.isNotBlank() && (hub != null || chats.any { it.canBeGeneral && it.id == generalId }),
           modifier = Modifier.padding(16.dp)
         ) { Text(stringResource(R.string.GroupHub__save)) }
       }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="GroupHub__title">Group hubs</string>
+    <string name="GroupHub__for_general">Group hub</string>
     <string name="GroupHub__new">New hub</string>
     <string name="GroupHub__edit">Edit hub</string>
     <string name="GroupHub__name">Hub name</string>
@@ -10,7 +11,7 @@
     <string name="GroupHub__choose_general">Choose a General chat</string>
     <string name="GroupHub__choose_subgroups">Choose subgroups</string>
     <string name="GroupHub__no_subgroups">No subgroups added</string>
-    <string name="GroupHub__no_available_groups">Join or create a Signal group to start a hub.</string>
+    <string name="GroupHub__no_available_general">Choose an active Signal group without a hub.</string>
     <string name="GroupHub__unnamed">Unnamed group</string>
     <string name="GroupHub__group_unavailable">Group unavailable</string>
     <string name="GroupHub__general_unavailable">General is unavailable for sharing.</string>

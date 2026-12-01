@@ -8,15 +8,21 @@ import org.thoughtcrime.securesms.keyvalue.SignalStore
 internal class GroupHubStore(private val accountId: String) {
   fun read(): List<GroupHub> = synchronized(lock) { readLocked() }
 
-  fun save(hub: GroupHub) = synchronized(lock) {
+  fun save(hub: GroupHub, isEditing: Boolean) = synchronized(lock) {
     val hubs = readLocked().toMutableList()
-    val index = hubs.indexOfFirst { it.id == hub.id }
-    if (index >= 0) hubs[index] = hub else hubs.add(hub)
+    val index = hubs.indexOfFirst { it.general == hub.general }
+    if (isEditing) {
+      check(index >= 0)
+      hubs[index] = hub
+    } else {
+      if (index >= 0) return@synchronized
+      hubs.add(hub)
+    }
     writeLocked(hubs)
   }
 
-  fun delete(id: String) = synchronized(lock) {
-    writeLocked(readLocked().filterNot { it.id == id })
+  fun delete(general: String) = synchronized(lock) {
+    writeLocked(readLocked().filterNot { it.general == general })
   }
 
   private fun readLocked(): List<GroupHub> {
@@ -29,12 +35,11 @@ internal class GroupHubStore(private val accountId: String) {
       val value = values.getJSONObject(index)
       val subgroups = value.getJSONArray("subgroups")
       GroupHub(
-        id = value.getString("id"),
         name = value.getString("name"),
         general = value.getString("general"),
         subgroups = List(subgroups.length(), subgroups::getString)
       )
-    }
+    }.distinctBy { it.general }
   }
 
   private fun writeLocked(hubs: List<GroupHub>) {
@@ -42,7 +47,6 @@ internal class GroupHubStore(private val accountId: String) {
     hubs.forEach { hub ->
       values.put(
         JSONObject()
-          .put("id", hub.id)
           .put("name", hub.name)
           .put("general", hub.general)
           .put("subgroups", JSONArray(hub.subgroups))

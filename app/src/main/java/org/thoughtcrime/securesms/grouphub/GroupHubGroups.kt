@@ -11,6 +11,7 @@ internal data class GroupHubChat(
   val recipientId: RecipientId,
   val threadId: Long,
   val name: String?,
+  val canBeGeneral: Boolean,
   val canPost: Boolean,
   val inviteLink: String?
 )
@@ -39,6 +40,7 @@ internal fun loadGroupHubChats(): List<GroupHubChat> {
             recipientId = group.recipientId,
             threadId = threadId,
             name = group.title?.takeIf(String::isNotBlank),
+            canBeGeneral = group.isV2Group,
             canPost = !group.isAnnouncementGroup || level == GroupTable.MemberLevel.ADMINISTRATOR,
             inviteLink = inviteLink
           )

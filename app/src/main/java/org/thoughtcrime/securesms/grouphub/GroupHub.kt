@@ -1,10 +1,7 @@
 package org.thoughtcrime.securesms.grouphub
 
-import java.util.UUID
-
 /** Device-local references to existing groups. No invite links are stored here. */
 internal data class GroupHub(
-  val id: String = UUID.randomUUID().toString(),
   val name: String,
   val general: String,
   val subgroups: List<String>

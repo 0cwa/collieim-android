@@ -1,7 +1,9 @@
 package org.thoughtcrime.securesms.grouphub
 
 import android.graphics.Bitmap
+import android.view.View
 import android.widget.TextView
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -76,9 +78,19 @@ class GroupHubNavigationTest {
         }
         awaitHubList()
         compose.onNodeWithText("Unsaved neighborhood").assertDoesNotExist()
-        clickRow("New hub")
+        compose.onNodeWithText("Back").performClick()
+
+        main.onActivity { activity ->
+          activity.startActivity(ConversationIntents.createBuilderSync(activity, general.recipientId, general.threadId).build())
+        }
+        awaitConversation(general.threadId) { conversation ->
+          conversation.findConversationTitle()?.performClick() == true
+        }
+        clickGroupInfoHub()
+        awaitText("Hub name")
+        compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
+        compose.onNodeWithText("Choose a General chat").assertDoesNotExist()
         compose.onNodeWithText("Hub name").performTextInput("Neighborhood")
-        clickRow("Neighborhood General")
         // Scroll to the subgroup section before selecting rows that also appeared as General options.
         for (name in listOf("Trail Cleanup", "Book Swap")) {
           val matcher = hasText(name) and isToggleable()
@@ -89,11 +101,29 @@ class GroupHubNavigationTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Share directory")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
         screenshot("group-hub")
+
+        // A stale second setup attempt must open the original hub without replacing its details.
+        val store = GroupHubStore(checkNotNull(SignalStore.account.aci).toString())
+        store.save(GroupHub(name = "Duplicate", general = general.groupId, subgroups = emptyList()), isEditing = false)
+        assertEquals("Neighborhood", store.read().single().name)
+
+        compose.onNodeWithText("Back").performClick()
+        clickGroupInfoHub()
+        awaitText("Share directory")
+        compose.onNodeWithText("Neighborhood").assertIsDisplayed()
         clickRow("Trail Cleanup")
         awaitConversation(included.threadId) { true }
-        main.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      }
+
+      ActivityScenario.launch(MainActivity::class.java).use {
         openHubs()
+        compose.onAllNodes(hasText("Neighborhood")).assertCountEquals(1)
+        clickRow("New hub")
+        compose.onNodeWithText("Choose a General chat").assertIsDisplayed()
+        compose.onNodeWithText("Neighborhood General").assertDoesNotExist()
+        compose.onNodeWithText("Back").performClick()
         clickRow("Neighborhood")
+        compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
         clickRow("Share directory")
         clickRow("Trail Cleanup")
         clickRow("Include invite link")
@@ -135,6 +165,19 @@ class GroupHubNavigationTest {
       SignalStore.settings.isScreenSecurityEnabled = oldSecurity
       SignalStore.misc.groupHubs = oldHubs
     }
+  }
+
+  private fun ConversationFragment.findConversationTitle(): View? {
+    return view?.findViewById(R.id.conversation_title_view)
+  }
+
+  private fun awaitText(text: String) {
+    compose.waitUntil(15_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+  }
+
+  private fun clickGroupInfoHub() {
+    awaitText("Group hub")
+    compose.onNodeWithText("Group hub").performClick()
   }
 
   private fun openHubs() {
@@ -191,7 +234,7 @@ class GroupHubNavigationTest {
     val id = SignalDatabase.recipients.getOrInsertFromGroupId(groupId)
     SignalDatabase.recipients.setProfileSharing(id, true)
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(id))
-    return Fixture(id, threadId, if (linkEnabled) GroupInviteLinkUrl.forGroup(key, group).url else null)
+    return Fixture(groupId.toString(), id, threadId, if (linkEnabled) GroupInviteLinkUrl.forGroup(key, group).url else null)
   }
 
   private fun screenshot(name: String) {
@@ -208,5 +251,5 @@ class GroupHubNavigationTest {
     }
   }
 
-  private data class Fixture(val recipientId: RecipientId, val threadId: Long, val link: String?)
+  private data class Fixture(val groupId: String, val recipientId: RecipientId, val threadId: Long, val link: String?)
 }

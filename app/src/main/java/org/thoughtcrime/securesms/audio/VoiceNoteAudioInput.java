@@ -3,7 +3,6 @@ package org.thoughtcrime.securesms.audio;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.media.AudioRouting;
-import android.os.Build;
 
 import androidx.annotation.Nullable;
 
@@ -30,10 +29,6 @@ final class VoiceNoteAudioInput implements AutoCloseable {
 
   @Nullable
   static VoiceNoteAudioInput preferBluetoothInput(AudioRouting routing, AudioManager audioManager) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-      return null;
-    }
-
     AudioDeviceInfo bluetoothInput;
     try {
       bluetoothInput = findBluetoothInput(audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS));
@@ -52,9 +47,7 @@ final class VoiceNoteAudioInput implements AutoCloseable {
     }
 
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-        routing.addOnRoutingChangedListener(input.routingChangedListener, null);
-      }
+      routing.addOnRoutingChangedListener(input.routingChangedListener, null);
       return input;
     } catch (RuntimeException e) {
       Log.w(TAG, "Could not select Bluetooth input; using the phone default.", e);
@@ -141,12 +134,10 @@ final class VoiceNoteAudioInput implements AutoCloseable {
       closed = true;
     }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-      try {
-        routing.removeOnRoutingChangedListener(routingChangedListener);
-      } catch (RuntimeException e) {
-        Log.w(TAG, "Could not remove recorder routing listener.", e);
-      }
+    try {
+      routing.removeOnRoutingChangedListener(routingChangedListener);
+    } catch (RuntimeException e) {
+      Log.w(TAG, "Could not remove recorder routing listener.", e);
     }
     clearPreferredDevice();
   }

@@ -183,15 +183,30 @@ jobs:
       - name: Fetch missing Robolectric android-all jars
         timeout-minutes: 20
         run: bash tooling/ci/prefetch-robolectric-jars.sh
+      - name: Capture pre-Gradle cache snapshot
+        if: ${{ github.repository == '0cwa/collieim-android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.shard == 'app-0' || matrix.shard == 'app-1') }}
+        continue-on-error: true
+        run: python3 tooling/ci/collect_gradle_profile.py snapshot --output "$RUNNER_TEMP/gradle-profile-pre.json"
       - name: Run unit test shard
         env:
           SHARD: ${{ matrix.shard }}
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
+          PROFILE_GRADLE: ${{ github.repository == '0cwa/collieim-android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.shard == 'app-0' || matrix.shard == 'app-1') && 'true' || 'false' }}
         run: |
           if [ "$SHARD" = modules ]; then
             ./gradlew --no-daemon --continue -PcollieHostJniDir=build/host-tests/resources \
               testDebugUnitTest :core:util-jvm:test :lib:libsignal-service:test \
               :core:network:test :lib:network:test :fast-lint:test :lintchecks:test
+          elif [ "$PROFILE_GRADLE" = true ]; then
+            started_epoch=$(date -u +%s)
+            rc=0
+            ./gradlew --no-daemon --continue --profile -PcollieHostJniDir=build/host-tests/resources \
+              -PcollieAppTestShard="${SHARD#app-}" :app:testProdWebsiteDebugUnitTest || rc=$?
+            finished_epoch=$(date -u +%s)
+            printf '{"started_epoch":%s,"finished_epoch":%s,"duration_seconds":%s,"exit_code":%s}\n' \
+              "$started_epoch" "$finished_epoch" "$((finished_epoch - started_epoch))" "$rc" \
+              > "$RUNNER_TEMP/gradle-profile-timing.json" || true
+            exit "$rc"
           else
             ./gradlew --no-daemon --continue -PcollieHostJniDir=build/host-tests/resources \
               -PcollieAppTestShard="${SHARD#app-}" :app:testProdWebsiteDebugUnitTest
@@ -215,6 +230,31 @@ jobs:
           name: unit-test-shard-${{ matrix.shard }}-${{ github.run_id }}
           path: ${{ runner.temp }}/results.tar
           if-no-files-found: error
+      - name: Collect Gradle profile diagnostics
+        if: ${{ !cancelled() && github.repository == '0cwa/collieim-android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.shard == 'app-0' || matrix.shard == 'app-1') }}
+        continue-on-error: true
+        env:
+          SHARD: ${{ matrix.shard }}
+          HOST_JNI_CACHE_HIT: ${{ steps.host-jni-cache.outputs.cache-hit }}
+          ROBOLECTRIC_CACHE_HIT: ${{ steps.robolectric-cache.outputs.cache-hit }}
+          ROBOLECTRIC_CACHE_MATCHED_KEY: ${{ steps.robolectric-cache.outputs.cache-matched-key }}
+          ROBOLECTRIC_CACHE_PRIMARY_KEY: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
+          GRADLE_CACHE_READ_ONLY: ${{ matrix.shard == 'app-1' || github.ref != 'refs/heads/main' }}
+          GRADLE_CACHE_CLEANUP: ${{ matrix.shard == 'app-1' && 'on-success' || 'always' }}
+        run: |
+          python3 tooling/ci/collect_gradle_profile.py collect \
+            --output-dir "$RUNNER_TEMP/gradle-profile" \
+            --pre-snapshot "$RUNNER_TEMP/gradle-profile-pre.json" \
+            --timing-file "$RUNNER_TEMP/gradle-profile-timing.json"
+      - name: Keep Gradle profile diagnostics
+        if: ${{ !cancelled() && github.repository == '0cwa/collieim-android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.shard == 'app-0' || matrix.shard == 'app-1') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradle-profile-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gradle-profile
+          retention-days: 7
+          if-no-files-found: warn
 
   unit-tests:
     name: Unit tests

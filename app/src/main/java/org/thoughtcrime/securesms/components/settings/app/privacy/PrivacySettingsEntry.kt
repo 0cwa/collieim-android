@@ -40,15 +40,13 @@ import org.thoughtcrime.securesms.ChangePassphraseDialogFragment
 import org.thoughtcrime.securesms.PassphraseActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.biometric.BiometricDialogFragment
-import org.thoughtcrime.securesms.components.TimeDurationPickerDialog
+import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.util.CommunicationActions
 import org.thoughtcrime.securesms.util.ConversationUtil
 import org.thoughtcrime.securesms.util.WindowUtil
-import kotlin.time.Duration.Companion.seconds
 import org.signal.appsettings.R as AppSettingsR
 
 private val TAG = Log.tag(PrivacySettingsViewModel::class)
-private const val PASSPHRASE_LOCK_TIMEOUT_DIALOG_TAG = "PassphraseLockTimeoutDialog"
 
 /**
  * Hosts [PrivacySettingsScreen] and carries out its [PrivacySettingsAction]s. The view model navigates by sending
@@ -84,21 +82,10 @@ fun PrivacySettingsEntry(
     }
   }
 
-  DisposableEffect(fragmentActivity, lifecycleOwner, viewModel) {
-    fragmentActivity?.supportFragmentManager?.setFragmentResultListener(TimeDurationPickerDialog.RESULT_DURATION, lifecycleOwner) { _, bundle ->
-      viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTimeoutSelected(bundle.getLong(TimeDurationPickerDialog.RESULT_KEY_DURATION_SECONDS).seconds))
-    }
-
-    onDispose {
-      fragmentActivity?.supportFragmentManager?.clearFragmentResultListener(TimeDurationPickerDialog.RESULT_DURATION)
-    }
-  }
-
   val incognitoLearnMore = stringResource(AppSettingsR.string.preferences__incognito_keyboard_learn_more)
   CollectActions(viewModel.actions) { action ->
     when (action) {
       is PrivacySettingsAction.LaunchPassphraseDialog -> fragmentActivity?.let { launchPassphraseDialog(it, action.mode, viewModel) }
-      is PrivacySettingsAction.LaunchPassphraseLockTimeoutPicker -> fragmentActivity?.let { launchPassphraseLockTimeoutPicker(it, action.timeout) }
       PrivacySettingsAction.EnableBiometricScreenLock -> enableBiometricScreenLock(fragmentActivity, biometricEnrollment, viewModel)
       is PrivacySettingsAction.ApplyBiometricScreenLock -> applyBiometricScreenLock(activity, action.enabled)
       PrivacySettingsAction.OpenIncognitoKeyboardLearnMore -> CommunicationActions.openBrowserLink(context, incognitoLearnMore)
@@ -114,7 +101,8 @@ fun PrivacySettingsEntry(
 
   PrivacySettingsScreen(
     state = state,
-    onEvent = viewModel::onEvent
+    onEvent = viewModel::onEvent,
+    onUserInteraction = KeyCachingService::onAppInteraction
   )
 }
 
@@ -141,12 +129,6 @@ private fun launchPassphraseDialog(
     }
   }
   dialog.show(activity.supportFragmentManager, "ChangePassphraseDialogFragment")
-}
-
-private fun launchPassphraseLockTimeoutPicker(activity: FragmentActivity, timeout: kotlin.time.Duration) {
-  val fragmentManager = activity.supportFragmentManager
-  fragmentManager.clearFragmentResult(TimeDurationPickerDialog.RESULT_DURATION)
-  TimeDurationPickerDialog.create(timeout).show(fragmentManager, PASSPHRASE_LOCK_TIMEOUT_DIALOG_TAG)
 }
 
 private fun enableBiometricScreenLock(

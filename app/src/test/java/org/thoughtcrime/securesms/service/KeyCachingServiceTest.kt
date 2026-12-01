@@ -6,6 +6,7 @@ import android.app.ForegroundServiceStartNotAllowedException
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +19,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -28,33 +30,42 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.signal.core.util.eventbus.EventBus
 import org.signal.core.util.logging.Log
+import org.signal.devicetransfer.TransferStatus
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.crypto.MasterSecret
 import org.thoughtcrime.securesms.keyvalue.MollyValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.migrations.ApplicationMigrations
 import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.preferences.widgets.PassphraseLockTriggerPreference
 import org.thoughtcrime.securesms.testutil.EmptyLogger
 import org.thoughtcrime.securesms.util.DynamicTheme
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, application = Application::class, sdk = [33])
 class KeyCachingServiceTest {
+  private lateinit var molly: MollyValues
+
   @Before
   fun setUp() {
     Log.initialize(EmptyLogger())
-    mockkStatic(NotificationChannels::class, DynamicTheme::class)
+    mockkStatic(NotificationChannels::class, DynamicTheme::class, ApplicationMigrations::class)
     mockkObject(SignalStore)
     // KeyCachingService reads the lock switch from PlainTextKeyValueStore and the trigger and timeout from MollyValues.
     val context = ApplicationProvider.getApplicationContext<Application>()
     PlainTextKeyValueStore.init(context.getSharedPreferences("key-caching-service-test", Context.MODE_PRIVATE), BuildConfig.VERSION_CODE)
     PlainTextKeyValueStore.passphraseLockEnabled = true
-    val molly = mockk<MollyValues>()
+    molly = mockk<MollyValues>()
     every { SignalStore.molly } returns molly
     every { molly.passphraseLockTrigger } returns PassphraseLockTriggerPreference(setOf("timeout"))
     every { molly.passphraseLockTimeout } returns 60L
+    every { molly.appInactivityLockEnabled } returns false
+    every { molly.appInactivityLockTimeout } returns 10L
+    every { ApplicationMigrations.isUpdate(any()) } returns false
     every { NotificationChannels.getInstance() } returns mockk()
     every { DynamicTheme.resolveColor(any(), any()) } returns 0
     KeyCachingService.setMasterSecret(mockk<MasterSecret>(relaxed = true))
@@ -64,7 +75,7 @@ class KeyCachingServiceTest {
   fun tearDown() {
     KeyCachingService.clearMasterSecret()
     unmockkObject(SignalStore)
-    unmockkStatic(NotificationChannels::class, DynamicTheme::class)
+    unmockkStatic(NotificationChannels::class, DynamicTheme::class, ApplicationMigrations::class)
   }
 
   @Test
@@ -127,6 +138,108 @@ class KeyCachingServiceTest {
       controller.destroy()
       unmockkStatic(PlainTextKeyValueStore::class)
     }
+  }
+
+  @Test
+  fun `app interaction extends inactivity deadline without scheduling a screen-off alarm`() {
+    withInactivityLock { context ->
+      val alarmManager = context.getSystemService(AlarmManager::class.java)
+      idle(9)
+      KeyCachingService.onAppInteraction()
+      idle(9)
+      assertFalse(KeyCachingService.isLocked())
+      assertNull(shadowOf(alarmManager).peekNextScheduledAlarm())
+      idle(1)
+      assertTrue(KeyCachingService.isLocked())
+    }
+  }
+
+  @Test
+  fun `screen off and keyguard suspend inactivity until the device is unlocked`() {
+    withInactivityLock { context ->
+      every { molly.passphraseLockTrigger } returns PassphraseLockTriggerPreference(emptySet())
+      val keyguard = context.getSystemService(KeyguardManager::class.java)
+      idle(7)
+      context.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+      idle(15)
+      assertFalse(KeyCachingService.isLocked())
+
+      shadowOf(keyguard).setKeyguardLocked(true)
+      context.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+      idle(15)
+      assertFalse(KeyCachingService.isLocked())
+
+      shadowOf(keyguard).setKeyguardLocked(false)
+      context.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+      idle(9)
+      assertFalse(KeyCachingService.isLocked())
+      idle(1)
+      assertTrue(KeyCachingService.isLocked())
+    }
+  }
+
+  @Test
+  fun `guarded inactivity keeps the independent screen-off alarm until locking succeeds`() {
+    withInactivityLock(scheduleFallback = true) { context ->
+      val alarmManager = context.getSystemService(AlarmManager::class.java)
+      val screenOffAlarm = requireNotNull(shadowOf(alarmManager).peekNextScheduledAlarm())
+      every { ApplicationMigrations.isUpdate(any()) } returns true
+      every { ApplicationMigrations.isUiBlockingMigrationRunning() } returns true
+      idle(10)
+      assertFalse(KeyCachingService.isLocked())
+      assertEquals(screenOffAlarm, shadowOf(alarmManager).peekNextScheduledAlarm())
+      every { ApplicationMigrations.isUiBlockingMigrationRunning() } returns false
+      val transfer = TransferStatus.networkConnected()
+      EventBus.getDefault().postSticky(transfer)
+      try {
+        idle(5)
+        assertFalse(KeyCachingService.isLocked())
+        assertEquals(screenOffAlarm, shadowOf(alarmManager).peekNextScheduledAlarm())
+      } finally {
+        EventBus.getDefault().removeStickyEvent(transfer)
+      }
+      idle(5)
+      assertTrue(KeyCachingService.isLocked())
+      assertNull(shadowOf(alarmManager).peekNextScheduledAlarm())
+    }
+  }
+
+  @Test
+  fun `service recreation with a cached key starts a fresh inactivity countdown`() {
+    withInactivityLock {
+      idle(9)
+      assertFalse(KeyCachingService.isLocked())
+    }
+    val controller = Robolectric.buildService(KeyCachingService::class.java).create()
+    try {
+      idle(9)
+      assertFalse(KeyCachingService.isLocked())
+      idle(1)
+      assertTrue(KeyCachingService.isLocked())
+    } finally {
+      controller.destroy()
+    }
+  }
+
+  private fun withInactivityLock(scheduleFallback: Boolean = false, test: (Context) -> Unit) {
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    shadowOf(context.getSystemService(PowerManager::class.java)).setIsInteractive(true)
+    shadowOf(context.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(false)
+    every { molly.appInactivityLockEnabled } returns true
+    val controller = Robolectric.buildService(KeyCachingService::class.java).create()
+    try {
+      if (scheduleFallback) {
+        shadowOf(controller.get()).setThrowInStartForeground(ForegroundServiceStartNotAllowedException("refused"))
+        KeyCachingService::class.java.getDeclaredMethod("foregroundService").apply { isAccessible = true }.invoke(controller.get())
+      }
+      test(context)
+    } finally {
+      controller.destroy()
+    }
+  }
+
+  private fun idle(seconds: Long) {
+    shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(seconds))
   }
 
   private fun assertRetryAlarm(interactive: Boolean, locked: Boolean, expectAlarm: Boolean) {

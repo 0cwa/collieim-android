@@ -6,6 +6,7 @@
 package org.thoughtcrime.securesms.avatar.picker
 
 import android.app.Activity
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
@@ -88,12 +89,19 @@ fun AvatarPickerEntry(
     }
   }
 
+  val fileSelectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    if (uri != null) {
+      photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForExternalImage(context, externalImage(uri)))
+    }
+  }
+
   CollectActions(viewModel.actions) { action ->
     when (action) {
       AvatarPickerActions.Close -> parentEventEmitter(AppSettingsNavigationEvent.NavigateBack())
       AvatarPickerActions.ShowSaveFailed -> scope.launch { snackbarHostState.showSnackbar(saveFailedMessage) }
       AvatarPickerActions.LaunchCameraCapture -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForCameraCapture(context))
       AvatarPickerActions.LaunchPhotoSelection -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForGallery(context))
+      AvatarPickerActions.LaunchFileSelection -> fileSelectionLauncher.launch("image/*")
       AvatarPickerActions.LaunchTextAvatarCreation -> parentEventEmitter(AppSettingsNavigationEvent.NavigateToScreen(textAvatarEditorRoute(null)))
       is AvatarPickerActions.LaunchAvatarEditor -> when (val avatar = action.avatar) {
         is Avatar.Photo -> photoEditorLauncher.launch(avatar)
@@ -116,5 +124,23 @@ fun AvatarPickerEntry(
     state = state,
     onEvent = viewModel::onEvent,
     snackbarHostState = snackbarHostState
+  )
+}
+
+private fun externalImage(uri: Uri): Media {
+  return Media(
+    uri = uri,
+    contentType = "image/*",
+    date = System.currentTimeMillis(),
+    width = 0,
+    height = 0,
+    size = 0,
+    duration = 0,
+    isBorderless = false,
+    isVideoGif = false,
+    bucketId = null,
+    caption = null,
+    transformProperties = null,
+    fileName = null
   )
 }

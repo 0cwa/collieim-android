@@ -57,6 +57,13 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
     return intent;
   }
 
+  public static Intent getIntentForExternalImage(@NonNull Context context, @NonNull Media media) {
+    return getIntentForCameraCapture(context)
+        .setData(media.getUri())
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .putExtra(EXTRA_MEDIA, media);
+  }
+
   private final DynamicTheme dynamicTheme = new DynamicNoActionBarTheme();
 
   @Override
@@ -79,7 +86,15 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
 
     setContentView(R.layout.avatar_selection_activity);
 
-    if (isGalleryFirst()) {
+    Media externalImage = getIntent().getParcelableExtra(EXTRA_MEDIA);
+    if (externalImage != null) {
+      currentMedia = externalImage;
+      if (savedInstanceState == null) {
+        getSupportFragmentManager().beginTransaction()
+                                   .replace(R.id.fragment_container, ImageEditorFragment.newInstanceForAvatarCapture(externalImage.getUri()), IMAGE_EDITOR)
+                                   .commit();
+      }
+    } else if (isGalleryFirst()) {
       onGalleryClicked();
     } else {
       onNavigateToCamera();
@@ -233,6 +248,13 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
                                    Collections.singletonMap(currentMedia, new ImageEditorModelRenderMediaTransform(model, AVATAR_DIMENSIONS)),
                                    output -> {
                                                 Media transformed = output.get(currentMedia);
+
+                                                if (getIntent().getData() != null &&
+                                                    (transformed == null || getIntent().getData().equals(transformed.getUri()))) {
+                                                  setResult(RESULT_CANCELED);
+                                                  finish();
+                                                  return;
+                                                }
 
                                                 Intent result = new Intent();
                                                 result.putExtra(EXTRA_MEDIA, transformed);

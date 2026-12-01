@@ -12,6 +12,10 @@
 
 # Features
 
+[layers.external-avatar-picker]
+kind = "feature"
+about = "Selecting avatar images through the system file picker"
+
 [layers.selected-message-translation]
 kind = "feature"
 about = "Translation through a verified external provider"

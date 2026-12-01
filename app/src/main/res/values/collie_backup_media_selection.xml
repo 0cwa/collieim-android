@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="BackupMediaSelection__title">Choose media for this backup</string>
-    <string name="BackupMediaSelection__description">Message text, captions, and sticker messages are always included. Media you leave out will appear as unavailable after restore.</string>
-    <string name="BackupMediaSelection__none_selected">All listed media categories will be left out of this backup.</string>
+    <string name="BackupMediaSelection__description">Message text, captions, sticker messages, and chat wallpapers are kept. Excluded message attachments appear as unavailable after restore.</string>
+    <string name="BackupMediaSelection__none_selected">All listed message media categories will be left out of this backup.</string>
     <string name="BackupMediaSelection__photos">Photos and image previews</string>
     <string name="BackupMediaSelection__videos">Videos</string>
     <string name="BackupMediaSelection__audio">Audio and voice messages</string>

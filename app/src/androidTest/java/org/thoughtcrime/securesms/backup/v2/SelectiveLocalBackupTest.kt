@@ -66,6 +66,54 @@ class SelectiveLocalBackupTest {
   }
 
   @Test
+  fun genericVoiceNoteFollowsAudioRatherThanOtherFiles() = runBlocking {
+    val voiceAt = System.currentTimeMillis() - 2
+    val fileAt = voiceAt + 1
+    val voice = SelectiveBackupMedia("application/octet-stream", "voice.bin", byteArrayOf(41, 42, 43), voiceNote = true)
+    val file = SelectiveBackupMedia("application/pdf", "file.pdf", byteArrayOf(44, 45, 46))
+    val recipient = harness.others.single()
+    val voiceId = seedSelectiveBackupMessage(recipient, voiceAt, null, listOf(voice))
+    seedSelectiveBackupMessage(recipient, fileAt, "Document", listOf(file))
+    val original = SignalDatabase.attachments.getAttachmentsForMessage(voiceId).single()
+    assertEquals(voice.type, original.contentType)
+    assertTrue(original.voiceNote)
+
+    val directory = Files.createTempDirectory(harness.context.cacheDir.toPath(), "selective-voice").toFile()
+    try {
+      val categories = listOf(BackupMediaSelection.Category.AUDIO, BackupMediaSelection.Category.FILES)
+      val archives = categories.associateWith { category ->
+        val selection = BackupMediaSelection.fromMask(0).toggle(category)
+        exportLocal(File(directory, category.name).apply { mkdir() }, selection)
+      }
+      val self = selfData()
+      val key = SignalStore.backup.messageBackupKey
+      for ((category, archive) in archives) {
+        assertEquals(1, archive.files.size)
+        val restore = LocalArchiver.import(archive.snapshot, self, key) { it() }
+        assertTrue("V2 restore failed for $category: $restore", restore is Result.Success)
+        val voiceMessage = SignalDatabase.messages.getMessagesBySentTimestamp(voiceAt).single()
+        val fileMessage = SignalDatabase.messages.getMessagesBySentTimestamp(fileAt).single()
+        val voiceAttachment = SignalDatabase.attachments.getAttachmentsForMessage(voiceMessage.id).single()
+        val fileAttachment = SignalDatabase.attachments.getAttachmentsForMessage(fileMessage.id).single()
+        assertTrue(voiceAttachment.voiceNote)
+        assertEquals(voice.caption, voiceAttachment.caption)
+        assertEquals(file.caption, fileAttachment.caption)
+        assertEquals("Document", fileMessage.body)
+
+        if (category == BackupMediaSelection.Category.AUDIO) {
+          restoreBytes(voiceMessage.id, voiceAttachment, voice, archive.files)
+          assertUnavailable(fileAttachment)
+        } else {
+          assertUnavailable(voiceAttachment)
+          restoreBytes(fileMessage.id, fileAttachment, file, archive.files)
+        }
+      }
+    } finally {
+      directory.deleteRecursively()
+    }
+  }
+
+  @Test
   fun selectionKeepsFullBackupExpiryAndViewOnceRules() = runBlocking {
     val now = System.currentTimeMillis()
     val duration = TimeUnit.DAYS.toMillis(2)

@@ -771,12 +771,13 @@ class AttachmentTable(
     val mimeClass = categories.filter { it.mimePrefix != null }.joinToString(" ") {
       "WHEN lower($CONTENT_TYPE) LIKE '${it.mimePrefix}%' THEN ${it.bit}"
     }
+    val audio = BackupMediaSelection.Category.AUDIO.bit
     val files = BackupMediaSelection.Category.FILES.bit
     writableDatabase.update(TABLE_NAME)
       .values(TRANSFER_STATE to TRANSFER_REMOVED_LOCALLY)
       .where(
         "$MESSAGE_ID != ? AND COALESCE($STICKER_ID, -1) < 0 AND COALESCE(lower($CONTENT_TYPE), '') != ? AND " +
-          "(CASE $mimeClass ELSE $files END & ?) = 0",
+          "(CASE WHEN $VOICE_NOTE = 1 AND COALESCE($QUOTE, 0) = 0 THEN $audio $mimeClass ELSE $files END & ?) = 0",
         WALLPAPER_MESSAGE_ID.toString(),
         MediaUtil.LONG_TEXT,
         selection.mask.toString()

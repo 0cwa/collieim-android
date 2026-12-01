@@ -41,7 +41,7 @@ class ExternalChatGalleryContractTest {
   }
 
   @Test
-  fun `document picker requests multiple images and videos with persistable read access`() {
+  fun `document picker requests multiple images and videos with read access`() {
     val intent = ConversationActivityResultContracts.SystemMediaPicker.createIntent(
       context,
       ConversationActivityResultContracts.SystemMediaPicker.Mode.DOCUMENT
@@ -53,7 +53,7 @@ class ExternalChatGalleryContractTest {
     assertEquals(true, intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
     assertEquals(true, intent.hasCategory(Intent.CATEGORY_OPENABLE))
     assertEquals(
-      Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+      Intent.FLAG_GRANT_READ_URI_PERMISSION,
       intent.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
     )
   }
@@ -88,13 +88,14 @@ class ExternalChatGalleryContractTest {
   }
 
   @Test
-  fun `content picker fallback uses get content with multiple selection`() {
+  fun `gallery uses the Android pick action with multiple selection`() {
     val intent = ConversationActivityResultContracts.SystemMediaPicker.createIntent(
       context,
-      ConversationActivityResultContracts.SystemMediaPicker.Mode.CONTENT
+      ConversationActivityResultContracts.SystemMediaPicker.Mode.GALLERY
     )
 
-    assertEquals(Intent.ACTION_GET_CONTENT, intent.action)
+    assertEquals(Intent.ACTION_PICK, intent.action)
+    assertEquals("image/*", intent.type)
     assertEquals(true, intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
     assertEquals(false, intent.flags and Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION != 0)
   }

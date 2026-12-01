@@ -91,14 +91,14 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   fun launchGallery(recipientId: RecipientId, text: CharSequence?, isReply: Boolean) {
     pendingSystemMediaSelection = MediaSelectionInput(emptyList(), recipientId, text ?: "", isReply)
     try {
-      systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.DOCUMENT)
+      systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.GALLERY)
     } catch (e: ActivityNotFoundException) {
-      Log.w(TAG, "couldn't complete ACTION_OPEN_DOCUMENT, falling back.")
+      Log.w(TAG, "No gallery handles ACTION_PICK, opening the document browser.")
       try {
-        systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.CONTENT)
+        systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.DOCUMENT)
       } catch (_: ActivityNotFoundException) {
         pendingSystemMediaSelection = null
-        Log.w(TAG, "couldn't complete ACTION_GET_CONTENT intent, falling back.")
+        Log.w(TAG, "No document browser handles ACTION_OPEN_DOCUMENT.")
         Toast.makeText(fragment.requireContext(), R.string.AttachmentManager_cant_open_media_selection, Toast.LENGTH_LONG).show()
       }
     }
@@ -183,17 +183,16 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
     override fun createIntent(context: Context, input: Mode): Intent {
       val action = when (input) {
         Mode.DOCUMENT -> Intent.ACTION_OPEN_DOCUMENT
-        Mode.CONTENT -> Intent.ACTION_GET_CONTENT
+        Mode.GALLERY -> Intent.ACTION_PICK
       }
 
       return Intent(action).apply {
-        type = "*/*"
+        type = if (input == Mode.GALLERY) "image/*" else "*/*"
         putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-        addCategory(Intent.CATEGORY_OPENABLE)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         if (input == Mode.DOCUMENT) {
-          addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+          addCategory(Intent.CATEGORY_OPENABLE)
         }
       }
     }
@@ -216,7 +215,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
     enum class Mode {
       DOCUMENT,
-      CONTENT
+      GALLERY
     }
   }
 
@@ -304,7 +303,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
         action = when (input) {
           SelectFileMode.DOCUMENT -> Intent.ACTION_OPEN_DOCUMENT
-          SelectFileMode.CONTENT -> Intent.ACTION_GET_CONTENT
+          SelectFileMode.GALLERY -> Intent.ACTION_PICK
         }
       }
     }
@@ -319,7 +318,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
     enum class SelectFileMode {
       DOCUMENT,
-      CONTENT
+      GALLERY
     }
   }
 

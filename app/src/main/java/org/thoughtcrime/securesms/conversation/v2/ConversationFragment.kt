@@ -1281,6 +1281,7 @@ class ConversationFragment :
   override fun onResume() {
     super.onResume()
     linkPreviewViewModel.refreshImagePreference()
+    adapter.refreshTextFilters((viewModel.recipientSnapshot?.id ?: args.recipientId).toLong())
 
     // Reselects which gifs play, since a gif whose tapped playback was dropped on pause may now autoplay.
     binding.conversationItemRecycler.requestLayout()
@@ -3222,6 +3223,14 @@ class ConversationFragment :
 
     val items = arrayListOf<ActionItem>()
 
+    val selectedMessageId = selectedParts.map { it.getMessageRecord().id }.distinct().singleOrNull()
+    if (selectedMessageId != null && adapter.isFilteredMessageRevealed(selectedMessageId)) {
+      items.add(ActionItem(CoreUiR.drawable.symbol_eyes_24, getString(R.string.ConversationTextFilters__hide_again)) {
+        finishActionMode()
+        adapter.hideFilteredMessage(selectedMessageId)
+      })
+    }
+
     if (menuState.shouldShowReplyAction()) {
       items.add(
         ActionItem(CoreUiR.drawable.symbol_reply_24, resources.getString(R.string.conversation_selection__menu_reply)) {
@@ -3373,7 +3382,8 @@ class ConversationFragment :
       snapshot = snapshot,
       isNonAdminInAnnouncementGroup = conversationGroupViewModel.isNonAdminInAnnouncementGroup(),
       canEditGroupInfo = conversationGroupViewModel.canEditGroupInfo(),
-      focusedView = focusedView
+      focusedView = focusedView,
+      canHideFilteredMessage = adapter.isFilteredMessageRevealed(conversationMessage.messageRecord.id)
     )
     viewModel.setIsReactionDelegateShowing(true)
     composeText.clearFocus()
@@ -5092,6 +5102,7 @@ class ConversationFragment :
         ReactionAction.STAR_MESSAGE -> handleStarMessages(setOf(conversationMessage.messageRecord.id))
         ReactionAction.UNSTAR_MESSAGE -> handleUnstarMessages(setOf(conversationMessage.messageRecord.id))
         ReactionAction.VIEW_STICKER_PACK -> handleViewStickerPack(conversationMessage)
+        ReactionAction.HIDE_FILTERED_MESSAGE -> adapter.hideFilteredMessage(conversationMessage.messageRecord.id)
       }
     }
   }

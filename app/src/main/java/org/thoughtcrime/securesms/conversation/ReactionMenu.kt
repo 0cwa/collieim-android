@@ -34,6 +34,7 @@ object ReactionMenu {
     conversationMessage: ConversationMessage,
     isNonAdminInAnnouncementGroup: Boolean,
     canEditGroupInfo: Boolean,
+    canHideFilteredMessage: Boolean,
     onAction: (ReactionAction) -> Unit
   ): Menu {
     val menuState = MenuState.getMenuState(
@@ -72,6 +73,10 @@ object ReactionMenu {
 
     if (menuState.shouldShowViewStickerPackAction()) {
       add(CoreUiR.drawable.symbol_stickerpack_24, R.string.conversation_selection__menu_view_sticker_pack, ReactionAction.VIEW_STICKER_PACK)
+    }
+
+    if (canHideFilteredMessage) {
+      add(CoreUiR.drawable.symbol_eyes_24, R.string.ConversationTextFilters__hide_again, ReactionAction.HIDE_FILTERED_MESSAGE)
     }
 
     if (menuState.shouldShowCopyAction()) {

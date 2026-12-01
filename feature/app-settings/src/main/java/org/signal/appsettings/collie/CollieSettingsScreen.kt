@@ -56,7 +56,8 @@ fun CollieSettingsScreen(
   recoveryPinGuardEnabled: Boolean = false,
   onRecoveryPinGuardChanged: (Boolean) -> Unit = {},
   protectBackupKey: Boolean = false,
-  onProtectBackupKeyChanged: (Boolean) -> Unit = {}
+  onProtectBackupKeyChanged: (Boolean) -> Unit = {},
+  onTextFiltersClick: (() -> Unit)? = null
 ) {
   Scaffolds.Settings(
     title = stringResource(R.string.CollieSettings__title),
@@ -77,6 +78,15 @@ fun CollieSettingsScreen(
             icon = SignalIcons.Calendar.painter,
             onClick = onAppUpdatesClick,
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_APP_UPDATES)
+          )
+        }
+      }
+
+      if (onTextFiltersClick != null) {
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.CollieSettings__text_filters),
+            onClick = onTextFiltersClick
           )
         }
       }

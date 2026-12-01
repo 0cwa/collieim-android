@@ -10,6 +10,7 @@ import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.appcompat.widget.AppCompatButton
 import androidx.core.view.children
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
@@ -36,6 +37,7 @@ import org.thoughtcrime.securesms.conversation.mutiselect.Multiselectable
 import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationElementKey
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationMessageElement
+import org.thoughtcrime.securesms.conversation.v2.data.ConversationTextFilters
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationUpdate
 import org.thoughtcrime.securesms.conversation.v2.data.IncomingMedia
 import org.thoughtcrime.securesms.conversation.v2.data.IncomingTextOnly
@@ -60,6 +62,7 @@ import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.ui.about.AboutSheet
 import org.thoughtcrime.securesms.util.CachedInflater
 import org.thoughtcrime.securesms.util.ProjectionList
+import org.thoughtcrime.securesms.util.adapter.mapping.MappingModel
 import org.thoughtcrime.securesms.util.adapter.mapping.MappingViewHolder
 import org.thoughtcrime.securesms.util.adapter.mapping.PagingMappingAdapter
 import java.util.Locale
@@ -79,6 +82,40 @@ class ConversationAdapterV2(
   companion object {
     private val TAG = Log.tag(ConversationAdapterV2::class.java)
     private const val MIN_GROUPS_THRESHOLD = 2
+  }
+
+  private var textFilters = ConversationTextFilters()
+  private val revealedFilteredMessages = mutableSetOf<Long>()
+
+  internal fun refreshTextFilters(recipientId: Long) {
+    val updated = ConversationTextFilters(
+      SignalStore.settings.globalTextFilters,
+      SignalStore.settings.getChatTextFilters(recipientId)
+    )
+    if (textFilters != updated) {
+      textFilters = updated
+      revealedFilteredMessages.clear()
+      notifyItemRangeChanged(0, itemCount)
+    }
+  }
+
+  internal fun matchesTextFilter(body: CharSequence): Boolean = textFilters.matches(body)
+
+  internal fun isFilteredMessageRevealed(messageId: Long): Boolean = messageId in revealedFilteredMessages
+
+  internal fun hideFilteredMessage(messageId: Long) {
+    if (revealedFilteredMessages.remove(messageId)) {
+      val position = currentList.indexOfFirst { item ->
+        (item as? ConversationMessageElement)?.conversationMessage?.messageRecord?.id == messageId
+      }
+      if (position >= 0) notifyItemChanged(position)
+    }
+  }
+
+  internal fun toggleFilteredMessage(messageId: Long) {
+    if (!revealedFilteredMessages.add(messageId)) {
+      revealedFilteredMessages.remove(messageId)
+    }
   }
 
   private val _selected = hashSetOf<MultiselectPart>()
@@ -102,6 +139,15 @@ class ConversationAdapterV2(
   private val onScrollStateChangedListener = OnScrollStateChangedListener()
 
   init {
+    registerFactory(FilteredMessage::class.java) { parent ->
+      FilteredMessageViewHolder(
+        AppCompatButton(parent.context).apply {
+          layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+          setText(R.string.ConversationTextFilters__reveal)
+        }
+      )
+    }
+
     registerFactory(ThreadHeader::class.java, ::ThreadHeaderViewHolder, R.layout.conversation_item_thread_header)
 
     registerFactory(ConversationUpdate::class.java) { parent ->
@@ -139,6 +185,48 @@ class ConversationAdapterV2(
     registerFactory(IncomingTextOnly::class.java) { parent ->
       val view = CachedInflater.from(parent.context).inflate<View>(R.layout.v2_conversation_item_text_only_incoming, parent, false)
       V2ConversationItemTextOnlyViewHolder(V2ConversationItemTextOnlyIncomingBinding.bind(view).bridge(), this)
+    }
+  }
+
+  override fun getItemViewType(position: Int): Int {
+    val item = getItem(position)
+    if (item is IncomingTextOnly || item is OutgoingTextOnly || item is IncomingMedia || item is OutgoingMedia) {
+      val record = (item as ConversationMessageElement).conversationMessage.messageRecord
+      if (matchesTextFilter(record.body.orEmpty()) && !isFilteredMessageRevealed(record.id)) {
+        return requireNotNull(itemTypes[FilteredMessage::class.java])
+      }
+    }
+    return super.getItemViewType(position)
+  }
+
+  override fun onBindViewHolder(holder: MappingViewHolder<*>, position: Int) {
+    if (holder is FilteredMessageViewHolder) {
+      val message = (getItem(position) as? ConversationMessageElement)?.conversationMessage
+      val record = message?.messageRecord
+      if (record != null && record.expiresIn > 0 && record.expireStarted == 0L && !record.isOutgoing && !record.isMediaPending) {
+        onStartExpirationTimeout(record)
+      }
+      holder.bind(FilteredMessage(record?.id))
+    } else {
+      super.onBindViewHolder(holder, position)
+    }
+  }
+
+  private data class FilteredMessage(val id: Long?) : MappingModel<FilteredMessage> {
+    override fun areItemsTheSame(newItem: FilteredMessage) = id == newItem.id
+    override fun areContentsTheSame(newItem: FilteredMessage) = this == newItem
+  }
+
+  private inner class FilteredMessageViewHolder(private val button: AppCompatButton) : MappingViewHolder<FilteredMessage>(button) {
+    override fun bind(model: FilteredMessage) {
+      button.isEnabled = model.id != null
+      button.setOnClickListener {
+        val position = bindingAdapterPosition
+        if (position != RecyclerView.NO_POSITION && model.id != null) {
+          toggleFilteredMessage(model.id)
+          notifyItemChanged(position)
+        }
+      }
     }
   }
 

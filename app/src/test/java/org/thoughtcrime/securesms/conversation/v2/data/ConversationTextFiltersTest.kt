@@ -1,0 +1,33 @@
+/*
+ * Copyright 2026 Collie
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+package org.thoughtcrime.securesms.conversation.v2.data
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ConversationTextFiltersTest {
+  @Test
+  fun `global rules apply in every chat and chat rules only apply in their chat`() {
+    val group = ConversationTextFilters(globalRules = "spoiler", chatRules = "match result")
+    val individual = ConversationTextFilters(globalRules = "spoiler")
+
+    assertTrue(group.matches("Contains a SPOILER"))
+    assertTrue(individual.matches("Contains a SPOILER"))
+    assertTrue(group.matches("The match result is in"))
+    assertFalse(individual.matches("The match result is in"))
+  }
+
+  @Test
+  fun `rules treat punctuation literally and ignore empty lines`() {
+    val filters = ConversationTextFilters(globalRules = "  [result]  \n\n  \r\n")
+
+    assertTrue(filters.matches("The [RESULT]"))
+    assertFalse(filters.matches("The result"))
+    assertFalse(filters.matches(""))
+    assertFalse(ConversationTextFilters().matches("anything"))
+  }
+}

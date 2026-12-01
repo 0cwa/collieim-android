@@ -1,5 +1,6 @@
 name: Verify and promote release
 # Rebuilds a locally built Collie prerelease and promotes those exact signed bytes.
+# Setting reuse_ci_artifact=true opts into reusing the exact-commit main CI production artifact.
 # A GitHub-built APK requires an independent rebuild on the maintainer's machine.
 on:
   workflow_dispatch:
@@ -7,6 +8,10 @@ on:
       tag:
         description: Prerelease tag to verify and promote
         required: true
+      reuse_ci_artifact:
+        description: Reuse the exact-commit main CI production artifact instead of rebuilding
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -48,6 +53,11 @@ jobs:
           python3 tooling/ci/verify_release_readiness.py --repository "$GH_REPO" --sha "$SOURCE_COMMIT" \
             --source-branch main \
             --report "$RUNNER_TEMP/promotion-evidence/ci.json"
+      - name: Record the approved exact-commit CI production artifact
+        if: ${{ inputs.reuse_ci_artifact }}
+        run: |
+          python3 tooling/release/apk_evidence.py --ci-report "$RUNNER_TEMP/promotion-evidence/ci.json" \
+            --source-branch main --output "$RUNNER_TEMP/promotion-evidence/bound-build.json"
       - id: identity-artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -58,12 +68,18 @@ jobs:
 
   build:
     needs: check
+    if: ${{ !inputs.reuse_ci_artifact }}
     uses: ./.github/workflows/build-release.yml
     with:
       ref: ${{ needs.check.outputs.source_commit }}
 
   compare-and-promote:
     needs: [check, build]
+    if: >-
+      !cancelled() && github.repository == '0cwa/collieim-android' && github.ref == 'refs/heads/main' &&
+      needs.check.result == 'success' &&
+      ((inputs.reuse_ci_artifact && needs.build.result == 'skipped') ||
+      (!inputs.reuse_ci_artifact && needs.build.result == 'success'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -74,6 +90,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !inputs.reuse_ci_artifact }}
         with:
           name: unsigned-release-apk
           path: ${{ runner.temp }}/rebuilt
@@ -83,26 +100,76 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/promotion-evidence
       - name: Recheck exact-source CI after the independent rebuild
+        id: recheck-ci
         env:
           SOURCE_COMMIT: ${{ needs.check.outputs.source_commit }}
+          REUSE_CI_ARTIFACT: ${{ inputs.reuse_ci_artifact }}
         run: |
+          case "$REUSE_CI_ARTIFACT" in true|false) ;; *) exit 1 ;; esac
           python3 tooling/ci/verify_release_readiness.py --repository "$GH_REPO" --sha "$SOURCE_COMMIT" \
             --source-branch main \
             --report "$RUNNER_TEMP/promotion-evidence/final-ci.json"
           cmp "$RUNNER_TEMP/promotion-evidence/ci.json" "$RUNNER_TEMP/promotion-evidence/final-ci.json"
+          if [[ "$REUSE_CI_ARTIFACT" == true ]]; then
+            python3 tooling/release/apk_evidence.py --ci-report "$RUNNER_TEMP/promotion-evidence/final-ci.json" \
+              --source-branch main --output "$RUNNER_TEMP/promotion-evidence/final-bound-build.json" \
+              --github-output "$GITHUB_OUTPUT"
+            cmp "$RUNNER_TEMP/promotion-evidence/bound-build.json" "$RUNNER_TEMP/promotion-evidence/final-bound-build.json"
+          fi
+      - name: Bind the prerelease APK to the signed tag and approved CI build
+        id: reused-proof
+        if: ${{ inputs.reuse_ci_artifact }}
+        env:
+          BOUND_BUILD: ${{ steps.recheck-ci.outputs.bound_build }}
+        run: |
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          digest=$(jq -er '.assets[] | select(.name == "collie.apk") | .sha256' "$RUNNER_TEMP/promotion-evidence/before.json")
+          python3 tooling/release/apk_evidence.py --tag "$TAG" \
+            --scratch "$RUNNER_TEMP/release-assets" --build-tools "$bt" --source-branch main \
+            --bound-build "$BOUND_BUILD" --published-sha256 "$digest" --github-output "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ inputs.reuse_ci_artifact }}
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.reused-proof.outputs.build_run_id }}
+          artifact-ids: ${{ steps.reused-proof.outputs.artifact_id }}
+          path: ${{ runner.temp }}/rebuilt
+      - name: Verify reused CI artifact provenance and byte-for-byte match
+        if: ${{ inputs.reuse_ci_artifact }}
+        env:
+          SOURCE_COMMIT: ${{ steps.reused-proof.outputs.source_commit }}
+          SOURCE_TREE: ${{ steps.reused-proof.outputs.source_tree }}
+          PUBLISHED_APK: ${{ steps.reused-proof.outputs.published_apk }}
+        run: |
+          python3 tooling/release/apk_evidence.py --verify-artifact-dir "$RUNNER_TEMP/rebuilt" \
+            --expected-commit "$SOURCE_COMMIT" --expected-tree "$SOURCE_TREE"
+          cd "$RUNNER_TEMP/rebuilt"
+          shopt -s nullglob
+          apks=(*.apk)
+          test "${#apks[@]}" -eq 1
+          result=$(env -u GH_TOKEN bash "$GITHUB_WORKSPACE/tooling/release/verify-apk-match.sh" "${apks[0]}" "$PUBLISHED_APK")
+          printf '%s\n' "$result" > "$RUNNER_TEMP/promotion-evidence/apk-match.txt"
       - name: Reverify unchanged identity, compare the rebuild and promote to Latest
+        env:
+          REUSE_CI_ARTIFACT: ${{ inputs.reuse_ci_artifact }}
         run: |
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          args=()
+          if [[ "$REUSE_CI_ARTIFACT" == true ]]; then
+            args+=(--reuse-ci-evidence "$RUNNER_TEMP/promotion-evidence")
+          fi
           python3 tooling/release/publication.py promote \
             --identity "$RUNNER_TEMP/promotion-evidence/before.json" --rebuilt-directory "$RUNNER_TEMP/rebuilt" \
-            --source-branch main \
+            --source-branch main "${args[@]}" \
             --run-url "$run_url" --scratch "$RUNNER_TEMP/release-assets" --build-tools "$bt" \
             --output "$RUNNER_TEMP/promotion-evidence/promoted.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: promotion-result-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/promotion-evidence/*.json
+          path: |
+            ${{ runner.temp }}/promotion-evidence/*.json
+            ${{ runner.temp }}/promotion-evidence/apk-match.txt
           retention-days: 30
           if-no-files-found: error

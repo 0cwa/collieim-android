@@ -518,7 +518,7 @@ class UnifiedPushReceiver : MessagingReceiver() {
     val selectedDistributor = LockedPushState.pendingRegistration(context)?.distributor
     val selectedRoute = selectedDistributor != null && owner == selectedDistributor
     if (selectedDistributor != null && !selectedRoute) return false
-    if (owner != UnifiedPush.getAckDistributor(context) && !selectedRoute) return false
+    if (!selectedRoute && owner != UnifiedPush.getAckDistributor(context)) return false
     if (selectedDistributor != null && pending.url == null && owner != selectedDistributor) return false
     val values = SignalStore.unifiedpush
     val pairing = values.pairingEndpointBinding ?: return !PairingRegistrationGate.isPairingInstance(pending.instance)

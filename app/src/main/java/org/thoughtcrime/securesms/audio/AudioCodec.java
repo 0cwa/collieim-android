@@ -2,6 +2,7 @@ package org.thoughtcrime.securesms.audio;
 
 import android.annotation.SuppressLint;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
@@ -30,23 +31,29 @@ public class AudioCodec implements Recorder {
   private final int         bufferSize;
   private final MediaCodec  mediaCodec;
   private final AudioRecord audioRecord;
+  private final VoiceNoteAudioInput voiceNoteAudioInput;
 
   private boolean running  = true;
   private boolean failed   = false;
   private boolean finished = false;
 
-  public AudioCodec() throws IOException {
+  public AudioCodec(AudioManager audioManager) throws IOException {
     this.bufferSize  = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
     this.audioRecord = createAudioRecord(this.bufferSize);
     this.mediaCodec  = createMediaCodec(this.bufferSize);
 
     this.mediaCodec.start();
+    this.voiceNoteAudioInput = VoiceNoteAudioInput.preferBluetoothInput(audioRecord, audioManager);
 
     try {
       audioRecord.startRecording();
     } catch (Exception e) {
       Log.w(TAG, e);
       mediaCodec.release();
+      if (voiceNoteAudioInput != null) {
+        voiceNoteAudioInput.close();
+      }
+      audioRecord.release();
       throw new IOException(e);
     }
   }
@@ -102,6 +109,10 @@ public class AudioCodec implements Recorder {
             mediaCodec.release();
           } catch (IllegalStateException ise) {
             Log.w(TAG, "mediaCodec release failed. Probably already released.", ise);
+          }
+
+          if (voiceNoteAudioInput != null) {
+            voiceNoteAudioInput.close();
           }
 
           audioRecord.release();

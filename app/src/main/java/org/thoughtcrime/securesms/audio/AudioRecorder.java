@@ -96,7 +96,8 @@ public class AudioRecorder {
         recordingUri       = blobBuilder.buildUriForDraftAttachment();
         recordingUriFuture = blobBuilder.createForDraftAttachmentAsync(context);
 
-        recorder = useMediaRecorderWrapper ? new MediaRecorderWrapper() : new AudioCodec();
+        AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        recorder = useMediaRecorderWrapper ? new MediaRecorderWrapper(audioManager) : new AudioCodec(audioManager);
         int focusResult = audioFocusManager.requestAudioFocus();
         if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
           Log.w(TAG, "Could not gain audio focus. Received result code " + focusResult);

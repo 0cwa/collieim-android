@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +33,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -144,12 +144,28 @@ fun AppSettingsScreen(
       ) {
         if (state.profile != null) {
           item {
-            ProfileRow(
-              profile = state.profile,
-              avatar = avatar,
-              onEvent = onEvent,
-              modifier = Modifier.selectionHighlight(selectedRoute.isProfile())
-            )
+            val phoneNumber = state.profile.formattedPhoneNumber
+            var phoneNumberRevealed by remember(phoneNumber, selectedRoute) { mutableStateOf(false) }
+            Column(modifier = Modifier.selectionHighlight(selectedRoute.isProfile())) {
+              ProfileRow(
+                profile = state.profile,
+                displayedPhoneNumber = when {
+                  phoneNumber.isBlank() -> ""
+                  phoneNumberRevealed -> phoneNumber
+                  else -> "••••••••"
+                },
+                avatar = avatar,
+                onEvent = onEvent
+              )
+              if (phoneNumber.isNotBlank()) {
+                TextButton(
+                  onClick = { phoneNumberRevealed = !phoneNumberRevealed },
+                  modifier = Modifier.horizontalGutters().testTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+                ) {
+                  Text(stringResource(if (phoneNumberRevealed) R.string.AppSettingsScreen__hide_phone_number else R.string.AppSettingsScreen__show_phone_number))
+                }
+              }
+            }
           }
         }
 
@@ -393,16 +409,15 @@ private fun BackupWarningRow(
 @Composable
 private fun ProfileRow(
   profile: AppSettingsState.Profile,
+  displayedPhoneNumber: String,
   avatar: @Composable () -> Unit,
-  onEvent: (AppSettingsEvent) -> Unit,
-  modifier: Modifier = Modifier
+  onEvent: (AppSettingsEvent) -> Unit
 ) {
   val hasUsername = profile.username.isNotBlank()
-  var phoneNumberRevealed by remember { mutableStateOf(false) }
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = modifier
+    modifier = Modifier
       .clickable(onClick = { onEvent(AppSettingsEvent.ProfileClicked) })
       .horizontalGutters()
       .testTag(AppSettingsTestTags.ROW_PROFILE)
@@ -429,21 +444,12 @@ private fun ProfileRow(
         )
       }
 
-      if (profile.formattedPhoneNumber.isNotBlank()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text = if (phoneNumberRevealed) profile.formattedPhoneNumber else "••••••••",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = TextStyle(textDirection = TextDirection.ContentOrLtr)
-          )
-          Text(
-            text = stringResource(if (phoneNumberRevealed) R.string.AppSettingsScreen__hide_phone_number else R.string.AppSettingsScreen__show_phone_number),
-            modifier = Modifier
-              .clickable(role = Role.Button) { phoneNumberRevealed = !phoneNumberRevealed }
-              .padding(start = 12.dp)
-              .testTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
-          )
-        }
+      if (displayedPhoneNumber.isNotBlank()) {
+        Text(
+          text = displayedPhoneNumber,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = TextStyle(textDirection = TextDirection.ContentOrLtr)
+        )
       }
 
       if (hasUsername) {

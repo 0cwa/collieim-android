@@ -412,10 +412,10 @@ class RelayDisclosureUiTest {
     compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__invalid_manual_link)).assertExists()
     field.performTextReplacement("  $link  ")
     compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__submit_link)).performClick()
-    instrumentation.waitForIdleSync()
-    onView(withText(R.string.RelayDisclosureDialog__select_title)).check(matches(isDisplayed()))
-    assertTrustVisible()
-    cancelDialog()
+    onView(withText(R.string.RelayDisclosureDialog__select_title)).inRoot(isDialog()).check(matches(isDisplayed()))
+    onView(withId(android.R.id.message)).inRoot(isDialog())
+      .check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__trust_message)))))
+    onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
     assertAuthorizationUnchanged()
   }
 

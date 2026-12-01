@@ -18,6 +18,7 @@ object LockedPushState {
   private const val ENCRYPTED = "encrypted_enrollment"
   private const val PENDING = "pending_endpoint"
   private const val REGISTRATION_ID = "pending_registration_id"
+  private const val REGISTRATION_DISTRIBUTOR = "pending_registration_distributor"
   private const val REGISTRATION_READY = "pending_registration_ready"
   private const val PROTECTED_PAIRING_INSTANCE = "protected_pairing_instance"
   private const val PROTECTED_PAIRING_DISTRIBUTOR = "protected_pairing_distributor"
@@ -28,7 +29,7 @@ object LockedPushState {
   /** A null URL is the persisted unregister tombstone used while account state is locked or transitioning. */
   data class Endpoint(val url: String?, val p256dh: String?, val auth: String?, val instance: String)
 
-  data class PendingRegistration(val id: String, val ready: Boolean)
+  data class PendingRegistration(val id: String, val distributor: String, val ready: Boolean)
 
   /** No receipt key or registration credential is kept outside SignalStore. */
   internal data class PairingConfirmation(
@@ -165,11 +166,12 @@ object LockedPushState {
   }
 
   /** Atomically save a route tombstone and a recoverable registration intent before changing distributors. */
-  fun trySaveSelection(context: Context, endpoint: Endpoint, id: String): Boolean = try {
+  fun trySaveSelection(context: Context, endpoint: Endpoint, id: String, distributor: String): Boolean = try {
     val sealed = KeyStoreHelper.seal(serialize(endpoint))
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
       .putString(PENDING, sealed.serialize())
       .putString(REGISTRATION_ID, id)
+      .putString(REGISTRATION_DISTRIBUTOR, distributor)
       .putBoolean(REGISTRATION_READY, false)
       .commit()
   } catch (e: Throwable) {
@@ -180,7 +182,8 @@ object LockedPushState {
   fun pendingRegistration(context: Context): PendingRegistration? {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val id = prefs.getString(REGISTRATION_ID, null) ?: return null
-    return PendingRegistration(id, prefs.getBoolean(REGISTRATION_READY, false))
+    val distributor = prefs.getString(REGISTRATION_DISTRIBUTOR, null) ?: return null
+    return PendingRegistration(id, distributor, prefs.getBoolean(REGISTRATION_READY, false))
   }
 
   fun markRegistrationReady(context: Context, id: String): Boolean {
@@ -190,7 +193,8 @@ object LockedPushState {
 
   fun clearRegistrationIfCurrent(context: Context, id: String): Boolean {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    return prefs.getString(REGISTRATION_ID, null) == id && prefs.edit().remove(REGISTRATION_ID).remove(REGISTRATION_READY).commit()
+    return prefs.getString(REGISTRATION_ID, null) == id && prefs.edit()
+      .remove(REGISTRATION_ID).remove(REGISTRATION_DISTRIBUTOR).remove(REGISTRATION_READY).commit()
   }
 
   fun hasPending(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(PENDING)

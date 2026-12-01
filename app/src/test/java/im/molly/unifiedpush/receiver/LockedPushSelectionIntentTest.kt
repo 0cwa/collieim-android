@@ -38,11 +38,11 @@ class LockedPushSelectionIntentTest {
   @After fun cleanup() = unmockkStatic(KeyStoreHelper::class)
 
   @Test fun `older worker cannot clear a newer registration intent`() {
-    assertTrue(LockedPushState.trySaveSelection(context, tombstone, "first"))
+    assertTrue(LockedPushState.trySaveSelection(context, tombstone, "first", "org.example.selected"))
     assertTrue(LockedPushState.markRegistrationReady(context, "first"))
-    assertTrue(LockedPushState.trySaveSelection(context, tombstone, "second"))
+    assertTrue(LockedPushState.trySaveSelection(context, tombstone, "second", "org.example.second"))
     assertFalse(LockedPushState.clearRegistrationIfCurrent(context, "first"))
-    assertEquals(LockedPushState.PendingRegistration("second", false), LockedPushState.pendingRegistration(context))
+    assertEquals(LockedPushState.PendingRegistration("second", "org.example.second", false), LockedPushState.pendingRegistration(context))
     assertFalse(LockedPushState.markRegistrationReady(context, "first"))
     assertTrue(LockedPushState.markRegistrationReady(context, "second"))
     assertTrue(LockedPushState.clearRegistrationIfCurrent(context, "second"))
@@ -50,14 +50,22 @@ class LockedPushSelectionIntentTest {
   }
 
   @Test fun `endpoint events retain the independent registration intent`() {
-    assertTrue(LockedPushState.trySaveSelection(context, tombstone, "first"))
+    assertTrue(LockedPushState.trySaveSelection(context, tombstone, "first", "org.example.selected"))
     assertTrue(LockedPushState.trySavePending(context, LockedPushState.Endpoint("https://push.example.invalid/new", "p", "a", "default")))
-    assertEquals(LockedPushState.PendingRegistration("first", false), LockedPushState.pendingRegistration(context))
+    assertEquals(LockedPushState.PendingRegistration("first", "org.example.selected", false), LockedPushState.pendingRegistration(context))
+  }
+
+  @Test fun `selection intent records the exact distributor needed for crash recovery`() {
+    assertTrue(LockedPushState.trySaveSelection(context, tombstone, "selection-1", "org.example.intended"))
+    assertEquals(
+      LockedPushState.PendingRegistration("selection-1", "org.example.intended", false),
+      LockedPushState.pendingRegistration(context),
+    )
   }
 
   @Test fun `seal failure does not create an intent`() {
     every { KeyStoreHelper.seal(any()) } throws IllegalStateException("fixture")
-    assertFalse(LockedPushState.trySaveSelection(context, tombstone, "first"))
+    assertFalse(LockedPushState.trySaveSelection(context, tombstone, "first", "org.example.selected"))
     assertNull(LockedPushState.pendingRegistration(context))
   }
 }

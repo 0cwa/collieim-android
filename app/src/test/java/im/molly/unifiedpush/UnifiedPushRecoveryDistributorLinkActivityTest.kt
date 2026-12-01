@@ -60,7 +60,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPushDistributor.canSelectForRecovery(any(), any()) } returns true
     every { UnifiedPush.saveDistributor(any(), any()) } answers { saved = secondArg() }
     every { LockedPushState.trySavePending(any(), any()) } answers { pending = secondArg(); true }
-    every { LockedPushState.trySaveSelection(any(), any(), any()) } answers { pending = secondArg(); true }
+    every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } answers { pending = secondArg(); true }
     every { LockedPushState.markRegistrationReady(any(), any()) } returns true
   }
 
@@ -142,7 +142,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
   @Test fun `pending storage failure prevents a distributor change`() {
     addResolver()
     every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
-    every { LockedPushState.trySaveSelection(any(), any(), any()) } returns false
+    every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } returns false
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
     activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
@@ -162,6 +162,19 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertEquals(context.packageName, saved)
     assertNull(shadowOf(activity).resultIntent)
+    verify(exactly = 1) { LockedPushState.markRegistrationReady(any(), any()) }
+  }
+
+  @Test fun `save failure before mutation retains the previous distributor`() {
+    addResolver()
+    every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
+    every { UnifiedPush.saveDistributor(any(), any()) } throws IllegalStateException("fixture")
+    val activity = launch(useDefault = false)
+    val started = shadowOf(activity).nextStartedActivityForResult
+    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    assertEquals("org.example.old", saved)
+    assertNull(shadowOf(activity).resultIntent)
+    assertEquals(LockedPushState.Endpoint(null, null, null, "default"), pending)
     verify(exactly = 1) { LockedPushState.markRegistrationReady(any(), any()) }
   }
 

@@ -111,7 +111,10 @@ class UnifiedPushRecoveryDistributorLinkActivity : AppCompatActivity() {
     }
     val selectionId = UUID.randomUUID().toString()
     val schedule = synchronized(UnifiedPushLifecycle.monitor) {
-      UnifiedPushReceiver.recordEndpointLocked(this, LockedPushState.Endpoint(null, null, null, INSTANCE_DEFAULT), selectionId = selectionId)
+      UnifiedPushReceiver.recordEndpointLocked(
+        this, LockedPushState.Endpoint(null, null, null, INSTANCE_DEFAULT),
+        selectionId = selectionId, selectionDistributor = distributor,
+      )
     }
     if (schedule == null) {
       Log.w(TAG, "Could not persist distributor change.")

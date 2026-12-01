@@ -60,10 +60,11 @@ class UnifiedPushReceiver : MessagingReceiver() {
       context: Context,
       endpoint: LockedPushState.Endpoint,
       selectionId: String? = null,
+      selectionDistributor: String? = null,
     ): Boolean? {
       check(Thread.holdsLock(UnifiedPushLifecycle.monitor))
       val saved = if (selectionId == null) LockedPushState.trySavePending(context, endpoint)
-      else LockedPushState.trySaveSelection(context, endpoint, selectionId)
+      else LockedPushState.trySaveSelection(context, endpoint, selectionId, checkNotNull(selectionDistributor))
       if (!saved) return null
       if (selectionId != null) activeSelections += selectionId
       if (UnifiedPushLifecycle.isReadyLocked()) UnifiedPushLifecycle.invalidateLocked()
@@ -85,7 +86,14 @@ class UnifiedPushReceiver : MessagingReceiver() {
         if (!registration.ready && registration.id in activeSelections) return
         registration
       }
-      if (UnifiedPushDistributor.savedDistributorSnapshot(context) == null || KeyCachingService.isLocked()) return
+      val actualDistributor = UnifiedPushDistributor.savedDistributorSnapshot(context)
+      if (actualDistributor != pending.distributor) {
+        synchronized(UnifiedPushLifecycle.monitor) {
+          if (pending.id !in activeSelections) LockedPushState.clearRegistrationIfCurrent(context, pending.id)
+        }
+        return
+      }
+      if (actualDistributor == null || KeyCachingService.isLocked()) return
       val lease = UnifiedPushAccountTransition.acquireLease() ?: return
       try {
         val current = synchronized(UnifiedPushLifecycle.monitor) {
@@ -205,7 +213,12 @@ class UnifiedPushReceiver : MessagingReceiver() {
         if (KeyCachingService.isLocked()) return null
         val queued = LockedPushState.peekPending(context)
         if (queued != null && !receiver.pendingEndpointAllowedLocked(context, queued)) {
-          if (LockedPushState.discardPending(context)) discardedGeneration = UnifiedPushLifecycle.currentGeneration()
+          val selection = LockedPushState.pendingRegistration(context)
+          val selectionInProgress = selection?.id?.let { it in activeSelections } == true
+          if (!selectionInProgress && LockedPushState.discardPending(context)) {
+            selection?.let { LockedPushState.clearRegistrationIfCurrent(context, it.id) }
+            discardedGeneration = UnifiedPushLifecycle.currentGeneration()
+          }
           return@synchronized null
         }
         if (!UnifiedPushLifecycle.isReadyLocked() && !UnifiedPushLifecycle.hasPendingEndpointInvalidationLocked()) return null
@@ -326,6 +339,13 @@ class UnifiedPushReceiver : MessagingReceiver() {
     }
   }
 
+  /** While a picker transaction is pending, only callbacks from its currently selected owner may replace the tombstone. */
+  private fun selectionOwnsCallbacksLocked(context: Context): Boolean {
+    check(Thread.holdsLock(UnifiedPushLifecycle.monitor))
+    val selected = LockedPushState.pendingRegistration(context) ?: return true
+    return UnifiedPushDistributor.savedDistributorSnapshot(context) == selected.distributor
+  }
+
   override fun onNewEndpoint(context: Context, endpoint: PushEndpoint, instance: String) {
     routeCandidateAcknowledgment(context, instance)
     Log.i(TAG, "onNewEndpoint($instance)")
@@ -334,6 +354,7 @@ class UnifiedPushReceiver : MessagingReceiver() {
     // admitted from that buffer after unlock without replacing the currently active route.
     if (appLocked) {
       synchronized(UnifiedPushLifecycle.monitor) {
+        if (!selectionOwnsCallbacksLocked(context)) return
         val tentative = PairingRegistrationGate.current()?.binding?.instance == instance
         if (tentative) {
           PairingRegistrationGate.bufferEndpoint(
@@ -348,7 +369,10 @@ class UnifiedPushReceiver : MessagingReceiver() {
       }
       return
     }
-    if (UnifiedPush.getSavedDistributor(context) != UnifiedPush.getAckDistributor(context)) return
+    val selected = synchronized(UnifiedPushLifecycle.monitor) { LockedPushState.pendingRegistration(context) }
+    if (selected != null) {
+      if (UnifiedPushDistributor.savedDistributorSnapshot(context) != selected.distributor) return
+    } else if (UnifiedPush.getSavedDistributor(context) != UnifiedPush.getAckDistributor(context)) return
     if (PairingRegistrationGate.current()?.binding?.instance == instance) {
       admitPairingEndpoint(context, received)
       return
@@ -379,6 +403,10 @@ class UnifiedPushReceiver : MessagingReceiver() {
     var unchanged: UnifiedPushLifecycle.TransitionResult<EndpointEffects?>? = null
     var rejectedByPairingGate = false
     val schedule = synchronized(UnifiedPushLifecycle.monitor) {
+      if (!selectionOwnsCallbacksLocked(context)) {
+        rejectedByPairingGate = true
+        return@synchronized false
+      }
       val values = SignalStore.unifiedpush
       val currentPairing = values.pairingEndpointBinding
       val livePairingInstance = PairingRegistrationGate.current()?.binding?.instance
@@ -485,11 +513,13 @@ class UnifiedPushReceiver : MessagingReceiver() {
   private fun pendingEndpointAllowedLocked(context: Context, pending: LockedPushState.Endpoint): Boolean {
     check(Thread.holdsLock(UnifiedPushLifecycle.monitor))
     val owner = UnifiedPushDistributor.savedDistributorSnapshot(context)
-    // The durable registration intent is written with the tombstone before the SDK save. If the
-    // process dies in that window, unlock recovery must still clear the old route and register
-    // whichever distributor the connector actually retained.
-    val selectedTombstone = pending.url == null && LockedPushState.pendingRegistration(context) != null
-    if (owner != UnifiedPush.getAckDistributor(context) && !selectedTombstone) return false
+    // The durable registration intent is written with the tombstone before the SDK save. Only
+    // accept callbacks after the connector snapshot confirms that exact selected distributor.
+    val selectedDistributor = LockedPushState.pendingRegistration(context)?.distributor
+    val selectedRoute = selectedDistributor != null && owner == selectedDistributor
+    if (selectedDistributor != null && !selectedRoute) return false
+    if (owner != UnifiedPush.getAckDistributor(context) && !selectedRoute) return false
+    if (selectedDistributor != null && pending.url == null && owner != selectedDistributor) return false
     val values = SignalStore.unifiedpush
     val pairing = values.pairingEndpointBinding ?: return !PairingRegistrationGate.isPairingInstance(pending.instance)
     if (pending.instance != pairing.instance || owner != pairing.distributorId ||
@@ -690,6 +720,7 @@ class UnifiedPushReceiver : MessagingReceiver() {
     Log.i(TAG, "onUnregistered($instance)")
     if (appLocked) {
       synchronized(UnifiedPushLifecycle.monitor) {
+        if (!selectionOwnsCallbacksLocked(context)) return
         val protected = LockedPushState.protectedPairingInstance(context)
         if (PairingRegistrationGate.current()?.binding?.instance == instance) {
           PairingRegistrationGate.bufferUnregistration(instance)
@@ -702,8 +733,13 @@ class UnifiedPushReceiver : MessagingReceiver() {
       return
     }
     val admission = synchronized(UnifiedPushLifecycle.monitor) {
-      val owner = UnifiedPush.getSavedDistributor(context)
-      if (owner == null || owner != UnifiedPush.getAckDistributor(context)) return
+      val selection = LockedPushState.pendingRegistration(context)
+      val owner = if (selection != null) {
+        UnifiedPushDistributor.savedDistributorSnapshot(context).takeIf { it == selection.distributor }
+      } else {
+        UnifiedPush.getSavedDistributor(context).takeIf { it == UnifiedPush.getAckDistributor(context) }
+      }
+      if (owner == null) return
       val values = SignalStore.unifiedpush
       val pairing = values.pairingEndpointBinding
       val protectedInstance = pairing?.instance
@@ -723,8 +759,17 @@ class UnifiedPushReceiver : MessagingReceiver() {
     var rejectedByPairingGate = false
     val schedule = synchronized(UnifiedPushLifecycle.monitor) {
       val values = SignalStore.unifiedpush
-      if (UnifiedPush.getSavedDistributor(context) != ownerDistributor ||
-        UnifiedPush.getAckDistributor(context) != ownerDistributor) {
+      if (!selectionOwnsCallbacksLocked(context)) {
+        rejectedByPairingGate = true
+        return@synchronized false
+      }
+      val selection = LockedPushState.pendingRegistration(context)
+      val stillOwner = if (selection != null) {
+        selection.distributor == ownerDistributor && UnifiedPushDistributor.savedDistributorSnapshot(context) == ownerDistributor
+      } else {
+        UnifiedPush.getSavedDistributor(context) == ownerDistributor && UnifiedPush.getAckDistributor(context) == ownerDistributor
+      }
+      if (!stillOwner) {
         rejectedByPairingGate = true
         return@synchronized false
       }

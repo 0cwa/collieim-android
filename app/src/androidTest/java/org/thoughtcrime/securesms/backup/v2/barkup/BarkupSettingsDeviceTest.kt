@@ -15,6 +15,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.documentfile.provider.DocumentFile
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,6 +37,7 @@ import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.RawFlag
 import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import org.thoughtcrime.securesms.util.BackupUtil
 import java.io.File
 
 @RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "true")])
@@ -45,8 +49,10 @@ class BarkupSettingsDeviceTest {
   fun onDeviceBackupShowsMediaChoicesAndCanBeCanceled() {
     val context = harness.context
     val enabled = SignalStore.backup.newLocalBackupsEnabled
-    SignalStore.backup.newLocalBackupsEnabled = true
+    mockkStatic(BackupUtil::class)
     try {
+      every { BackupUtil.canUserAccessUnifiedBackupDirectory(any()) } returns true
+      SignalStore.backup.newLocalBackupsEnabled = true
       ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(context)).use { scenario ->
         val create = context.getString(R.string.BackupsPreferenceFragment__create_backup)
         val picker = context.getString(R.string.BackupMediaSelection__title)
@@ -69,6 +75,7 @@ class BarkupSettingsDeviceTest {
       }
     } finally {
       SignalStore.backup.newLocalBackupsEnabled = enabled
+      unmockkStatic(BackupUtil::class)
     }
   }
 

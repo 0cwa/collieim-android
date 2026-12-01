@@ -4,6 +4,7 @@
  */
 package org.thoughtcrime.securesms.backup.v2
 
+import android.webkit.MimeTypeMap
 import androidx.documentfile.provider.DocumentFile
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -116,7 +117,8 @@ class SelectiveLocalBackupTest {
       assertNull(checkNotNull(selectedItems.getValue(viewOnceSent).viewOnceMessage).attachment)
       assertTrue(full.files.keys.containsAll(selective.files.keys))
 
-      assertTrue(LocalArchiver.import(selective.snapshot, selfData(), SignalStore.backup.messageBackupKey) { it() } is Result.Success)
+      val restore = LocalArchiver.import(selective.snapshot, selfData(), SignalStore.backup.messageBackupKey) { it() }
+      assertTrue("V2 restore failed: $restore", restore is Result.Success)
       val restored = SignalDatabase.messages.getMessagesBySentTimestamp(keptSent).single()
       assertEquals(keptStart, restored.expireStarted)
       assertEquals(duration, restored.expiresIn)
@@ -141,7 +143,19 @@ class SelectiveLocalBackupTest {
   private fun exportLocal(directory: File, selection: BackupMediaSelection): ExportedArchive {
     val archive = ArchiveFileSystem.fromFile(harness.context, directory)
     val snapshot = checkNotNull(archive.createSnapshot())
-    assertTrue(LocalArchiver.export(snapshot, archive.filesFileSystem, Stopwatch("selective-round-trip"), selection) is Result.Success)
+    val result = LocalArchiver.export(snapshot, archive.filesFileSystem, Stopwatch("selective-round-trip"), selection)
+    assertTrue("V2 export failed: $result", result is Result.Success)
+
+    // The local test uses RawDocumentFile instead of a SAF tree. RawDocumentFile
+    // appends the MIME extension even when given the archive's exact file name.
+    val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType("application/octet-stream")
+    if (extension != null) {
+      directory.walkTopDown().filter { it.isFile && it.extension == extension }.toList().forEach { file ->
+        val target = File(file.parentFile, file.nameWithoutExtension)
+        assertTrue("Unable to normalize fixture file ${file.name}", file.renameTo(target))
+      }
+    }
+    checkNotNull(snapshot.mainLength()) { "The fixture has no canonical main member" }
     return ExportedArchive(snapshot, archive.filesFileSystem.allFiles())
   }
 
@@ -201,7 +215,8 @@ class SelectiveLocalBackupTest {
       assertLiveAttachments(stickerMessageId, listOf(sentSticker))
 
       val key = SignalStore.backup.messageBackupKey
-      assertTrue(LocalArchiver.import(snapshot, selfData(), key) { it() } is Result.Success)
+      val restore = LocalArchiver.import(snapshot, selfData(), key) { it() }
+      assertTrue("V2 restore failed: $restore", restore is Result.Success)
       val message = SignalDatabase.messages.getMessagesBySentTimestamp(timestamp).single()
       assertEquals("Mixed media message", message.body)
       val restored = SignalDatabase.attachments.getAttachmentsForMessage(message.id)

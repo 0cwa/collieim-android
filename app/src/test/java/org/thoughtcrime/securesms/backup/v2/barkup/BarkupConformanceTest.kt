@@ -51,6 +51,9 @@ import java.io.File
 import java.io.IOException
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -209,6 +212,10 @@ class BarkupConformanceTest {
         incrementalMacChunkSize = 0
       ).use { assertArrayEquals(plain, it.readBytes()) }
 
+      System.getenv("COLLIE_BARKUP_SELECTIVE_FIXTURE")?.let { fixture ->
+        verifySelectiveDeviceArchiveOnServer(File(fixture), client, control)
+      }
+
       Networking.isEnabled = false
       assertThrows(IOException::class.java) { BarkupClient(offer.api, credentials.token, localTlsClient(File(control, "tls/ca.pem"))).snapshots() }
       Networking.isEnabled = true
@@ -218,6 +225,30 @@ class BarkupConformanceTest {
       Networking.isEnabled = previousNetwork
       Networking.socksProxy = previousProxy
     }
+  }
+
+  // The Android test has already imported this exact ciphertext and hydrated its included photo.
+  private fun verifySelectiveDeviceArchiveOnServer(directory: File, client: BarkupClient, control: File) {
+    val scope = "selective-device-proof"
+    val clock = Clock.fixed(Instant.now().plusSeconds(5), ZoneOffset.UTC)
+    val archive = BarkupArchive(directory, clock)
+    assertTrue(archive.hasPending(scope))
+    val pending = File(directory, "pending")
+    val expectedMedia = checkNotNull(File(pending, "media").listFiles()).single()
+    val previousSnapshots = client.snapshots().toSet()
+
+    archive.publish(scope, client) {}
+    val timestamp = (client.snapshots().toSet() - previousSnapshots).single()
+    val stored = File(control, "storage/SignalBackups")
+    val snapshot = File(stored, "signal-backup-$timestamp")
+    for (name in listOf("metadata", "main", "files")) {
+      assertArrayEquals(File(pending, name).readBytes(), File(snapshot, name).readBytes())
+    }
+    val mediaNames = File(snapshot, "files").inputStream().let { input ->
+      ArchivedFilesReader(input).use { it.asSequence().map { frame -> frame.mediaName }.toList() }
+    }
+    assertEquals(listOf(expectedMedia.name), mediaNames)
+    assertArrayEquals(expectedMedia.readBytes(), File(stored, "files/${expectedMedia.name.take(2)}/${expectedMedia.name}").readBytes())
   }
 
   private fun localTlsClient(certificate: File): OkHttpClient {

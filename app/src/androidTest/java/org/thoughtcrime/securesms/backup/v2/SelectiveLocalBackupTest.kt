@@ -4,7 +4,9 @@
  */
 package org.thoughtcrime.securesms.backup.v2
 
+import androidx.documentfile.provider.DocumentFile
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -17,11 +19,14 @@ import org.signal.core.models.backup.MediaName
 import org.signal.core.util.Base64.decodeBase64OrThrow
 import org.signal.core.util.Result
 import org.signal.core.util.Stopwatch
+import org.signal.core.util.androidx.DocumentFileInfo
 import org.signal.libsignal.zkgroup.profiles.ProfileKey
 import org.thoughtcrime.securesms.attachments.PointerAttachment
+import org.thoughtcrime.securesms.backup.v2.barkup.BarkupArchive
 import org.thoughtcrime.securesms.backup.v2.local.ArchiveFileSystem
 import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
+import org.thoughtcrime.securesms.backup.v2.local.SnapshotFileSystem
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.MessageType
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -33,6 +38,7 @@ import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.whispersystems.signalservice.api.messages.SignalServiceAttachmentPointer
 import org.whispersystems.signalservice.api.messages.SignalServiceAttachmentRemoteId
+import java.io.File
 import java.nio.file.Files
 import java.util.Optional
 
@@ -42,6 +48,32 @@ class SelectiveLocalBackupTest {
 
   @Test
   fun mixedBackupRestoresTextCaptionsAndOnlySelectedBytes() = runBlocking {
+    roundTrip(harness.context.cacheDir, keepArchive = false) { directory, selection ->
+      val archive = ArchiveFileSystem.fromFile(harness.context, directory)
+      val snapshot = checkNotNull(archive.createSnapshot())
+      assertTrue(LocalArchiver.export(snapshot, archive.filesFileSystem, Stopwatch("selective-round-trip"), selection) is Result.Success)
+      ExportedArchive(snapshot, archive.filesFileSystem.allFiles())
+    }
+  }
+
+  @Test
+  fun barkupStagingRestoresTheSameSelection() = runBlocking {
+    val keepArchive = InstrumentationRegistry.getArguments().getString("retainSelectiveBarkupFixture") == "true"
+    val parent = if (keepArchive) checkNotNull(harness.context.getExternalFilesDir(null)) else harness.context.cacheDir
+    roundTrip(parent, keepArchive) { directory, selection ->
+      val archive = BarkupArchive(directory)
+      archive.prepare("selective-device-proof", "synthetic-enrollment", emptyMap(), selection) {}
+      assertTrue(BarkupArchive(directory).hasPending("selective-device-proof"))
+      val pending = File(directory, "pending")
+      val snapshot = SnapshotFileSystem(harness.context, DocumentFile.fromFile(pending))
+      val files = checkNotNull(File(pending, "media").listFiles()).associate { file ->
+        file.name to DocumentFileInfo(DocumentFile.fromFile(file), file.name, file.length())
+      }
+      ExportedArchive(snapshot, files)
+    }
+  }
+
+  private suspend fun roundTrip(parent: File, keepArchive: Boolean, export: (File, BackupMediaSelection) -> ExportedArchive) {
     val fixtures = listOf(
       Media("image/jpeg", "photo.jpg", byteArrayOf(1, 2, 3)),
       Media("video/mp4", "video.mp4", byteArrayOf(4, 5, 6)),
@@ -67,13 +99,11 @@ class SelectiveLocalBackupTest {
       SignalDatabase.attachments.finalizeAttachmentAfterDownload(inserted.messageId, attachmentId, fixture.bytes.inputStream())
     }
 
-    val directory = Files.createTempDirectory(harness.context.cacheDir.toPath(), "selective-backup").toFile()
+    val directory = Files.createTempDirectory(parent.toPath(), "selective-backup").toFile()
+    var restoredSuccessfully = false
     try {
-      val archive = ArchiveFileSystem.fromFile(harness.context, directory)
-      val snapshot = checkNotNull(archive.createSnapshot())
       val selection = BackupMediaSelection.fromMask(0).toggle(BackupMediaSelection.Category.PHOTOS)
-      assertTrue(LocalArchiver.export(snapshot, archive.filesFileSystem, Stopwatch("selective-round-trip"), selection) is Result.Success)
-      val files = archive.filesFileSystem.allFiles()
+      val (snapshot, files) = export(directory, selection)
       assertEquals(1, files.size)
 
       val liveAttachments = SignalDatabase.attachments.getAttachmentsForMessage(inserted.messageId)
@@ -122,10 +152,13 @@ class SelectiveLocalBackupTest {
           assertEquals(AttachmentTable.TRANSFER_PROGRESS_PERMANENT_FAILURE, attachment.transferState)
         }
       }
+      restoredSuccessfully = true
     } finally {
-      directory.deleteRecursively()
+      if (!keepArchive || !restoredSuccessfully) directory.deleteRecursively()
     }
   }
+
+  private data class ExportedArchive(val snapshot: SnapshotFileSystem, val files: Map<String, DocumentFileInfo>)
 
   private data class Media(val type: String, val name: String, val bytes: ByteArray) {
     val caption = "Caption for $name"

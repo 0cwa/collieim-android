@@ -1,0 +1,3 @@
+topic: look
+pr: 304
+Set outgoing bubble color to Automatic to pick up colors from your photo wallpaper.

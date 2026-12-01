@@ -1,0 +1,3 @@
+topic: fixes
+pr: 288
+Open shared location links from your chats.

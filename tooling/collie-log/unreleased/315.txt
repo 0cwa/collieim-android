@@ -1,0 +1,3 @@
+topic: updates
+pr: 315
+GitHub now ships one Stable APK named collie.apk.

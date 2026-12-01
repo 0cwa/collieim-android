@@ -1,0 +1,3 @@
+topic: privacy
+pr: 329
+Old proxy choices no longer override your latest network settings.

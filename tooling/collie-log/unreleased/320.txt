@@ -1,0 +1,3 @@
+topic: push
+pr: 320
+Scan a compatible Collie Pack relay’s QR code to pair it, with clearer steps if setup is interrupted.

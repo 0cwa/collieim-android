@@ -1,0 +1,3 @@
+topic: fixes
+pr: 285
+Reactions and pins stay attached when an edit refers to an older version of a message.

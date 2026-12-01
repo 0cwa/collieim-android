@@ -1,0 +1,3 @@
+topic: fixes
+pr: 284
+Screen readers can reach more actions in the conversation list and when working with reactions.

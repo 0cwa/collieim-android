@@ -1,0 +1,3 @@
+topic: fixes
+pr: 287
+Poll text limits handle combined emoji and other joined characters correctly.

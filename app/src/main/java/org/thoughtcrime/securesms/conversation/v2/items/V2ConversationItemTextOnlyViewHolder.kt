@@ -37,6 +37,7 @@ import org.thoughtcrime.securesms.conversation.BodyBubbleLayoutTransition
 import org.thoughtcrime.securesms.conversation.ConversationAdapterBridge
 import org.thoughtcrime.securesms.conversation.ConversationItemDisplayMode
 import org.thoughtcrime.securesms.conversation.ConversationMessage
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationRows
 import org.thoughtcrime.securesms.conversation.colors.ChatColors
 import org.thoughtcrime.securesms.conversation.mutiselect.Multiselect
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
@@ -82,6 +83,8 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
     private val footerCorners = Projection.Corners(18f.dp)
     private val transparentChatColors = ChatColors.forColor(ChatColors.Id.NotSet, Color.TRANSPARENT)
   }
+
+  internal var inlineTranslationRows: InlineTranslationRows? = null
 
   private var messageId: Long = Long.MAX_VALUE
 
@@ -246,6 +249,7 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
     }
 
     conversationMessage = model.conversationMessage
+    binding.translation?.let { inlineTranslationRows?.bind(root, it, conversationMessage.messageRecord) }
     if (conversationMessage.threadRecipient.isGroup) {
       conversationMessage.messageRecord.fromRecipient.live().observe(conversationContext.lifecycleOwner, this)
     }

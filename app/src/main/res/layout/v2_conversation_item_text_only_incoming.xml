@@ -142,6 +142,18 @@
             app:measureLastLine="true"
             app:scaleEmojis="true"
             tools:text="Testy test test test" />
+
+        <TextView
+            android:id="@+id/conversation_item_translation"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/message_bubble_horizontal_padding"
+            android:layout_marginEnd="@dimen/message_bubble_horizontal_padding"
+            android:layout_marginBottom="@dimen/message_bubble_bottom_padding"
+            android:textAppearance="@style/Signal.Text.BodyMedium"
+            android:textColor="@color/conversation_item_sent_text_primary_color"
+            android:textDirection="firstStrong"
+            android:visibility="gone" />
     </org.thoughtcrime.securesms.conversation.v2.items.ShrinkWrapLinearLayout>
 
     <!-- Footer -->

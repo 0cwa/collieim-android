@@ -678,6 +678,33 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     return queryMessages(where, null)
   }
 
+  private fun getLocalEventDeadline(
+    type: Long,
+    announcedTimerMillis: Long,
+    recipientId: RecipientId,
+    previousTimerSeconds: Long,
+    createdAt: Long,
+    extras: MessageExtras?,
+    groupContext: MessageGroupContext?
+  ): Long {
+    if (!MessageTypes.isExpirationTimerUpdate(type) && !MessageTypes.isGroupUpdate(type)) return 0
+    val groupDescription = extras?.gv2UpdateDescription
+    val groupUpdates = groupDescription?.groupChangeUpdate?.updates.orEmpty()
+    val groupTimer = groupUpdates.lastOrNull { it.groupExpirationTimerUpdate != null }?.groupExpirationTimerUpdate
+    if (groupTimer == null && groupContext?.let(GroupV2UpdateMessageUtil::isJustATimerChange) == true) return 0
+
+    return LocalEventRetention.deadline(
+      type = type,
+      announcedTimerMillis = announcedTimerMillis,
+      previousTimerSeconds = groupDescription?.gv2ChangeDescription?.previousGroupState?.disappearingMessagesTimer?.duration?.toLong()
+        ?: previousTimerSeconds,
+      createdAt = createdAt,
+      expireTimerNotices = SignalStore.settings.shouldExpireTimerNotices(recipientId.toLong()),
+      groupTimerMillis = groupTimer?.expiresInMs,
+      mixedGroupUpdate = groupTimer != null && groupUpdates.any { it.groupExpirationTimerUpdate == null }
+    )
+  }
+
   private fun scheduleLocalEventExpiry(messageId: Long, deadline: Long) {
     if (deadline > 0) {
       writableDatabase.runPostSuccessfulTransaction {
@@ -3230,8 +3257,12 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     val read = silent || retrieved.type == MessageType.EXPIRATION_UPDATE
 
     val localEventExpiry = if (MessageTypes.isExpirationTimerUpdate(type) || MessageTypes.isGroupUpdate(type)) {
-      val timer = threads.getRecipientIdForThreadId(threadId)?.let(recipients::getExpiresInSeconds) ?: 0L
-      LocalEventRetention.deadline(type, retrieved.expiresIn, timer, retrieved.receivedTimeMillis)
+      val recipientId = threads.getRecipientIdForThreadId(threadId)
+      if (recipientId == null) {
+        0L
+      } else {
+        getLocalEventDeadline(type, retrieved.expiresIn, recipientId, recipients.getExpiresInSeconds(recipientId), retrieved.receivedTimeMillis, retrieved.messageExtras, retrieved.groupContext)
+      }
     } else {
       0L
     }
@@ -3701,7 +3732,10 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     contentValues.put(DATE_RECEIVED, dateReceived)
     contentValues.put(SMS_SUBSCRIPTION_ID, message.subscriptionId)
     contentValues.put(EXPIRES_IN, editedMessage?.expiresIn ?: message.expiresIn)
-    contentValues.put(LOCAL_EVENT_EXPIRES_AT, LocalEventRetention.deadline(type, message.expiresIn, message.threadRecipient.expiresInSeconds.toLong(), dateReceived))
+    contentValues.put(
+      LOCAL_EVENT_EXPIRES_AT,
+      getLocalEventDeadline(type, message.expiresIn, message.threadRecipient.id, message.threadRecipient.expiresInSeconds.toLong(), dateReceived, message.messageExtras, message.messageGroupContext)
+    )
     contentValues.put(EXPIRE_TIMER_VERSION, editedMessage?.expireTimerVersion ?: message.expireTimerVersion)
     contentValues.put(VIEW_ONCE, message.isViewOnce)
     contentValues.put(FROM_RECIPIENT_ID, Recipient.self().id.serialize())

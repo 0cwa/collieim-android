@@ -9,10 +9,21 @@ import java.util.concurrent.TimeUnit
 
 /** Calculates the local lifetime of display notices without changing their message payload. */
 internal object LocalEventRetention {
-  fun deadline(type: Long, announcedTimerMillis: Long, previousTimerSeconds: Long, createdAt: Long): Long {
+  fun deadline(
+    type: Long,
+    announcedTimerMillis: Long,
+    previousTimerSeconds: Long,
+    createdAt: Long,
+    expireTimerNotices: Boolean = false,
+    groupTimerMillis: Long? = null,
+    mixedGroupUpdate: Boolean = false
+  ): Long {
+    val timerNotice = MessageTypes.isExpirationTimerUpdate(type) || groupTimerMillis != null
+    if (timerNotice && (!expireTimerNotices || mixedGroupUpdate)) return 0
+    val timerMillis = groupTimerMillis ?: announcedTimerMillis
     val lifetime = when {
-      MessageTypes.isExpirationTimerUpdate(type) && announcedTimerMillis > 0 -> announcedTimerMillis
-      MessageTypes.isExpirationTimerUpdate(type) || MessageTypes.isGroupUpdate(type) -> TimeUnit.SECONDS.toMillis(previousTimerSeconds)
+      timerNotice && timerMillis > 0 -> timerMillis
+      timerNotice || MessageTypes.isGroupUpdate(type) -> TimeUnit.SECONDS.toMillis(previousTimerSeconds)
       else -> 0L
     }
 

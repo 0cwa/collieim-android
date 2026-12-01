@@ -22,7 +22,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,8 +67,8 @@ fun MollySocketQrScanScreen(
   hasCameraPermission: Boolean,
   modifier: Modifier = Modifier
 ) {
-  var showManualEntry by remember { mutableStateOf(false) }
-  var manualLink by remember { mutableStateOf("") }
+  var showManualEntry by rememberSaveable { mutableStateOf(false) }
+  var manualLink by rememberSaveable { mutableStateOf("") }
 
   when (qrScanResult) {
     QrScanResult.InvalidData -> {
@@ -188,6 +189,7 @@ fun MollySocketQrScanScreen(
   }
 
   if (showManualEntry) {
+    LaunchedEffect(Unit) { onManualEntryStarted() }
     val dismissManualEntry = {
       showManualEntry = false
       onManualEntryDismissed()

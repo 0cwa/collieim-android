@@ -22,6 +22,7 @@ class MollySocketQrScannerViewModel : ViewModel() {
   private var manualLookupDisposable: Disposable? = null
 
   fun onManualEntryStarted() {
+    if (manualEntryOwnsScanner) return
     cancelManualLookup()
     manualEntryOwnsScanner = true
     requestGeneration += 1

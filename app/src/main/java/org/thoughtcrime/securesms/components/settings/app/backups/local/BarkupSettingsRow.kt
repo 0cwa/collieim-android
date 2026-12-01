@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +76,17 @@ internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit
       visible = true
     }
   )
+
+  var showMediaSelection by rememberSaveable { mutableStateOf(false) }
+  if (showMediaSelection) {
+    BackupMediaSelectionDialog(
+      onDismiss = { showMediaSelection = false },
+      onConfirm = {
+        showMediaSelection = false
+        CollieRemoteArchiveJob.enqueueManual(it)
+      }
+    )
+  }
 
   if (!visible) return
 
@@ -200,8 +212,8 @@ internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit
         TextButton(
           enabled = !busy,
           onClick = {
-            CollieRemoteArchiveJob.enqueue()
             dismiss()
+            showMediaSelection = true
           }
         ) {
           Text(stringResource(R.string.BarkupSettings__backup_now))

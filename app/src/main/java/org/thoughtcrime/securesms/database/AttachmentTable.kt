@@ -87,6 +87,7 @@ import org.thoughtcrime.securesms.attachments.WallpaperAttachment
 import org.thoughtcrime.securesms.audio.AudioHash
 import org.thoughtcrime.securesms.backup.v2.ArchivedMediaObject
 import org.thoughtcrime.securesms.backup.v2.exporters.ChatItemArchiveExporter
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.database.AttachmentTable.Companion.ARCHIVE_MEDIA_KEY_BATCH_SIZE
 import org.thoughtcrime.securesms.database.AttachmentTable.Companion.ARCHIVE_THUMBNAIL_TRANSFER_STATE
 import org.thoughtcrime.securesms.database.AttachmentTable.Companion.ARCHIVE_TRANSFER_STATE
@@ -761,11 +762,34 @@ class AttachmentTable(
       .flatten()
   }
 
-  fun getLocalArchivableAttachments(): List<LocalArchivableAttachment> {
+  /**
+   * Mark the excluded rows in the private export snapshot. Retain the metadata used by
+   * the existing unavailable-attachment exporter and leave the attachment files alone.
+   */
+  internal fun omitMediaFromBackupSnapshot(selection: BackupMediaSelection) {
+    val categories = BackupMediaSelection.Category.entries
+    val mimeClass = categories.filter { it.mimePrefix != null }.joinToString(" ") {
+      "WHEN lower($CONTENT_TYPE) LIKE '${it.mimePrefix}%' THEN ${it.bit}"
+    }
+    val files = BackupMediaSelection.Category.FILES.bit
+    writableDatabase.update(TABLE_NAME)
+      .values(TRANSFER_STATE to TRANSFER_REMOVED_LOCALLY)
+      .where(
+        "$MESSAGE_ID != ? AND COALESCE($STICKER_ID, -1) < 0 AND COALESCE(lower($CONTENT_TYPE), '') != ? AND " +
+          "(CASE $mimeClass ELSE $files END & ?) = 0",
+        WALLPAPER_MESSAGE_ID.toString(),
+        MediaUtil.LONG_TEXT,
+        selection.mask.toString()
+      )
+      .run()
+  }
+
+  fun getLocalArchivableAttachments(excludeRemoved: Boolean = false): List<LocalArchivableAttachment> {
+    val transferFilter = if (excludeRemoved) " AND $TRANSFER_STATE != $TRANSFER_REMOVED_LOCALLY" else ""
     return readableDatabase
       .select(*PROJECTION_WITH_METADATA)
       .from(TABLE_NAME_WITH_METADTA)
-      .where("$DATA_HASH_END IS NOT NULL AND $DATA_FILE IS NOT NULL AND $DATA_RANDOM IS NOT NULL AND ${AttachmentMetadataTable.TABLE_NAME}.${AttachmentMetadataTable.LOCAL_BACKUP_KEY} IS NOT NULL")
+      .where("$DATA_HASH_END IS NOT NULL AND $DATA_FILE IS NOT NULL AND $DATA_RANDOM IS NOT NULL AND ${AttachmentMetadataTable.TABLE_NAME}.${AttachmentMetadataTable.LOCAL_BACKUP_KEY} IS NOT NULL$transferFilter")
       .orderBy("$TABLE_NAME.$ID DESC")
       .run()
       .readToList {

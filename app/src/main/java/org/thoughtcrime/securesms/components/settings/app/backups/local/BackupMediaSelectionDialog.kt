@@ -1,0 +1,72 @@
+/*
+ * Copyright 2026 Collie contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+package org.thoughtcrime.securesms.components.settings.app.backups.local
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
+
+@Composable
+internal fun BackupMediaSelectionDialog(onDismiss: () -> Unit, onConfirm: (BackupMediaSelection) -> Unit) {
+  var mask by rememberSaveable { mutableIntStateOf(BackupMediaSelection.ALL.mask) }
+  val selection = BackupMediaSelection.fromMask(mask)
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.BackupMediaSelection__title)) },
+    text = {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
+        Text(stringResource(R.string.BackupMediaSelection__description))
+        BackupMediaSelection.Category.entries.forEach { category ->
+          val label = when (category) {
+            BackupMediaSelection.Category.PHOTOS -> R.string.BackupMediaSelection__photos
+            BackupMediaSelection.Category.VIDEOS -> R.string.BackupMediaSelection__videos
+            BackupMediaSelection.Category.AUDIO -> R.string.BackupMediaSelection__audio
+            BackupMediaSelection.Category.FILES -> R.string.BackupMediaSelection__files
+          }
+          val checked = category in selection
+          Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+              .toggleable(value = checked, role = Role.Checkbox, onValueChange = { mask = selection.toggle(category).mask }),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Checkbox(checked = checked, onCheckedChange = null)
+            Text(stringResource(label))
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = { onConfirm(selection) }) {
+        Text(stringResource(R.string.BackupsPreferenceFragment__create_backup))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text(stringResource(android.R.string.cancel))
+      }
+    }
+  )
+}

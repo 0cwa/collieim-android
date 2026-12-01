@@ -15,6 +15,7 @@ import org.thoughtcrime.securesms.backup.FullBackupExporter.BackupCanceledExcept
 import org.thoughtcrime.securesms.backup.LocalExportProgress
 import org.thoughtcrime.securesms.backup.RoundSyncBackupTrigger
 import org.thoughtcrime.securesms.backup.v2.local.ArchiveFileSystem
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
 import org.thoughtcrime.securesms.backup.v2.local.SnapshotFileSystem
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -36,17 +37,29 @@ import org.signal.core.ui.R as CoreUiR
  *
  * @see LocalBackupJob.enqueue
  */
-class LocalArchiveJob internal constructor(parameters: Parameters) : Job(parameters) {
+class LocalArchiveJob internal constructor(
+  parameters: Parameters,
+  private val mediaSelection: BackupMediaSelection
+) : Job(parameters) {
+  internal constructor(parameters: Parameters) : this(parameters, BackupMediaSelection.ALL)
 
   companion object {
     const val KEY: String = "LocalArchiveJob"
     internal val exportLock = ReentrantLock()
 
     private val TAG = Log.tag(LocalArchiveJob::class.java)
+
+    fun enqueueManual(mediaSelection: BackupMediaSelection) {
+      val parameters = Parameters.Builder()
+        .setQueue(LocalBackupJob.QUEUE)
+        .setMaxAttempts(3)
+        .build()
+      AppDependencies.jobManager.add(LocalArchiveJob(parameters, mediaSelection))
+    }
   }
 
   override fun serialize(): ByteArray? {
-    return null
+    return byteArrayOf(mediaSelection.mask.toByte())
   }
 
   override fun getFactoryKey(): String {
@@ -98,8 +111,10 @@ class LocalArchiveJob internal constructor(parameters: Parameters) : Job(paramet
       stopwatch.split("create-snapshot")
 
       try {
-        SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
-        SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
+        if (mediaSelection == BackupMediaSelection.ALL) {
+          SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
+          SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
+        }
 
         val progressScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         progressScope.launch {
@@ -109,7 +124,7 @@ class LocalArchiveJob internal constructor(parameters: Parameters) : Job(paramet
         }
 
         try {
-          val result = LocalArchiver.export(snapshotFileSystem, archiveFileSystem.filesFileSystem, stopwatch, cancellationSignal = { isCanceled })
+          val result = LocalArchiver.export(snapshotFileSystem, archiveFileSystem.filesFileSystem, stopwatch, mediaSelection, cancellationSignal = { isCanceled })
           Log.i(TAG, "Archive finished with result: $result")
           if (result !is org.signal.core.util.Result.Success) {
             return Result.failure()
@@ -239,7 +254,7 @@ class LocalArchiveJob internal constructor(parameters: Parameters) : Job(paramet
 
   class Factory : Job.Factory<LocalArchiveJob?> {
     override fun create(parameters: Parameters, serializedData: ByteArray?): LocalArchiveJob {
-      return LocalArchiveJob(parameters)
+      return LocalArchiveJob(parameters, serializedData?.let { BackupMediaSelection.fromMask(it.single().toInt()) } ?: BackupMediaSelection.ALL)
     }
   }
 }

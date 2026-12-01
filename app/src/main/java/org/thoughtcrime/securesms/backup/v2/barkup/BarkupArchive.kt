@@ -10,6 +10,7 @@ import org.signal.archive.local.proto.FilesFrame
 import org.signal.core.models.backup.MediaName
 import org.signal.core.util.StreamUtil
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver.cipherLength
 import org.thoughtcrime.securesms.backup.v2.local.SnapshotFileSystem
@@ -53,18 +54,21 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
     }
   }
 
-  fun prepare(scope: String, enrollmentId: String, remote: Map<String, Long>, checkActive: () -> Unit) {
+  fun prepare(scope: String, enrollmentId: String, remote: Map<String, Long>, selection: BackupMediaSelection = BackupMediaSelection.ALL, checkActive: () -> Unit) {
     if (hasPending(scope)) return
 
-    SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
-    SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
+    if (selection == BackupMediaSelection.ALL) {
+      SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
+      SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
+    }
 
     prepare(scope, enrollmentId, remote, checkActive, LocalArchiver.encodeMetadata()) { main, sink ->
       BackupRepository.exportForLocalBackup(
         main,
         localBackupProgressEmitter = null,
         cancellationSignal = { Thread.currentThread().isInterrupted || runCatching(checkActive).isFailure },
-        recordSizeEstimate = false
+        recordSizeEstimate = false,
+        mediaSelection = selection
       ) { attachment, source ->
         sink.add(
           remote,

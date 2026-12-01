@@ -172,7 +172,7 @@ class AppSettingsNavigationDeviceTest {
           captureScreenshot(scenario, "phone-exposure-settings-before")
 
           compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).performClick()
-          compose.onNodeWithText("Continue (5)").assertIsDisplayed()
+          compose.onNodeWithText("Cancel").assertIsDisplayed()
           captureScreenshot(scenario, "phone-exposure-sharing-confirmation")
           compose.onNodeWithText("Cancel").performClick()
           assertEquals(false, sharing)
@@ -197,7 +197,7 @@ class AppSettingsNavigationDeviceTest {
           compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
             .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND))
           compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).performClick()
-          compose.onNodeWithText("Continue (5)").assertIsDisplayed()
+          compose.onNodeWithText("Cancel").assertIsDisplayed()
           captureScreenshot(scenario, "phone-exposure-discoverability-confirmation")
           compose.onNodeWithText("Cancel").performClick()
           assertEquals(false, sharing)

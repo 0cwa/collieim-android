@@ -183,9 +183,11 @@ class PhoneNumberPrivacySettingsViewModelTest {
 
   @Test
   fun `exposure confirmation is ignored until the countdown finishes`() = runTest(testDispatcher) {
+    discoverable = false
     val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
 
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmDiscoverable)
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.DiscoverabilityConfirmed)
 
     coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }

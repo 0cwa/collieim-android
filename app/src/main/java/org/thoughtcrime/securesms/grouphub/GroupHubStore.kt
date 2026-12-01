@@ -4,12 +4,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
-/** Device-local encrypted data, bound to the account that created it. */
-internal class GroupHubStore(private val accountId: String) {
-  fun read(): List<GroupHub> = synchronized(lock) { readLocked() }
+/** Device-local encrypted data, scoped to the account that created it. */
+internal class GroupHubStore(
+  private val accountId: String,
+  private val currentAccountId: () -> String? = { SignalStore.account.aci?.toString() }
+) {
+  fun read(): List<GroupHub> = synchronized(lock) {
+    checkCurrentAccount()
+    readHubs(readAccounts())
+  }
 
   fun save(hub: GroupHub, isEditing: Boolean) = synchronized(lock) {
-    val hubs = readLocked().toMutableList()
+    checkCurrentAccount()
+    val accounts = readAccounts()
+    val hubs = readHubs(accounts).toMutableList()
     val index = hubs.indexOfFirst { it.general == hub.general }
     if (isEditing) {
       check(index >= 0)
@@ -18,19 +26,27 @@ internal class GroupHubStore(private val accountId: String) {
       if (index >= 0) return@synchronized
       hubs.add(hub)
     }
-    writeLocked(hubs)
+    writeHubs(accounts, hubs)
   }
 
   fun delete(general: String) = synchronized(lock) {
-    writeLocked(readLocked().filterNot { it.general == general })
+    checkCurrentAccount()
+    val accounts = readAccounts()
+    writeHubs(accounts, readHubs(accounts).filterNot { it.general == general })
   }
 
-  private fun readLocked(): List<GroupHub> {
-    check(SignalStore.account.aci?.toString() == accountId)
-    val raw = SignalStore.misc.groupHubs ?: return emptyList()
+  private fun readAccounts(): JSONObject {
+    val raw = SignalStore.misc.groupHubs ?: return JSONObject()
     val document = JSONObject(raw)
-    if (document.getString("account") != accountId) return emptyList()
-    val values = document.getJSONArray("hubs")
+    val existingAccounts = document.optJSONObject("accounts")
+    if (existingAccounts != null) return existingAccounts
+
+    // Earlier draft builds wrote one account. Preserve its hubs when another account writes.
+    return JSONObject().put(document.getString("account"), document.getJSONArray("hubs"))
+  }
+
+  private fun readHubs(accounts: JSONObject): List<GroupHub> {
+    val values = accounts.optJSONArray(accountId) ?: return emptyList()
     return List(values.length()) { index ->
       val value = values.getJSONObject(index)
       val subgroups = value.getJSONArray("subgroups")
@@ -42,18 +58,27 @@ internal class GroupHubStore(private val accountId: String) {
     }.distinctBy { it.general }
   }
 
-  private fun writeLocked(hubs: List<GroupHub>) {
-    val values = JSONArray()
-    hubs.forEach { hub ->
-      values.put(
-        JSONObject()
-          .put("name", hub.name)
-          .put("general", hub.general)
-          .put("subgroups", JSONArray(hub.subgroups))
-      )
+  private fun writeHubs(accounts: JSONObject, hubs: List<GroupHub>) {
+    if (hubs.isEmpty()) {
+      accounts.remove(accountId)
+    } else {
+      val values = JSONArray()
+      hubs.forEach { hub ->
+        values.put(
+          JSONObject()
+            .put("name", hub.name)
+            .put("general", hub.general)
+            .put("subgroups", JSONArray(hub.subgroups))
+        )
+      }
+      accounts.put(accountId, values)
     }
-    check(SignalStore.account.aci?.toString() == accountId)
-    SignalStore.misc.groupHubs = JSONObject().put("account", accountId).put("hubs", values).toString()
+    checkCurrentAccount()
+    SignalStore.misc.groupHubs = JSONObject().put("accounts", accounts).toString()
+  }
+
+  private fun checkCurrentAccount() {
+    check(currentAccountId() == accountId)
   }
 
   private companion object {

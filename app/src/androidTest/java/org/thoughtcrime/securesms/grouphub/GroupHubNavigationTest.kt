@@ -23,6 +23,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,32 @@ import kotlin.random.Random
 class GroupHubNavigationTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 1, networkEnabled = false)
   @get:Rule val compose = createEmptyComposeRule()
+
+  @Test
+  fun writingASecondAccountPreservesTheFirstAccountsHubs() {
+    val oldHubs = SignalStore.misc.groupHubs
+    val original = GroupHub(name = "First hub", general = "shared-id", subgroups = listOf("first-subgroup"))
+    val second = GroupHub(name = "Second hub", general = "shared-id", subgroups = listOf("second-subgroup"))
+    var currentAccount = "account-one"
+    val firstStore = GroupHubStore("account-one") { currentAccount }
+    val secondStore = GroupHubStore("account-two") { currentAccount }
+
+    try {
+      SignalStore.misc.groupHubs = """{"account":"account-one","hubs":[{"name":"First hub","general":"shared-id","subgroups":["first-subgroup"]}]}"""
+      assertEquals(listOf(original), firstStore.read())
+
+      currentAccount = "account-two"
+      assertEquals(emptyList<GroupHub>(), secondStore.read())
+      assertTrue(runCatching { firstStore.save(original, isEditing = true) }.isFailure)
+      secondStore.save(second, isEditing = false)
+      assertEquals(listOf(second), secondStore.read())
+
+      currentAccount = "account-one"
+      assertEquals(listOf(original), firstStore.read())
+    } finally {
+      SignalStore.misc.groupHubs = oldHubs
+    }
+  }
 
   @Test
   fun organizesExistingChatsAndStagesOnlyPreviewedEntriesInGeneral() {
@@ -86,6 +113,8 @@ class GroupHubNavigationTest {
         awaitConversation(general.threadId) { conversation ->
           conversation.findConversationTitle()?.performClick() == true
         }
+        awaitText("Group hub")
+        screenshot("group-hub-group-info")
         clickGroupInfoHub()
         awaitText("Hub name")
         compose.onNodeWithText("Neighborhood General").assertIsDisplayed()

@@ -79,43 +79,45 @@ public class AudioRecorder {
   }
 
   private void startRecordingInternal(boolean useMediaRecorderWrapper, SingleSubject<VoiceNoteDraft> recordingSingle) {
-    executor.execute(() -> {
-      Log.i(TAG, "Running startRecording(" + useMediaRecorderWrapper + ") + " + Thread.currentThread().getId());
-      try {
-        if (recorder != null) {
-          recordingSingle.onError(new IllegalStateException("We can only do one recording at a time!"));
-          return;
-        }
+    executor.execute(() -> startRecordingOnExecutor(useMediaRecorderWrapper, recordingSingle));
+  }
 
-        ParcelFileDescriptor fds[] = ParcelFileDescriptor.createPipe();
-
-        BlobProvider.BlobBuilder blobBuilder = AppDependencies.getBlobs()
-                                                              .forData(new ParcelFileDescriptor.AutoCloseInputStream(fds[0]), 0)
-                                                              .withMimeType(MediaUtil.AUDIO_AAC);
-
-        recordingUri       = blobBuilder.buildUriForDraftAttachment();
-        recordingUriFuture = blobBuilder.createForDraftAttachmentAsync(context);
-
-        recorder = useMediaRecorderWrapper ? new MediaRecorderWrapper() : new AudioCodec();
-        int focusResult = audioFocusManager.requestAudioFocus();
-        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-          Log.w(TAG, "Could not gain audio focus. Received result code " + focusResult);
-        }
-        recorder.start(fds[1]);
-        this.recordingSubject = recordingSingle;
-        InChatNotificationSoundSuppressor.suppressNotification();
-      } catch (IOException | RuntimeException e) {
-        Log.w(TAG, e);
-        recordingUriFuture = null;
-        recorder = null;
-        audioFocusManager.abandonAudioFocus();
-        if (useMediaRecorderWrapper) {
-          startRecordingInternal(false, recordingSingle);
-        } else {
-          recordingSingle.onError(e);
-        }
+  private void startRecordingOnExecutor(boolean useMediaRecorderWrapper, SingleSubject<VoiceNoteDraft> recordingSingle) {
+    Log.i(TAG, "Running startRecording(" + useMediaRecorderWrapper + ") + " + Thread.currentThread().getId());
+    try {
+      if (recorder != null) {
+        recordingSingle.onError(new IllegalStateException("We can only do one recording at a time!"));
+        return;
       }
-    });
+
+      ParcelFileDescriptor fds[] = ParcelFileDescriptor.createPipe();
+
+      BlobProvider.BlobBuilder blobBuilder = AppDependencies.getBlobs()
+                                                            .forData(new ParcelFileDescriptor.AutoCloseInputStream(fds[0]), 0)
+                                                            .withMimeType(MediaUtil.AUDIO_AAC);
+
+      recordingUri       = blobBuilder.buildUriForDraftAttachment();
+      recordingUriFuture = blobBuilder.createForDraftAttachmentAsync(context);
+
+      recorder = useMediaRecorderWrapper ? new MediaRecorderWrapper() : new AudioCodec();
+      int focusResult = audioFocusManager.requestAudioFocus();
+      if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+        Log.w(TAG, "Could not gain audio focus. Received result code " + focusResult);
+      }
+      recorder.start(fds[1]);
+      this.recordingSubject = recordingSingle;
+      InChatNotificationSoundSuppressor.suppressNotification();
+    } catch (IOException | RuntimeException e) {
+      Log.w(TAG, e);
+      recordingUriFuture = null;
+      recorder = null;
+      audioFocusManager.abandonAudioFocus();
+      if (useMediaRecorderWrapper) {
+        startRecordingOnExecutor(false, recordingSingle);
+      } else {
+        recordingSingle.onError(e);
+      }
+    }
   }
 
   public void discardRecording() {
@@ -134,6 +136,43 @@ public class AudioRecorder {
       recorder           = null;
       recordingUriFuture = null;
       recordingUri       = null;
+    });
+  }
+
+  public void pauseRecording() {
+    Log.i(TAG, "pauseRecording()");
+    executor.execute(() -> {
+      if (recorder == null) {
+        return;
+      }
+
+      try {
+        recorder.pause();
+        audioFocusManager.abandonAudioFocus();
+      } catch (RuntimeException e) {
+        Log.w(TAG, "Unable to pause recording. Finalizing it as a draft.", e);
+        stopRecording();
+      }
+    });
+  }
+
+  public void resumeRecording() {
+    Log.i(TAG, "resumeRecording()");
+    executor.execute(() -> {
+      if (recorder == null) {
+        return;
+      }
+
+      try {
+        int focusResult = audioFocusManager.requestAudioFocus();
+        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+          Log.w(TAG, "Could not regain audio focus. Received result code " + focusResult);
+        }
+        recorder.resume();
+      } catch (RuntimeException e) {
+        Log.w(TAG, "Unable to resume recording. Finalizing it as a draft.", e);
+        stopRecording();
+      }
     });
   }
 

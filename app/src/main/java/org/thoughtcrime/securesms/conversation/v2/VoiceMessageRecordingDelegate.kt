@@ -59,6 +59,16 @@ class VoiceMessageRecordingDelegate(
     fragment.requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
   }
 
+  fun onRecorderPaused() {
+    voiceRecorderWakeLock.release()
+    audioRecorder.pauseRecording()
+  }
+
+  fun onRecorderResumed() {
+    voiceRecorderWakeLock.acquire()
+    audioRecorder.resumeRecording()
+  }
+
   fun onRecorderFinished() {
     voiceRecorderWakeLock.release()
     vibrateAndResetOrientation(20)

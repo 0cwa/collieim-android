@@ -63,6 +63,14 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'terminal event'):
             runner.parse_instrumentation(mismatched, name)
 
+    def test_selector_accepts_class_or_exact_method(self):
+        self.assertEqual(runner.parse_selector('org.example.FeatureTest'), ('org.example.FeatureTest', None))
+        self.assertEqual(runner.parse_selector('org.example.FeatureTest#featureWorks'),
+                         ('org.example.FeatureTest', 'featureWorks'))
+        for invalid in ('FeatureTest#method', 'org.example.FeatureTest#', 'org.example.FeatureTest#one#two'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                runner.parse_selector(invalid)
+
     def test_zero_tests_fails(self):
         with self.assertRaises(ValueError):
             runner.parse_instrumentation('INSTRUMENTATION_CODE: -1\n', 'sample.Test')
@@ -134,12 +142,15 @@ class RunnerTests(unittest.TestCase):
     def test_execute_reads_both_manifests_and_records_clean_subsets(self):
         manifest = json.loads(runner.MANIFEST.read_text())
         selections = (
-            ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest'),
-            ('beta', 'org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest'),
+            ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest',
+             'androidVerifiesThePinnedRepositorySigner'),
+            ('beta', 'org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest', None),
+            ('stable', 'org.example.FeatureInstrumentationTest', 'featureWorks'),
         )
-        for edition, classname in selections:
+        for edition, classname, method in selections:
             config = manifest['editions'][edition]
-            methods = config['methods'][classname]
+            methods = config['methods'].get(classname, [method or 'featureWorks'])
+            reported_methods = [method] if method else methods
             with tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 app_apk = root / 'app.apk'
@@ -159,7 +170,7 @@ class RunnerTests(unittest.TestCase):
                     if argv[:4] == ['adb', 'shell', 'getprop', 'ro.build.fingerprint']:
                         return runner.subprocess.CompletedProcess(argv, 0, 'google/sdk_gphone64_x86_64\n')
                     if 'am' in argv and 'instrument' in argv:
-                        return runner.subprocess.CompletedProcess(argv, 0, good_class_log(classname, methods))
+                        return runner.subprocess.CompletedProcess(argv, 0, good_class_log(classname, reported_methods))
                     return runner.subprocess.CompletedProcess(argv, 0, '')
 
                 def fake_manifest(apk, destination):
@@ -167,7 +178,8 @@ class RunnerTests(unittest.TestCase):
 
                 args = runner.argparse.Namespace(
                     edition=edition, expected_api_level=None, classes=[classname], output_dir=output,
-                    app_apk=app_apk, test_apk=test_apk, serial='emulator-5560', skip_install=False)
+                    app_apk=app_apk, test_apk=test_apk, serial='emulator-5560', skip_install=False,
+                    allow_unlisted_classes=classname not in config['classes'], method=method)
                 with mock.patch.object(runner, 'run', side_effect=fake_run), \
                         mock.patch.object(runner, 'manifest_xml', side_effect=fake_manifest):
                     self.assertEqual(runner.execute(args), 0)
@@ -175,13 +187,15 @@ class RunnerTests(unittest.TestCase):
                 instrumentation = next(call for call in calls if 'instrument' in call)
                 expected_runner = f'{config["test_application_id"]}/{config["runner"]}'
                 self.assertIn(expected_runner, instrumentation)
-                if edition == 'stable':
+                if method:
+                    self.assertIn(classname + '#' + method, instrumentation)
+                if classname in config.get('instrumentation_args', {}):
                     self.assertIn('collieTestStopLauncher', instrumentation)
-                else:
+                elif edition == 'stable':
                     self.assertNotIn('collieTestStopLauncher', instrumentation)
                 self.assertEqual(json.loads((output / 'classes.json').read_text()), [classname])
                 summary = json.loads((output / 'summary.json').read_text())
-                self.assertEqual(summary[0]['passed'], len(methods))
+                self.assertEqual(summary[0]['passed'], len(reported_methods))
                 self.assertEqual((output / 'exit-code.txt').read_text(), '0\n')
 
     def test_execute_records_data_clear_failure_as_nonzero_evidence(self):
@@ -291,13 +305,17 @@ class ValidatorTests(unittest.TestCase):
 
     def test_unlisted_fully_qualified_class_uses_exact_reporter_results(self):
         classname = 'org.example.FeatureInstrumentationTest'
-        methods = ['doesTheFeatureWork', 'showsTheExpectedState']
+        methods = ['doesTheFeatureWork']
         (self.root / 'classes.json').write_text(json.dumps([classname]))
         (self.root / 'summary.json').write_text(json.dumps([
             {'class': classname, 'passed': len(methods), 'tests': methods, 'seconds': 0.1}
         ]))
         (self.root / (classname.replace('.', '_') + '.log')).write_text(good_class_log(classname, methods))
-        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                        selected_method=methods[0])
+        with self.assertRaises(ValueError):
+            validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                            selected_method='differentMethod')
 
     def test_rejects_missing_class_skipped_failed_zero_tests_and_crash(self):
         original = json.loads((self.root / 'summary.json').read_text())

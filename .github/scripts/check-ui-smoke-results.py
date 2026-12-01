@@ -12,6 +12,17 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / 'tooling/ci/ui_smoke_manifest.json'
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 ANIMATION_SETTINGS = ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale')
+CLASS_NAME = re.compile(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+')
+METHOD_NAME = re.compile(r'[A-Za-z_$][\w$]*')
+
+
+def parse_selector(value):
+    parts = value.split('#')
+    if len(parts) not in (1, 2) or not CLASS_NAME.fullmatch(parts[0]):
+        raise ValueError('--selector must be a fully qualified class or class#method')
+    if len(parts) == 2 and not METHOD_NAME.fullmatch(parts[1]):
+        raise ValueError('--selector method must be a simple method name')
+    return parts[0], parts[1] if len(parts) == 2 else None
 
 
 def hashes(path):
@@ -27,7 +38,7 @@ def hashes(path):
 
 
 def check(root, edition, expected_sha, build_outcome='success', device_outcome='success', expected_api=35,
-          selected_class=None):
+          selected_class=None, selected_method=None):
     if (build_outcome, device_outcome) != ('success', 'success'):
         raise ValueError('build or API 35 device step failed')
     config = json.loads(MANIFEST.read_text())['editions'][edition]
@@ -60,6 +71,8 @@ def check(root, edition, expected_sha, build_outcome='success', device_outcome='
     expected_class_list = config['classes'] if selected_class is None else [selected_class]
     if selected_class is not None and not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', selected_class):
         raise ValueError('selected class is not a fully qualified class name')
+    if selected_method is not None and not METHOD_NAME.fullmatch(selected_method):
+        raise ValueError('selected method is not a simple method name')
     if classes != expected_class_list:
         raise ValueError('run class list differs from the selected edition manifest classes')
     summary = json.loads((evidence / 'summary.json').read_text())
@@ -93,6 +106,10 @@ def check(root, edition, expected_sha, build_outcome='success', device_outcome='
             elif kind == 'INSTRUMENTATION_FAILED' or line.startswith('INSTRUMENTATION_RESULT: shortMsg='):
                 raise ValueError(f'instrumentation crash in {item["class"]}: {line}')
         expected_tests = config['methods'].get(item['class'])
+        if selected_method:
+            if expected_tests is not None and selected_method not in expected_tests:
+                raise ValueError(f'{selected_method} is not listed for {item["class"]}')
+            expected_tests = [selected_method]
         observed_tests = [event[2] for event in passes]
         if (item.get('tests') != observed_tests or not observed_tests
                 or (expected_tests is not None and sorted(observed_tests) != sorted(expected_tests))
@@ -112,11 +129,18 @@ def main():
     parser.add_argument('--evidence-dir', default='build/ui-smoke')
     parser.add_argument('--expected-api-level', type=int, default=35)
     parser.add_argument('--class', dest='selected_class')
+    parser.add_argument('--selector')
     args = parser.parse_args()
+    if args.selector:
+        if args.selected_class:
+            parser.error('--selector cannot be combined with --class')
+        args.selected_class, args.selected_method = parse_selector(args.selector)
+    else:
+        args.selected_method = None
     try:
         check(args.evidence_dir, args.edition, os.environ.get('EXPECTED_SHA', ''),
               os.environ.get('BUILD_OUTCOME', 'success'), os.environ.get('DEVICE_OUTCOME', 'success'),
-              args.expected_api_level, args.selected_class)
+              args.expected_api_level, args.selected_class, args.selected_method)
     except (OSError, ValueError, KeyError, ET.ParseError, json.JSONDecodeError) as error:
         print(f'UI smoke validation failed: {error}', file=sys.stderr)
         return 1

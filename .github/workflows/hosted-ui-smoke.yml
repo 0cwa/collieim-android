@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       test_class:
-        description: Fully qualified Stable instrumentation class from tooling/ci/ui_smoke_manifest.json
+        description: Fully qualified instrumentation class, optionally followed by #method
         required: true
         type: string
       retain_screenshots:
@@ -54,21 +54,22 @@ jobs:
           for key in ('app_artifact_id', 'test_artifact_id', 'evidence_artifact_id'):
               print(f'{key}={result[key]}')
           PY
-      - name: Download the producer app APK artifact
+      - name: Download the app APK artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ inputs.producer_run_id }}
           artifact-ids: ${{ steps.producer.outputs.app_artifact_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/producer/app
-      - name: Download the producer instrumentation APK artifact
+      - name: Download the Stable test APK artifact and provenance sidecars
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ inputs.producer_run_id }}
           artifact-ids: ${{ steps.producer.outputs.test_artifact_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/producer/test
-      - name: Download the producer API 35 provenance evidence
+      - name: Download legacy API 35 provenance evidence when available
+        if: steps.producer.outputs.evidence_artifact_id != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ inputs.producer_run_id }}
@@ -85,12 +86,19 @@ jobs:
           app_apk="$producer_dir/app/app-prod-website-debug.apk"
           test_apk="$producer_dir/test/app-prod-website-debug-androidTest.apk"
           test -s "$app_apk" && test -s "$test_apk"
-          python3 tooling/ci/hosted_ui_smoke.py verify --resolved "$producer_dir/resolved.json" \
-            --evidence-source "$producer_dir/evidence/source.txt" \
-            --evidence-before "$producer_dir/evidence/apk-before.txt" \
-            --evidence-after "$producer_dir/evidence/apk-after.txt" \
-            --manifest tooling/ci/ui_smoke_manifest.json --app-apk "$app_apk" --test-apk "$test_apk" \
-            --output "$producer_dir/checkout-sha.txt"
+          if [[ -e "$producer_dir/test/source.txt" || -e "$producer_dir/test/apk-before.txt" || -e "$producer_dir/test/attempt.json" ]]; then
+            python3 tooling/ci/hosted_ui_smoke.py verify-sidecars --resolved "$producer_dir/resolved.json" \
+              --attempt "$producer_dir/test/attempt.json" --source "$producer_dir/test/source.txt" \
+              --hashes "$producer_dir/test/apk-before.txt" --app-apk "$app_apk" --test-apk "$test_apk" \
+              --output "$producer_dir/checkout-sha.txt"
+          else
+            python3 tooling/ci/hosted_ui_smoke.py verify --resolved "$producer_dir/resolved.json" \
+              --evidence-source "$producer_dir/evidence/source.txt" \
+              --evidence-before "$producer_dir/evidence/apk-before.txt" \
+              --evidence-after "$producer_dir/evidence/apk-after.txt" \
+              --manifest tooling/ci/ui_smoke_manifest.json --app-apk "$app_apk" --test-apk "$test_apk" \
+              --output "$producer_dir/checkout-sha.txt"
+          fi
           checkout_sha=$(head -n 1 "$producer_dir/checkout-sha.txt")
           echo "checkout_sha=$checkout_sha" >> "$GITHUB_OUTPUT"
       - name: Validate class and place exact APK pair
@@ -102,9 +110,11 @@ jobs:
           import json, os, re
           from pathlib import Path
           edition = json.loads(Path('tooling/ci/ui_smoke_manifest.json').read_text())['editions']['stable']
-          classname = os.environ['TEST_CLASS']
-          if not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', classname):
-              raise SystemExit('TEST_CLASS must be a fully qualified instrumentation class name')
+          selector = os.environ['TEST_CLASS'].split('#')
+          if (len(selector) not in (1, 2)
+                  or not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', selector[0])
+                  or (len(selector) == 2 and not re.fullmatch(r'[A-Za-z_$][\w$]*', selector[1]))):
+              raise SystemExit('TEST_CLASS must be a fully qualified class or class#method')
           for source, target in (
               (os.environ['RUNNER_TEMP'] + '/producer/app/' + Path(edition['app_apk']).name, edition['app_apk']),
               (os.environ['RUNNER_TEMP'] + '/producer/test/' + Path(edition['test_apk']).name, edition['test_apk']),
@@ -136,7 +146,7 @@ jobs:
           cores: 2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -feature -HardwareDecoder -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python3 tooling/ci/run_ui_smoke.py --edition stable --output-dir build/ui-smoke --classes "$TEST_CLASS" --allow-unlisted-classes --source-identity-file "$RUNNER_TEMP/producer/checkout-sha.txt"
+          script: python3 tooling/ci/run_ui_smoke.py --edition stable --output-dir build/ui-smoke --selector "$TEST_CLASS" --allow-unlisted-classes --source-identity-file "$RUNNER_TEMP/producer/checkout-sha.txt"
       - name: Require passing selected class and matching producer source
         if: always() && !cancelled()
         env:
@@ -144,7 +154,7 @@ jobs:
           DEVICE_OUTCOME: ${{ steps.device.outcome }}
           BUILD_OUTCOME: success
           TEST_CLASS: ${{ inputs.test_class }}
-        run: python3 .github/scripts/check-ui-smoke-results.py --edition stable --class "$TEST_CLASS"
+        run: python3 .github/scripts/check-ui-smoke-results.py --edition stable --selector "$TEST_CLASS"
       - name: Retain selected class results and optional screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

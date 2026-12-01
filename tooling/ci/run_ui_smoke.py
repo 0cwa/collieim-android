@@ -18,6 +18,17 @@ import zlib
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / 'tooling/ci/ui_smoke_manifest.json'
 ANIMATION_SETTINGS = ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale')
+CLASS_NAME = re.compile(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+')
+METHOD_NAME = re.compile(r'[A-Za-z_$][\w$]*')
+
+
+def parse_selector(value):
+    parts = value.split('#')
+    if len(parts) not in (1, 2) or not CLASS_NAME.fullmatch(parts[0]):
+        raise ValueError('--selector must be a fully qualified class or class#method')
+    if len(parts) == 2 and not METHOD_NAME.fullmatch(parts[1]):
+        raise ValueError('--selector method must be a simple method name')
+    return parts[0], parts[1] if len(parts) == 2 else None
 
 
 def digest(path):
@@ -188,12 +199,22 @@ def execute(args):
     manifest = json.loads(MANIFEST.read_text())
     edition = manifest['editions'][args.edition]
     expected_api = args.expected_api_level or manifest['api_level']
-    classes = args.classes or edition['classes']
+    selector = getattr(args, 'selector', None)
+    selected_method = getattr(args, 'method', None)
+    if selector:
+        if args.classes or selected_method:
+            raise ValueError('--selector cannot be combined with --classes or --method')
+        selected_class, selected_method = parse_selector(selector)
+        classes = [selected_class]
+    else:
+        classes = args.classes or edition['classes']
     allow_unlisted = getattr(args, 'allow_unlisted_classes', False)
     if len(classes) != len(set(classes)) or any(
             (not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', classname)
              if allow_unlisted else classname not in edition['classes']) for classname in classes):
         raise ValueError('--classes must be unique fully qualified classes in the edition manifest')
+    if selected_method is not None and (len(classes) != 1 or not METHOD_NAME.fullmatch(selected_method)):
+        raise ValueError('--method requires exactly one class and a simple method name')
     output = Path(args.output_dir).resolve()
     output.mkdir(parents=True, exist_ok=True)
     app_apk = Path(args.app_apk or ROOT / edition['app_apk']).resolve()
@@ -261,7 +282,8 @@ def execute(args):
                 raise ValueError(f'pm clear exited {clear.returncode}: {clear.stdout}')
             run(['adb', 'logcat', '-c'], serial=args.serial)
             instrumentation_args = edition.get('instrumentation_args', {}).get(classname, {})
-            command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', classname]
+            runner_class = f'{classname}#{selected_method}' if selected_method else classname
+            command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', runner_class]
             for key, value in sorted(instrumentation_args.items()):
                 command.extend(['-e', key, value])
             command.append(f'{edition["test_application_id"]}/{edition["runner"]}')
@@ -270,6 +292,10 @@ def execute(args):
             log.write_text(raw)
             passing_tests = parse_instrumentation(result.stdout or '', classname)
             expected_tests = edition['methods'].get(classname)
+            if selected_method:
+                if expected_tests is not None and selected_method not in expected_tests:
+                    raise ValueError(f'{selected_method} is not listed for {classname}')
+                expected_tests = [selected_method]
             if expected_tests is not None and sorted(passing_tests) != sorted(expected_tests):
                 raise ValueError(f'expected test methods {expected_tests}; observed {passing_tests}')
             if result.returncode != 0:
@@ -327,6 +353,7 @@ def main(argv=None):
     parser.add_argument('--serial')
     parser.add_argument('--output-dir', default='build/ui-smoke')
     parser.add_argument('--classes', nargs='+')
+    parser.add_argument('--selector', help='one fully qualified class or class#method')
     parser.add_argument('--allow-unlisted-classes', action='store_true',
                         help='allow any fully qualified class instead of only manifest classes')
     parser.add_argument('--expected-api-level', type=int)

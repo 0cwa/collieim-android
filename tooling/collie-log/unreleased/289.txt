@@ -1,3 +1,0 @@
-topic: fixes
-pr: 289
-Long runs of blank lines collapse so chats are easier to scan.

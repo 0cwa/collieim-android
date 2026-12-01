@@ -1,0 +1,63 @@
+version: 8.37.3-1
+date: 2026-12-01
+tag: v8.37.3-1
+
+topic: push
+pr: 333
+Fixed UnifiedPush setup after V2 on-device backup restores.
+
+topic: push
+pr: 320
+Scan a compatible Collie Pack relay’s QR code to pair it, with clearer steps if setup is interrupted.
+
+topic: backups
+pr: 260
+Choose a Round Sync task in on-device backup settings to sync each successful V2 backup to your chosen destination.
+
+topic: privacy
+pr: 329
+Old proxy choices no longer override your latest network settings.
+
+topic: privacy
+pr: 325
+Registration waits for your configured proxy before opening the CAPTCHA.
+
+topic: updates
+pr: 315
+GitHub now ships one Stable APK named collie.apk.
+
+topic: look
+pr: 304
+Set outgoing bubble color to Automatic to pick up colors from your photo wallpaper.
+
+topic: fixes
+pr: 290
+Sharing an image into a conversation preserves the draft you were writing.
+
+topic: fixes
+pr: 289
+Long runs of blank lines collapse so chats are easier to scan.
+
+topic: fixes
+pr: 288
+Open shared location links from your chats.
+
+topic: fixes
+pr: 287
+Poll text limits handle combined emoji and other joined characters correctly.
+
+topic: fixes
+pr: 286
+Polls keep votes that arrive before the poll itself.
+
+topic: fixes
+pr: 285
+Reactions and pins stay attached when an edit refers to an older version of a message.
+
+topic: fixes
+pr: 284
+Screen readers can reach more actions in the conversation list and when working with reactions.
+
+topic: signal
+pr: 316
+Signal Android 8.37.3 improves HDR video handling and fixes overlapping calls.

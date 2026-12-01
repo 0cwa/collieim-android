@@ -190,13 +190,13 @@ class KeyCachingServiceTest {
       assertEquals(screenOffAlarm, shadowOf(alarmManager).peekNextScheduledAlarm())
       every { ApplicationMigrations.isUiBlockingMigrationRunning() } returns false
       val transfer = TransferStatus.networkConnected()
-      EventBus.getDefault().postSticky(transfer)
+      EventBus.default.postSticky(transfer)
       try {
         idle(5)
         assertFalse(KeyCachingService.isLocked())
         assertEquals(screenOffAlarm, shadowOf(alarmManager).peekNextScheduledAlarm())
       } finally {
-        EventBus.getDefault().removeStickyEvent(transfer)
+        EventBus.default.removeStickyEvent(transfer)
       }
       idle(5)
       assertTrue(KeyCachingService.isLocked())

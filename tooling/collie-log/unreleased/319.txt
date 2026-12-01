@@ -1,0 +1,3 @@
+topic: updates
+pr: 319
+TrailBlazer now checks the shared Collie F-Droid repository for updates.

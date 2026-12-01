@@ -18,7 +18,8 @@ data class ChatColorSelectionState(
       ChatColorMappingModel(
         chatColors,
         chatColors == this.chatColors,
-        false
+        false,
+        chatColors.id == ChatColors.Id.System
       )
     }.toList()
 

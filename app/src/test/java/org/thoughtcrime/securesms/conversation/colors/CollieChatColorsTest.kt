@@ -2,6 +2,7 @@ package org.thoughtcrime.securesms.conversation.colors
 
 import android.app.Application
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -38,6 +39,51 @@ class CollieChatColorsTest {
     for (color in listOf(ChatColorsPalette.Bubbles.ULTRAMARINE, ChatColorsPalette.Bubbles.EMBER)) {
       assertEquals(color, ChatColors.forChatColor(color.id, color.serialize()))
     }
+  }
+
+  @Test
+  @Config(sdk = [31, 35])
+  fun `system chat color keeps its identity and resolves the Android accent independently of app theme`() {
+    val system = ChatColors.system()
+    val systemColor = SystemChatColor.getColor(Resources.getSystem(), 35)
+
+    assertEquals(ChatColors.Id.System, ChatColors.Id.forLongValue(-3L))
+    assertEquals(ChatColors.Id.System, ChatColors.forChatColor(ChatColors.Id.System, system.serialize()).id)
+    assertEquals(systemColor, system.asSingleColor())
+    assertTrue(systemColor != 0)
+  }
+
+  @Test
+  @Config(sdk = [31, 35])
+  fun `system chat color keeps outgoing text readable in light and dark themes`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val background = ChatColors.system().asSingleColor()
+
+    for (mode in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
+      val config = Configuration(app.resources.configuration).apply {
+        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+      }
+      val themedContext = app.createConfigurationContext(config)
+      for (colorId in listOf(
+        R.color.conversation_item_sent_text_secondary_color,
+        R.color.conversation_item_sent_text_primary_color,
+        R.color.conversation_outgoing_footer_color,
+        R.color.conversation_outgoing_body_color
+      )) {
+        val foreground = ContextCompat.getColor(themedContext, colorId)
+        val visible = ColorUtils.compositeColors(foreground, background)
+        assertTrue("System bubble text must have at least 4.5:1 contrast in light and dark themes", ColorUtils.calculateContrast(visible, background) >= 4.5)
+      }
+    }
+  }
+
+  @Test
+  @Config(sdk = [30])
+  fun `system chat color falls back to the Collie palette on unsupported Android`() {
+    assertEquals(
+      ChatColorsPalette.Bubbles.default.asSingleColor(),
+      SystemChatColor.getColor(Resources.getSystem(), 30)
+    )
   }
 
   @Test

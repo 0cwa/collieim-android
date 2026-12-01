@@ -320,7 +320,7 @@ internal object SystemChatColor {
     val fallback = ChatColorsPalette.Bubbles.default.asSingleColor()
     if (sdkInt < 31) return fallback
 
-    val colorId = systemResources.getIdentifier("system_accent1_600", "color", "android")
+    val colorId = systemResources.getIdentifier("system_accent1_700", "color", "android")
     return if (colorId != 0) systemResources.getColor(colorId) else fallback
   }
 }

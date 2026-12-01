@@ -46,7 +46,7 @@ class CollieChatColorsTest {
   fun `system chat color keeps its identity and resolves the Android accent independently of app theme`() {
     val system = ChatColors.system()
     val systemResources = Resources.getSystem()
-    val colorId = systemResources.getIdentifier("system_accent1_600", "color", "android")
+    val colorId = systemResources.getIdentifier("system_accent1_700", "color", "android")
     assertTrue("Android system accent must be available on Android 12+", colorId != 0)
     val systemColor = systemResources.getColor(colorId)
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.fragment.app.FragmentManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,11 +24,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.signal.core.models.recipients.RecipientId
+import org.signal.core.ui.util.ExpirationUtil
 import org.signal.libsignal.zkgroup.groups.GroupMasterKey
 import org.signal.storageservice.storage.protos.groups.AccessControl
 import org.signal.storageservice.storage.protos.groups.local.DecryptedGroup
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.conversation.v2.ConversationFragment
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.groups.v2.GroupInviteLinkUrl
@@ -50,17 +55,16 @@ class GroupHubNavigationTest {
     val omitted = insertGroup("Book Swap")
     val link = checkNotNull(included.link)
     val expected = "Group directory\n\nTrail Cleanup\n$link"
+    val generalTimerSeconds = 3_600
+    SignalDatabase.recipients.setExpireMessages(general.recipientId, generalTimerSeconds, 1)
+    val timerDescription = ExpirationUtil.getExpirationDisplayValue(harness.context, generalTimerSeconds)
     val oldSecurity = SignalStore.settings.isScreenSecurityEnabled
     val oldHubs = SignalStore.misc.groupHubs
     SignalStore.settings.isScreenSecurityEnabled = false
     try {
       SignalStore.misc.groupHubs = """{"account":"a-different-account","hubs":[{"id":"other","name":"Other account hub","general":"foreign","subgroups":[]}]}"""
-      ActivityScenario.launch(MainActivity::class.java).use {
-        val overflow = harness.context.getString(R.string.MainToolbar__more_options_content_description)
-        compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(overflow)).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription(overflow).performClick()
-        compose.onNodeWithText("Group hubs").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("New hub")).fetchSemanticsNodes().isNotEmpty() }
+      ActivityScenario.launch(MainActivity::class.java).use { main ->
+        openHubs()
         compose.onNodeWithText("Other account hub").assertDoesNotExist()
         clickRow("New hub")
         compose.onNodeWithText("Hub name").performTextInput("Neighborhood")
@@ -75,6 +79,11 @@ class GroupHubNavigationTest {
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("Share directory")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
         screenshot("group-hub")
+        clickRow("Trail Cleanup")
+        awaitConversation(included.threadId) { true }
+        main.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        openHubs()
+        clickRow("Neighborhood")
         clickRow("Share directory")
         clickRow("Trail Cleanup")
         clickRow("Include invite link")
@@ -99,14 +108,14 @@ class GroupHubNavigationTest {
         clickRow("Preview directory")
         clickRow("Open General composer")
 
-        compose.waitUntil(15_000) {
-          compose.runOnUiThread {
-            val main = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-              .filterIsInstance<MainActivity>()
-              .singleOrNull()
-            main?.findViewById<TextView>(R.id.embedded_text_editor)?.text?.toString() == expected
-          }
+        awaitConversation(general.threadId) { conversation ->
+          val editor = conversation.requireView().findViewById<TextView>(R.id.embedded_text_editor)
+          val timer = conversation.requireView().findViewById<TextView>(R.id.expiration_badge)
+          editor?.text?.toString() == expected &&
+            timer?.isShown == true &&
+            timer.contentDescription?.toString() == timerDescription
         }
+        assertEquals(generalTimerSeconds, Recipient.resolved(general.recipientId).expiresInSeconds)
         assertEquals(0, SignalDatabase.messages.getMessageCountForThread(general.threadId))
         assertEquals(0, SignalDatabase.messages.getMessageCountForThread(included.threadId))
         assertEquals(0, SignalDatabase.messages.getMessageCountForThread(omitted.threadId))
@@ -116,6 +125,39 @@ class GroupHubNavigationTest {
       SignalStore.settings.isScreenSecurityEnabled = oldSecurity
       SignalStore.misc.groupHubs = oldHubs
     }
+  }
+
+  private fun openHubs() {
+    val overflow = harness.context.getString(R.string.MainToolbar__more_options_content_description)
+    compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(overflow)).fetchSemanticsNodes().isNotEmpty() }
+    compose.onNodeWithContentDescription(overflow).performClick()
+    compose.onNodeWithText("Group hubs").performClick()
+    compose.waitUntil(10_000) { compose.onAllNodes(hasText("New hub")).fetchSemanticsNodes().isNotEmpty() }
+  }
+
+  private fun awaitConversation(threadId: Long, isReady: (ConversationFragment) -> Boolean) {
+    compose.waitUntil(15_000) {
+      compose.runOnUiThread {
+        val main = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+          .filterIsInstance<MainActivity>()
+          .singleOrNull()
+        val conversation = main?.let { visibleConversation(it.supportFragmentManager, threadId) }
+        conversation != null && isReady(conversation)
+      }
+    }
+  }
+
+  private fun visibleConversation(fragments: FragmentManager, threadId: Long): ConversationFragment? {
+    for (fragment in fragments.fragments) {
+      if (!fragment.isAdded) continue
+      if (fragment is ConversationFragment && fragment.view?.isShown == true &&
+        ConversationIntents.readArgsFromBundle(fragment.requireArguments()).threadId == threadId
+      ) {
+        return fragment
+      }
+      visibleConversation(fragment.childFragmentManager, threadId)?.let { return it }
+    }
+    return null
   }
 
   private fun clickRow(text: String) {
@@ -135,7 +177,7 @@ class GroupHubNavigationTest {
     val id = SignalDatabase.recipients.getOrInsertFromGroupId(groupId)
     SignalDatabase.recipients.setProfileSharing(id, true)
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(id))
-    return Fixture(threadId, if (linkEnabled) GroupInviteLinkUrl.forGroup(key, group).url else null)
+    return Fixture(id, threadId, if (linkEnabled) GroupInviteLinkUrl.forGroup(key, group).url else null)
   }
 
   private fun screenshot(name: String) {
@@ -152,5 +194,5 @@ class GroupHubNavigationTest {
     }
   }
 
-  private data class Fixture(val threadId: Long, val link: String?)
+  private data class Fixture(val recipientId: RecipientId, val threadId: Long, val link: String?)
 }

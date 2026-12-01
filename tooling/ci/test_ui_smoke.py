@@ -5,8 +5,10 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import struct
 import unittest
 from unittest import mock
+import zlib
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -37,6 +39,15 @@ def good_class_log(classname, methods):
     return log + 'INSTRUMENTATION_CODE: -1\n'
 
 
+def tiny_png():
+    def chunk(kind, data):
+        return (struct.pack('>I', len(data)) + kind + data
+                + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
+    header = struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)
+    pixels = zlib.compress(b'\x00\x00\x00\x00')
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', pixels) + chunk(b'IEND', b'')
+
+
 class RunnerTests(unittest.TestCase):
     def test_one_pass_is_required_and_counted(self):
         name = 'sample.Test'
@@ -49,7 +60,7 @@ class RunnerTests(unittest.TestCase):
         mismatched = good_class_log(name, ['doesTheFeatureWork']).replace(
             'INSTRUMENTATION_STATUS: test=doesTheFeatureWork',
             'INSTRUMENTATION_STATUS: test=other', 1)
-        with self.assertRaisesRegex(ValueError, 'start and end events'):
+        with self.assertRaisesRegex(ValueError, 'terminal event'):
             runner.parse_instrumentation(mismatched, name)
 
     def test_zero_tests_fails(self):
@@ -61,7 +72,14 @@ class RunnerTests(unittest.TestCase):
         for raw in (
             good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: -2'),
             good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: -3'),
+            good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: -1'),
+            good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: 8'),
             good_log(name).replace('INSTRUMENTATION_CODE: -1', 'INSTRUMENTATION_FAILED: crashed'),
+            good_log(name) + 'INSTRUMENTATION_CODE: -1\n',
+            good_log(name) + 'INSTRUMENTATION_STATUS: class=sample.Test\nINSTRUMENTATION_STATUS: test=extra\nINSTRUMENTATION_STATUS_CODE: 1\n',
+            good_log(name) + 'INSTRUMENTATION_STATUS: class=sample.Test\nINSTRUMENTATION_STATUS: test=extra\nINSTRUMENTATION_STATUS_CODE: 0\n',
+            good_log(name).replace('INSTRUMENTATION_STATUS_CODE: 0\n', ''),
+            good_log(name) + 'INSTRUMENTATION_STATUS: class=sample.Test\nINSTRUMENTATION_STATUS: test=incomplete\n',
             good_log(name).replace('class=sample.Test', 'class=sample.Other'),
         ):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
@@ -80,16 +98,38 @@ class RunnerTests(unittest.TestCase):
             def fake_run(argv, **kwargs):
                 if 'find' in argv:
                     return runner.subprocess.CompletedProcess(argv, 0, screenshot + '\n')
-                if 'stat' in argv:
-                    return runner.subprocess.CompletedProcess(argv, 0, '12\n')
+                if argv[:2] == ['adb', 'shell'] and argv[2].startswith("stat -c '%s' -- "):
+                    self.assertIn('/sdcard/Download/', argv[2])
+                    return runner.subprocess.CompletedProcess(argv, 0, str(len(tiny_png())) + '\n')
                 if 'pull' in argv:
-                    Path(argv[-1]).write_bytes(b'png bytes')
+                    Path(argv[-1]).write_bytes(tiny_png())
                     return runner.subprocess.CompletedProcess(argv, 0, '')
                 self.fail(f'unexpected adb command: {argv}')
 
             with mock.patch.object(runner, 'run', side_effect=fake_run):
                 runner.retain_download_screenshots(output)
-            self.assertEqual((output / 'screenshots/collie-release-notes/release.png').read_bytes(), b'png bytes')
+            self.assertEqual((output / 'screenshots/collie-release-notes/release.png').read_bytes(), tiny_png())
+
+    def test_bad_or_oversized_download_screenshot_is_removed(self):
+        for remote_size, content in ((6 * 1024 * 1024, b''), (len(b'not png'), b'not png')):
+            with self.subTest(remote_size=remote_size), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary)
+                screenshot = '/sdcard/Download/bad.png'
+
+                def fake_run(argv, **kwargs):
+                    if 'find' in argv:
+                        return runner.subprocess.CompletedProcess(argv, 0, screenshot + '\n')
+                    if argv[:2] == ['adb', 'shell'] and argv[2].startswith("stat -c '%s' -- "):
+                        return runner.subprocess.CompletedProcess(argv, 0, str(remote_size) + '\n')
+                    if 'pull' in argv:
+                        Path(argv[-1]).write_bytes(content)
+                        return runner.subprocess.CompletedProcess(argv, 0, '')
+                    self.fail(f'unexpected adb command: {argv}')
+
+                with mock.patch.object(runner, 'run', side_effect=fake_run):
+                    with self.assertRaises(ValueError):
+                        runner.retain_download_screenshots(output)
+                self.assertFalse((output / 'screenshots').exists())
 
     def test_execute_reads_both_manifests_and_records_clean_subsets(self):
         manifest = json.loads(runner.MANIFEST.read_text())
@@ -271,6 +311,7 @@ class ValidatorTests(unittest.TestCase):
         good = log.read_text()
         for bad in (good.replace('STATUS_CODE: 0', 'STATUS_CODE: -3'),
                     good.replace('STATUS_CODE: 0', 'STATUS_CODE: -2'),
+                    good.replace('STATUS_CODE: 0', 'STATUS_CODE: -1'),
                     good + 'INSTRUMENTATION_RESULT: shortMsg=crash\n'):
             log.write_text(bad)
             (self.root / 'summary.json').write_text(json.dumps(original))

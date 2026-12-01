@@ -86,6 +86,7 @@ def check(root, edition, expected_sha, build_outcome='success', device_outcome='
                 elif value == '0': passes.append(event)
                 elif value == '-2': bad.append(event)
                 elif value in ('-3', '-4'): skips.append(event)
+                else: raise ValueError(f'unexpected instrumentation status code in {item["class"]}: {value}')
                 status.clear()
             elif kind == 'INSTRUMENTATION_CODE':
                 runs.append(value)

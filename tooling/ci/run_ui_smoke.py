@@ -7,9 +7,13 @@ import os
 from pathlib import Path
 from pathlib import PurePosixPath
 import re
+import shlex
+import shutil
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / 'tooling/ci/ui_smoke_manifest.json'
@@ -36,7 +40,14 @@ def parse_instrumentation(raw, classname):
     status = {}
     events = []
     run_codes = []
+    terminal_seen = False
     for line in raw.splitlines():
+        if terminal_seen and (line.startswith('INSTRUMENTATION_STATUS:')
+                              or line.startswith('INSTRUMENTATION_STATUS_CODE:')
+                              or line.startswith('INSTRUMENTATION_CODE:')
+                              or line.startswith('INSTRUMENTATION_RESULT:')
+                              or line.startswith('INSTRUMENTATION_FAILED:')):
+            raise ValueError('instrumentation emitted events after its terminal result')
         kind, sep, value = line.partition(': ')
         if not sep:
             continue
@@ -44,21 +55,36 @@ def parse_instrumentation(raw, classname):
             key, _, item = value.partition('=')
             status[key] = item
         elif kind == 'INSTRUMENTATION_STATUS_CODE':
+            if value not in ('1', '0', '-2', '-3', '-4'):
+                raise ValueError(f'unexpected instrumentation status code: {value}')
             events.append({'code': value, 'class': status.get('class'), 'test': status.get('test')})
             status.clear()
         elif kind == 'INSTRUMENTATION_CODE':
             run_codes.append(value)
+            terminal_seen = True
         elif kind == 'INSTRUMENTATION_FAILED' or line.startswith('INSTRUMENTATION_RESULT: shortMsg='):
             raise ValueError(line)
+    if status:
+        raise ValueError('instrumentation ended with an incomplete status event')
     starts = [e for e in events if e['code'] == '1']
-    ended = [e for e in events if e['code'] in ('0', '-2', '-3', '-4')]
+    ended = [e for e in events if e['code'] != '1']
     failures = [e for e in ended if e['code'] == '-2']
     skips = [e for e in ended if e['code'] in ('-3', '-4')]
     passed = [e for e in ended if e['code'] == '0']
-    if any(e['class'] != classname or not e['test'] for e in starts + ended):
-        raise ValueError('instrumentation reported an unexpected class')
-    if [event['test'] for event in starts] != [event['test'] for event in ended]:
-        raise ValueError('instrumentation start and end events did not match exactly')
+    active = None
+    for event in events:
+        if event['class'] != classname or not event['test']:
+            raise ValueError('instrumentation reported an unexpected class or missing test name')
+        if event['code'] == '1':
+            if active is not None:
+                raise ValueError('instrumentation started another test before ending the current test')
+            active = event['test']
+        else:
+            if active is None or event['test'] != active:
+                raise ValueError('instrumentation terminal event did not match its active test')
+            active = None
+    if active is not None:
+        raise ValueError('instrumentation ended without a terminal result for the active test')
     if (not starts or len(starts) != len(ended) or failures or skips or len(passed) != len(starts)
             or len({event['test'] for event in passed}) != len(passed) or run_codes != ['-1']):
         raise ValueError(f'instrumentation not clean: started={len(starts)} passed={len(passed)} failures={len(failures)} skips={len(skips)} run_codes={run_codes}')
@@ -87,21 +113,75 @@ def retain_download_screenshots(output, serial=None):
     if len(paths) > 20:
         raise ValueError('device has more than 20 downloadable screenshots')
     destination = output / 'screenshots'
+    sizes = {}
     total = 0
-    for path in paths:
-        relative = PurePosixPath(path.removeprefix('/sdcard/Download/'))
-        if not path.startswith('/sdcard/Download/') or '..' in relative.parts or relative.is_absolute():
-            raise ValueError('device returned an unsafe screenshot path')
-        size = run(['adb', 'shell', 'stat', '-c', '%s', path], serial=serial, timeout=30).stdout.strip()
-        if not size.isdigit() or int(size) <= 0 or int(size) > 5 * 1024 * 1024:
-            raise ValueError(f'screenshot is empty or larger than 5 MiB: {relative.name}')
-        total += int(size)
-        if total > 20 * 1024 * 1024:
-            raise ValueError('device screenshots exceed the 20 MiB evidence limit')
-        target = destination.joinpath(*relative.parts)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        run(['adb', 'pull', path, str(target)], serial=serial, timeout=60)
-    print(f'Retained {len(paths)} device screenshots ({total} bytes)')
+    try:
+        for path in paths:
+            relative = PurePosixPath(path.removeprefix('/sdcard/Download/'))
+            if not path.startswith('/sdcard/Download/') or '..' in relative.parts or relative.is_absolute():
+                raise ValueError('device returned an unsafe screenshot path')
+            remote_stat = "stat -c '%s' -- " + shlex.quote(path)
+            size = run(['adb', 'shell', remote_stat], serial=serial, timeout=30).stdout.strip()
+            if not size.isdigit() or int(size) <= 0 or int(size) > 5 * 1024 * 1024:
+                raise ValueError(f'screenshot is empty or larger than 5 MiB: {relative.name}')
+            sizes[path] = int(size)
+            total += int(size)
+            if total > 20 * 1024 * 1024:
+                raise ValueError('device screenshots exceed the 20 MiB evidence limit')
+        for path, remote_size in sizes.items():
+            relative = PurePosixPath(path.removeprefix('/sdcard/Download/'))
+            target = destination.joinpath(*relative.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            part = target.with_name(target.name + '.part')
+            run(['adb', 'pull', path, str(part)], serial=serial, timeout=60)
+            actual_size = part.stat().st_size
+            if actual_size != remote_size or actual_size > 5 * 1024 * 1024:
+                raise ValueError(f'pulled screenshot size changed or exceeded its limit: {relative.name}')
+            validate_png(part)
+            part.replace(target)
+        print(f'Retained {len(paths)} device screenshots ({total} bytes)')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if destination.exists():
+            shutil.rmtree(destination)
+        raise
+
+
+def validate_png(path):
+    data = path.read_bytes()
+    signature = b'\x89PNG\r\n\x1a\n'
+    if len(data) < len(signature) or not data.startswith(signature):
+        raise ValueError(f'pulled screenshot is not a PNG: {path.name}')
+    offset = len(signature)
+    saw_header = saw_data = saw_end = False
+    while offset + 12 <= len(data):
+        length = struct.unpack('>I', data[offset:offset + 4])[0]
+        kind = data[offset + 4:offset + 8]
+        end = offset + 12 + length
+        if end > len(data):
+            raise ValueError(f'pulled screenshot has a truncated PNG chunk: {path.name}')
+        chunk_data = data[offset + 8:offset + 8 + length]
+        expected_crc = struct.unpack('>I', data[offset + 8 + length:end])[0]
+        if zlib.crc32(kind + chunk_data) & 0xffffffff != expected_crc:
+            raise ValueError(f'pulled screenshot has an invalid PNG checksum: {path.name}')
+        if not saw_header:
+            if kind != b'IHDR' or length != 13:
+                raise ValueError(f'pulled screenshot has no valid PNG header: {path.name}')
+            width, height = struct.unpack('>II', chunk_data[:8])
+            if width <= 0 or height <= 0:
+                raise ValueError(f'pulled screenshot has invalid dimensions: {path.name}')
+            saw_header = True
+        elif kind == b'IHDR':
+            raise ValueError(f'pulled screenshot has a duplicate PNG header: {path.name}')
+        if kind == b'IDAT':
+            saw_data = True
+        if kind == b'IEND':
+            if length != 0 or end != len(data):
+                raise ValueError(f'pulled screenshot has trailing bytes or invalid PNG end: {path.name}')
+            saw_end = True
+            break
+        offset = end
+    if not (saw_header and saw_data and saw_end):
+        raise ValueError(f'pulled screenshot is incomplete PNG data: {path.name}')
 
 
 def execute(args):
@@ -126,10 +206,17 @@ def execute(args):
     (output / 'apk-before.txt').write_text(''.join(f'{sha}  {path}\n' for path, sha in hashes.items()))
     manifest_xml(app_apk, output / 'app-manifest.xml')
     manifest_xml(test_apk, output / 'test-manifest.xml')
-    source_sha = getattr(args, 'source_sha', None)
-    source_tree = getattr(args, 'source_tree', None)
-    if bool(source_sha) != bool(source_tree):
-        raise ValueError('--source-sha and --source-tree must be supplied together')
+    identity_file = getattr(args, 'source_identity_file', None)
+    if identity_file:
+        identity = Path(identity_file).read_text().splitlines()
+        if len(identity) != 2:
+            raise ValueError('--source-identity-file must contain a source SHA and Git tree')
+        source_sha, source_tree = identity
+    else:
+        source_sha = getattr(args, 'source_sha', None)
+        source_tree = getattr(args, 'source_tree', None)
+        if bool(source_sha) != bool(source_tree):
+            raise ValueError('--source-sha and --source-tree must be supplied together')
     source = source_sha or run(['git', 'rev-parse', 'HEAD']).stdout.strip()
     tree = source_tree or run(['git', 'rev-parse', 'HEAD^{tree}']).stdout.strip()
     if not re.fullmatch(r'[0-9a-f]{40}', source) or not re.fullmatch(r'[0-9a-f]{40}', tree):
@@ -216,7 +303,7 @@ def execute(args):
                         animation_restore_failures.append(f'{setting}: adb exited {restored.returncode}')
                 except (OSError, subprocess.SubprocessError) as error:
                     animation_restore_failures.append(f'{setting}: {error}')
-    if getattr(args, 'retain_screenshots', False):
+    if getattr(args, 'retain_screenshots', False) or os.environ.get('RETAIN_SCREENSHOTS') == 'true':
         try:
             retain_download_screenshots(output, args.serial)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -245,6 +332,7 @@ def main(argv=None):
     parser.add_argument('--expected-api-level', type=int)
     parser.add_argument('--source-sha', help='record the Git SHA proven for the supplied APKs')
     parser.add_argument('--source-tree', help='record the Git tree proven for the supplied APKs')
+    parser.add_argument('--source-identity-file', help='read the source SHA and tree from a two-line file')
     parser.add_argument('--skip-install', action='store_true')
     parser.add_argument('--retain-screenshots', action='store_true',
                         help='copy at most 20 MiB of PNGs from the emulator Download directory')

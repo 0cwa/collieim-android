@@ -140,7 +140,14 @@ class V2FooterPositionDelegate private constructor(
       horizontalPadding to 0
     }
 
-    body.padding(right = right, left = left, bottom = footerViews.first().measuredHeight)
+    val footerHeight = footerViews.first().measuredHeight
+    val visibleTranslation = translation?.takeIf { it.visible }
+    if (visibleTranslation == null) {
+      body.padding(right = right, left = left, bottom = footerHeight)
+    } else {
+      body.padding(right = right, left = left, bottom = 0)
+      visibleTranslation.padding(bottom = footerHeight)
+    }
     displayState = DisplayState.UNDERNEATH
   }
 
@@ -165,6 +172,7 @@ class V2FooterPositionDelegate private constructor(
     }
 
     body.padding(right = 0, left = 0, bottom = 0)
+    translation?.padding(bottom = 0)
     displayState = DisplayState.TUCKED
   }
 

@@ -151,7 +151,6 @@
             android:layout_marginEnd="@dimen/message_bubble_horizontal_padding"
             android:layout_marginBottom="@dimen/message_bubble_bottom_padding"
             android:textAppearance="@style/Signal.Text.BodyMedium"
-            android:textColor="@color/conversation_item_sent_text_primary_color"
             android:textDirection="firstStrong"
             android:visibility="gone" />
     </org.thoughtcrime.securesms.conversation.v2.items.ShrinkWrapLinearLayout>

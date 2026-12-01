@@ -419,8 +419,10 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
   }
 
   private fun presentBody() {
-    binding.body.setTextColor(themeDelegate.getBodyTextColor(conversationMessage))
-    binding.body.setLinkTextColor(themeDelegate.getBodyTextColor(conversationMessage))
+    val bodyTextColor = themeDelegate.getBodyTextColor(conversationMessage)
+    binding.body.setTextColor(bodyTextColor)
+    binding.body.setLinkTextColor(bodyTextColor)
+    binding.translation?.setTextColor(bodyTextColor)
 
     val record = conversationMessage.messageRecord
     var styledText: Spannable = conversationMessage.getDisplayBody(context)

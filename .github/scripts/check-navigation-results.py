@@ -26,6 +26,7 @@ DEVICE_METHODS = {
     'splitPaneHomeSelectionFollowsSectionChange',
     'settingsHomeOpensAppearanceAndBackMatchesLayout',
     'accountAndSupportRemainAvailableWithoutSignalCheckout',
+    'navigationOpensNotificationsStorageAndLinkedDevices',
     'stableCollieSettingsAndProjectLogAreVisibleWithoutBetaFeatures',
     'stableMediaMenuDoesNotOfferLocalAttachmentRemoval',
 }
@@ -33,6 +34,7 @@ SCREENSHOTS = {
     'settings-home.png', 'appearance-settings.png', 'settings-support.png', 'account-settings.png',
     'stable-collie-settings.png', 'stable-project-log.png', 'stable-media-menu.png',
     'stable-release-action.png', 'stable-whats-new-highlights.png',
+    'notifications-settings.png', 'data-and-storage.png', 'linked-devices.png',
 }
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 
@@ -107,7 +109,7 @@ def check(root, host_outcome, build_outcome, device_outcome, expected_sha):
             content = image.crop((0, inset, image.width, image.height - inset))
             if min(image.size) < 50 or max(ImageStat.Stat(content.convert('RGB')).var) < 1:
                 raise ValueError(f'blank or undersized Settings screenshot: {path.name}')
-    print('Passed eight host navigation cases, five API 35 navigation cases, and one Stable release-notes case with matching APKs and decoded screenshots')
+    print(f'Passed {len(HOST_METHODS)} host navigation cases, {len(DEVICE_METHODS)} API 35 navigation cases, and {len(RELEASE_NOTES_METHODS)} Stable release-notes case with matching APKs and decoded screenshots')
 
 
 if __name__ == '__main__':

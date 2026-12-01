@@ -1,0 +1,2 @@
+topic: settings
+Fixed crashes when opening Notifications, Data and Storage, and Linked devices.

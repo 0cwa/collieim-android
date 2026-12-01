@@ -82,27 +82,12 @@ class AppSettingsNavigationActivity : PassphraseRequiredActivity() {
     super.onCreate(savedInstanceState, ready)
 
     val startRoute = intent.getParcelableExtraCompat(START_ROUTE, AppSettingsRoute::class.java)
-    if (savedInstanceState == null && startRoute == AppSettingsRoute.NotificationsRoute.Notifications) {
-      startActivity(AppSettingsActivity.notifications(this))
-      finish()
-      return
-    }
-    if (savedInstanceState == null && startRoute is AppSettingsRoute.NotificationsRoute.PlayServicesProblem) {
-      startActivity(AppSettingsActivity.playServicesProblem(this, startRoute.errorCode))
-      finish()
-      return
-    }
-    if (savedInstanceState == null && startRoute == AppSettingsRoute.DataAndStorageRoute.DataAndStorage) {
-      startActivity(AppSettingsActivity.manageStorage(this))
-      finish()
-      return
-    }
-    if (savedInstanceState == null && startRoute == AppSettingsRoute.DataAndStorageRoute.Proxy) {
-      startActivity(AppSettingsActivity.proxy(this))
-      finish()
-      return
-    }
     if (savedInstanceState == null && startRoute != null && startRoute != AppSettingsRoute.Empty) {
+      if (startRoute.usesLegacySettingsHost()) {
+        startActivity(AppSettingsActivity.legacyIntent(this, startRoute).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT))
+        finish()
+        return
+      }
       router.openDirectly(startRoute)
     }
 
@@ -147,12 +132,12 @@ class AppSettingsNavigationActivity : PassphraseRequiredActivity() {
   }
 
   private fun tryLaunchActivity(route: AppSettingsRoute): Boolean {
+    if (route.usesLegacySettingsHost()) {
+      startActivity(AppSettingsActivity.legacyIntent(this, route))
+      return true
+    }
+
     val intent = when (route) {
-      AppSettingsRoute.NotificationsRoute.Notifications -> AppSettingsActivity.notifications(this)
-      is AppSettingsRoute.NotificationsRoute.PlayServicesProblem -> AppSettingsActivity.playServicesProblem(this, route.errorCode)
-      AppSettingsRoute.DataAndStorageRoute.Proxy -> AppSettingsActivity.proxy(this)
-      AppSettingsRoute.DataAndStorageRoute.DataAndStorage -> AppSettingsActivity.manageStorage(this)
-      AppSettingsRoute.LinkDeviceRoute.LinkDevice -> AppSettingsActivity.linkedDevices(this)
       AppSettingsRoute.Payments -> return true
       AppSettingsRoute.AppearanceRoute.Wallpaper -> ChatWallpaperActivity.createIntent(this)
       AppSettingsRoute.PrivacyRoute.BlockedUsers -> Intent(this, BlockedUsersActivity::class.java)

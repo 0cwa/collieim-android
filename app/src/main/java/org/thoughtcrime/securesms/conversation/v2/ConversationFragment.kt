@@ -5174,6 +5174,42 @@ class ConversationFragment :
       }
     }
 
+    override fun onExternalMediaSelected(uris: List<Uri>, requestedRecipientId: RecipientId?, requestedText: CharSequence?, requestedIsReply: Boolean?) {
+      if (uris.isEmpty()) return
+      val recipientId = requestedRecipientId ?: viewModel.recipientSnapshot?.id ?: return
+      val media = uris.mapNotNull { uri ->
+        if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT) return@mapNotNull null
+        val mimeType = MediaUtil.getMimeType(requireContext(), uri) ?: return@mapNotNull null
+        if (!MediaUtil.isImageType(mimeType) && !MediaUtil.isVideoType(mimeType)) return@mapNotNull null
+
+        Media(
+          uri = uri,
+          contentType = mimeType,
+          date = 0,
+          width = 0,
+          height = 0,
+          size = 0,
+          duration = 0,
+          isBorderless = false,
+          isVideoGif = false,
+          bucketId = null,
+          caption = null,
+          transformProperties = TransformProperties.forSentMediaQuality(SignalStore.settings.sentMediaQuality.code),
+          fileName = null
+        )
+      }.take(RemoteConfig.maxAttachmentCount.coerceAtLeast(0))
+
+      if (media.isNotEmpty()) {
+        conversationActivityResultContracts.launchMediaEditor(
+          media,
+          recipientId,
+          requestedText ?: composeText.textTrimmed,
+          requestedIsReply ?: inputPanel.quote.isPresent,
+          grantReadAccess = true
+        )
+      }
+    }
+
     private fun sendPreUploadMediaMessage(result: MediaSendActivityResult, restoreDraft: Boolean) {
       sendMessage(
         body = result.body,

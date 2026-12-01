@@ -215,6 +215,10 @@ about = "Older catch-all name; new commits should name the specific feature"
 kind = "feature"
 about = "Preserving conversation text drafts across external media shares"
 
+[layers.external-chat-gallery]
+kind = "feature"
+about = "Selecting chat media through the system document picker"
+
 # Infrastructure
 
 [layers.ci]

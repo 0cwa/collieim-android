@@ -78,7 +78,7 @@ class CollieBarkupValues(store: KeyValueStore) : SignalStoreValues(store) {
   internal fun setStatus(enrollment: Enrollment, status: Status, completedAt: Long? = null) {
     if (enrollment(enrollment.account)?.id != enrollment.id) return
     val write = store.beginWrite().putInteger(STATUS, status.ordinal)
-    if (completedAt != null) write.putLong(LAST_SUCCESS, completedAt)
+    if (completedAt != null) write.putLong(LAST_SUCCESS, maxOf(completedAt, getLong(LAST_SUCCESS, 0)))
     write.apply()
   }
 

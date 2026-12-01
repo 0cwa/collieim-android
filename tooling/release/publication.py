@@ -12,7 +12,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import sys
@@ -114,6 +115,129 @@ def release_state(value):
 
 
 RELEASE_SOURCE_BRANCHES = ("main",)
+PRODUCTION_WORKFLOW_PATH = ".github/workflows/pr.yml"
+PRODUCTION_BUILD_JOB = "Unsigned production build"
+REQUIRED_CI_JOBS = ("Unit tests", PRODUCTION_BUILD_JOB, "Security readiness")
+BOUND_BUILD_KEYS = {
+    "schema", "repository", "source_commit", "source_tree", "source_branch",
+    "workflow_path", "workflow_id", "workflow_event", "build_run_id", "run_attempt",
+    "run_url", "job_id", "job_name", "artifact_id", "artifact_name", "artifact_digest",
+    "artifact_url",
+}
+
+
+def validate_ci_report(approved, source_commit, source_branch="main"):
+    require(isinstance(approved, dict), "Malformed CI report")
+    require(source_branch in RELEASE_SOURCE_BRANCHES, "Release requires the main source branch")
+    require(type(approved.get("schema")) is int and approved["schema"] == 1, "Unsupported CI report schema")
+    require(approved.get("status") == "EXACT_COMMIT_CI_PASSED", "Approved CI report did not pass")
+    require(approved.get("repository") == REPOSITORY, "Approved CI report belongs to another repository")
+    require(isinstance(source_commit, str) and SHA1.fullmatch(source_commit) is not None and
+            approved.get("source_commit") == source_commit,
+            "Approved CI identity differs from the signed release commit")
+    require(approved.get("source_branch") == source_branch, "Approved CI report differs from the source branch")
+    require(approved.get("trusted_main") is None, "Approved CI report must not carry a trusted_main override")
+    require(approved.get("workflow_path") == PRODUCTION_WORKFLOW_PATH,
+            "Approved CI report must come from the production CI workflow")
+    require(approved.get("workflow_event") in ("push", "workflow_dispatch"),
+            "Approved CI report must come from a trusted main event")
+    require(positive(approved.get("workflow_id")) and positive(approved.get("run_id")) and
+            positive(approved.get("run_attempt")), "Approved CI report is missing immutable run identity")
+    expected_run_url = f"https://github.com/{REPOSITORY}/actions/runs/{approved['run_id']}"
+    require(approved.get("run_url") == expected_run_url, "Approved CI report run URL differs")
+    jobs = approved.get("jobs")
+    require(isinstance(jobs, list), "Approved CI report is missing job results")
+    by_name = {}
+    for job in jobs:
+        require(isinstance(job, dict) and isinstance(job.get("name"), str) and positive(job.get("id")) and
+                job.get("conclusion") == "success", "Approved CI report contains an invalid or failed job")
+        require(job["name"] not in by_name, "Approved CI report contains duplicate jobs")
+        by_name[job["name"]] = job
+    for name in REQUIRED_CI_JOBS:
+        require(name in by_name, f"Approved CI report is missing required job '{name}'")
+    return approved, by_name[PRODUCTION_BUILD_JOB]
+
+
+def validate_bound_build(bound_build, current, ci_report, source_branch="main"):
+    approved, build_job = validate_ci_report(ci_report, current["source_commit"], source_branch)
+    require(isinstance(bound_build, dict), "Malformed bound CI build proof")
+    require(set(bound_build) == BOUND_BUILD_KEYS, "Unexpected bound CI build fields")
+    require(type(bound_build.get("schema")) is int and bound_build["schema"] == 1,
+            "Unsupported bound CI build schema")
+    require(bound_build.get("repository") == REPOSITORY, "Bound CI build belongs to another repository")
+    require(bound_build.get("source_commit") == current["source_commit"],
+            "Bound CI build source commit differs from the signed tag")
+    require(isinstance(current.get("source_tree"), str) and SHA1.fullmatch(current["source_tree"]) is not None,
+            "Signed tag identity is missing its Git tree hash")
+    require(bound_build.get("source_tree") == current["source_tree"],
+            "Bound CI build source tree differs from the signed tag")
+    require(bound_build.get("source_branch") == source_branch, "Bound CI build source branch differs")
+    require(bound_build.get("workflow_path") == approved["workflow_path"] and
+            bound_build.get("workflow_id") == approved["workflow_id"] and
+            bound_build.get("workflow_event") == approved["workflow_event"],
+            "Bound CI build workflow differs from approved CI")
+    require(bound_build.get("build_run_id") == approved["run_id"] and
+            bound_build.get("run_attempt") == approved["run_attempt"],
+            "Bound CI build run or attempt differs from approved CI")
+    require(bound_build.get("job_id") == build_job["id"] and
+            bound_build.get("job_name") == PRODUCTION_BUILD_JOB,
+            "Bound CI build job differs from approved CI")
+    artifact_id = bound_build.get("artifact_id")
+    require(positive(artifact_id), "Bound CI build artifact ID must be positive")
+    expected_name = f"production-build-{approved['run_id']}"
+    require(bound_build.get("artifact_name") == expected_name,
+            "Bound CI build artifact name differs from the approved run")
+    digest = bound_build.get("artifact_digest")
+    require(isinstance(digest, str) and digest.startswith("sha256:") and SHA256.fullmatch(digest[7:]) is not None,
+            "Bound CI build artifact is missing a valid SHA-256 digest")
+    expected_run_url = f"https://github.com/{REPOSITORY}/actions/runs/{approved['run_id']}"
+    expected_artifact_url = f"{expected_run_url}/artifacts/{artifact_id}"
+    require(bound_build.get("run_url") == expected_run_url and
+            bound_build.get("artifact_url") == expected_artifact_url,
+            "Bound CI build URLs differ from the approved run or artifact")
+    return bound_build
+
+
+def read_regular_text(path, *, max_bytes, label):
+    require(path.exists() and not path.is_symlink() and path.is_file(), f"Missing or unsafe {label}")
+    require(0 < path.stat().st_size <= max_bytes, f"Invalid {label} size")
+    return path.read_text(encoding="utf-8")
+
+
+def validate_reused_build_directory(directory, expected_commit, expected_tree):
+    raw_root = Path(directory)
+    require(raw_root.exists() and not raw_root.is_symlink() and raw_root.is_dir(),
+            "Expected a directory containing the approved CI production artifact")
+    root = raw_root.absolute()
+    entries = list(root.iterdir())
+    require(all(not entry.is_symlink() and entry.is_file() for entry in entries),
+            "CI production artifact contains symlinks or unexpected subdirectories")
+    apks = [entry for entry in entries if entry.name.endswith(".apk")]
+    require(len(apks) == 1, "Expected exactly one unsigned APK in the CI production artifact")
+    apk_path = apks[0]
+    expected_names = {apk_path.name, "source-commit.txt", "source-tree.txt", "SHA256SUMS"}
+    require({entry.name for entry in entries} == expected_names,
+            "CI production artifact is missing provenance files or contains unexpected files")
+    commit_text = read_regular_text(root / "source-commit.txt", max_bytes=128, label="source-commit.txt").rstrip("\r\n")
+    require(commit_text == expected_commit and SHA1.fullmatch(commit_text) is not None,
+            "CI production artifact source-commit.txt differs from the signed tag commit")
+    tree_text = read_regular_text(root / "source-tree.txt", max_bytes=128, label="source-tree.txt").rstrip("\r\n")
+    require(tree_text == expected_tree and SHA1.fullmatch(tree_text) is not None,
+            "CI production artifact source-tree.txt differs from the signed tag tree")
+    sums_text = read_regular_text(root / "SHA256SUMS", max_bytes=4096, label="SHA256SUMS")
+    lines = [line for line in sums_text.splitlines() if line.strip()]
+    require(len(lines) == 1, "CI production artifact SHA256SUMS must list exactly one APK")
+    match = re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", lines[0])
+    require(match is not None, "Malformed SHA256SUMS entry in CI production artifact")
+    recorded_digest, recorded_path = match.groups()
+    require("\\" not in recorded_path and ".." not in PurePosixPath(recorded_path).parts and
+            PurePosixPath(recorded_path).name == apk_path.name,
+            "CI production artifact SHA256SUMS filename differs from the unsigned APK")
+    require(0 < apk_path.stat().st_size <= MAX_APK_BYTES, "Invalid rebuilt APK size")
+    actual_digest = sha256(apk_path)
+    require(actual_digest == recorded_digest,
+            "CI production artifact APK digest differs from SHA256SUMS")
+    return apk_path, actual_digest
 
 
 def record_for(snapshot, built_on):
@@ -270,7 +394,10 @@ class Publication:
         source = self.run(["git", "rev-parse", tag_object + "^{commit}"])
         require(SHA1.fullmatch(source) is not None and fields["object"] == source,
                 "Signed tag target differs from the resolved source commit")
-        return {"tag_object": tag_object, "source_commit": source}
+        source_tree = self.run(["git", "rev-parse", source + "^{tree}"])
+        require(SHA1.fullmatch(source_tree) is not None,
+                "Signed tag commit did not resolve to a valid Git tree")
+        return {"tag_object": tag_object, "source_commit": source, "source_tree": source_tree}
 
     def tag_identity(self, tag):
         identity = self.signed_tag_identity(tag)
@@ -332,12 +459,14 @@ class Publication:
         return assets
 
     def inspect(self, tag, purpose):
-        require(purpose in ("publish", "promote", "full"), "Unknown publication operation")
+        require(purpose in ("publish", "promote", "verify-promote", "full"), "Unknown publication operation")
         stable_tag(tag)
         state = release_state(self.github.release(tag))
         require(state["tag_name"] == tag, "GitHub returned a different tag")
         if purpose == "publish":
             require(state["draft"] or state["prerelease"], "A full release cannot be republished or demoted")
+        elif purpose == "verify-promote":
+            require(not state["draft"], "Expected a published prerelease or full release")
         else:
             require(not state["draft"] and state["prerelease"] is (purpose == "promote"),
                     "Expected a published " + ("prerelease" if purpose == "promote" else "full release"))
@@ -373,7 +502,7 @@ class Publication:
         record = snapshot["publication"]
         if not state["draft"] or record is not None:
             validate_record(snapshot)
-        if purpose == "promote":
+        if purpose in ("promote", "verify-promote"):
             require(record["built_on"] == "local", "A GitHub-built APK needs an independent local rebuild")
         return snapshot
 
@@ -452,47 +581,149 @@ class Publication:
         require(self.github.latest_id() == latest_before, "Prerelease unexpectedly changed Latest")
         return {"status": "PRERELEASE_PUBLISHED", "identity": after}
 
-    def promote(self, expected, rebuilt, run_url, source_branch=None):
+    def verify_byte_match(self, unsigned_apk, published_apk, expected_published_sha256):
+        env = {key: value for key, value in os.environ.items() if key not in ("GH_TOKEN", "GITHUB_TOKEN")}
+        output = subprocess.check_output(
+            ["bash", str(self.root / "tooling/release/verify-apk-match.sh"), str(unsigned_apk), str(published_apk)],
+            cwd=self.scratch, text=True, env=env,
+        ).strip()
+        lines = [line.strip() for line in output.splitlines() if line.strip()]
+        require(len(lines) == 3 and lines[0] == "Byte-for-byte match",
+                "Byte-for-byte APK verifier did not report an exact match")
+        published_match = re.fullmatch(r"Published APK\s+([0-9a-f]{64})", lines[1])
+        reconstructed_match = re.fullmatch(r"Reconstructed APK\s+([0-9a-f]{64})", lines[2])
+        require(published_match is not None and reconstructed_match is not None and
+                published_match.group(1) == expected_published_sha256 and
+                reconstructed_match.group(1) == expected_published_sha256,
+                "Byte-for-byte APK verifier digest differs from the published release asset")
+        return output
+
+    def _verify_promotion_candidate(
+        self, expected, rebuilt, run_url, *, purpose, source_branch=None, bound_build=None, ci_report=None
+    ):
+        require(purpose in ("promote", "verify-promote"), "Unknown promotion verification purpose")
         require(source_branch in (None, "main"), "Release promotion requires the main source branch")
         require(re.fullmatch(r"https://github\.com/0cwa/collieim-android/actions/runs/[1-9][0-9]*", run_url) is not None,
                 "Invalid rebuild workflow URL")
-        current = self.inspect(expected["release"]["tag_name"], "promote")
+        if bound_build is not None:
+            require(ci_report is not None,
+                    "Reusing a CI production artifact requires an approved exact-commit CI report")
+        current = self.inspect(expected["release"]["tag_name"], purpose)
         self.unchanged(expected, current)
-        rebuilt = Path(rebuilt).absolute()
-        require(rebuilt.is_file() and not rebuilt.is_symlink(), "Expected one regular rebuilt APK")
-        require(0 < rebuilt.stat().st_size <= MAX_APK_BYTES, "Invalid rebuilt APK size")
-        require(self.apk_metadata(rebuilt, signed=False) == {key: current[key] for key in
+        branch = source_branch or "main"
+        if ci_report is not None:
+            validate_ci_report(ci_report, current["source_commit"], branch)
+        if bound_build is not None:
+            bound_build = validate_bound_build(bound_build, current, ci_report, branch)
+            rebuilt_path, unsigned_digest = validate_reused_build_directory(
+                rebuilt, current["source_commit"], current["source_tree"]
+            )
+        else:
+            rebuilt_path = Path(rebuilt).absolute()
+            if rebuilt_path.is_dir():
+                require(not rebuilt_path.is_symlink(), "Expected one regular rebuilt APK")
+                apks = [entry for entry in rebuilt_path.iterdir() if entry.name.endswith(".apk")]
+                require(len(apks) == 1, "Expected exactly one rebuilt APK")
+                rebuilt_path = apks[0]
+            require(rebuilt_path.is_file() and not rebuilt_path.is_symlink(), "Expected one regular rebuilt APK")
+            require(0 < rebuilt_path.stat().st_size <= MAX_APK_BYTES, "Invalid rebuilt APK size")
+            unsigned_digest = sha256(rebuilt_path)
+
+        require(self.apk_metadata(rebuilt_path, signed=False) == {key: current[key] for key in
                 ("package", "version_name", "version_code")}, "Rebuilt APK identity differs")
         canonical = next(asset for asset in current["assets"] if asset["name"] == APK_NAME)
-        unsigned_digest = sha256(rebuilt)
+        published_apk = self.downloaded(canonical)
         self.run([sys.executable, self.root / "tooling/reproducible-builds/apkdiff/apkdiff.py",
-                  rebuilt, self.downloaded(canonical)], cwd=self.scratch)
-        require(sha256(rebuilt) == unsigned_digest, "Rebuilt APK changed during comparison")
-        self.published_floor(current, promotion=True)
-        before = self.inspect(current["release"]["tag_name"], "promote")
+                  rebuilt_path, published_apk], cwd=self.scratch)
+        byte_match = None
+        if bound_build is not None:
+            byte_match = self.verify_byte_match(rebuilt_path, published_apk, canonical["sha256"])
+        require(sha256(rebuilt_path) == unsigned_digest, "Rebuilt APK changed during comparison")
+        require(sha256(published_apk) == canonical["sha256"], "Published APK changed during comparison")
+        floor = self.published_floor(current, promotion=True)
+        before = self.inspect(current["release"]["tag_name"], purpose)
         self.unchanged(expected, before)
+        return {
+            "before": before,
+            "unsigned_digest": unsigned_digest,
+            "bound_build": bound_build,
+            "byte_match": byte_match,
+            "floor": floor,
+        }
+
+    def verify_promotion(self, expected, rebuilt, run_url, source_branch=None, *, bound_build=None, ci_report=None):
+        verified = self._verify_promotion_candidate(
+            expected, rebuilt, run_url, purpose="verify-promote",
+            source_branch=source_branch, bound_build=bound_build, ci_report=ci_report,
+        )
+        result = {
+            "status": "PROMOTION_VERIFIED_READ_ONLY",
+            "identity": verified["before"],
+            "verification_mode": "reuse_ci_artifact" if bound_build is not None else "rebuild",
+            "verification_run": run_url,
+            "rebuild_run": bound_build["run_url"] if bound_build is not None else run_url,
+            "rebuilt_apk_sha256": verified["unsigned_digest"],
+            "published_floor": verified["floor"],
+            "comparison": (
+                "verify-apk-match.sh byte-for-byte signed reconstruction and apkdiff ZIP payload comparison"
+                if bound_build is not None
+                else "apkdiff ZIP payload comparison; signature-related entries excluded"
+            ),
+        }
+        if bound_build is not None:
+            result["bound_build"] = verified["bound_build"]
+            result["byte_match"] = verified["byte_match"]
+        return result
+
+    def promote(self, expected, rebuilt, run_url, source_branch=None, *, bound_build=None, ci_report=None):
+        verified = self._verify_promotion_candidate(
+            expected, rebuilt, run_url, purpose="promote",
+            source_branch=source_branch, bound_build=bound_build, ci_report=ci_report,
+        )
+        before = verified["before"]
         release = self.github.release(before["release"]["tag_name"])
         require(release_state(release) == before["release"] and isinstance(release.get("body"), str),
                 "Release changed before promotion")
-        body = release["body"].rstrip() + f"\n\nReproduced on GitHub: {run_url}\n"
+        if bound_build is not None:
+            body = (
+                release["body"].rstrip()
+                + f"\n\nReproduced on GitHub: {run_url}\n"
+                + f"Verified against CI production build: {bound_build['run_url']}"
+                + f" (artifact {bound_build['artifact_id']})\n"
+            )
+        else:
+            body = release["body"].rstrip() + f"\n\nReproduced on GitHub: {run_url}\n"
         self.github.transition(before["release"]["id"], prerelease=False, body=body)
         after = self.inspect(before["release"]["tag_name"], "full")
         self.unchanged({**before, "release": {**before["release"], "prerelease": False}}, after)
         require(self.github.latest_id() == before["release"]["id"], "Promoted release did not become Latest")
+        if bound_build is not None:
+            return {
+                "status": "FULL_RELEASE_PUBLISHED",
+                "identity": after,
+                "verification_mode": "reuse_ci_artifact",
+                "promotion_run": run_url,
+                "rebuild_run": bound_build["run_url"],
+                "bound_build": verified["bound_build"],
+                "rebuilt_apk_sha256": verified["unsigned_digest"],
+                "byte_match": verified["byte_match"],
+                "comparison": "verify-apk-match.sh byte-for-byte signed reconstruction and apkdiff ZIP payload comparison",
+            }
         return {"status": "FULL_RELEASE_PUBLISHED", "identity": after, "rebuild_run": run_url,
-                "rebuilt_apk_sha256": unsigned_digest,
+                "rebuilt_apk_sha256": verified["unsigned_digest"],
                 "comparison": "apkdiff ZIP payload comparison; signature-related entries excluded"}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("inspect", "publish", "promote"))
+    parser.add_argument("action", choices=("inspect", "publish", "promote", "verify-promote"))
     parser.add_argument("--tag")
-    parser.add_argument("--purpose", choices=("publish", "promote"))
+    parser.add_argument("--purpose", choices=("publish", "promote", "verify-promote"))
     parser.add_argument("--identity", type=Path)
     parser.add_argument("--built-on", choices=("local", "github"))
     parser.add_argument("--source-branch", choices=RELEASE_SOURCE_BRANCHES)
     parser.add_argument("--ci-report", type=Path)
+    parser.add_argument("--bound-build", type=Path)
     parser.add_argument("--notes", type=Path)
     parser.add_argument("--rebuilt-directory", type=Path)
     parser.add_argument("--run-url")
@@ -509,8 +740,9 @@ def main():
             result = helper.inspect(args.tag, args.purpose)
             if args.github_output:
                 with args.github_output.open("a") as output:
-                    for key in ("source_commit", "version_name", "version_code"):
-                        output.write(f"{key}={result[key]}\n")
+                    for key in ("source_commit", "source_tree", "version_name", "version_code"):
+                        if key in result:
+                            output.write(f"{key}={result[key]}\n")
         elif args.action == "publish":
             require(args.identity is not None and args.notes is not None and args.built_on is not None,
                     "Publish requires identity, build origin and release notes")
@@ -518,16 +750,34 @@ def main():
             branch = args.source_branch or "main"
             if args.ci_report:
                 approved = read_json(args.ci_report)
-                require(approved["source_commit"] == expected["source_commit"] and approved["source_branch"] == branch and
-                        approved["status"] == "EXACT_COMMIT_CI_PASSED" and approved.get("trusted_main") is None,
-                        "Approved CI identity differs from the draft")
+                validate_ci_report(approved, expected["source_commit"], branch)
             result = helper.publish(expected, args.built_on, args.notes.read_text(), branch)
         else:
             require(args.identity is not None and args.rebuilt_directory is not None and args.run_url is not None,
                     "Promote requires identity, rebuilt APK directory and run URL")
-            apks = list(args.rebuilt_directory.glob("*.apk"))
-            require(len(apks) == 1, "Expected exactly one rebuilt APK")
-            result = helper.promote(read_json(args.identity), apks[0], args.run_url, args.source_branch)
+            expected = read_json(args.identity)
+            ci_report = read_json(args.ci_report) if args.ci_report else None
+            bound_build = read_json(args.bound_build) if args.bound_build else None
+            if bound_build is not None:
+                require(ci_report is not None,
+                        "Reusing a CI production artifact requires --ci-report")
+                rebuilt_target = args.rebuilt_directory
+            else:
+                require(args.rebuilt_directory.is_dir() and not args.rebuilt_directory.is_symlink(),
+                        "Expected a directory containing the rebuilt APK")
+                apks = list(args.rebuilt_directory.glob("*.apk"))
+                require(len(apks) == 1, "Expected exactly one rebuilt APK")
+                rebuilt_target = apks[0]
+            if args.action == "verify-promote":
+                result = helper.verify_promotion(
+                    expected, rebuilt_target, args.run_url, args.source_branch,
+                    bound_build=bound_build, ci_report=ci_report,
+                )
+            else:
+                result = helper.promote(
+                    expected, rebuilt_target, args.run_url, args.source_branch,
+                    bound_build=bound_build, ci_report=ci_report,
+                )
         write_json(args.output, result)
         print(result.get("status", "RELEASE_IDENTITY_VERIFIED"))
     except (Failure, OSError, KeyError, TypeError, json.JSONDecodeError, subprocess.CalledProcessError) as exc:

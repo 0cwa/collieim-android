@@ -1,3 +1,0 @@
-topic: signal
-pr: 316
-Signal Android 8.37.3 improves HDR video handling and fixes overlapping calls.

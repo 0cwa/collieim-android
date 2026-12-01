@@ -1,0 +1,7 @@
+- Run a Round Sync task after each successful V2 on-device backup.
+- Set up UnifiedPush after restoring a V2 backup with this release. Earlier blocked setups can use WebSocket.
+- Keep your draft when sharing an image into a chat.
+- Reach more conversation and reaction actions with a screen reader.
+- Registration waits for your configured proxy before opening the CAPTCHA.
+- Signal 8.37.3 brings HDR video, call and storage fixes.
+- GitHub updates now use collie.apk.

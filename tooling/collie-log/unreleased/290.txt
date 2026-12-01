@@ -1,3 +1,0 @@
-topic: fixes
-pr: 290
-Sharing an image into a conversation preserves the draft you were writing.

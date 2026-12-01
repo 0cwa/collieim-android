@@ -1,3 +1,0 @@
-topic: privacy
-pr: 325
-Registration waits for your configured proxy before opening the CAPTCHA.

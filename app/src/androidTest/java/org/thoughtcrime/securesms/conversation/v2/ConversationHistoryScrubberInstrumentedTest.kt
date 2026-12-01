@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -46,8 +47,9 @@ class ConversationHistoryScrubberInstrumentedTest {
     SignalDatabase.recipients.setProfileSharing(recipientId, true)
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(recipientId))
     val firstDay = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(MESSAGE_COUNT.toLong())
-    repeat(MESSAGE_COUNT) { index ->
-      val date = firstDay + TimeUnit.DAYS.toMillis(index.toLong())
+    val day = TimeUnit.DAYS.toMillis(1)
+    fun insert(index: Int) {
+      val date = firstDay + day * index
       val body = if (index % 2 == 0) "History message $index" else "History message $index\nA second line"
       val message = IncomingMessage(
         type = MessageType.NORMAL,
@@ -59,6 +61,7 @@ class ConversationHistoryScrubberInstrumentedTest {
       )
       SignalDatabase.messages.insertMessageInbox(message, threadId).get()
     }
+    repeat(49, ::insert)
     SignalDatabase.threads.setRead(threadId)
 
     val capture = InstrumentationRegistry.getArguments().getString("scrubberCapture") == "true"
@@ -80,27 +83,39 @@ class ConversationHistoryScrubberInstrumentedTest {
         val layout = list.layoutManager as? LinearLayoutManager ?: return@await null
         val scrubber = current.findViewById<ViewGroup>(R.id.conversation_item_recycler_frame)
           ?.children?.filterIsInstance<ConversationHistoryScrubber>()?.singleOrNull() ?: return@await null
-        if (!scrubber.isEnabled || scrubber.height == 0 || layout.findViewByPosition(0) == null) return@await null
+        if (scrubber.height == 0 || layout.findViewByPosition(0) == null) return@await null
         if (capture) current.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        Views(list, layout, scrubber)
+        Views(list, scrubber)
       }
 
-      val downTime = SystemClock.uptimeMillis()
       instrumentation.runOnMainSync {
-        val (list, _, scrubber) = views
-        val density = scrubber.resources.displayMetrics.density
-        val fraction = list.computeVerticalScrollOffset().toFloat() /
-          maxOf(1, list.computeVerticalScrollRange() - list.computeVerticalScrollExtent())
-        val thumbY = 21f * density + fraction.coerceIn(0f, 1f) * (scrubber.height - 42f * density)
-        scrubber.alpha = 1f
-        dispatch(scrubber, downTime, MotionEvent.ACTION_DOWN, thumbY)
-        dispatch(scrubber, downTime, MotionEvent.ACTION_MOVE, 21f * density)
+        assertTrue("A 49-message conversation must not show a scrubber", !views.scrubber.isEnabled)
+      }
+      insert(49)
+      await("scrubber to enable at 50 messages") { Unit.takeIf { views.scrubber.isEnabled } }
+      for (index in 50 until MESSAGE_COUNT) {
+        insert(index)
+      }
+      val newest = firstDay + day * (MESSAGE_COUNT - 1)
+      await("range to include new messages") { Unit.takeIf { views.scrubber.timestampRange == firstDay..newest } }
+      var committedTimestamp: Long? = null
+      instrumentation.runOnMainSync {
+        val commit = views.scrubber.onCommitTimestamp
+        views.scrubber.onCommitTimestamp = { timestamp ->
+          committedTimestamp = timestamp
+          commit?.invoke(timestamp)
+        }
+      }
+
+      val downTime = startDragToOldest(views)
+      insert(-1)
+      await("older message to refresh the live range during the drag") {
+        Unit.takeIf { views.scrubber.timestampRange == (firstDay - day)..newest }
       }
       capturePause(capture, "dragging")
 
-      instrumentation.runOnMainSync {
-        dispatch(views.scrubber, downTime, MotionEvent.ACTION_UP, 21f * views.scrubber.resources.displayMetrics.density)
-      }
+      finishDrag(views, downTime)
+      assertEquals(firstDay, committedTimestamp ?: error("No timestamp selected"))
       await("oldest portion of the history to load") {
         views.list.descendants.filterIsInstance<TextView>().firstOrNull { text ->
           val messageNumber = text.text.toString().substringBefore('\n').removePrefix("History message ").toIntOrNull()
@@ -108,10 +123,41 @@ class ConversationHistoryScrubberInstrumentedTest {
         }
       }
       capturePause(capture, "older-page")
+
+      insert(-2)
+      await("older message to refresh the range after the drag") {
+        Unit.takeIf { views.scrubber.timestampRange == (firstDay - 2 * day)..newest }
+      }
+      finishDrag(views, startDragToOldest(views))
+      assertEquals(firstDay - 2 * day, committedTimestamp ?: error("No timestamp selected"))
     } finally {
       instrumentation.runOnMainSync { activity?.finish() }
       preferences.isScreenSecurityEnabled = previousScreenSecurity
       SignalStore.blockUntilAllWritesFinished()
+    }
+  }
+
+  private fun startDragToOldest(views: Views): Long {
+    val downTime = SystemClock.uptimeMillis()
+    instrumentation.runOnMainSync {
+      val (list, scrubber) = views
+      val density = scrubber.resources.displayMetrics.density
+      val fraction = list.computeVerticalScrollOffset().toFloat() /
+        maxOf(1, list.computeVerticalScrollRange() - list.computeVerticalScrollExtent())
+      val thumbY = 21f * density + fraction.coerceIn(0f, 1f) * (scrubber.height - 42f * density)
+      scrubber.updateFromScroll()
+      scrubber.animate().cancel()
+      scrubber.alpha = 1f
+      dispatch(scrubber, downTime, MotionEvent.ACTION_DOWN, thumbY)
+      dispatch(scrubber, downTime, MotionEvent.ACTION_MOVE, 21f * density)
+    }
+    return downTime
+  }
+
+  private fun finishDrag(views: Views, downTime: Long) {
+    instrumentation.runOnMainSync {
+      val scrubber = views.scrubber
+      dispatch(scrubber, downTime, MotionEvent.ACTION_UP, 21f * scrubber.resources.displayMetrics.density)
     }
   }
 
@@ -142,7 +188,7 @@ class ConversationHistoryScrubberInstrumentedTest {
     }
   }
 
-  private data class Views(val list: RecyclerView, val layout: LinearLayoutManager, val scrubber: ConversationHistoryScrubber)
+  private data class Views(val list: RecyclerView, val scrubber: ConversationHistoryScrubber)
 
   companion object {
     private const val MESSAGE_COUNT = 120

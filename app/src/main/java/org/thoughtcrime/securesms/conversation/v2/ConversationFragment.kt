@@ -107,7 +107,6 @@ import com.google.android.material.snackbar.BaseTransientBottomBar.Duration
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
-import io.reactivex.rxjava3.core.Maybe
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.disposables.Disposable
@@ -2815,13 +2814,10 @@ class ConversationFragment :
       conversationHistoryScrubber,
       FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
     )
-    viewModel.conversationThreadState
-      .flatMapMaybe { state ->
-        if (state.meta.threadSize >= 50) viewModel.getConversationTimestampRange() else Maybe.empty()
-      }
+    viewModel.observeHistoryTimestampRange()
       .observeOn(AndroidSchedulers.mainThread())
-      .subscribeBy(onSuccess = { range ->
-        conversationHistoryScrubber.attachTo(binding.conversationItemRecycler, range)
+      .subscribeBy(onNext = { range ->
+        conversationHistoryScrubber.attachTo(binding.conversationItemRecycler, range.orElse(null))
       })
       .addTo(disposables)
     multiselectItemDecoration = MultiselectItemDecoration(

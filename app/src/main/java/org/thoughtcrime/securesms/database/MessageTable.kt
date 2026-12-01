@@ -5304,19 +5304,19 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     return getMessagePositionInConversation(threadId, 0, receivedTimestamp)
   }
 
-  /** Timestamp bounds for the messages that contribute positions to a conversation. */
-  fun getConversationTimestampRange(threadId: Long): LongRange? {
-    return readableDatabase
-      .select("MIN($DATE_RECEIVED) AS oldest, MAX($DATE_RECEIVED) AS newest")
-      .from(TABLE_NAME)
-      .where("$THREAD_ID = $threadId AND $STORY_TYPE = 0 AND $PARENT_STORY_ID <= 0 AND $SCHEDULED_DATE = -1 AND $LATEST_REVISION_ID IS NULL AND $COLLAPSED_STATE != ${CollapsedState.COLLAPSED.id}")
-      .run()
-      .readToSingleObject { cursor ->
-        cursor.requireLongOrNull("oldest") to cursor.requireLongOrNull("newest")
-      }
-      ?.let { (oldest, newest) ->
-        if (oldest != null && newest != null) oldest..newest else null
-      }
+  /** Timestamp bounds if the thread has at least [minimumMessages] visible conversation rows. */
+  fun getConversationTimestampRange(threadId: Long, minimumMessages: Int): LongRange? {
+    val eligible = "$THREAD_ID = $threadId AND $STORY_TYPE = 0 AND $PARENT_STORY_ID <= 0 AND $SCHEDULED_DATE = -1 AND $LATEST_REVISION_ID IS NULL AND $COLLAPSED_STATE != ${CollapsedState.COLLAPSED.id}"
+    val rows = "SELECT $DATE_RECEIVED FROM $TABLE_NAME WHERE $eligible"
+    // The ordered subqueries can stop after the requested number of rows using the thread-date index.
+    val query = """
+      SELECT ($rows ORDER BY $DATE_RECEIVED ASC LIMIT 1) AS oldest,
+             ($rows ORDER BY $DATE_RECEIVED DESC LIMIT 1) AS newest
+      WHERE EXISTS ($rows ORDER BY $DATE_RECEIVED DESC LIMIT 1 OFFSET ${minimumMessages - 1})
+    """.trimIndent()
+    return readableDatabase.rawQuery(query, null).readToSingleObject { cursor ->
+      cursor.requireLong("oldest")..cursor.requireLong("newest")
+    }
   }
 
   /**

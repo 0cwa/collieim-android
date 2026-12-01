@@ -35,7 +35,8 @@ class ConversationHistoryScrubber @JvmOverloads constructor(
   private val thumb = RectF()
   private val bubble = RectF()
   private var recyclerView: RecyclerView? = null
-  private var timestampRange: LongRange? = null
+  internal var timestampRange: LongRange? = null
+    private set
   private var fraction = 1f
   private var dragging = false
   private var gestureSnapshot: ConversationHistoryScrubSnapshot? = null
@@ -56,6 +57,7 @@ class ConversationHistoryScrubber @JvmOverloads constructor(
   fun attachTo(recyclerView: RecyclerView, timestampRange: LongRange?) {
     this.recyclerView = recyclerView
     this.timestampRange = timestampRange?.takeIf { it.first <= it.last }
+    if (dragging) return
     isEnabled = this.timestampRange != null
     updateFraction()
     invalidate()
@@ -108,6 +110,7 @@ class ConversationHistoryScrubber @JvmOverloads constructor(
         parent?.requestDisallowInterceptTouchEvent(true)
         dragging = true
         removeCallbacks(hideRunnable)
+        animate().cancel()
         alpha = 1f
         gestureSnapshot = timestampRange?.let { ConversationHistoryScrubSnapshot(it.first, it.last) }
         updateSelection(event.y)
@@ -123,6 +126,7 @@ class ConversationHistoryScrubber @JvmOverloads constructor(
         updateSelection(event.y)
         val target = selectedTimestamp
         dragging = false
+        isEnabled = timestampRange != null
         gestureSnapshot = null
         selectedTimestamp = null
         parent?.requestDisallowInterceptTouchEvent(false)
@@ -135,6 +139,7 @@ class ConversationHistoryScrubber @JvmOverloads constructor(
       MotionEvent.ACTION_CANCEL -> {
         if (!dragging) return false
         dragging = false
+        isEnabled = timestampRange != null
         gestureSnapshot = null
         selectedTimestamp = null
         parent?.requestDisallowInterceptTouchEvent(false)

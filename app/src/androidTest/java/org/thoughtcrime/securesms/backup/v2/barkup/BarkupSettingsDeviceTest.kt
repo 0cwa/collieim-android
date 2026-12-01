@@ -58,6 +58,11 @@ class BarkupSettingsDeviceTest {
           capture("on-device-backup-all-media")
           compose.onNodeWithText(context.getString(R.string.BackupMediaSelection__videos)).performClick()
           capture("on-device-backup-videos-excluded")
+          for (category in listOf(R.string.BackupMediaSelection__photos, R.string.BackupMediaSelection__audio, R.string.BackupMediaSelection__files)) {
+            compose.onNodeWithText(context.getString(category)).performClick()
+          }
+          await(context.getString(R.string.BackupMediaSelection__none_selected))
+          capture("on-device-backup-all-listed-categories-excluded")
           compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
           compose.onNodeWithText(picker).assertDoesNotExist()
         }

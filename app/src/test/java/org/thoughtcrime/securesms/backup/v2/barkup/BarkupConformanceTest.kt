@@ -227,14 +227,15 @@ class BarkupConformanceTest {
     }
   }
 
-  // The Android test has already imported this exact ciphertext and hydrated its included photo.
+  // The Android test has already imported this exact ciphertext and hydrated its included photo and sent sticker.
   private fun verifySelectiveDeviceArchiveOnServer(directory: File, client: BarkupClient, control: File) {
     val scope = "selective-device-proof"
     val clock = Clock.fixed(Instant.now().plusSeconds(5), ZoneOffset.UTC)
     val archive = BarkupArchive(directory, clock)
     assertTrue(archive.hasPending(scope))
     val pending = File(directory, "pending")
-    val expectedMedia = checkNotNull(File(pending, "media").listFiles()).single()
+    val expectedMedia = checkNotNull(File(pending, "media").listFiles()).toList()
+    assertEquals(2, expectedMedia.size)
     val previousSnapshots = client.snapshots().toSet()
 
     archive.publish(scope, client) {}
@@ -247,8 +248,11 @@ class BarkupConformanceTest {
     val mediaNames = File(snapshot, "files").inputStream().let { input ->
       ArchivedFilesReader(input).use { it.asSequence().map { frame -> frame.mediaName }.toList() }
     }
-    assertEquals(listOf(expectedMedia.name), mediaNames)
-    assertArrayEquals(expectedMedia.readBytes(), File(stored, "files/${expectedMedia.name.take(2)}/${expectedMedia.name}").readBytes())
+    assertEquals(expectedMedia.map { it.name }.toSet(), mediaNames.toSet())
+    assertEquals(expectedMedia.size, mediaNames.size)
+    for (media in expectedMedia) {
+      assertArrayEquals(media.readBytes(), File(stored, "files/${media.name.take(2)}/${media.name}").readBytes())
+    }
   }
 
   private fun localTlsClient(certificate: File): OkHttpClient {

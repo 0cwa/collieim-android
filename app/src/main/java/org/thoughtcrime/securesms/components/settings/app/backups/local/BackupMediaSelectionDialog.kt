@@ -56,6 +56,9 @@ internal fun BackupMediaSelectionDialog(onDismiss: () -> Unit, onConfirm: (Backu
             Text(stringResource(label))
           }
         }
+        if (mask == 0) {
+          Text(stringResource(R.string.BackupMediaSelection__none_selected))
+        }
       }
     },
     confirmButton = {

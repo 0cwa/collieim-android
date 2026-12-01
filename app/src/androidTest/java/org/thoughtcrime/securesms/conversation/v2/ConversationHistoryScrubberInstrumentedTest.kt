@@ -80,7 +80,7 @@ class ConversationHistoryScrubberInstrumentedTest {
         val layout = list.layoutManager as? LinearLayoutManager ?: return@await null
         val scrubber = current.findViewById<ViewGroup>(R.id.conversation_item_recycler_frame)
           ?.children?.filterIsInstance<ConversationHistoryScrubber>()?.singleOrNull() ?: return@await null
-        if (!scrubber.isEnabled || layout.findViewByPosition(0) == null) return@await null
+        if (!scrubber.isEnabled || scrubber.height == 0 || layout.findViewByPosition(0) == null) return@await null
         if (capture) current.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         Views(list, layout, scrubber)
       }
@@ -103,7 +103,8 @@ class ConversationHistoryScrubberInstrumentedTest {
       }
       await("oldest portion of the history to load") {
         views.list.descendants.filterIsInstance<TextView>().firstOrNull { text ->
-          text.isShown && text.text.toString().lineSequence().first().removePrefix("History message ").toIntOrNull() in 0..24
+          val messageNumber = text.text.toString().substringBefore('\n').removePrefix("History message ").toIntOrNull()
+          text.isShown && messageNumber != null && messageNumber in 0..24
         }
       }
       capturePause(capture, "older-page")

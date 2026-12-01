@@ -38,7 +38,7 @@ def hashes(path):
 
 
 def check(root, edition, expected_sha, build_outcome='success', device_outcome='success', expected_api=35,
-          selected_class=None, selected_method=None):
+          selected_class=None, selected_method=None, allow_unlisted_methods=False):
     if (build_outcome, device_outcome) != ('success', 'success'):
         raise ValueError('build or API 35 device step failed')
     config = json.loads(MANIFEST.read_text())['editions'][edition]
@@ -105,10 +105,8 @@ def check(root, edition, expected_sha, build_outcome='success', device_outcome='
                 runs.append(value)
             elif kind == 'INSTRUMENTATION_FAILED' or line.startswith('INSTRUMENTATION_RESULT: shortMsg='):
                 raise ValueError(f'instrumentation crash in {item["class"]}: {line}')
-        expected_tests = config['methods'].get(item['class'])
+        expected_tests = None if allow_unlisted_methods else config['methods'].get(item['class'])
         if selected_method:
-            if expected_tests is not None and selected_method not in expected_tests:
-                raise ValueError(f'{selected_method} is not listed for {item["class"]}')
             expected_tests = [selected_method]
         observed_tests = [event[2] for event in passes]
         if (item.get('tests') != observed_tests or not observed_tests
@@ -130,6 +128,8 @@ def main():
     parser.add_argument('--expected-api-level', type=int, default=35)
     parser.add_argument('--class', dest='selected_class')
     parser.add_argument('--selector')
+    parser.add_argument('--allow-unlisted-methods', action='store_true',
+                        help='accept the exact methods reported by an APK outside the curated method manifest')
     args = parser.parse_args()
     if args.selector:
         if args.selected_class:
@@ -140,7 +140,7 @@ def main():
     try:
         check(args.evidence_dir, args.edition, os.environ.get('EXPECTED_SHA', ''),
               os.environ.get('BUILD_OUTCOME', 'success'), os.environ.get('DEVICE_OUTCOME', 'success'),
-              args.expected_api_level, args.selected_class, args.selected_method)
+              args.expected_api_level, args.selected_class, args.selected_method, args.allow_unlisted_methods)
     except (OSError, ValueError, KeyError, ET.ParseError, json.JSONDecodeError) as error:
         print(f'UI smoke validation failed: {error}', file=sys.stderr)
         return 1

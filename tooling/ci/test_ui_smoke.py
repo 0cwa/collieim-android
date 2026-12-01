@@ -143,14 +143,16 @@ class RunnerTests(unittest.TestCase):
         manifest = json.loads(runner.MANIFEST.read_text())
         selections = (
             ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest',
-             'androidVerifiesThePinnedRepositorySigner'),
-            ('beta', 'org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest', None),
-            ('stable', 'org.example.FeatureInstrumentationTest', 'featureWorks'),
+             'methodAddedAfterProducerBuild', True),
+            ('beta', 'org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest', None, False),
+            ('stable', 'org.example.FeatureInstrumentationTest', 'featureWorks', True),
+            ('stable', 'org.example.Outer$InnerInstrumentationTest', 'featureWorks', True),
+            ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest', None, True),
         )
-        for edition, classname, method in selections:
+        for edition, classname, method, allow_unlisted in selections:
             config = manifest['editions'][edition]
-            methods = config['methods'].get(classname, [method or 'featureWorks'])
-            reported_methods = [method] if method else methods
+            methods = config['methods'].get(classname, ['featureWorks'])
+            reported_methods = [method] if method else (['newMethodOne', 'newMethodTwo'] if allow_unlisted else methods)
             with tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 app_apk = root / 'app.apk'
@@ -179,7 +181,7 @@ class RunnerTests(unittest.TestCase):
                 args = runner.argparse.Namespace(
                     edition=edition, expected_api_level=None, classes=[classname], output_dir=output,
                     app_apk=app_apk, test_apk=test_apk, serial='emulator-5560', skip_install=False,
-                    allow_unlisted_classes=classname not in config['classes'], method=method)
+                    allow_unlisted_classes=allow_unlisted or classname not in config['classes'], method=method)
                 with mock.patch.object(runner, 'run', side_effect=fake_run), \
                         mock.patch.object(runner, 'manifest_xml', side_effect=fake_manifest):
                     self.assertEqual(runner.execute(args), 0)
@@ -188,7 +190,9 @@ class RunnerTests(unittest.TestCase):
                 expected_runner = f'{config["test_application_id"]}/{config["runner"]}'
                 self.assertIn(expected_runner, instrumentation)
                 if method:
-                    self.assertIn(classname + '#' + method, instrumentation)
+                    self.assertIn(runner.shlex.quote(classname + '#' + method), instrumentation)
+                elif allow_unlisted:
+                    self.assertIn(runner.shlex.quote(classname), instrumentation)
                 if classname in config.get('instrumentation_args', {}):
                     self.assertIn('collieTestStopLauncher', instrumentation)
                 elif edition == 'stable':
@@ -316,6 +320,26 @@ class ValidatorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
                             selected_method='differentMethod')
+
+    def test_hosted_opt_in_accepts_method_drift_but_requires_exact_selected_method(self):
+        classname = self.config['classes'][0]
+        updated = ['methodAddedAfterProducerBuild']
+        (self.root / 'classes.json').write_text(json.dumps([classname]))
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': 1, 'tests': updated, 'seconds': 0.1}
+        ]))
+        (self.root / (classname.replace('.', '_') + '.log')).write_text(good_class_log(classname, updated))
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                        selected_method=updated[0])
+        extra_methods = ['methodAddedAfterProducerBuild', 'secondNewProducerMethod']
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': 2, 'tests': extra_methods, 'seconds': 0.1}
+        ]))
+        (self.root / (classname.replace('.', '_') + '.log')).write_text(good_class_log(classname, extra_methods))
+        with self.assertRaisesRegex(ValueError, 'failed, skipped'):
+            validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                        allow_unlisted_methods=True)
 
     def test_rejects_missing_class_skipped_failed_zero_tests_and_crash(self):
         original = json.loads((self.root / 'summary.json').read_text())

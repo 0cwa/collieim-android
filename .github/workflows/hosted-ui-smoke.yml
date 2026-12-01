@@ -154,7 +154,7 @@ jobs:
           DEVICE_OUTCOME: ${{ steps.device.outcome }}
           BUILD_OUTCOME: success
           TEST_CLASS: ${{ inputs.test_class }}
-        run: python3 .github/scripts/check-ui-smoke-results.py --edition stable --selector "$TEST_CLASS"
+        run: python3 .github/scripts/check-ui-smoke-results.py --edition stable --selector "$TEST_CLASS" --allow-unlisted-methods
       - name: Retain selected class results and optional screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

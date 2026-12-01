@@ -282,7 +282,7 @@ def execute(args):
                 raise ValueError(f'pm clear exited {clear.returncode}: {clear.stdout}')
             run(['adb', 'logcat', '-c'], serial=args.serial)
             instrumentation_args = edition.get('instrumentation_args', {}).get(classname, {})
-            runner_class = f'{classname}#{selected_method}' if selected_method else classname
+            runner_class = shlex.quote(f'{classname}#{selected_method}' if selected_method else classname)
             command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', runner_class]
             for key, value in sorted(instrumentation_args.items()):
                 command.extend(['-e', key, value])
@@ -291,10 +291,8 @@ def execute(args):
             raw = result.stdout or ''
             log.write_text(raw)
             passing_tests = parse_instrumentation(result.stdout or '', classname)
-            expected_tests = edition['methods'].get(classname)
+            expected_tests = None if allow_unlisted else edition['methods'].get(classname)
             if selected_method:
-                if expected_tests is not None and selected_method not in expected_tests:
-                    raise ValueError(f'{selected_method} is not listed for {classname}')
                 expected_tests = [selected_method]
             if expected_tests is not None and sorted(passing_tests) != sorted(expected_tests):
                 raise ValueError(f'expected test methods {expected_tests}; observed {passing_tests}')

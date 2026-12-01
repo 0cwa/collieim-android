@@ -1,4 +1,5 @@
 from contextlib import redirect_stderr
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import apk_evidence
-from apk_evidence import build_artifact, resolve_build_artifact
+from apk_evidence import build_artifact, select_build_artifact, verify_artifact_dir
 from publication import Failure, REPOSITORY
 
 
@@ -120,53 +121,6 @@ class BuildArtifactTest(unittest.TestCase):
         with self.assertRaisesRegex(Failure, "did not build the exact commit"):
             build_artifact(self.github, SOURCE, 123, legacy=True)
 
-    def full_ci_report(self, **changes):
-        return {
-            "schema": 1,
-            "status": "EXACT_COMMIT_CI_PASSED",
-            "repository": REPOSITORY,
-            "source_commit": SOURCE,
-            "source_branch": "main",
-            "workflow_path": self.workflow["path"],
-            "workflow_id": self.workflow["id"],
-            "workflow_event": "push",
-            "trusted_main": None,
-            "run_id": 123,
-            "run_attempt": 1,
-            "run_url": f"https://github.com/{REPOSITORY}/actions/runs/123",
-            "jobs": [
-                {"id": 233, "name": "Unit tests", "conclusion": "success"},
-                {"id": self.job["id"], "name": self.job["name"], "conclusion": "success"},
-                {"id": 235, "name": "Security readiness", "conclusion": "success"},
-            ],
-            **changes,
-        }
-
-    def test_resolve_build_artifact_binds_full_immutable_proof(self):
-        self.artifact["workflow_run"] = {"id": 123, "head_sha": SOURCE, "head_branch": "main"}
-        bound = resolve_build_artifact(
-            self.github, SOURCE, 123, legacy=False, approved=self.approved(), source_tree=TREE,
-        )
-        self.assertEqual(bound, {
-            "schema": 1,
-            "repository": REPOSITORY,
-            "source_commit": SOURCE,
-            "source_tree": TREE,
-            "source_branch": "main",
-            "workflow_path": ".github/workflows/pr.yml",
-            "workflow_id": 701,
-            "workflow_event": "push",
-            "build_run_id": 123,
-            "run_attempt": 1,
-            "run_url": f"https://github.com/{REPOSITORY}/actions/runs/123",
-            "job_id": 234,
-            "job_name": "Unsigned production build",
-            "artifact_id": 456,
-            "artifact_name": "production-build-123",
-            "artifact_digest": "sha256:" + "b" * 64,
-            "artifact_url": f"https://github.com/{REPOSITORY}/actions/runs/123/artifacts/456",
-        })
-
     def test_newer_pending_failed_or_succeeded_run_supersedes_approved_run(self):
         approved = self.approved()
         for newer_changes in (
@@ -184,28 +138,9 @@ class BuildArtifactTest(unittest.TestCase):
 
                 self.github.api.side_effect = api_with_newer
                 with self.assertRaisesRegex(Failure, "superseded by newer run 124"):
-                    resolve_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
+                    select_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
 
-    def test_rejects_in_progress_job_and_incomplete_api_pages(self):
-        approved = self.approved()
-        self.job["status"] = "in_progress"
-        with self.assertRaisesRegex(Failure, "did not build the exact commit"):
-            resolve_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
-        self.job["status"] = "completed"
-
-        for target, key in (("/runs?", "workflow_runs"), ("/jobs?", "jobs"), ("/artifacts?", "artifacts")):
-            with self.subTest(target=target):
-                def truncated_api(path, match=target, field=key):
-                    payload = self.api(path)
-                    if match in path:
-                        return {**payload, "total_count": len(payload[field]) + 1}
-                    return payload
-
-                self.github.api.side_effect = truncated_api
-                with self.assertRaisesRegex(Failure, "Incomplete"):
-                    resolve_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
-
-    def test_rejects_mismatched_artifact_workflow_run_repository_and_timestamps(self):
+    def test_rejects_mismatched_artifact_workflow_run_and_truncated_pages(self):
         approved = self.approved()
         for bad_wr in (
             {"id": 999, "head_sha": SOURCE, "head_branch": "main"},
@@ -215,85 +150,101 @@ class BuildArtifactTest(unittest.TestCase):
             with self.subTest(workflow_run=bad_wr):
                 self.artifact["workflow_run"] = bad_wr
                 with self.assertRaisesRegex(Failure, "workflow_run metadata differs"):
-                    resolve_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
+                    select_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
         self.artifact["workflow_run"] = {"id": 123, "head_sha": SOURCE, "head_branch": "main"}
 
-        self.workflow_run["repository"] = {"full_name": "fork/collieim-android"}
-        with self.assertRaisesRegex(Failure, "No trusted"):
-            resolve_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
-        del self.workflow_run["repository"]
+        for target, key in (("/runs?", "workflow_runs"), ("/jobs?", "jobs"), ("/artifacts?", "artifacts")):
+            with self.subTest(target=target):
+                def truncated(path, match=target, field=key):
+                    payload = self.api(path)
+                    return {**payload, "total_count": len(payload[field]) + 1} if match in path else payload
 
-        self.artifact["created_at"] = "2026-11-17T19:30:48+00:00"
-        with self.assertRaisesRegex(Failure, "non-UTC"):
-            resolve_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
+                self.github.api.side_effect = truncated
+                with self.assertRaisesRegex(Failure, "Incomplete"):
+                    select_build_artifact(self.github, SOURCE, 123, legacy=False, approved=approved)
 
-    def test_cli_binds_ci_report_and_identity_for_local_release_and_rejects_unsafe_origin(self):
+    def test_ci_report_binding_writes_bound_build_and_rejects_non_passing_report(self):
+        ci_report = {
+            **self.approved(), "status": "EXACT_COMMIT_CI_PASSED", "repository": REPOSITORY,
+            "source_commit": SOURCE, "trusted_main": None, "run_id": 123,
+        }
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             ci_path = root / "ci.json"
-            identity_path = root / "before.json"
             out_path = root / "bound.json"
-            gh_out = root / "github-output"
-            ci_path.write_text(json.dumps(self.full_ci_report()))
-            identity = {
-                "source_commit": SOURCE,
-                "source_tree": TREE,
-                "publication": {"built_on": "local"},
-            }
-            identity_path.write_text(json.dumps(identity))
-
-            argv = [
-                "apk_evidence.py", "--ci-report", str(ci_path), "--identity", str(identity_path),
-                "--source-branch", "main", "--output", str(out_path), "--github-output", str(gh_out),
-            ]
+            gh_out = root / "gh.out"
+            ci_path.write_text(json.dumps(ci_report))
+            argv = ["apk_evidence.py", "--ci-report", str(ci_path), "--source-branch", "main",
+                    "--output", str(out_path), "--github-output", str(gh_out)]
             with patch.object(apk_evidence, "GitHub", return_value=self.github), \
                  patch.object(apk_evidence.sys, "argv", argv):
                 self.assertEqual(apk_evidence.main(), 0)
-
             bound = json.loads(out_path.read_text())
-            self.assertEqual(bound["source_tree"], TREE)
-            self.assertEqual(bound["build_run_id"], 123)
-            self.assertEqual(bound["job_id"], 234)
-            self.assertEqual(bound["artifact_id"], 456)
-            self.assertEqual(bound["artifact_digest"], "sha256:" + "b" * 64)
-            outputs = dict(line.split("=", 1) for line in gh_out.read_text().splitlines())
-            self.assertEqual(outputs["build_run_id"], "123")
-            self.assertEqual(outputs["artifact_id"], "456")
-            self.assertEqual(json.loads(outputs["bound_build"]), bound)
+            self.assertEqual(bound, {
+                "source_commit": SOURCE, "source_branch": "main", "run_attempt": 1,
+                "build_run_id": 123, "job_id": 234, "artifact_id": 456,
+                "artifact_digest": "sha256:" + "b" * 64,
+            })
+            self.assertEqual(json.loads(gh_out.read_text().split("=", 1)[1]), bound)
 
-            # Reusing an existing output path fails closed.
-            with patch.object(apk_evidence, "GitHub", return_value=self.github), \
-                 patch.object(apk_evidence.sys, "argv", argv), redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(apk_evidence.main(), 1)
-            self.assertIn("fresh evidence output path", err.getvalue())
-
-            # Unsafe build origin, wrong source commit, missing source tree, and non-passing CI fail closed.
-            cases = [
-                ("github-origin", self.full_ci_report(), {**identity, "publication": {"built_on": "github"}},
-                 "locally built release"),
-                ("wrong-source", self.full_ci_report(), {**identity, "source_commit": "c" * 40},
-                 "differs from the signed release identity"),
-                ("missing-tree", self.full_ci_report(), {"source_commit": SOURCE, "publication": {"built_on": "local"}},
-                 "missing its Git tree hash"),
-                ("pending-ci", self.full_ci_report(status="PENDING"), identity, "did not pass"),
-                ("trusted-main-override", self.full_ci_report(trusted_main="e" * 40), identity, "trusted_main"),
-            ]
-            for name, ci_data, id_data, pattern in cases:
-                with self.subTest(case=name):
-                    ci_case = root / f"{name}-ci.json"
-                    id_case = root / f"{name}-id.json"
-                    out_case = root / f"{name}-out.json"
-                    ci_case.write_text(json.dumps(ci_data))
-                    id_case.write_text(json.dumps(id_data))
-                    bad_argv = [
-                        "apk_evidence.py", "--ci-report", str(ci_case), "--identity", str(id_case),
-                        "--source-branch", "main", "--output", str(out_case),
-                    ]
+            for label, changes in (
+                ("pending", {"status": "PENDING"}),
+                ("trusted-main", {"trusted_main": "e" * 40}),
+                ("other-repo", {"repository": "fork/collieim-android"}),
+            ):
+                with self.subTest(case=label):
+                    bad_ci = root / f"{label}.json"
+                    bad_out = root / f"{label}-out.json"
+                    bad_ci.write_text(json.dumps({**ci_report, **changes}))
+                    bad_argv = ["apk_evidence.py", "--ci-report", str(bad_ci), "--output", str(bad_out)]
                     with patch.object(apk_evidence, "GitHub", return_value=self.github), \
-                         patch.object(apk_evidence.sys, "argv", bad_argv), redirect_stderr(io.StringIO()) as err:
+                         patch.object(apk_evidence.sys, "argv", bad_argv), redirect_stderr(io.StringIO()):
                         self.assertEqual(apk_evidence.main(), 1)
-                    self.assertIn(pattern, err.getvalue())
-                    self.assertFalse(out_case.exists())
+                    self.assertFalse(bad_out.exists())
+
+    def test_verify_artifact_dir_checks_commit_tree_hash_and_rejects_tampering(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def make_dir(name, *, payload=b"apk-bytes", commit=SOURCE, tree=TREE, sums=None):
+                target = root / name
+                target.mkdir()
+                apk_name = "Collie-prod-website-release-unsigned.apk"
+                (target / apk_name).write_bytes(payload)
+                (target / "source-commit.txt").write_text(commit + "\n")
+                (target / "source-tree.txt").write_text(tree + "\n")
+                digest = hashlib.sha256(payload).hexdigest()
+                text = f"{digest}  /home/runner/work/_temp/production-build/{apk_name}\n" if sums is None else sums
+                (target / "SHA256SUMS").write_text(text)
+                return target
+
+            good = make_dir("good")
+            apk_path, digest = verify_artifact_dir(good, SOURCE, TREE)
+            self.assertEqual(apk_path.name, "Collie-prod-website-release-unsigned.apk")
+            self.assertEqual(digest, hashlib.sha256(b"apk-bytes").hexdigest())
+
+            for name, bad_dir, pattern in (
+                ("wrong-commit", make_dir("bad-commit", commit="c" * 40), "source-commit.txt"),
+                ("wrong-tree", make_dir("bad-tree", tree="c" * 40), "source-tree.txt"),
+                ("wrong-hash", make_dir("bad-hash", sums="0" * 64 + "  /tmp/Collie-prod-website-release-unsigned.apk\n"),
+                 "differs from SHA256SUMS"),
+                ("wrong-name", make_dir("bad-name", sums=digest + "  /tmp/other.apk\n"), "SHA256SUMS filename"),
+            ):
+                with self.subTest(case=name), self.assertRaisesRegex(Failure, pattern):
+                    verify_artifact_dir(bad_dir, SOURCE, TREE)
+
+            extra = make_dir("extra")
+            (extra / "extra.txt").write_text("x")
+            with self.assertRaisesRegex(Failure, "unexpected files"):
+                verify_artifact_dir(extra, SOURCE, TREE)
+
+            sym = make_dir("sym")
+            (sym / "source-tree.txt").unlink()
+            outside = root / "outside.txt"
+            outside.write_text(TREE + "\n")
+            (sym / "source-tree.txt").symlink_to(outside)
+            with self.assertRaisesRegex(Failure, "symlinks"):
+                verify_artifact_dir(sym, SOURCE, TREE)
 
 
 if __name__ == "__main__":

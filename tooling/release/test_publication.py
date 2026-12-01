@@ -3,7 +3,6 @@
 The signature tests use real local Git/SSH keys, and payload comparisons execute
 the actual apkdiff helper. No test signs an Android release or contacts GitHub.
 """
-from contextlib import redirect_stderr, redirect_stdout
 import copy
 import hashlib
 import io
@@ -106,22 +105,10 @@ class Harness(p.Publication):
                     "version_name": NAME, "version_code": CODE}
         self.after_compare = None
         self.android_reads = 0
-        self.byte_match_calls = []
-        self.fail_byte_match = False
 
     def tag_identity(self, tag):
         p.stable_tag(tag)
         return dict(self.tag)
-
-    def verify_byte_match(self, unsigned_apk, published_apk, expected_published_sha256):
-        self.byte_match_calls.append((Path(unsigned_apk), Path(published_apk), expected_published_sha256))
-        if self.fail_byte_match:
-            raise subprocess.CalledProcessError(1, ["bash", "verify-apk-match.sh"])
-        return (
-            "Byte-for-byte match\n"
-            f"Published APK         {expected_published_sha256}\n"
-            f"Reconstructed APK     {expected_published_sha256}"
-        )
 
     def run(self, command, *, cwd=None):
         if Path(command[0]).name == "aapt2":
@@ -161,71 +148,6 @@ class PublicationTests(unittest.TestCase):
         path = self.root / "unsigned.apk"
         path.write_bytes(apk(signed=False, **kwargs))
         return path
-
-    def ci_report(self, **changes):
-        return {
-            "schema": 1,
-            "status": "EXACT_COMMIT_CI_PASSED",
-            "repository": p.REPOSITORY,
-            "source_commit": self.helper.tag["source_commit"],
-            "source_branch": "main",
-            "workflow_path": p.PRODUCTION_WORKFLOW_PATH,
-            "workflow_id": 701,
-            "workflow_event": "push",
-            "trusted_main": None,
-            "run_id": 4567,
-            "run_attempt": 1,
-            "run_url": f"https://github.com/{p.REPOSITORY}/actions/runs/4567",
-            "jobs": [
-                {"id": 1001, "name": "Unit tests", "conclusion": "success"},
-                {"id": 1002, "name": p.PRODUCTION_BUILD_JOB, "conclusion": "success"},
-                {"id": 1003, "name": "Security readiness", "conclusion": "success"},
-            ],
-            **changes,
-        }
-
-    def bound_build(self, **changes):
-        return {
-            "schema": 1,
-            "repository": p.REPOSITORY,
-            "source_commit": self.helper.tag["source_commit"],
-            "source_tree": self.helper.tag["source_tree"],
-            "source_branch": "main",
-            "workflow_path": p.PRODUCTION_WORKFLOW_PATH,
-            "workflow_id": 701,
-            "workflow_event": "push",
-            "build_run_id": 4567,
-            "run_attempt": 1,
-            "run_url": f"https://github.com/{p.REPOSITORY}/actions/runs/4567",
-            "job_id": 1002,
-            "job_name": p.PRODUCTION_BUILD_JOB,
-            "artifact_id": 8910,
-            "artifact_name": "production-build-4567",
-            "artifact_digest": "sha256:" + "f" * 64,
-            "artifact_url": f"https://github.com/{p.REPOSITORY}/actions/runs/4567/artifacts/8910",
-            **changes,
-        }
-
-    def reused_artifact_dir(
-        self, dirname="reused-artifact", *, apk_bytes=None, commit=None, tree=None,
-        sums_text=None, apk_name="Collie-prod-website-release-unsigned.apk",
-    ):
-        directory = self.root / dirname
-        if directory.exists():
-            shutil.rmtree(directory)
-        directory.mkdir()
-        raw = apk(signed=False) if apk_bytes is None else apk_bytes
-        (directory / apk_name).write_bytes(raw)
-        (directory / "source-commit.txt").write_text(
-            (self.helper.tag["source_commit"] if commit is None else commit) + "\n"
-        )
-        (directory / "source-tree.txt").write_text(
-            (self.helper.tag["source_tree"] if tree is None else tree) + "\n"
-        )
-        digest = hashlib.sha256(raw).hexdigest()
-        sums = f"{digest}  /home/runner/work/_temp/production-build/{apk_name}\n" if sums_text is None else sums_text
-        (directory / "SHA256SUMS").write_text(sums)
-        return directory
 
     def test_first_release_has_no_circular_history_or_record_requirement(self):
         del self.github.rows[10]
@@ -336,6 +258,7 @@ class PublicationTests(unittest.TestCase):
         build.assert_called_once_with(self.github, "b" * 40, None, legacy=False, source_branch="main")
         proof = dict(line.split("=", 1) for line in output.read_text().splitlines())
         self.assertEqual(proof["source_commit"], "b" * 40)
+        self.assertEqual(proof["source_tree"], "e" * 40)
         self.assertEqual(proof["artifact_id"], "456")
         self.assertEqual(Path(proof["published_apk"]).read_bytes(), apk())
         self.assertEqual(self.github.writes, writes)
@@ -656,310 +579,6 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(p.Failure, "Publication record differs"):
             self.helper.promote(expected, self.rebuilt(), RUN)
 
-    def test_reused_ci_artifact_promotion_verifies_byte_match_and_promotes_immutable_release(self):
-        self.publish()
-        expected = self.inspect("promote")
-        assets, writes = self.github.assets(20), len(self.github.writes)
-        artifact_dir = self.reused_artifact_dir()
-        bound = self.bound_build()
-        ci = self.ci_report()
-
-        result = self.helper.promote(expected, artifact_dir, RUN, source_branch="main", bound_build=bound, ci_report=ci)
-        self.assertEqual(result["status"], "FULL_RELEASE_PUBLISHED")
-        self.assertEqual(result["verification_mode"], "reuse_ci_artifact")
-        self.assertEqual(result["promotion_run"], RUN)
-        self.assertEqual(result["rebuild_run"], bound["run_url"])
-        self.assertEqual(result["bound_build"], bound)
-        self.assertIn("Byte-for-byte match", result["byte_match"])
-        self.assertEqual(len(self.helper.byte_match_calls), 1)
-        self.assertEqual(self.github.latest, 20)
-        self.assertEqual(self.github.assets(20), assets)
-        self.assertEqual(self.github.writes[writes:], [("transition", 20, False)])
-        self.assertIn(f"Reproduced on GitHub: {RUN}", self.github.rows[20]["body"])
-        self.assertIn(f"Verified against CI production build: {bound['run_url']} (artifact 8910)",
-                      self.github.rows[20]["body"])
-
-    def test_verify_promotion_read_only_accepts_prerelease_and_already_stable_full_release_without_writes(self):
-        with self.assertRaisesRegex(p.Failure, "published prerelease or full release"):
-            self.inspect("verify-promote")
-        self.publish()
-        writes_after_publish = list(self.github.writes)
-        artifact_dir = self.reused_artifact_dir()
-
-        prerelease_verified = self.helper.verify_promotion(
-            self.inspect("verify-promote"), artifact_dir, RUN,
-            source_branch="main", bound_build=self.bound_build(), ci_report=self.ci_report(),
-        )
-        self.assertEqual(prerelease_verified["status"], "PROMOTION_VERIFIED_READ_ONLY")
-        self.assertEqual(prerelease_verified["verification_mode"], "reuse_ci_artifact")
-        self.assertEqual(prerelease_verified["published_floor"], 177705)
-        self.assertEqual(self.github.writes, writes_after_publish)
-        self.assertTrue(self.github.rows[20]["prerelease"])
-
-        # Promote to full Stable (like already-shipped v8.37.3-2), then verify read-only.
-        self.helper.promote(self.inspect("promote"), self.rebuilt(), RUN)
-        writes_after_promote = list(self.github.writes)
-        self.assertFalse(self.github.rows[20]["prerelease"])
-
-        with self.assertRaisesRegex(p.Failure, "Expected a published prerelease"):
-            self.inspect("promote")
-
-        full_reused = self.helper.verify_promotion(
-            self.inspect("verify-promote"), artifact_dir, RUN,
-            source_branch="main", bound_build=self.bound_build(), ci_report=self.ci_report(),
-        )
-        self.assertEqual(full_reused["status"], "PROMOTION_VERIFIED_READ_ONLY")
-        self.assertEqual(full_reused["verification_mode"], "reuse_ci_artifact")
-        self.assertEqual(full_reused["bound_build"], self.bound_build())
-        self.assertEqual(self.github.writes, writes_after_promote)
-
-        full_rebuild = self.helper.verify_promotion(
-            self.inspect("verify-promote"), self.rebuilt(), RUN,
-            source_branch="main", ci_report=self.ci_report(),
-        )
-        self.assertEqual(full_rebuild["status"], "PROMOTION_VERIFIED_READ_ONLY")
-        self.assertEqual(full_rebuild["verification_mode"], "rebuild")
-        self.assertEqual(self.github.writes, writes_after_promote)
-
-    def test_verify_promotion_and_promote_reject_github_built_origin_even_for_full_release(self):
-        self.publish("github")
-        writes = list(self.github.writes)
-        for purpose in ("promote", "verify-promote"):
-            with self.subTest(state="prerelease", purpose=purpose):
-                with self.assertRaisesRegex(p.Failure, "independent local"):
-                    self.inspect(purpose)
-        self.github.rows[20]["prerelease"] = False
-        self.github.rows[20]["body"] = "Built on: local."
-        with self.assertRaisesRegex(p.Failure, "independent local"):
-            self.inspect("verify-promote")
-        self.assertEqual(self.github.writes, writes)
-
-    def test_reused_ci_artifact_rejects_wrong_commit_tree_sums_symlinks_and_extras(self):
-        self.publish()
-        expected = self.inspect("promote")
-        writes = list(self.github.writes)
-        ci, bound = self.ci_report(), self.bound_build()
-
-        bad_dirs = [
-            ("wrong-commit", lambda: self.reused_artifact_dir("bad-commit", commit="c" * 40), "source-commit.txt"),
-            ("wrong-tree", lambda: self.reused_artifact_dir("bad-tree", tree="c" * 40), "source-tree.txt"),
-            ("wrong-sum", lambda: self.reused_artifact_dir(
-                "bad-sum", sums_text="0" * 64 + "  /tmp/Collie-prod-website-release-unsigned.apk\n"), "SHA256SUMS"),
-            ("wrong-sum-name", lambda: self.reused_artifact_dir(
-                "bad-name", sums_text=hashlib.sha256(apk(signed=False)).hexdigest() + "  /tmp/other.apk\n"),
-             "SHA256SUMS filename"),
-            ("sum-traversal", lambda: self.reused_artifact_dir(
-                "bad-trav",
-                sums_text=hashlib.sha256(apk(signed=False)).hexdigest() + "  ../Collie-prod-website-release-unsigned.apk\n"),
-             "SHA256SUMS filename"),
-            ("multi-line-sum", lambda: self.reused_artifact_dir(
-                "bad-multi",
-                sums_text=(hashlib.sha256(apk(signed=False)).hexdigest() + "  a.apk\n") * 2), "exactly one APK"),
-        ]
-        for label, builder, pattern in bad_dirs:
-            with self.subTest(case=label):
-                with self.assertRaisesRegex(p.Failure, pattern):
-                    self.helper.promote(expected, builder(), RUN, source_branch="main", bound_build=bound, ci_report=ci)
-
-        missing_tree = self.reused_artifact_dir("missing-tree")
-        (missing_tree / "source-tree.txt").unlink()
-        with self.assertRaisesRegex(p.Failure, "missing provenance files"):
-            self.helper.promote(expected, missing_tree, RUN, source_branch="main", bound_build=bound, ci_report=ci)
-
-        extra_file = self.reused_artifact_dir("extra-file")
-        (extra_file / "unexpected.txt").write_text("extra")
-        with self.assertRaisesRegex(p.Failure, "unexpected files"):
-            self.helper.promote(expected, extra_file, RUN, source_branch="main", bound_build=bound, ci_report=ci)
-
-        symlink_dir = self.reused_artifact_dir("symlink-dir")
-        (symlink_dir / "source-tree.txt").unlink()
-        target = self.root / "outside-tree.txt"
-        target.write_text(self.helper.tag["source_tree"] + "\n")
-        (symlink_dir / "source-tree.txt").symlink_to(target)
-        with self.assertRaisesRegex(p.Failure, "symlinks"):
-            self.helper.promote(expected, symlink_dir, RUN, source_branch="main", bound_build=bound, ci_report=ci)
-
-        self.assertEqual(self.github.writes, writes)
-
-    def test_reused_ci_artifact_rejects_stale_pending_or_mismatched_ci_and_bound_build(self):
-        self.publish()
-        expected = self.inspect("promote")
-        writes = list(self.github.writes)
-        artifact_dir = self.reused_artifact_dir()
-        ci, bound = self.ci_report(), self.bound_build()
-
-        with self.assertRaisesRegex(p.Failure, "approved exact-commit CI report"):
-            self.helper.promote(expected, artifact_dir, RUN, source_branch="main", bound_build=bound, ci_report=None)
-
-        bad_ci_cases = [
-            ("pending-status", self.ci_report(status="PENDING"), "did not pass"),
-            ("wrong-commit", self.ci_report(source_commit="c" * 40), "differs from the signed release commit"),
-            ("wrong-branch", self.ci_report(source_branch="topic"), "source branch"),
-            ("trusted-main", self.ci_report(trusted_main="c" * 40), "trusted_main"),
-            ("pr-event", self.ci_report(workflow_event="pull_request"), "trusted main event"),
-            ("wrong-workflow", self.ci_report(workflow_path=".github/workflows/other.yml"), "production CI workflow"),
-            ("failed-job", self.ci_report(jobs=[
-                {"id": 1001, "name": "Unit tests", "conclusion": "failure"},
-                {"id": 1002, "name": p.PRODUCTION_BUILD_JOB, "conclusion": "success"},
-                {"id": 1003, "name": "Security readiness", "conclusion": "success"},
-            ]), "invalid or failed job"),
-            ("missing-job", self.ci_report(jobs=[
-                {"id": 1002, "name": p.PRODUCTION_BUILD_JOB, "conclusion": "success"},
-            ]), "missing required job"),
-        ]
-        for label, bad_ci, pattern in bad_ci_cases:
-            with self.subTest(ci_case=label):
-                with self.assertRaisesRegex(p.Failure, pattern):
-                    self.helper.promote(expected, artifact_dir, RUN, source_branch="main",
-                                        bound_build=bound, ci_report=bad_ci)
-
-        bad_bound_cases = [
-            ("wrong-commit", self.bound_build(source_commit="c" * 40), "source commit differs"),
-            ("wrong-tree", self.bound_build(source_tree="c" * 40), "source tree differs"),
-            ("wrong-run", self.bound_build(build_run_id=9999), "run or attempt differs"),
-            ("wrong-attempt", self.bound_build(run_attempt=2), "run or attempt differs"),
-            ("wrong-job", self.bound_build(job_id=9999), "job differs"),
-            ("wrong-workflow", self.bound_build(workflow_id=999), "workflow differs"),
-            ("bad-artifact-id", self.bound_build(artifact_id=0), "artifact ID must be positive"),
-            ("wrong-artifact-name", self.bound_build(artifact_name="production-build-9999"), "artifact name differs"),
-            ("bad-digest", self.bound_build(artifact_digest="sha256:short"), "SHA-256 digest"),
-            ("wrong-url", self.bound_build(artifact_url="https://example.invalid/1"), "URLs differ"),
-            ("extra-field", {**bound, "extra": 1}, "Unexpected bound CI build fields"),
-        ]
-        for label, bad_bound, pattern in bad_bound_cases:
-            with self.subTest(bound_case=label):
-                with self.assertRaisesRegex(p.Failure, pattern):
-                    self.helper.promote(expected, artifact_dir, RUN, source_branch="main",
-                                        bound_build=bad_bound, ci_report=ci)
-
-        self.assertEqual(self.github.writes, writes)
-
-    def test_reused_ci_artifact_rejects_byte_match_failure_wrong_signer_and_changed_release(self):
-        self.publish()
-        expected = self.inspect("promote")
-        writes = list(self.github.writes)
-        artifact_dir = self.reused_artifact_dir()
-        ci, bound = self.ci_report(), self.bound_build()
-
-        self.helper.fail_byte_match = True
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.helper.promote(expected, artifact_dir, RUN, source_branch="main", bound_build=bound, ci_report=ci)
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.helper.verify_promotion(self.inspect("verify-promote"), artifact_dir, RUN,
-                                         source_branch="main", bound_build=bound, ci_report=ci)
-        self.helper.fail_byte_match = False
-
-        # Wrong unsigned APK payload or debuggable APK fails before writes.
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.helper.promote(expected, self.reused_artifact_dir("diff-apk", apk_bytes=apk(signed=False, payload=b"other")),
-                                RUN, source_branch="main", bound_build=bound, ci_report=ci)
-        with self.assertRaisesRegex(p.Failure, "non-debuggable"):
-            self.helper.promote(expected, self.reused_artifact_dir("dbg-apk", apk_bytes=apk(signed=False, debuggable=True)),
-                                RUN, source_branch="main", bound_build=bound, ci_report=ci)
-
-        # Release asset substitution after comparison fails before any mutation.
-        def replace_asset():
-            self.github.rows[20]["assets"] = [a for a in self.github.rows[20]["assets"] if a["name"] != "collie.apk"]
-            self.github.add_asset(20, "collie.apk", apk())
-
-        self.helper.after_compare = replace_asset
-        with self.assertRaisesRegex(p.Failure, "Publication record differs"):
-            self.helper.promote(expected, artifact_dir, RUN, source_branch="main", bound_build=bound, ci_report=ci)
-        self.assertEqual(self.github.writes, writes)
-
-        # Wrong APK signing certificate on published release fails verify-promote inspection.
-        self.github.rows[20]["assets"] = [a for a in self.github.rows[20]["assets"] if a["name"] != "collie.apk"]
-        self.github.add_asset(20, "collie.apk", apk(certificate="c" * 64))
-        with self.assertRaisesRegex(p.Failure, "signing certificate differs"):
-            self.inspect("verify-promote")
-        self.assertEqual(self.github.writes, writes)
-
-    @unittest.skipUnless(shutil.which("bash"), "Bash required")
-    def test_verify_byte_match_strips_github_tokens_and_validates_digests(self):
-        fake_root = self.root / "fake-repo"
-        script_path = fake_root / "tooling/release/verify-apk-match.sh"
-        script_path.parent.mkdir(parents=True)
-        digest = hashlib.sha256(apk()).hexdigest()
-        script_path.write_text(dedent(f"""\
-            #!/usr/bin/env bash
-            set -euo pipefail
-            if [[ -n "${{GH_TOKEN:-}}" || -n "${{GITHUB_TOKEN:-}}" ]]; then
-              echo "token leaked" >&2
-              exit 9
-            fi
-            printf 'Byte-for-byte match\\nPublished APK         %s\\nReconstructed APK     %s\\n' "$FAKE_PUB" "$FAKE_REC"
-        """))
-        real_helper = p.Publication(fake_root, self.root / "byte-scratch", Path("/synthetic-tools"), self.github)
-        with patch.dict(os.environ, {"GH_TOKEN": "secret-1", "GITHUB_TOKEN": "secret-2",
-                                     "FAKE_PUB": digest, "FAKE_REC": digest}):
-            output = real_helper.verify_byte_match(self.rebuilt(), self.rebuilt(), digest)
-        self.assertIn("Byte-for-byte match", output)
-        with patch.dict(os.environ, {"GH_TOKEN": "secret-1", "FAKE_PUB": digest, "FAKE_REC": "0" * 64}):
-            with self.assertRaisesRegex(p.Failure, "digest differs"):
-                real_helper.verify_byte_match(self.rebuilt(), self.rebuilt(), digest)
-
-    def test_cli_verify_promote_and_promote_with_bound_build(self):
-        self.publish()
-        writes = list(self.github.writes)
-        artifact_dir = self.reused_artifact_dir()
-        before_path = self.root / "before.json"
-        ci_path = self.root / "ci.json"
-        bound_path = self.root / "bound.json"
-        verified_path = self.root / "verified.json"
-        promoted_path = self.root / "promoted.json"
-        gh_out = self.root / "gh-out"
-        ci_path.write_text(json.dumps(self.ci_report()))
-        bound_path.write_text(json.dumps(self.bound_build()))
-
-        with patch.object(p, "Publication", return_value=self.helper):
-            inspect_argv = [
-                "publication.py", "inspect", "--tag", TAG, "--purpose", "verify-promote",
-                "--source-branch", "main", "--scratch", str(self.root / "s"), "--build-tools", "/synthetic-tools",
-                "--output", str(before_path), "--github-output", str(gh_out),
-            ]
-            with patch.object(p.sys, "argv", inspect_argv), redirect_stdout(io.StringIO()):
-                self.assertEqual(p.main(), 0)
-            outputs = dict(line.split("=", 1) for line in gh_out.read_text().splitlines())
-            self.assertEqual(outputs["source_tree"], self.helper.tag["source_tree"])
-
-            # verify-promote succeeds without writes.
-            verify_argv = [
-                "publication.py", "verify-promote", "--identity", str(before_path),
-                "--rebuilt-directory", str(artifact_dir), "--source-branch", "main",
-                "--ci-report", str(ci_path), "--bound-build", str(bound_path),
-                "--run-url", RUN, "--scratch", str(self.root / "s"), "--build-tools", "/synthetic-tools",
-                "--output", str(verified_path),
-            ]
-            with patch.object(p.sys, "argv", verify_argv), redirect_stdout(io.StringIO()):
-                self.assertEqual(p.main(), 0)
-            self.assertEqual(json.loads(verified_path.read_text())["status"], "PROMOTION_VERIFIED_READ_ONLY")
-            self.assertEqual(self.github.writes, writes)
-
-            # Passing --bound-build without --ci-report fails closed.
-            missing_ci_argv = [
-                "publication.py", "verify-promote", "--identity", str(before_path),
-                "--rebuilt-directory", str(artifact_dir), "--source-branch", "main",
-                "--bound-build", str(bound_path), "--run-url", RUN,
-                "--scratch", str(self.root / "s"), "--build-tools", "/synthetic-tools",
-                "--output", str(self.root / "missing-ci.json"),
-            ]
-            with patch.object(p.sys, "argv", missing_ci_argv), redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(p.main(), 1)
-            self.assertIn("--ci-report", err.getvalue())
-
-            # promote with --bound-build promotes cleanly.
-            promote_argv = [
-                "publication.py", "promote", "--identity", str(before_path),
-                "--rebuilt-directory", str(artifact_dir), "--source-branch", "main",
-                "--ci-report", str(ci_path), "--bound-build", str(bound_path),
-                "--run-url", RUN, "--scratch", str(self.root / "s"), "--build-tools", "/synthetic-tools",
-                "--output", str(promoted_path),
-            ]
-            with patch.object(p.sys, "argv", promote_argv), redirect_stdout(io.StringIO()):
-                self.assertEqual(p.main(), 0)
-            self.assertEqual(json.loads(promoted_path.read_text())["status"], "FULL_RELEASE_PUBLISHED")
-            self.assertEqual(self.github.latest, 20)
-
 
 class ParsingTests(unittest.TestCase):
     def test_stable_tags_match_the_updater_and_feed_version_grammar(self):
@@ -1158,35 +777,26 @@ class SignedTagTests(unittest.TestCase):
 
 
 class PromotionWorkflowTests(unittest.TestCase):
-    @staticmethod
-    def promote_sections():
-        workflow = (ROOT / ".github/workflows/promote.yml").read_text()
-        header, rest = workflow.split("\njobs:\n", 1)
-        check, rest = rest.split("\n  build:\n", 1)
-        build, rest = rest.split("\n  verify-only:\n", 1)
-        verify_only, final = rest.split("\n  compare-and-promote:\n", 1)
-        return workflow, header, check, build, verify_only, final
-
     def test_failed_job_retry_uses_the_original_identity_artifact_id(self):
-        _, _, check, _, verify_only, final = self.promote_sections()
-        self.assertIn("identity_artifact_id: ${{ steps.identity-artifact.outputs.artifact-id }}", check)
-        self.assertIn("- id: identity-artifact\n        uses: actions/upload-artifact@", check)
-        for job in (verify_only, final):
-            self.assertIn("needs: [check, build]", job)
-            self.assertIn("artifact-ids: ${{ needs.check.outputs.identity_artifact_id }}", job)
-            self.assertNotIn("name: promotion-identity-${{ github.run_id }}-${{ github.run_attempt }}", job)
+        workflow = (ROOT / '.github/workflows/promote.yml').read_text()
+        check, final = workflow.split('  compare-and-promote:', 1)
+        self.assertIn('identity_artifact_id: ${{ steps.identity-artifact.outputs.artifact-id }}', check)
+        self.assertIn('- id: identity-artifact\n        uses: actions/upload-artifact@', check)
+        self.assertIn('needs: [check, build]', final)
+        self.assertIn('artifact-ids: ${{ needs.check.outputs.identity_artifact_id }}', final)
+        self.assertNotIn('name: promotion-identity-${{ github.run_id }}-${{ github.run_attempt }}', final)
 
     def test_promotion_requires_main_for_inspection_and_both_ci_checks(self):
-        workflow, _, check, _, verify_only, final = self.promote_sections()
+        workflow = (ROOT / ".github/workflows/promote.yml").read_text()
+        check, final = workflow.split("  compare-and-promote:", 1)
         self.assertNotIn("inputs.source_branch", workflow)
         self.assertEqual(check.count("--source-branch main"), 3)
-        for job in (verify_only, final):
-            self.assertEqual(job.count("--source-branch main"), 3)
-            self.assertIn('cmp "$RUNNER_TEMP/promotion-evidence/ci.json" "$RUNNER_TEMP/promotion-evidence/final-ci.json"', job)
-            self.assertIn(
-                'cmp "$RUNNER_TEMP/promotion-evidence/bound-build.json" "$RUNNER_TEMP/promotion-evidence/final-bound-build.json"',
-                job,
-            )
+        self.assertEqual(final.count("--source-branch main"), 4)
+        self.assertIn('cmp "$RUNNER_TEMP/promotion-evidence/ci.json" "$RUNNER_TEMP/promotion-evidence/final-ci.json"', final)
+        self.assertIn(
+            'cmp "$RUNNER_TEMP/promotion-evidence/bound-build.json" "$RUNNER_TEMP/promotion-evidence/final-bound-build.json"',
+            final,
+        )
 
     def test_prerelease_compares_draft_bytes_before_mutation(self):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
@@ -1197,48 +807,37 @@ class PromotionWorkflowTests(unittest.TestCase):
         self.assertLess(publish.index("verify-apk-match.sh"), publish.index("publication.py publish"))
         self.assertIn("inputs.verify_only", verify)
         self.assertIn("--legacy-build-run", verify)
+        self.assertIn("--verify-artifact-dir", verify)
+        self.assertNotIn("write", verify)
 
     def test_final_promotion_refreshes_exact_source_ci_after_rebuild(self):
-        _, _, _, _, _, final = self.promote_sections()
-        self.assertIn("actions: read", final)
-        self.assertIn("SOURCE_COMMIT: ${{ needs.check.outputs.source_commit }}", final)
+        workflow = (ROOT / '.github/workflows/promote.yml').read_text()
+        final = workflow.split('  compare-and-promote:', 1)[1]
+        self.assertIn('actions: read', final)
+        self.assertIn('SOURCE_COMMIT: ${{ needs.check.outputs.source_commit }}', final)
         self.assertIn('verify_release_readiness.py --repository "$GH_REPO" --sha "$SOURCE_COMMIT"', final)
         self.assertIn('--report "$RUNNER_TEMP/promotion-evidence/final-ci.json"', final)
-        self.assertLess(final.index("verify_release_readiness.py"), final.index("publication.py"))
+        self.assertLess(final.index('verify_release_readiness.py'), final.index('publication.py promote'))
 
-    def test_opt_in_ci_reuse_and_read_only_verify_preserve_defaults_permissions_and_concurrency(self):
-        workflow, header, check, build, verify_only, final = self.promote_sections()
-        # Default inputs preserve rebuild and non-verify-only behavior.
+    def test_opt_in_ci_reuse_preserves_defaults_permissions_concurrency_and_order(self):
+        workflow = (ROOT / ".github/workflows/promote.yml").read_text()
+        header, rest = workflow.split("\njobs:\n", 1)
+        check, rest = rest.split("\n  build:\n", 1)
+        build, final = rest.split("\n  compare-and-promote:\n", 1)
         self.assertIn("reuse_ci_artifact:\n", header)
-        self.assertIn("verify_only:\n", header)
-        self.assertEqual(header.count("default: false"), 2)
-        # Top-level permissions and concurrency preserve production serialization.
+        self.assertIn("default: false", header)
+        self.assertNotIn("verify_only", workflow)
         self.assertIn("permissions:\n  contents: read\n", header)
-        self.assertNotIn("write", header)
-        self.assertIn("cancel-in-progress: false", header)
-        self.assertIn("'release-im.collie.app'", header)
-        # Check and verify-only jobs cannot write Releases.
-        for read_only_job in (check, verify_only):
-            self.assertIn("contents: read", read_only_job)
-            self.assertIn("actions: read", read_only_job)
-            self.assertNotIn("write", read_only_job)
-        self.assertIn("inputs.verify_only &&", verify_only)
-        self.assertIn("args=(verify-promote\n", verify_only)
-        self.assertNotIn("args=(promote\n", verify_only)
-        # Build job preserves reusable build-release.yml contract and runs by default.
+        self.assertIn("group: release-im.collie.app\n  cancel-in-progress: false", header)
+        self.assertNotIn("write", check)
+        self.assertIn("if: ${{ !inputs.reuse_ci_artifact }}", build)
         self.assertIn("uses: ./.github/workflows/build-release.yml", build)
-        self.assertIn("ref: ${{ needs.check.outputs.source_commit }}", build)
-        self.assertIn("!inputs.reuse_ci_artifact", build)
-        # Mutating compare-and-promote is strictly guarded against verify_only and non-main.
-        self.assertIn("!inputs.verify_only &&", final)
-        self.assertIn("contents: write", final)
-        self.assertIn("args=(promote\n", final)
-        for job in (verify_only, final):
-            self.assertIn("github.repository == '0cwa/collieim-android' && github.ref == 'refs/heads/main'", job)
-            self.assertIn("(inputs.reuse_ci_artifact && needs.build.result == 'skipped')", job)
-            self.assertIn("(!inputs.reuse_ci_artifact && needs.build.result == 'success')", job)
-            self.assertIn('test "$(jq -er \'.build_run_id\' "$RUNNER_TEMP/promotion-evidence/final-bound-build.json")" = "$BOUND_RUN_ID"', job)
-            self.assertIn('test "$(jq -er \'.artifact_id\' "$RUNNER_TEMP/promotion-evidence/final-bound-build.json")" = "$BOUND_ARTIFACT_ID"', job)
+        self.assertIn("(inputs.reuse_ci_artifact && needs.build.result == 'skipped')", final)
+        self.assertIn("(!inputs.reuse_ci_artifact && needs.build.result == 'success')", final)
+        self.assertLess(final.index("apk_evidence.py --ci-report"), final.index("apk_evidence.py --tag"))
+        self.assertLess(final.index("apk_evidence.py --verify-artifact-dir"), final.index("verify-apk-match.sh"))
+        self.assertLess(final.index("verify-apk-match.sh"), final.index("publication.py promote"))
+        self.assertIn("env -u GH_TOKEN bash", final)
 
 
 class GitHubReleaseLookupTests(unittest.TestCase):

@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -392,6 +394,25 @@ class RelayDisclosureUiTest {
     returnQrResult(result.data) {
       clickSetting(R.string.PairingV1__notification_relay)
     }
+    onView(withText(R.string.RelayDisclosureDialog__select_title)).check(matches(isDisplayed()))
+    assertTrustVisible()
+    cancelDialog()
+    assertAuthorizationUnchanged()
+  }
+
+  @Test
+  fun manualLegacyLinkStillOpensRelayConsent() = withSettings {
+    val vapid = "v".repeat(87)
+    val link = "mollysocket://link?type=airgapped&vapid=$vapid"
+    clickSetting(R.string.PairingV1__notification_relay)
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__enter_link)).performClick()
+    val field = compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__manual_link_hint))
+    field.performTextInput("not a MollySocket link")
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__submit_link)).performClick()
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__invalid_manual_link)).assertExists()
+    field.performTextReplacement("  $link  ")
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__submit_link)).performClick()
+    instrumentation.waitForIdleSync()
     onView(withText(R.string.RelayDisclosureDialog__select_title)).check(matches(isDisplayed()))
     assertTrustVisible()
     cancelDialog()

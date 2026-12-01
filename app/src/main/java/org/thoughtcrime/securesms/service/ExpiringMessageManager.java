@@ -42,7 +42,10 @@ public class ExpiringMessageManager {
   }
 
   public void scheduleDeletion(long id, boolean mms, long startedAtTimestamp, long expiresInMillis) {
-    long expiresAtMillis = startedAtTimestamp + expiresInMillis;
+    scheduleDeletionAt(id, startedAtTimestamp + expiresInMillis);
+  }
+
+  public void scheduleDeletionAt(long id, long expiresAtMillis) {
 
     synchronized (expiringMessageReferences) {
       expiringMessageReferences.add(new ExpiringMessageReference(id, expiresAtMillis));
@@ -79,6 +82,8 @@ public class ExpiringMessageManager {
       }
 
       mmsReader.close();
+
+      messageTable.getLocalEventExpiryDeadlines().forEach((id, deadline) -> scheduleDeletionAt(id, deadline));
     }
   }
 

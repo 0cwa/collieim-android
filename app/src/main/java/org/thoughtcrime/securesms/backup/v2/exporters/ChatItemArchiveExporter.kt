@@ -329,8 +329,10 @@ class ChatItemArchiveExporter(
             builder.updateMessage = ChatUpdateMessage(expirationTimerChange = ExpirationTimerChatUpdate(record.expiresIn))
           }
 
-          builder.expireStartDate = null
-          builder.expiresInMs = null
+          if (record.localEventExpiresAt <= 0L) {
+            builder.expireStartDate = null
+            builder.expiresInMs = null
+          }
           transformTimer.emit("expire-update")
         }
 
@@ -707,7 +709,12 @@ private fun BackupMessageRecord.toBasicChatItemBuilder(selfRecipientId: Recipien
     }
   }
 
-  if (!MessageTypes.isExpirationTimerUpdate(record.type) && builder.expiresInMs != null) {
+  if (record.localEventExpiresAt > record.dateReceived) {
+    builder.expireStartDate = record.dateReceived
+    builder.expiresInMs = record.localEventExpiresAt - record.dateReceived
+  }
+
+  if ((!MessageTypes.isExpirationTimerUpdate(record.type) || record.localEventExpiresAt > 0) && builder.expiresInMs != null) {
     if (exportState.backupMode.isPlaintextExport) {
       Log.w(TAG, ExportSkips.messageExpiresTooSoon(record.dateSent))
       return null
@@ -1885,6 +1892,7 @@ private fun Cursor.toBackupMessageRecord(skipIds: Set<Long>, backupStartTime: Lo
     toRecipientId = this.requireLong(MessageTable.TO_RECIPIENT_ID),
     expiresIn = expiresIn,
     expireStarted = expireStarted,
+    localEventExpiresAt = this.requireLong(MessageTable.LOCAL_EVENT_EXPIRES_AT),
     sealedSender = this.requireBoolean(MessageTable.UNIDENTIFIED),
     linkPreview = this.requireString(MessageTable.LINK_PREVIEWS),
     sharedContacts = this.requireString(MessageTable.SHARED_CONTACTS),
@@ -1927,6 +1935,7 @@ internal class BackupMessageRecord(
   val toRecipientId: Long,
   val expiresIn: Long,
   val expireStarted: Long,
+  val localEventExpiresAt: Long = 0,
   val sealedSender: Boolean,
   val linkPreview: String?,
   val sharedContacts: String?,

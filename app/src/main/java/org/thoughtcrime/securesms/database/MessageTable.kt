@@ -190,6 +190,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     const val SMS_SUBSCRIPTION_ID = "subscription_id"
     const val EXPIRES_IN = "expires_in"
     const val EXPIRE_STARTED = "expire_started"
+    const val LOCAL_EVENT_EXPIRES_AT = "local_event_expires_at"
     const val EXPIRE_TIMER_VERSION = "expire_timer_version"
     const val NOTIFIED = "notified"
     const val NOTIFIED_TIMESTAMP = "notified_timestamp"
@@ -274,6 +275,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
         $NETWORK_FAILURES TEXT DEFAULT NULL,
         $EXPIRES_IN INTEGER DEFAULT 0,
         $EXPIRE_STARTED INTEGER DEFAULT 0,
+        $LOCAL_EVENT_EXPIRES_AT INTEGER NOT NULL DEFAULT 0,
         $NOTIFIED INTEGER DEFAULT 0,
         $QUOTE_ID INTEGER DEFAULT 0,
         $QUOTE_AUTHOR INTEGER DEFAULT 0,
@@ -366,6 +368,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       "CREATE INDEX IF NOT EXISTS message_collapsed_head_id_index ON $TABLE_NAME ($COLLAPSED_HEAD_ID)",
       "CREATE INDEX IF NOT EXISTS $INDEX_NOTIFICATION_STATE ON $TABLE_NAME ($DATE_RECEIVED) WHERE $NOTIFIED = 0 AND $STORY_TYPE = 0 AND $LATEST_REVISION_ID IS NULL",
       "CREATE INDEX IF NOT EXISTS message_expire_started_index ON $TABLE_NAME ($EXPIRE_STARTED) WHERE $EXPIRE_STARTED > 0",
+      "CREATE INDEX IF NOT EXISTS message_local_event_expiry_index ON $TABLE_NAME ($LOCAL_EVENT_EXPIRES_AT) WHERE $LOCAL_EVENT_EXPIRES_AT > 0",
       "CREATE INDEX IF NOT EXISTS message_view_once_index ON $TABLE_NAME ($VIEW_ONCE) WHERE $VIEW_ONCE > 0",
       "CREATE INDEX IF NOT EXISTS $INDEX_RATE_LIMITED ON $TABLE_NAME ($ID) WHERE ($TYPE & ${MessageTypes.MESSAGE_RATE_LIMITED_BIT}) != 0",
       "CREATE INDEX IF NOT EXISTS $INDEX_SCHEDULED_NON_STORY ON $TABLE_NAME ($SCHEDULED_DATE) WHERE $STORY_TYPE = 0 AND $PARENT_STORY_ID <= 0 AND $SCHEDULED_DATE != -1",
@@ -672,6 +675,39 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   fun getExpirationStartedMessages(): Cursor {
     val where = "$EXPIRE_STARTED > 0"
     return queryMessages(where, null)
+  }
+
+  private fun scheduleLocalEventExpiry(messageId: Long, deadline: Long) {
+    if (deadline > 0) {
+      writableDatabase.runPostSuccessfulTransaction {
+        AppDependencies.expiringMessageManager.scheduleDeletionAt(messageId, deadline)
+      }
+    }
+  }
+
+  private fun scheduleSentEventExpiry(messageId: Long) {
+    val deadline = readableDatabase
+      .select(LOCAL_EVENT_EXPIRES_AT)
+      .from(TABLE_NAME)
+      .where(ID_WHERE, messageId)
+      .run()
+      .readToSingleLong(0)
+    scheduleLocalEventExpiry(messageId, deadline)
+  }
+
+  fun getLocalEventExpiryDeadlines(): Map<Long, Long> {
+    return readableDatabase
+      .select(ID, LOCAL_EVENT_EXPIRES_AT)
+      .from(TABLE_NAME)
+      .where("$LOCAL_EVENT_EXPIRES_AT > 0 AND ($TYPE & ${MessageTypes.BASE_TYPE_MASK}) IN (${MessageTypes.BASE_INBOX_TYPE}, ${MessageTypes.BASE_SENT_TYPE})")
+      .run()
+      .use { cursor ->
+        buildMap {
+          while (cursor.moveToNext()) {
+            put(cursor.requireLong(ID), cursor.requireLong(LOCAL_EVENT_EXPIRES_AT))
+          }
+        }
+      }
   }
 
   /**
@@ -2388,6 +2424,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   fun markAsSent(messageId: Long) {
     val threadId = getThreadIdForMessage(messageId)
     updateMailboxBitmask(messageId, MessageTypes.BASE_TYPE_MASK, MessageTypes.BASE_SENT_TYPE or MessageTypes.PUSH_MESSAGE_BIT or MessageTypes.SECURE_MESSAGE_BIT, Optional.of(threadId))
+    scheduleSentEventExpiry(messageId)
     AppDependencies.databaseObserver.notifyMessageUpdateObservers(MessageId(messageId))
     AppDependencies.databaseObserver.notifyConversationListListeners()
   }
@@ -2406,6 +2443,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       """
     )
 
+    scheduleSentEventExpiry(messageId)
     AppDependencies.databaseObserver.notifyMessageUpdateObservers(MessageId(messageId))
     AppDependencies.databaseObserver.notifyConversationListListeners()
   }
@@ -2883,9 +2921,14 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
    * Trims data related to expired messages. Only intended to be run after a backup restore.
    */
   fun trimEntriesForExpiredMessages() {
+    val now = System.currentTimeMillis()
     val messageDeleteCount = writableDatabase
       .delete(TABLE_NAME)
-      .where("$EXPIRE_STARTED > 0 AND $EXPIRES_IN > 0 AND ($EXPIRE_STARTED + $EXPIRES_IN) < ${System.currentTimeMillis()}")
+      .where(
+        "($EXPIRE_STARTED > 0 AND $EXPIRES_IN > 0 AND ($EXPIRE_STARTED + $EXPIRES_IN) <= ?) OR ($LOCAL_EVENT_EXPIRES_AT > 0 AND $LOCAL_EVENT_EXPIRES_AT <= ? AND ($TYPE & ${MessageTypes.BASE_TYPE_MASK}) IN (${MessageTypes.BASE_INBOX_TYPE}, ${MessageTypes.BASE_SENT_TYPE}))",
+        now,
+        now
+      )
       .run()
 
     Log.d(TAG, "Deleted $messageDeleteCount expired messages after backup.")
@@ -3167,6 +3210,13 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
 
     val read = silent || retrieved.type == MessageType.EXPIRATION_UPDATE
 
+    val localEventExpiry = if (MessageTypes.isExpirationTimerUpdate(type) || MessageTypes.isGroupUpdate(type)) {
+      val timer = threads.getRecipientIdForThreadId(threadId)?.let(recipients::getExpiresInSeconds) ?: 0L
+      LocalEventRetention.deadline(type, retrieved.expiresIn, timer, retrieved.receivedTimeMillis)
+    } else {
+      0L
+    }
+
     val contentValues = contentValuesOf(
       DATE_SENT to retrieved.sentTimeMillis,
       DATE_SERVER to retrieved.serverTimeMillis,
@@ -3178,6 +3228,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       DATE_RECEIVED to retrieved.receivedTimeMillis,
       SMS_SUBSCRIPTION_ID to retrieved.subscriptionId,
       EXPIRES_IN to retrieved.expiresIn,
+      LOCAL_EVENT_EXPIRES_AT to localEventExpiry,
       VIEW_ONCE to if (retrieved.isViewOnce) 1 else 0,
       STORY_TYPE to retrieved.storyType.code,
       PARENT_STORY_ID to if (retrieved.parentStoryId != null) retrieved.parentStoryId.serialize() else 0,
@@ -3254,6 +3305,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       Log.w(TAG, "Failed to insert media message (${retrieved.sentTimeMillis}, ${retrieved.from}, ThreadId::$threadId})! Likely a duplicate.")
       return Optional.empty()
     }
+
+    scheduleLocalEventExpiry(messageId, localEventExpiry)
 
     maybeCollapseMessage(db = writableDatabase, messageId = messageId, threadId = threadId, dateReceived = retrieved.receivedTimeMillis, messageExtras = retrieved.messageExtras, messageType = type)
 
@@ -3629,6 +3682,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     contentValues.put(DATE_RECEIVED, dateReceived)
     contentValues.put(SMS_SUBSCRIPTION_ID, message.subscriptionId)
     contentValues.put(EXPIRES_IN, editedMessage?.expiresIn ?: message.expiresIn)
+    contentValues.put(LOCAL_EVENT_EXPIRES_AT, LocalEventRetention.deadline(type, message.expiresIn, message.threadRecipient.expiresInSeconds.toLong(), dateReceived))
     contentValues.put(EXPIRE_TIMER_VERSION, editedMessage?.expireTimerVersion ?: message.expireTimerVersion)
     contentValues.put(VIEW_ONCE, message.isViewOnce)
     contentValues.put(FROM_RECIPIENT_ID, Recipient.self().id.serialize())

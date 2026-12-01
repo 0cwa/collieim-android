@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.VerticalDivider
@@ -162,6 +163,13 @@ fun UsernameEditScreen(
             .horizontalGutters()
             .padding(top = 24.dp)
         )
+
+        TextButton(
+          onClick = { onEvent(UsernameEditEvent.GenerateNicknameClicked) },
+          modifier = Modifier.align(Alignment.Start).horizontalGutters()
+        ) {
+          Text(stringResource(R.string.UsernameEditScreen__generate_nickname))
+        }
 
         val learnMore = stringResource(R.string.UsernameEditScreen__learn_more)
         val description = stringResource(R.string.UsernameEditScreen__usernames_let_others_message, learnMore)

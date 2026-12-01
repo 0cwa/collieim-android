@@ -88,7 +88,7 @@ class UsernameEditViewModelTest {
   fun `generated nickname is 32 ASCII alphanumeric characters and starts with a letter`() {
     val nickname = createViewModel().generateNickname()
 
-    assertThat(nickname).matches(Regex("[A-Za-z][A-Za-z0-9]{31}"))
+    assertThat(nickname.matches(Regex("[A-Za-z][A-Za-z0-9]{31}"))).isTrue()
   }
 
   @Test

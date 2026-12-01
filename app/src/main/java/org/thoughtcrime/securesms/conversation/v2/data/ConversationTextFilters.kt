@@ -16,6 +16,10 @@ internal data class ConversationTextFilters(private val globalRules: String = ""
     .distinct()
     .toList()
 
+  fun matchesMessage(body: CharSequence, captions: () -> Sequence<String>): Boolean {
+    return phrases.isNotEmpty() && (matches(body) || captions().any(::matches))
+  }
+
   fun matches(body: CharSequence): Boolean {
     return phrases.any { phrase -> body.contains(phrase, ignoreCase = true) }
   }

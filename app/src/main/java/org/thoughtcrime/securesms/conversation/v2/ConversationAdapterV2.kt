@@ -52,6 +52,7 @@ import org.thoughtcrime.securesms.conversation.v2.items.V2Payload
 import org.thoughtcrime.securesms.conversation.v2.items.bridge
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageRecord
+import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.databinding.V2ConversationItemMediaIncomingBinding
 import org.thoughtcrime.securesms.databinding.V2ConversationItemMediaOutgoingBinding
 import org.thoughtcrime.securesms.databinding.V2ConversationItemTextOnlyIncomingBinding
@@ -99,7 +100,11 @@ class ConversationAdapterV2(
     }
   }
 
-  internal fun matchesTextFilter(body: CharSequence): Boolean = textFilters.matches(body)
+  private fun matchesTextFilter(record: MessageRecord): Boolean {
+    return textFilters.matchesMessage(record.body) {
+      (record as? MmsMessageRecord)?.slideDeck?.slides?.asSequence()?.mapNotNull { it.caption.orElse(null) } ?: emptySequence()
+    }
+  }
 
   internal fun isFilteredMessageRevealed(messageId: Long): Boolean = messageId in revealedFilteredMessages
 
@@ -192,7 +197,7 @@ class ConversationAdapterV2(
     val item = getItem(position)
     if (item is IncomingTextOnly || item is OutgoingTextOnly || item is IncomingMedia || item is OutgoingMedia) {
       val record = (item as ConversationMessageElement).conversationMessage.messageRecord
-      if (matchesTextFilter(record.body.orEmpty()) && !isFilteredMessageRevealed(record.id)) {
+      if (matchesTextFilter(record) && !isFilteredMessageRevealed(record.id)) {
         return requireNotNull(itemTypes[FilteredMessage::class.java])
       }
     }

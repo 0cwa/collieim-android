@@ -30,4 +30,13 @@ class ConversationTextFiltersTest {
     assertFalse(filters.matches(""))
     assertFalse(ConversationTextFilters().matches("anything"))
   }
+
+  @Test
+  fun `a caption alone can match without inspecting other message surfaces`() {
+    val filters = ConversationTextFilters(globalRules = "spoiler")
+
+    assertTrue(filters.matchesMessage("Neutral body") { sequenceOf("Neutral", "A SPOILER") })
+    assertFalse(filters.matchesMessage("Neutral body") { sequenceOf("Neutral") })
+    assertFalse(ConversationTextFilters().matchesMessage("Neutral body") { error("No rules need caption access") })
+  }
 }

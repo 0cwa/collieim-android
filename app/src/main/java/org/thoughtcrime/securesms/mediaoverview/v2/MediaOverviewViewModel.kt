@@ -188,7 +188,7 @@ class MediaOverviewViewModel(
           .filter { it.key is MediaOverviewItem.Key.Attachment && it.transferState == MediaOverviewItem.TransferState.DONE }
           .map { it.key }
         if (available.isEmpty()) return
-        val media = repository.getSaveableMedia(available)
+        val media = repository.getShareableMedia(available)
         if (media.isNotEmpty()) _actions.send(MediaOverviewAction.ShareSelectedMedia(media))
       }
       is MediaOverviewEvent.AudioPlaybackChanged -> {

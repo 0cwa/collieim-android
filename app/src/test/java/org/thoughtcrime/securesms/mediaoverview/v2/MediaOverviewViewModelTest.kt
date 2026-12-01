@@ -77,6 +77,9 @@ class MediaOverviewViewModelTest {
     coEvery { repository.getSaveableMedia(any()) } answers {
       firstArg<Collection<MediaOverviewItem.Key>>().map { MediaOverviewAction.SaveableMedia(uri = mockk(), contentType = "image/jpeg", date = 0, fileName = null) }
     }
+    coEvery { repository.getShareableMedia(any()) } answers {
+      firstArg<Collection<MediaOverviewItem.Key>>().map { MediaOverviewAction.SaveableMedia(uri = mockk(), contentType = "image/jpeg", date = 0, fileName = null) }
+    }
     coEvery { repository.createConversationIntent(any()) } returns mockk<Intent>()
     coEvery { repository.delete(any(), any()) } returns Unit
     coEvery { repository.download(any()) } returns Unit
@@ -312,7 +315,7 @@ class MediaOverviewViewModelTest {
     viewModel.onEvent(MediaOverviewEvent.ShareSelectedClicked)
 
     assertThat((actions.single() as MediaOverviewAction.ShareSelectedMedia).media.size).isEqualTo(2)
-    coVerify(exactly = 1) { repository.getSaveableMedia(listOf(first.key, second.key)) }
+    coVerify(exactly = 1) { repository.getShareableMedia(listOf(first.key, second.key)) }
   }
 
   @Test

@@ -225,6 +225,20 @@ class MediaOverviewRepository(
     }
   }
 
+  /** Rechecks current message and attachment state before sharing selected media. */
+  suspend fun getShareableMedia(keys: Collection<MediaOverviewItem.Key>): List<MediaOverviewAction.SaveableMedia> {
+    return withContext(SignalDispatchers.Default) {
+      getRecords(keys).mapNotNull { record ->
+        val attachment = record.attachment ?: return@mapNotNull null
+        val uri = attachment.uri ?: return@mapNotNull null
+        val contentType = record.contentType ?: return@mapNotNull null
+        val message = SignalDatabase.messages.getMessageRecordOrNull(record.messageId) ?: return@mapNotNull null
+        if (attachment.transferState != AttachmentTable.TRANSFER_PROGRESS_DONE || !attachment.hasData || message.isViewOnce || message.expiresIn != 0L) return@mapNotNull null
+        MediaOverviewAction.SaveableMedia(uri = uri, contentType = contentType, date = record.date, fileName = attachment.fileName)
+      }
+    }
+  }
+
   private fun query(threadId: Long, tab: MediaOverviewState.Tab, sorting: MediaOverviewState.Sorting, limit: Int, offset: Int): Cursor {
     val media = SignalDatabase.media
     val mediaTableSorting = sorting.toMediaTableSorting()

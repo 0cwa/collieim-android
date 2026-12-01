@@ -17,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.core.models.backup.MediaName
+import org.signal.core.models.recipients.RecipientId
 import org.signal.core.util.Base64.decodeBase64OrThrow
 import org.signal.core.util.Result
 import org.signal.core.util.Stopwatch
@@ -91,14 +92,14 @@ class SelectiveLocalBackupTest {
     export: (File, BackupMediaSelection) -> ExportedArchive
   ) {
     val fixtures = listOf(
-      Media("image/jpeg", "photo.jpg", byteArrayOf(1, 2, 3)),
-      Media("video/mp4", "video.mp4", byteArrayOf(4, 5, 6)),
-      Media("audio/ogg", "audio.ogg", byteArrayOf(7, 8, 9)),
-      Media("application/pdf", "file.pdf", byteArrayOf(10, 11, 12))
+      SelectiveBackupMedia("image/jpeg", "photo.jpg", byteArrayOf(1, 2, 3)),
+      SelectiveBackupMedia("video/mp4", "video.mp4", byteArrayOf(4, 5, 6)),
+      SelectiveBackupMedia("audio/ogg", "audio.ogg", byteArrayOf(7, 8, 9)),
+      SelectiveBackupMedia("application/pdf", "file.pdf", byteArrayOf(10, 11, 12))
     )
-    val voice = Media("audio/ogg", "voice.ogg", byteArrayOf(13, 14, 15), voiceNote = true)
+    val voice = SelectiveBackupMedia("audio/ogg", "voice.ogg", byteArrayOf(13, 14, 15), voiceNote = true)
     val sticker = StickerLocator("01".repeat(16), "02".repeat(32), 9, "🌟")
-    val sentSticker = Media("image/webp", "sticker.webp", byteArrayOf(16, 17, 18), sticker = sticker)
+    val sentSticker = SelectiveBackupMedia("image/webp", "sticker.webp", byteArrayOf(16, 17, 18), sticker = sticker)
     SignalDatabase.stickers.insertSticker(
       IncomingSticker(sticker.packId, sticker.packKey, "Synthetic pack", "Example", sticker.stickerId, sticker.emoji, "image/webp", true, true),
       byteArrayOf(19, 20, 21).inputStream(),
@@ -106,9 +107,9 @@ class SelectiveLocalBackupTest {
     )
     checkNotNull(SignalDatabase.stickers.getSticker(sticker.packId, sticker.stickerId, isCover = true))
     val timestamp = System.currentTimeMillis() - 3
-    val mixedMessageId = seedMessage(timestamp, "Mixed media message", fixtures)
-    val voiceMessageId = seedMessage(timestamp + 1, null, listOf(voice))
-    val stickerMessageId = seedMessage(timestamp + 2, null, listOf(sentSticker))
+    val mixedMessageId = seedSelectiveBackupMessage(harness.others.single(), timestamp, "Mixed media message", fixtures)
+    val voiceMessageId = seedSelectiveBackupMessage(harness.others.single(), timestamp + 1, null, listOf(voice))
+    val stickerMessageId = seedSelectiveBackupMessage(harness.others.single(), timestamp + 2, null, listOf(sentSticker))
 
     val directory = Files.createTempDirectory(parent.toPath(), "selective-backup").toFile()
     var restoredSuccessfully = false
@@ -165,28 +166,7 @@ class SelectiveLocalBackupTest {
     }
   }
 
-  private fun seedMessage(timestamp: Long, body: String?, fixtures: List<Media>): Long {
-    val pointers = fixtures.map { it.pointer() }
-    val inserted = SignalDatabase.messages.insertMessageInbox(
-      IncomingMessage(
-        type = MessageType.NORMAL,
-        from = harness.others.single(),
-        sentTimeMillis = timestamp,
-        serverTimeMillis = timestamp,
-        receivedTimeMillis = timestamp,
-        body = body,
-        attachments = pointers
-      )
-    ).get()
-    pointers.zip(fixtures).forEach { (pointer, fixture) ->
-      val attachmentId = inserted.insertedAttachments!![pointer]!!
-      SignalDatabase.attachments.setTransferState(inserted.messageId, attachmentId, AttachmentTable.TRANSFER_PROGRESS_STARTED)
-      SignalDatabase.attachments.finalizeAttachmentAfterDownload(inserted.messageId, attachmentId, fixture.bytes.inputStream())
-    }
-    return inserted.messageId
-  }
-
-  private fun assertLiveAttachments(messageId: Long, fixtures: List<Media>) {
+  private fun assertLiveAttachments(messageId: Long, fixtures: List<SelectiveBackupMedia>) {
     val attachments = SignalDatabase.attachments.getAttachmentsForMessage(messageId)
     assertEquals(fixtures.size, attachments.size)
     fixtures.forEach { fixture ->
@@ -204,7 +184,7 @@ class SelectiveLocalBackupTest {
     assertNull(attachment.remoteKey)
   }
 
-  private fun restoreBytes(messageId: Long, attachment: DatabaseAttachment, fixture: Media, files: Map<String, DocumentFileInfo>) {
+  private fun restoreBytes(messageId: Long, attachment: DatabaseAttachment, fixture: SelectiveBackupMedia, files: Map<String, DocumentFileInfo>) {
     val withMetadata = checkNotNull(SignalDatabase.attachments.getAttachmentWithMetadata(attachment.attachmentId))
     val localKey = checkNotNull(withMetadata.metadata?.localBackupKey)
     val hash = checkNotNull(withMetadata.dataHash).decodeBase64OrThrow()
@@ -224,41 +204,62 @@ class SelectiveLocalBackupTest {
   }
 
   private data class ExportedArchive(val snapshot: SnapshotFileSystem, val files: Map<String, DocumentFileInfo>)
+}
 
-  private data class Media(
-    val type: String,
-    val name: String,
-    val bytes: ByteArray,
-    val voiceNote: Boolean = false,
-    val sticker: StickerLocator? = null
-  ) {
-    val caption = "Caption for $name"
-
-    fun pointer() = PointerAttachment.forPointer(
-      Optional.of(
-        SignalServiceAttachmentPointer(
-          cdnNumber = 3,
-          remoteId = SignalServiceAttachmentRemoteId.V4(name),
-          contentType = type,
-          key = ByteArray(64) { 1 },
-          size = Optional.of(bytes.size),
-          preview = Optional.empty(),
-          width = 0,
-          height = 0,
-          digest = Optional.empty(),
-          incrementalDigest = Optional.empty(),
-          incrementalMacChunkSize = 0,
-          fileName = Optional.of(name),
-          voiceNote = voiceNote,
-          isBorderless = false,
-          isGif = false,
-          caption = Optional.of(caption),
-          blurHash = Optional.empty(),
-          uploadTimestamp = 0,
-          uuid = null
-        )
-      ),
-      stickerLocator = sticker
-    ).get()
+internal fun seedSelectiveBackupMessage(recipient: RecipientId, timestamp: Long, body: String?, fixtures: List<SelectiveBackupMedia>): Long {
+  val pointers = fixtures.map { it.pointer() }
+  val inserted = SignalDatabase.messages.insertMessageInbox(
+    IncomingMessage(
+      type = MessageType.NORMAL,
+      from = recipient,
+      sentTimeMillis = timestamp,
+      serverTimeMillis = timestamp,
+      receivedTimeMillis = timestamp,
+      body = body,
+      attachments = pointers
+    )
+  ).get()
+  pointers.zip(fixtures).forEach { (pointer, fixture) ->
+    val attachmentId = inserted.insertedAttachments!![pointer]!!
+    SignalDatabase.attachments.setTransferState(inserted.messageId, attachmentId, AttachmentTable.TRANSFER_PROGRESS_STARTED)
+    SignalDatabase.attachments.finalizeAttachmentAfterDownload(inserted.messageId, attachmentId, fixture.bytes.inputStream())
   }
+  return inserted.messageId
+}
+
+internal data class SelectiveBackupMedia(
+  val type: String,
+  val name: String,
+  val bytes: ByteArray,
+  val voiceNote: Boolean = false,
+  val sticker: StickerLocator? = null
+) {
+  val caption = "Caption for $name"
+
+  fun pointer() = PointerAttachment.forPointer(
+    Optional.of(
+      SignalServiceAttachmentPointer(
+        cdnNumber = 3,
+        remoteId = SignalServiceAttachmentRemoteId.V4(name),
+        contentType = type,
+        key = ByteArray(64) { 1 },
+        size = Optional.of(bytes.size),
+        preview = Optional.empty(),
+        width = 0,
+        height = 0,
+        digest = Optional.empty(),
+        incrementalDigest = Optional.empty(),
+        incrementalMacChunkSize = 0,
+        fileName = Optional.of(name),
+        voiceNote = voiceNote,
+        isBorderless = false,
+        isGif = false,
+        caption = Optional.of(caption),
+        blurHash = Optional.empty(),
+        uploadTimestamp = 0,
+        uuid = null
+      )
+    ),
+    stickerLocator = sticker
+  ).get()
 }

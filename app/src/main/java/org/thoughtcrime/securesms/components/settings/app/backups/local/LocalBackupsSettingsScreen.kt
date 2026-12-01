@@ -215,7 +215,7 @@ internal fun LocalBackupsSettingsScreen(
 
       if (CollieFlags.barkupRemoteBackup) {
         item {
-          BarkupSettingsRow(state.canTurnOn, callback::onBarkupChanged) {
+          BarkupSettingsRow(state.canTurnOn, callback::onBarkupChanged, snackbarHostState) {
             biometrics.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
           }
         }

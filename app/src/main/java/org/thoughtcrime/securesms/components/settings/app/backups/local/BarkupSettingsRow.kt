@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,7 +50,12 @@ import org.thoughtcrime.securesms.service.LocalBackupListener
 import java.io.IOException
 
 @Composable
-internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit, viewRecoveryKey: () -> Unit) {
+internal fun BarkupSettingsRow(
+  canPair: Boolean,
+  onEnrollmentChanged: () -> Unit,
+  snackbarHostState: SnackbarHostState,
+  viewRecoveryKey: () -> Unit
+) {
   if (!CollieFlags.barkupRemoteBackup) return
 
   val context = LocalContext.current
@@ -77,13 +83,20 @@ internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit
     }
   )
 
-  var showMediaSelection by rememberSaveable { mutableStateOf(false) }
-  if (showMediaSelection) {
+  var selectionEnrollmentId by rememberSaveable { mutableStateOf<String?>(null) }
+  selectionEnrollmentId?.let { enrollmentId ->
     BackupMediaSelectionDialog(
-      onDismiss = { showMediaSelection = false },
-      onConfirm = {
-        showMediaSelection = false
-        CollieRemoteArchiveJob.enqueueManual(it)
+      onDismiss = { selectionEnrollmentId = null },
+      onConfirm = { selection ->
+        selectionEnrollmentId = null
+        scope.launch {
+          val queued = withContext(Dispatchers.IO) { CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId) }
+          if (!queued) {
+            summary = currentSummary()
+            onEnrollmentChanged()
+            snackbarHostState.showSnackbar(context.getString(R.string.BackupMediaSelection__connection_changed))
+          }
+        }
       }
     )
   }
@@ -213,7 +226,7 @@ internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit
           enabled = !busy,
           onClick = {
             dismiss()
-            showMediaSelection = true
+            selectionEnrollmentId = current.enrollmentId
           }
         ) {
           Text(stringResource(R.string.BarkupSettings__backup_now))

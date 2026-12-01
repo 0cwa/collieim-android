@@ -29,6 +29,7 @@ import org.signal.core.models.backup.MediaName
 import org.signal.core.util.CryptoUtil
 import org.signal.core.util.Hex
 import org.thoughtcrime.securesms.BuildConfig
+import org.thoughtcrime.securesms.SignalInstrumentationApplicationContext
 import org.thoughtcrime.securesms.backup.v2.SelectiveBackupMedia
 import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.backup.v2.seedSelectiveBackupMessage
@@ -94,13 +95,14 @@ class BarkupJobRestartDeviceTest {
 
       val jobs = JobDatabase.getInstance(app)
       val selection = BackupMediaSelection.fromMask(0).toggle(BackupMediaSelection.Category.PHOTOS)
-      CollieRemoteArchiveJob.enqueueManual(selection)
+      val enrollmentId = checkNotNull(SignalStore.collieBarkup.enrollment(account)).id
+      assertTrue(CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId))
       val queued = await("manual job was not persisted") { jobs.getMostEligibleJobInQueue(CollieRemoteArchiveJob.MANUAL_QUEUE) }
-      val expected = "E${checkNotNull(SignalStore.collieBarkup.enrollment(account)).id}:${selection.mask}"
+      val expected = "E$enrollmentId:${selection.mask}"
       assertEquals(expected, queued.serializedData!!.toString(Charsets.US_ASCII))
       assertEquals(0, queued.runAttempt)
 
-      AppDependencies.jobManager.beginJobLoop()
+      (app as SignalInstrumentationApplicationContext).beginJobLoopForTests()
       await("interrupted upload did not persist its retry") { jobs.getJobSpec(queued.id)?.takeIf { it.runAttempt > queued.runAttempt } }
       val media = checkNotNull(File(pending, "media").listFiles()).single()
       val main = File(pending, "main")
@@ -145,7 +147,7 @@ class BarkupJobRestartDeviceTest {
         val listener = JobTracker.JobListener { _, state -> if (state == JobTracker.JobState.SUCCESS) success.countDown() }
         AppDependencies.jobManager.addListener(JobTracker.JobFilter { it.id == jobId }, listener)
         try {
-          AppDependencies.jobManager.beginJobLoop()
+          (app as SignalInstrumentationApplicationContext).beginJobLoopForTests()
           assertTrue("The original manual job did not finish", success.await(60, TimeUnit.SECONDS))
         } finally {
           AppDependencies.jobManager.removeListener(listener)

@@ -7,4 +7,5 @@
     <string name="BackupMediaSelection__videos">Videos</string>
     <string name="BackupMediaSelection__audio">Audio and voice messages</string>
     <string name="BackupMediaSelection__files">Other files</string>
+    <string name="BackupMediaSelection__connection_changed">Barkup connection changed. Reopen Barkup to start a backup.</string>
 </resources>

@@ -1,7 +1,6 @@
 package org.thoughtcrime.securesms
 
 import android.content.Context
-import androidx.test.platform.app.InstrumentationRegistry
 import org.signal.core.util.concurrent.SignalExecutors
 import org.signal.core.util.logging.AndroidLogger
 import org.signal.core.util.logging.Log
@@ -54,12 +53,6 @@ class SignalInstrumentationApplicationContext : ApplicationContext() {
       val json = TestRemoteConfig.json
       SignalStore.remoteConfig.currentConfig = json
       SignalStore.remoteConfig.pendingConfig = json
-    }
-  }
-
-  override fun beginJobLoop() {
-    if (InstrumentationRegistry.getArguments().getString("holdBarkupRestartJobs") != "true") {
-      super.beginJobLoop()
     }
   }
 

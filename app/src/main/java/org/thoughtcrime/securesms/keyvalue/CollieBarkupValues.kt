@@ -33,7 +33,7 @@ class CollieBarkupValues(store: KeyValueStore) : SignalStoreValues(store) {
 
   internal class PairingAttempt(val account: String, val generation: Long)
 
-  internal data class Summary(val host: String, val status: Status, val lastSuccess: Long)
+  internal data class Summary(val enrollmentId: String, val host: String, val status: Status, val lastSuccess: Long)
 
   @Synchronized
   internal fun enrollment(account: String): Enrollment? {
@@ -71,7 +71,7 @@ class CollieBarkupValues(store: KeyValueStore) : SignalStoreValues(store) {
   internal fun summary(account: String): Summary? {
     val enrollment = enrollment(account) ?: return null
     val status = Status.entries.getOrElse(getInteger(STATUS, 0)) { Status.READY }
-    return Summary(enrollment.api.host, status, getLong(LAST_SUCCESS, 0))
+    return Summary(enrollment.id, enrollment.api.host, status, getLong(LAST_SUCCESS, 0))
   }
 
   @Synchronized

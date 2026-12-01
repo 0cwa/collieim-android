@@ -22,11 +22,12 @@ class CollieRemoteArchivePolicyTest {
   fun rotationReplaysManualFullAndScheduledFullAsDistinctRequests() {
     val gate = BarkupQueueGate()
     val barrier = gate.beginBarrier()
-    assertEquals(null, gate.beginExternalRequest())
-    assertTrue(gate.deferSelection(BackupMediaSelection.ALL))
+    val request = BarkupManualRequest("test-enrollment", BackupMediaSelection.ALL)
+    assertTrue(gate.deferManualRequest(request))
     val replay = checkNotNull(gate.endBarrier(barrier))
+    assertEquals(null, gate.beginExternalRequest())
     assertTrue(gate.schedule(replay, replay = true) {
-      assertEquals(setOf(null, BackupMediaSelection.ALL), gate.replaySelections())
+      assertEquals(setOf(request, null), gate.replayRequests())
     })
     assertEquals(null, gate.endBarrier(gate.beginBarrier()))
   }

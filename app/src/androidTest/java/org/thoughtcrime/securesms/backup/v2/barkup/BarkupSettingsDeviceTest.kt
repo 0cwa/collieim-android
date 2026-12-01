@@ -73,6 +73,33 @@ class BarkupSettingsDeviceTest {
   }
 
   @Test
+  fun unavailableEnrollmentReportsWhyTheSelectedBackupDidNotStart() {
+    if (!BuildConfig.TRAILBLAZER_BETA) return
+    val context = harness.context
+    val account = checkNotNull(CollieRemoteArchiveJob.account())
+    val attempt = SignalStore.collieBarkup.beginPairing(account)
+    assertTrue(SignalStore.collieBarkup.enable(attempt, barkupApi("https://backup.example"), BarkupCredentials("0123456789Ab", "test-device-token")) { account })
+    try {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(context)).use { scenario ->
+        val title = context.getString(R.string.BarkupSettings__title)
+        await(title)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithText(title).performClick()
+          compose.onNodeWithText(context.getString(R.string.BarkupSettings__backup_now)).performClick()
+          await(context.getString(R.string.BackupMediaSelection__title))
+
+          SignalStore.collieBarkup.disable()
+          compose.onNodeWithText(context.getString(R.string.BackupsPreferenceFragment__create_backup)).performClick()
+          await(context.getString(R.string.BackupMediaSelection__connection_changed))
+          capture("trailblazer-barkup-connection-changed")
+        }
+      }
+    } finally {
+      CollieRemoteArchiveJob.disconnect()
+    }
+  }
+
+  @Test
   fun backupEntryAndQueuedJobRespectEdition() {
     val context = harness.context
     val title = context.getString(R.string.BarkupSettings__title)

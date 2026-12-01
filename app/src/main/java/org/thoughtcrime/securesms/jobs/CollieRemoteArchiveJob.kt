@@ -26,13 +26,15 @@ import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
+internal data class BarkupManualRequest(val enrollmentId: String, val selection: BackupMediaSelection)
+
 /** Serializes queue additions with backup key rotation and rejects work from an older epoch. */
 internal class BarkupQueueGate {
   private var epoch = 0L
   private var barred = false
   private var deferredRequest = false
   // A null selection represents the scheduled full-backup request.
-  private val deferredSelections = linkedSetOf<BackupMediaSelection?>()
+  private val deferredRequests = linkedSetOf<BarkupManualRequest?>()
   private var pendingReplayEpoch: Long? = null
 
   @Synchronized
@@ -42,14 +44,14 @@ internal class BarkupQueueGate {
   fun isCurrent(expectedEpoch: Long): Boolean = !barred && epoch == expectedEpoch
 
   @Synchronized
-  fun deferSelection(selection: BackupMediaSelection): Boolean {
+  fun deferManualRequest(request: BarkupManualRequest): Boolean {
     if (!barred && pendingReplayEpoch != epoch) return false
-    deferredSelections.add(selection)
+    deferredRequests.add(request)
     return true
   }
 
   @Synchronized
-  fun replaySelections(): Set<BackupMediaSelection?> = deferredSelections.toSet()
+  fun replayRequests(): Set<BarkupManualRequest?> = deferredRequests.toSet()
 
   @Synchronized
   fun beginExternalRequest(): Long? {
@@ -57,7 +59,11 @@ internal class BarkupQueueGate {
       deferredRequest = true
       return null
     }
-    return if (pendingReplayEpoch == epoch) null else epoch
+    if (pendingReplayEpoch == epoch) {
+      deferredRequests.add(null)
+      return null
+    }
+    return epoch
   }
 
   @Synchronized
@@ -73,7 +79,7 @@ internal class BarkupQueueGate {
       try {
         action()
       } finally {
-        deferredSelections.clear()
+        deferredRequests.clear()
       }
     } else {
       action()
@@ -95,8 +101,8 @@ internal class BarkupQueueGate {
   fun endBarrier(barrierEpoch: Long): Long? {
     if (!barred || epoch != barrierEpoch) return null
     barred = false
-    if (!deferredRequest && deferredSelections.isEmpty()) return null
-    if (deferredRequest) deferredSelections.add(null)
+    if (!deferredRequest && deferredRequests.isEmpty()) return null
+    if (deferredRequest) deferredRequests.add(null)
     deferredRequest = false
     pendingReplayEpoch = epoch
     return epoch
@@ -184,13 +190,13 @@ class CollieRemoteArchiveJob private constructor(
       )
     }
 
-    fun enqueueManual(selection: BackupMediaSelection) {
-      SignalExecutors.BOUNDED_IO.execute {
-        synchronized(queueGate) {
-          if (!queueGate.deferSelection(selection)) {
-            activeEnrollment()?.let { addJob(it.id, false, selection) }
-          }
+    fun enqueueManual(selection: BackupMediaSelection, expectedEnrollmentId: String): Boolean {
+      return synchronized(queueGate) {
+        val enrollment = activeEnrollment()?.takeIf { it.id == expectedEnrollmentId } ?: return@synchronized false
+        if (!queueGate.deferManualRequest(BarkupManualRequest(enrollment.id, selection))) {
+          addJob(enrollment.id, false, selection)
         }
+        true
       }
     }
 
@@ -229,9 +235,13 @@ class CollieRemoteArchiveJob private constructor(
         executor = SignalExecutors.BOUNDED_IO::execute,
         isEnabled = { true },
         submit = {
-          val selections = queueGate.replaySelections()
+          val requests = queueGate.replayRequests()
           activeEnrollment()?.let { enrollment ->
-            selections.forEach { addJob(enrollment.id, false, it) }
+            requests.forEach { request ->
+              if (request == null || request.enrollmentId == enrollment.id) {
+                addJob(enrollment.id, false, request?.selection)
+              }
+            }
           }
         }
       )

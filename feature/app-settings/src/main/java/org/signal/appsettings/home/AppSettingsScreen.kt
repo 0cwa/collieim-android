@@ -20,6 +20,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -62,6 +67,7 @@ object AppSettingsTestTags {
   const val ROW_PROFILE = "row-profile"
   const val BUTTON_USERNAME_LINK = "button-username-link"
   const val TEXT_PROFILE_NAME = "text-profile-name"
+  const val BUTTON_PHONE_VISIBILITY = "button-phone-visibility"
   const val TEXT_USERNAME = "text-username"
   const val TEXT_ABOUT = "text-about"
   const val ROW_BACKUP_WARNING = "row-backup-warning"
@@ -392,6 +398,7 @@ private fun ProfileRow(
   modifier: Modifier = Modifier
 ) {
   val hasUsername = profile.username.isNotBlank()
+  var phoneNumberRevealed by remember { mutableStateOf(false) }
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
@@ -423,13 +430,20 @@ private fun ProfileRow(
       }
 
       if (profile.formattedPhoneNumber.isNotBlank()) {
-        Text(
-          text = profile.formattedPhoneNumber,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = TextStyle(
-            textDirection = TextDirection.ContentOrLtr
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text(
+            text = if (phoneNumberRevealed) profile.formattedPhoneNumber else "••••••••",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = TextStyle(textDirection = TextDirection.ContentOrLtr)
           )
-        )
+          Text(
+            text = stringResource(if (phoneNumberRevealed) R.string.AppSettingsScreen__hide_phone_number else R.string.AppSettingsScreen__show_phone_number),
+            modifier = Modifier
+              .clickable(role = Role.Button) { phoneNumberRevealed = !phoneNumberRevealed }
+              .padding(start = 12.dp)
+              .testTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+          )
+        }
       }
 
       if (hasUsername) {

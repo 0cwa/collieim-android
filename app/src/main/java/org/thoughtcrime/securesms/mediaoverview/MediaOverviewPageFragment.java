@@ -504,6 +504,17 @@ public final class MediaOverviewPageFragment extends LoggingFragment
     ViewUtil.animateOut(bottomActionBar, bottomActionBar.getExitAnimation());
   }
 
+  private void handleShareSelectedMedia() {
+    lifecycleDisposable.add(
+        MediaActions.handleShareSelectedMedia(this, getListAdapter().getSelectedMedia())
+                    .subscribe(shared -> {
+                      if (shared && actionMode != null) {
+                        exitMultiSelect();
+                      }
+                    }, error -> Log.w(TAG, "Unable to share selected media", error))
+    );
+  }
+
   private void updateMultiSelect() {
     if (actionMode != null) {
       actionMode.setTitle(getActionModeTitle());
@@ -547,6 +558,11 @@ public final class MediaOverviewPageFragment extends LoggingFragment
       ));
 
       Collection<MediaTable.MediaRecord> selectedMedia = getListAdapter().getSelectedMedia();
+      if (selectedMedia.stream().anyMatch(record -> record.getAttachment() != null)) {
+        actions.add(1, new ActionItem(org.signal.core.ui.R.drawable.symbol_share_android_24,
+                                     getString(R.string.MediaPreviewFragment_share),
+                                     this::handleShareSelectedMedia));
+      }
       if (!selectedMedia.isEmpty() && selectedMedia.stream().allMatch(MediaActions::canOfferAttachmentRemoval)) {
         actions.add(2, new ActionItem(org.signal.core.ui.R.drawable.symbol_trash_24,
                                      getString(R.string.CollieAttachmentRemoval_short_action),

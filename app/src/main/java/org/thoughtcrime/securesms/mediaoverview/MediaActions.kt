@@ -5,17 +5,86 @@
 
 package org.thoughtcrime.securesms.mediaoverview
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.ViewModelProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Completable
+import io.reactivex.rxjava3.core.Single
+import io.reactivex.rxjava3.schedulers.Schedulers
+import org.signal.core.util.logging.Log
+import org.signal.mediaoverview.MediaOverviewAction
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.attachments.AttachmentSaver
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.MediaTable
+import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.mms.PartAuthority
+import org.thoughtcrime.securesms.sharing.v2.ShareActivity
 
 internal object MediaActions {
+  private val TAG = Log.tag(MediaActions::class.java)
+
+  @JvmStatic
+  fun handleShareSelectedMedia(fragment: Fragment, records: Collection<MediaTable.MediaRecord>): Single<Boolean> {
+    val ids = records.mapNotNull { it.attachment?.attachmentId }.distinct()
+    return Single.fromCallable {
+      getShareableMedia(SignalDatabase.media.getMediaRecords(ids, emptyList()))
+    }
+      .subscribeOn(Schedulers.io())
+      .observeOn(AndroidSchedulers.mainThread())
+      .map { media -> launchShareSelectedMedia(fragment.requireActivity(), media) }
+  }
+
+  /** Rechecks each message and attachment immediately before issuing an external read grant. */
+  fun getShareableMedia(records: Collection<MediaTable.MediaRecord>): List<MediaOverviewAction.SaveableMedia> {
+    return records.mapNotNull { record ->
+      val attachment = record.attachment ?: return@mapNotNull null
+      val uri = attachment.uri ?: return@mapNotNull null
+      val contentType = record.contentType ?: return@mapNotNull null
+      val message = SignalDatabase.messages.getMessageRecordOrNull(record.messageId) ?: return@mapNotNull null
+      if (attachment.transferState != AttachmentTable.TRANSFER_PROGRESS_DONE || !attachment.hasData || message.isViewOnce || message.expiresIn != 0L) return@mapNotNull null
+      MediaOverviewAction.SaveableMedia(uri = uri, contentType = contentType, date = record.date, fileName = attachment.fileName)
+    }
+  }
+
+  fun launchShareSelectedMedia(activity: Activity, media: List<MediaOverviewAction.SaveableMedia>): Boolean {
+    if (media.isEmpty()) return false
+
+    val streams = media.map { PartAuthority.getAttachmentPublicUri(it.uri) }
+    val mimeTypes = media.map { Intent.normalizeMimeType(it.contentType) ?: "*/*" }.distinct()
+    val mimeType = mimeTypes.singleOrNull() ?: "*/*"
+    val sendIntent = if (streams.size == 1) {
+      Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, streams.single())
+    } else {
+      Intent(Intent.ACTION_SEND_MULTIPLE).setType(mimeType).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(streams))
+    }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    sendIntent.clipData = ClipData.newUri(activity.contentResolver, "attachments", streams.first()).also { clipData ->
+      streams.drop(1).forEach { clipData.addItem(ClipData.Item(it)) }
+    }
+
+    val chooser = Intent.createChooser(sendIntent, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    if (Build.VERSION.SDK_INT < 34) {
+      chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(activity, ShareActivity::class.java)))
+    }
+    return try {
+      activity.startActivity(chooser)
+      true
+    } catch (e: ActivityNotFoundException) {
+      Log.w(TAG, "No activity found to share selected media", e)
+      Toast.makeText(activity, R.string.MediaPreviewActivity_cant_find_an_app_able_to_share_this_media, Toast.LENGTH_LONG).show()
+      false
+    }
+  }
+
   @JvmStatic
   fun canOfferAttachmentRemoval(record: MediaTable.MediaRecord): Boolean {
     val attachment = record.attachment ?: return false

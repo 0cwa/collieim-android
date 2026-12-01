@@ -8,7 +8,6 @@ package org.thoughtcrime.securesms.mediaoverview.v2
 import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -43,6 +42,7 @@ import org.thoughtcrime.securesms.database.MediaTable
 import org.thoughtcrime.securesms.mediapreview.MediaPreviewCache
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.PartAuthority
+import org.thoughtcrime.securesms.mediaoverview.MediaActions
 import org.thoughtcrime.securesms.sharing.v2.ShareActivity
 import org.thoughtcrime.securesms.util.CommunicationActions
 import org.thoughtcrime.securesms.util.SaveAttachmentUtil
@@ -139,18 +139,7 @@ class MediaOverviewActivity : PassphraseRequiredActivity() {
         startShareChooser(shareIntent)
       }
       is MediaOverviewAction.ShareSelectedMedia -> {
-        val streams = action.media.map { PartAuthority.getAttachmentPublicUri(it.uri) }
-        val mimeTypes = action.media.map { Intent.normalizeMimeType(it.contentType) ?: "*/*" }.distinct()
-        val mimeType = mimeTypes.singleOrNull() ?: "*/*"
-        val sendIntent = if (streams.size == 1) {
-          Intent(Intent.ACTION_SEND).setType(mimeType).putExtra(Intent.EXTRA_STREAM, streams.single())
-        } else {
-          Intent(Intent.ACTION_SEND_MULTIPLE).setType(mimeType).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(streams))
-        }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        sendIntent.clipData = ClipData.newUri(contentResolver, "attachments", streams.first()).also { clipData ->
-          streams.drop(1).forEach { clipData.addItem(ClipData.Item(it)) }
-        }
-        startShareChooser(Intent.createChooser(sendIntent, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        MediaActions.launchShareSelectedMedia(this, action.media)
       }
       is MediaOverviewAction.ShareLink -> {
         val shareIntent = ShareCompat.IntentBuilder(this)

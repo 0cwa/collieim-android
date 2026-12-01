@@ -2,11 +2,12 @@
  * Copyright 2019-2021 Signal Messenger, LLC
  * SPDX-License-Identifier: AGPL-3.0-only
  *
- * Managed admission projection of RingRTC 2.74.0 signaling.proto and group_call.proto,
- * pinned by build-inputs/native-lock.json to bdbb0dd1b9f418850dfe1fa3cd4b1c2b1123436f.
- * https://github.com/signalapp/ringrtc/tree/bdbb0dd1b9f418850dfe1fa3cd4b1c2b1123436f/protobuf/protobuf
- * Keep field numbers/types in sync when the native input is upgraded. These are
- * independent optional fields, deliberately not a oneof. Admission rejects mixed
+ * Managed admission projection of RingRTC's CallMessage and DeviceToDevice wire fields,
+ * pinned by build-inputs/native-lock.json to 1c386d798525564b273bc300d84088de567b8b3f (reviewed).
+ * The relevant message fields match bdbb0dd1b9f418850dfe1fa3cd4b1c2b1123436f;
+ * that revision's Collie patch changes proxy plumbing in core/group_call.rs, not these schemas.
+ * See docs/security/managed-call-metadata-parity.md for exact paths and the reviewed wire fields.
+ * These are independent optional fields, deliberately not a oneof. Admission rejects mixed
  * variants, then re-encodes the decoded message before passing it to RingRTC.
  */
 syntax = "proto2";

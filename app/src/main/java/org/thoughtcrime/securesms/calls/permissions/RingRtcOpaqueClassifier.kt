@@ -9,7 +9,7 @@ import java.io.IOException
 
 /**
  * Bounded, generated managed decoding before native calling code sees remote bytes.
- * This follows the exact schema pinned in CollieCalling.proto. It does not guess a
+ * This follows the reviewed wire fields pinned in CollieCalling.proto. It does not guess a
  * call ID for group media messages: those are scoped to an authorized live context.
  */
 object RingRtcOpaqueClassifier {

@@ -9,8 +9,10 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Managed metadata projection of RingRTC's root_key.rs and base16.rs, pinned to
- * bdbb0dd1b9f418850dfe1fa3cd4b1c2b1123436f (build-inputs/native-lock.json).
- * Source: https://github.com/signalapp/ringrtc/tree/bdbb0dd1b9f418850dfe1fa3cd4b1c2b1123436f/src/rust/src/lite/call_links
+ * 1c386d798525564b273bc300d84088de567b8b3f (reviewed; build-inputs/native-lock.json). Both files are
+ * unchanged from bdbb0dd1b9f418850dfe1fa3cd4b1c2b1123436f. See
+ * docs/security/managed-call-metadata-parity.md for the reviewed behavior and source paths.
+ * Source: https://github.com/signalapp/ringrtc/tree/1c386d798525564b273bc300d84088de567b8b3f/src/rust/src/lite/call_links
  *
  * This only validates/formats keys and derives their public room identifier. Native creation,
  * credential presentation, encryption and call operations remain behind call admission.

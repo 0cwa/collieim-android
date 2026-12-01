@@ -57,7 +57,7 @@ internal class CollieglotIdentity(context: Context) {
 
   @WorkerThread
   private fun verifiedPackage(): ApplicationInfo? {
-    if (!configured || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+    if (!configured || Build.VERSION.SDK_INT < 28) return null
     return runCatching {
       val info = packageManager.getPackageInfo(PACKAGE, PackageManager.GET_SIGNING_CERTIFICATES)
       val app = info.applicationInfo ?: return null
@@ -86,7 +86,7 @@ internal class CollieglotIdentity(context: Context) {
 
   companion object {
     val configured: Boolean
-      get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+      get() = Build.VERSION.SDK_INT >= 28 &&
         BuildConfig.TRAILBLAZER_BETA &&
         BuildConfig.COLLIEGLOT_SIGNER_SHA256.isNotEmpty() &&
         BuildConfig.COLLIEGLOT_APK_SHA256.isNotEmpty()

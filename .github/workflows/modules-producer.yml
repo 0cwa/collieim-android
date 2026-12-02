@@ -75,6 +75,8 @@ jobs:
             :core:network:test :lib:network:test :fast-lint:test :lintchecks:test
       - name: Record source identity
         if: always()
+        env:
+          SHARD: modules
         run: |
           mkdir -p build/ci
           python3 tooling/ci/module_run_evidence.py > build/ci/modules-run-evidence.json

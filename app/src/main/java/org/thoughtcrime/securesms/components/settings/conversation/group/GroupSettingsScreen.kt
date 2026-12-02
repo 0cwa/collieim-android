@@ -30,6 +30,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.AllDevicePreviews
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dialogs
@@ -80,6 +81,7 @@ fun GroupSettingsScreen(
   onNavigationClick: () -> Unit,
   onAvatarViewCreated: (View) -> Unit,
   modifier: Modifier = Modifier,
+  onGroupHubClick: (() -> Unit)? = null,
   inlineTranslation: (@Composable () -> Unit)? = null
 ) {
   ConversationSettingsScaffold(
@@ -139,6 +141,16 @@ fun GroupSettingsScreen(
           legacyGroupState = state.legacyGroupState,
           onLearnMoreClick = { onEvent(GroupSettingsEvent.LegacyGroupLearnMoreClicked) },
           onMmsWarningClick = { onEvent(GroupSettingsEvent.LegacyGroupMmsWarningClicked) }
+        )
+      }
+    }
+
+    if (onGroupHubClick != null && state.groupId.isV2 && state.isActive && state.threadId > 0) {
+      item {
+        Rows.TextRow(
+          text = stringResource(R.string.GroupHub__for_general).asCollieSettingTitle(),
+          icon = painterResource(R.drawable.symbol_group_24),
+          onClick = onGroupHubClick
         )
       }
     }

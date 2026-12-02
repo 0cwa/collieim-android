@@ -50,6 +50,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.individual.Re
 import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
 import org.thoughtcrime.securesms.conversation.translation.InlineTranslationSetting
 import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.memberlabel.MemberLabelEducationSheet
 import org.thoughtcrime.securesms.groups.ui.EndGroupDialog
@@ -254,6 +255,7 @@ class ConversationSettingsFragment : ComposeFragment() {
       onEvent = groupViewModel::onEvent,
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
       onAvatarViewCreated = { avatarView = it },
+      onGroupHubClick = { startActivity(GroupHubActivity.forGeneral(requireContext(), state.groupId)) },
       inlineTranslation = translationSetting(state.recipient.id)
     )
   }

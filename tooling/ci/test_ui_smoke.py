@@ -98,12 +98,17 @@ class RunnerTests(unittest.TestCase):
 
                 args = runner.argparse.Namespace(
                     edition=edition, expected_api_level=None, classes=[classname], output_dir=output,
-                    app_apk=app_apk, test_apk=test_apk, serial='emulator-5560', skip_install=False)
+                    app_apk=app_apk, test_apk=test_apk, serial='emulator-5560', skip_install=False,
+                    recover_pixel_launcher_anr=True)
                 with mock.patch.object(runner, 'run', side_effect=fake_run), \
                         mock.patch.object(runner, 'manifest_xml', side_effect=fake_manifest):
                     self.assertEqual(runner.execute(args), 0)
 
                 instrumentation = next(call for call in calls if 'instrument' in call)
+                guard = next(call for call in calls if 'tooling/ci/recover-pixel-launcher-anr.sh' in call)
+                self.assertEqual(guard[-1], 'emulator-5560')
+                self.assertLess(calls.index(['adb', 'logcat', '-c']), calls.index(guard))
+                self.assertEqual(calls.index(guard) + 1, calls.index(instrumentation))
                 expected_runner = f'{config["test_application_id"]}/{config["runner"]}'
                 self.assertIn(expected_runner, instrumentation)
                 if edition == 'stable':

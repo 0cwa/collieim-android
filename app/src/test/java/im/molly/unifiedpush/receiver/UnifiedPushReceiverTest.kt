@@ -631,6 +631,141 @@ class UnifiedPushReceiverTest {
   }
 
   @Test
+  fun `crash before distributor save discards selection tombstone and preserves prior endpoint`() {
+    fakeAccount()
+    val oldEndpoint = "https://push.example.invalid/old"
+    values.setEndpointRegistration(oldEndpoint, fixtureP256dh, fixtureAuth, "default")
+    runBlocking { UnifiedPushAccountTransition.withTransition {} }
+    awaitLifecycleReady()
+    mockkStatic(UnifiedPush::class)
+    every { UnifiedPush.getAckDistributor(context) } returns "org.example.old"
+    mockkObject(UnifiedPushDistributor)
+    every { UnifiedPushDistributor.savedDistributorSnapshot(context) } returns "org.example.old"
+    val pending = mockPendingEndpointStorage(LockedPushState.Endpoint(null, null, null, "default"))
+    val registration = AtomicReference(LockedPushState.PendingRegistration("selection", "org.example.new", false))
+    every { LockedPushState.pendingRegistration(any()) } answers { registration.get() }
+    every { LockedPushState.hasPending(any()) } answers { pending.get() != null }
+    every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } answers {
+      pending.set(secondArg())
+      registration.set(LockedPushState.PendingRegistration(thirdArg(), arg(3), false))
+      true
+    }
+    every { LockedPushState.markRegistrationReady(any(), any()) } answers {
+      registration.set(registration.get()?.copy(ready = true)); true
+    }
+    every { LockedPushState.clearRegistrationIfCurrent(any(), any()) } answers {
+      if (registration.get()?.id == secondArg<String>()) { registration.set(null); true } else false
+    }
+    every { LockedPushState.discardPending(any()) } answers { pending.set(null); true }
+    try {
+      synchronized(UnifiedPushLifecycle.monitor) {
+        UnifiedPushReceiver.recordEndpointLocked(
+          context, LockedPushState.Endpoint(null, null, null, "default"),
+          selectionId = "selection", selectionDistributor = "org.example.new",
+        )
+      }
+      assertTrue(UnifiedPushReceiver.finishSelection(context, "selection"))
+      UnifiedPushReceiver.applyPendingEndpoint(context)
+      awaitCondition("uncommitted selection should be discarded") { pending.get() == null && registration.get() == null }
+      assertEquals(oldEndpoint, values.endpoint)
+      verify(exactly = 0) { AppDependencies.jobManager.add(any<UnifiedPushRefreshJob>()) }
+    } finally {
+      unmockkObject(UnifiedPushDistributor)
+      unmockkStatic(UnifiedPush::class)
+    }
+  }
+
+  @Test
+  fun `endpoint callback from old owner cannot overwrite selection tombstone`() {
+    fakeAccount()
+    values.endpoint = "https://push.example.invalid/old"
+    val tombstone = LockedPushState.Endpoint(null, null, null, "default")
+    val pending = mockPendingEndpointStorage(tombstone)
+    every { LockedPushState.pendingRegistration(any()) } returns
+      LockedPushState.PendingRegistration("selection", "org.example.new", false)
+    mockkObject(UnifiedPushDistributor)
+    every { UnifiedPushDistributor.savedDistributorSnapshot(context) } returns "org.example.old"
+    try {
+      UnifiedPushReceiver().onNewEndpoint(
+        context,
+        PushEndpoint("https://push.example.invalid/stale", PublicKeySet(fixtureP256dh, fixtureAuth)),
+        "default",
+      )
+      assertEquals(tombstone, pending.get())
+      assertEquals("https://push.example.invalid/old", values.endpoint)
+    } finally {
+      unmockkObject(UnifiedPushDistributor)
+    }
+  }
+
+  @Test
+  fun `endpoint callback from selected owner replaces tombstone with latest endpoint`() {
+    fakeAccount()
+    val pending = mockPendingEndpointStorage(LockedPushState.Endpoint(null, null, null, "default"))
+    every { LockedPushState.pendingRegistration(any()) } returns
+      LockedPushState.PendingRegistration("selection", "org.example.new", false)
+    mockkObject(UnifiedPushDistributor)
+    every { UnifiedPushDistributor.savedDistributorSnapshot(context) } returns "org.example.new"
+    try {
+      UnifiedPushReceiver().onNewEndpoint(
+        context,
+        PushEndpoint("https://push.example.invalid/latest", PublicKeySet(fixtureP256dh, fixtureAuth)),
+        "default",
+      )
+      assertEquals(
+        LockedPushState.Endpoint("https://push.example.invalid/latest", fixtureP256dh, fixtureAuth, "default"),
+        pending.get(),
+      )
+    } finally {
+      unmockkObject(UnifiedPushDistributor)
+    }
+  }
+
+  @Test
+  fun `partially saved distributor applies tombstone and schedules only the intended provider`() {
+    fakeAccount()
+    values.setEndpointRegistration("https://push.example.invalid/old", fixtureP256dh, fixtureAuth, "default")
+    runBlocking { UnifiedPushAccountTransition.withTransition {} }
+    awaitLifecycleReady()
+    mockkStatic(UnifiedPush::class)
+    every { UnifiedPush.getAckDistributor(context) } returns "org.example.old"
+    mockkObject(UnifiedPushDistributor)
+    every { UnifiedPushDistributor.savedDistributorSnapshot(context) } returns "org.example.new"
+    val pending = mockPendingEndpointStorage(LockedPushState.Endpoint(null, null, null, "default"))
+    val registration = AtomicReference(LockedPushState.PendingRegistration("selection", "org.example.new", true))
+    every { LockedPushState.pendingRegistration(any()) } answers { registration.get() }
+    every { LockedPushState.hasPending(any()) } answers { pending.get() != null }
+    every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } answers {
+      pending.set(secondArg())
+      registration.set(LockedPushState.PendingRegistration(thirdArg(), arg(3), false))
+      true
+    }
+    every { LockedPushState.markRegistrationReady(any(), any()) } answers {
+      registration.set(registration.get()?.copy(ready = true)); true
+    }
+    every { LockedPushState.clearRegistrationIfCurrent(any(), any()) } answers {
+      if (registration.get()?.id == secondArg<String>()) { registration.set(null); true } else false
+    }
+    try {
+      synchronized(UnifiedPushLifecycle.monitor) {
+        UnifiedPushReceiver.recordEndpointLocked(
+          context, LockedPushState.Endpoint(null, null, null, "default"),
+          selectionId = "selection", selectionDistributor = "org.example.new",
+        )
+      }
+      assertTrue(UnifiedPushReceiver.finishSelection(context, "selection"))
+      UnifiedPushReceiver.applyPendingEndpoint(context)
+      verify(timeout = 3000) { values.setEndpointRegistration(null, null, null, null) }
+      verify(timeout = 3000, atLeast = 1) { AppDependencies.jobManager.add(any<UnifiedPushRefreshJob>()) }
+      awaitLifecycleReady()
+      assertEquals("org.example.new", UnifiedPushDistributor.savedDistributorSnapshot(context))
+    } finally {
+      unmockkObject(UnifiedPushDistributor)
+      unmockkStatic(UnifiedPush::class)
+    }
+  }
+
+  @Test
   fun `queued endpoint application preserves pending tuple when the app locks before it runs`() {
     fakeAccount()
     val pending = LockedPushState.Endpoint("https://push.example.invalid/pending", "p", "a", "default")

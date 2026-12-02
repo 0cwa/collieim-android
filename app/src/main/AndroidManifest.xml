@@ -78,6 +78,10 @@
 
     <queries>
         <package android:name="de.felixnuesse.extract" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="unifiedpush" />
+        </intent>
     </queries>
 
     <application
@@ -935,6 +939,11 @@
 
         <activity
             android:name="im.molly.unifiedpush.UnifiedPushDefaultDistributorLinkActivity"
+            android:exported="false"
+            android:theme="@style/TextSecure.DialogActivity" />
+
+        <activity
+            android:name="im.molly.unifiedpush.UnifiedPushRecoveryDistributorLinkActivity"
             android:exported="false"
             android:theme="@style/TextSecure.DialogActivity" />
 

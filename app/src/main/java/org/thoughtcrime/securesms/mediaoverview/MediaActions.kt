@@ -43,6 +43,8 @@ internal object MediaActions {
 
   @JvmStatic
   fun handleShareSelectedMedia(fragment: Fragment, records: Collection<MediaTable.MediaRecord>, onShared: Runnable): Completable {
+    val activity = fragment.activity ?: return Completable.complete()
+    val owner = fragment.viewLifecycleOwnerLiveData.value ?: return Completable.complete()
     val selectedCount = records.size
     val ids = records.mapNotNull { it.attachment?.attachmentId }.distinct()
     return Single.fromCallable {
@@ -50,11 +52,7 @@ internal object MediaActions {
     }
       .subscribeOn(Schedulers.io())
       .observeOn(AndroidSchedulers.mainThread())
-      .doOnSuccess { media ->
-        val activity = fragment.activity ?: return@doOnSuccess
-        val owner = fragment.viewLifecycleOwnerLiveData.value ?: return@doOnSuccess
-        launchShareSelectedMedia(activity, media, selectedCount, owner, onShared::run)
-      }
+      .doOnSuccess { media -> launchShareSelectedMedia(activity, media, selectedCount, owner, onShared::run) }
       .ignoreElement()
   }
 

@@ -66,6 +66,4 @@
     <string name="please_wait">Palaukite…</string>
     <string name="NotificationsSettingsFragment__notify_when">Pranešti, kai…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Kopijuoti arba bendrinti naudotojo vardo nuorodą</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Įjungti istorijas</string>
 </resources>

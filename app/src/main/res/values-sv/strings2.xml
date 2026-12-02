@@ -115,6 +115,4 @@
     <string name="please_wait">Vänta…</string>
     <string name="NotificationsSettingsFragment__notify_when">Meddela när…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Kopiera eller dela en användarnamnslänk</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Aktivera stories</string>
 </resources>

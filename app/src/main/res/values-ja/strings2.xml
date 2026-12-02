@@ -78,6 +78,4 @@
     <string name="please_wait">お待ち下さい…</string>
     <string name="NotificationsSettingsFragment__notify_when">その他の通知</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">ユーザーネームのリンクをコピーまたは共有する</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">ストーリーを有効にする</string>
 </resources>

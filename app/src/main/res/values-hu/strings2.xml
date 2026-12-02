@@ -71,6 +71,4 @@
     <string name="please_wait">Kérlek várj…</string>
     <string name="NotificationsSettingsFragment__notify_when">Értesítsen mikor…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Felhasználónév hivatkozás másolása vagy megosztása</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Sztorik bekapcsolása</string>
 </resources>

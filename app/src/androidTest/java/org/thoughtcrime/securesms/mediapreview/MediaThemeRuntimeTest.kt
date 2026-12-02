@@ -255,7 +255,7 @@ class MediaThemeRuntimeTest {
     }
 
     private fun surfaceIdentity(output: Any?): String =
-      if (output is Surface) "${System.identityHashCode(output)} generation=${output.generationId} valid=${output.isValid}" else "unknown"
+      if (output is Surface) "${System.identityHashCode(output)} valid=${output.isValid}" else "unknown"
 
     private fun removeObserver(activity: Activity) {
       observers.remove(activity)?.let { activity.window.decorView.viewTreeObserver.removeOnPreDrawListener(it) }

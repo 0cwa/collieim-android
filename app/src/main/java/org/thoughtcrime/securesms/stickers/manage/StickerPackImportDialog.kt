@@ -6,7 +6,6 @@
 package org.thoughtcrime.securesms.stickers.manage
 
 import android.content.ActivityNotFoundException
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,10 +42,12 @@ internal fun rememberStickerPackImport(): () -> Unit {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var picking by rememberSaveable { mutableStateOf(false) }
-  var images by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-  var title by rememberSaveable { mutableStateOf("") }
-  var author by rememberSaveable { mutableStateOf("") }
-  var emoji by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+  // Keep the prepared draft in memory. Provider URIs and grants are never saved.
+  var images by remember { mutableStateOf(emptyList<StickerPackCreator.StickerInput>()) }
+  var title by remember { mutableStateOf("") }
+  var author by remember { mutableStateOf("") }
+  var emoji by remember { mutableStateOf(emptyList<String>()) }
+  var preparing by remember { mutableStateOf(false) }
   var uploading by remember { mutableStateOf(false) }
   var failed by remember { mutableStateOf(false) }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { result ->
@@ -55,18 +56,29 @@ internal fun rememberStickerPackImport(): () -> Unit {
       if (result.size > StickerPackCreator.MAX_STICKERS || result.any { it.scheme != "content" || !UriUtil.isValidExternalUri(context, it) }) {
         Toast.makeText(context, R.string.StickerImport_invalid_selection, Toast.LENGTH_LONG).show()
       } else {
-        images = ArrayList(result.map(Uri::toString))
-        emoji = ArrayList(List(images.size) { "" })
-        title = ""
-        author = ""
-        failed = false
+        preparing = true
+        scope.launch {
+          try {
+            images = result.map { StillStickerPackImport.readSticker(context.contentResolver, it, "") }
+            emoji = List(images.size) { "" }
+            title = ""
+            author = ""
+            failed = false
+          } catch (e: CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            Toast.makeText(context, R.string.StickerImport_invalid_selection, Toast.LENGTH_LONG).show()
+          } finally {
+            preparing = false
+          }
+        }
       }
     }
   }
 
   if (images.isNotEmpty()) {
     AlertDialog(
-      onDismissRequest = { if (!uploading) images = arrayListOf() },
+      onDismissRequest = { if (!uploading) images = emptyList() },
       title = { Text(stringResource(R.string.StickerImport_create)) },
       text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -93,18 +105,17 @@ internal fun rememberStickerPackImport(): () -> Unit {
             if (!uploading) {
               uploading = true
               failed = false
-              val selected = images.zip(emoji) { image, label -> Uri.parse(image) to label.trim() }
+              val selected = images.zip(emoji) { image, label -> image.copy(emoji = label.trim()) }
               scope.launch {
                 try {
                   StillStickerPackImport.publish(
                     title.trim(),
                     author.trim(),
                     selected,
-                    context.contentResolver,
                     StickerPackCreator(),
                     SignalStickerPackUploadTransport(AppDependencies.authWebSocket, CdnApi(AppDependencies.signalRestClient))
                   )
-                  images = arrayListOf()
+                  images = emptyList()
                   Toast.makeText(context, R.string.StickerImport_created, Toast.LENGTH_LONG).show()
                 } catch (e: CancellationException) {
                   throw e
@@ -121,7 +132,7 @@ internal fun rememberStickerPackImport(): () -> Unit {
         }
       },
       dismissButton = {
-        TextButton(enabled = !uploading, onClick = { images = arrayListOf() }) {
+        TextButton(enabled = !uploading, onClick = { images = emptyList() }) {
           Text(stringResource(android.R.string.cancel))
         }
       }
@@ -129,7 +140,7 @@ internal fun rememberStickerPackImport(): () -> Unit {
   }
 
   return {
-    if (!picking && !uploading && images.isEmpty()) {
+    if (!picking && !preparing && !uploading && images.isEmpty()) {
       picking = true
       try {
         picker.launch(arrayOf("image/png", "image/webp"))

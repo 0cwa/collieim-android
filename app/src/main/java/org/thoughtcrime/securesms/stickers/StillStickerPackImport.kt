@@ -70,15 +70,10 @@ object StillStickerPackImport {
   suspend fun <Form> publish(
     title: String,
     author: String,
-    images: List<Pair<Uri, String>>,
-    resolver: ContentResolver,
+    stickers: List<StickerPackCreator.StickerInput>,
     creator: StickerPackCreator,
     transport: StickerPackCreator.UploadTransport<Form>
   ): StickerPackCreator.CreatedPack {
-    require(images.size in 1..StickerPackCreator.MAX_STICKERS) {
-      "Select between 1 and ${StickerPackCreator.MAX_STICKERS} sticker images"
-    }
-    val stickers = images.map { (uri, emoji) -> readSticker(resolver, uri, emoji) }
     val pack = creator.create(title, author, stickers, transport)
     StickerManagementRepository.installStickerPack(StickerPackId(pack.packId), StickerPackKey(pack.packKey.toHexString()), false)
     return pack

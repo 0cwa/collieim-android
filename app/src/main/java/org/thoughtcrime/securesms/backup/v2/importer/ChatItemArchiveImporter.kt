@@ -114,6 +114,7 @@ class ChatItemArchiveImporter(
       MessageTable.MISMATCHED_IDENTITIES,
       MessageTable.EXPIRES_IN,
       MessageTable.EXPIRE_STARTED,
+      MessageTable.LOCAL_EVENT_EXPIRES_AT,
       MessageTable.UNIDENTIFIED,
       MessageTable.NETWORK_FAILURES,
       MessageTable.QUOTE_ID,
@@ -658,6 +659,7 @@ class ChatItemArchiveImporter(
     contentValues.put(MessageTable.REVISION_NUMBER, 0)
     contentValues.put(MessageTable.EXPIRES_IN, this.expiresInMs ?: 0)
     contentValues.put(MessageTable.EXPIRE_STARTED, this.expireStartDate ?: 0)
+    contentValues.put(MessageTable.LOCAL_EVENT_EXPIRES_AT, 0L)
 
     when {
       outgoing != null -> {

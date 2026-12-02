@@ -2,11 +2,11 @@ package org.thoughtcrime.securesms.components.settings.app.privacy
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
-import org.signal.appsettings.privacy.PassphraseLockTriggerOption
+import org.signal.appsettings.privacy.PassphraseLockPolicy
+import org.signal.appsettings.privacy.PassphraseLockTrigger
 import org.signal.appsettings.privacy.PrivacySettingsState.ProxySummary
 import org.signal.core.util.concurrent.SignalDispatchers
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
-import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.ScreenLockController
 import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -14,7 +14,7 @@ import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobs.MultiDeviceConfigurationUpdateJob
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.net.ProxyType
-import org.thoughtcrime.securesms.preferences.widgets.PassphraseLockTriggerPreference
+import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.storage.StorageSyncHelper
 import kotlin.time.Duration
@@ -73,25 +73,34 @@ object PrivacySettingsRepository {
     PlainTextKeyValueStore.passphraseLockEnabled = enabled
   }
 
-  fun getPassphraseLockTriggers(): Set<String> = SignalStore.molly.passphraseLockTrigger.triggers
-
-  fun isPassphraseLockTimeoutEnabled(): Boolean = SignalStore.molly.passphraseLockTrigger.isTimeoutEnabled
-
-  fun setPassphraseLockTriggers(triggers: Set<String>) {
-    SignalStore.molly.passphraseLockTrigger = PassphraseLockTriggerPreference(triggers)
+  fun getPassphraseLockPolicy(trigger: PassphraseLockTrigger): PassphraseLockPolicy {
+    val molly = SignalStore.molly
+    return when (trigger) {
+      PassphraseLockTrigger.ScreenOff -> PassphraseLockPolicy(molly.passphraseLockTrigger.isTimeoutEnabled, molly.passphraseLockTimeout)
+      PassphraseLockTrigger.AppInactivity -> PassphraseLockPolicy(molly.appInactivityLockEnabled, molly.appInactivityLockTimeout)
+    }
   }
 
-  fun getPassphraseLockTimeout(): Duration = SignalStore.molly.passphraseLockTimeout.seconds
-
-  fun setPassphraseLockTimeout(seconds: Long) {
-    SignalStore.molly.passphraseLockTimeout = seconds
+  fun setPassphraseLockTriggerEnabled(trigger: PassphraseLockTrigger, enabled: Boolean) {
+    val molly = SignalStore.molly
+    when (trigger) {
+      PassphraseLockTrigger.ScreenOff -> molly.passphraseLockTrigger = molly.passphraseLockTrigger.withScreenOffTimeoutEnabled(enabled)
+      PassphraseLockTrigger.AppInactivity -> {
+        molly.appInactivityLockEnabled = enabled
+        KeyCachingService.onInactivitySettingsChanged()
+      }
+    }
   }
 
-  fun getPassphraseLockTriggerOptions(): List<PassphraseLockTriggerOption> {
-    val resources = AppDependencies.application.resources
-    val keys = resources.getStringArray(R.array.pref_passphrase_lock_trigger_entries)
-    val labels = resources.getStringArray(R.array.pref_passphrase_lock_trigger_values)
-    return keys.indices.map { PassphraseLockTriggerOption(keys[it], labels[it]) }
+  fun setPassphraseLockTimeout(trigger: PassphraseLockTrigger, seconds: Long) {
+    val molly = SignalStore.molly
+    when (trigger) {
+      PassphraseLockTrigger.ScreenOff -> molly.passphraseLockTimeout = seconds
+      PassphraseLockTrigger.AppInactivity -> {
+        molly.appInactivityLockTimeout = seconds
+        KeyCachingService.onInactivitySettingsChanged()
+      }
+    }
   }
 
   fun isBiometricScreenLockEnabled(): Boolean = PlainTextKeyValueStore.biometricScreenLockEnabled

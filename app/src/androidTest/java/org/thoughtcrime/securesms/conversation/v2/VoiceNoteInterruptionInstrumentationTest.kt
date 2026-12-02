@@ -20,8 +20,10 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.MicrophoneRecorderView
+import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -83,12 +85,17 @@ class VoiceNoteInterruptionInstrumentationTest {
     }
   }
 
-  private fun launchChat(): ActivityScenario<ConversationActivity> =
-    harness.launchActivity {
-      putExtra("recipient_id", harness.others.single().serialize())
+  private fun launchChat(): ActivityScenario<MainActivity> {
+    val recipientId = harness.others.single()
+    val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(recipientId))
+    val conversationIntent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId).build()
+    return harness.launchActivity {
+      action = ConversationIntents.ACTION
+      putExtras(conversationIntent)
     }
+  }
 
-  private fun startAndLockRecording(scenario: ActivityScenario<ConversationActivity>) {
+  private fun startAndLockRecording(scenario: ActivityScenario<MainActivity>) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     var mic: View? = null
     var recorder: MicrophoneRecorderView? = null

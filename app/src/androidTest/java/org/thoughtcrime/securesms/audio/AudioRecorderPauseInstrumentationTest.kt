@@ -4,15 +4,18 @@ import android.Manifest
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.core.util.contentproviders.BlobProvider
+import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.MediaUtil
@@ -24,10 +27,18 @@ import java.util.concurrent.TimeUnit
 class AudioRecorderPauseInstrumentationTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
 
+  private var foreground: ActivityScenario<MainActivity>? = null
+
   @Before
-  fun grantMicrophonePermission() {
+  fun openForegroundAppWithMicrophonePermission() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+    foreground = harness.launchActivity<MainActivity>()
+  }
+
+  @After
+  fun closeForegroundApp() {
+    foreground?.close()
   }
 
   private val context: Context

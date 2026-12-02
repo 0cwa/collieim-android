@@ -18,9 +18,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.audio.AudioWaveFormGenerator
 import org.thoughtcrime.securesms.components.MicrophoneRecorderView
+import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -113,13 +115,18 @@ class VoiceNoteRecordingPauseInstrumentationTest {
   private fun localThreadId(): Long =
     SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(harness.others.single()))
 
-  private fun launchChat(): ActivityScenario<ConversationActivity> =
-    harness.launchActivity {
-      putExtra("recipient_id", harness.others.single().serialize())
+  private fun launchChat(): ActivityScenario<MainActivity> {
+    val recipientId = harness.others.single()
+    val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(recipientId))
+    val conversationIntent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId).build()
+    return harness.launchActivity {
+      action = ConversationIntents.ACTION
+      putExtras(conversationIntent)
     }
+  }
 
   /** Press the real mic, drag to the recorder's lock target, then release the pointer. */
-  private fun startAndLockRecording(scenario: ActivityScenario<ConversationActivity>) {
+  private fun startAndLockRecording(scenario: ActivityScenario<MainActivity>) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     var mic: View? = null
     var lockedRecorder: MicrophoneRecorderView? = null
@@ -150,7 +157,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     SystemClock.sleep(750)
   }
 
-  private fun assertPaused(scenario: ActivityScenario<ConversationActivity>, expected: Boolean) {
+  private fun assertPaused(scenario: ActivityScenario<MainActivity>, expected: Boolean) {
     scenario.onActivity { activity ->
       val recorder = activity.findViewById<MicrophoneRecorderView>(R.id.recorder_view)
       assertEquals("Recorder pause state", expected, recorder.isRecordingPaused)
@@ -164,7 +171,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     }
   }
 
-  private fun waitForRecordingToStop(scenario: ActivityScenario<ConversationActivity>) {
+  private fun waitForRecordingToStop(scenario: ActivityScenario<MainActivity>) {
     val deadline = SystemClock.uptimeMillis() + TimeUnit.SECONDS.toMillis(10)
     var recording = true
     while (recording && SystemClock.uptimeMillis() < deadline) {

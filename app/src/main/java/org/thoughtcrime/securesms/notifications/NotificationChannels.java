@@ -75,6 +75,7 @@ public class NotificationChannels {
   public final String OTHER                            = "other_v3";
   public final String VOICE_NOTES                      = "voice_notes";
   public final String JOIN_EVENTS                      = "join_events";
+  public static final String REACTIONS                 = "reactions";
   public static final String BACKGROUND                = "background_connection";
   public final String CALL_STATUS                      = "call_status";
   public final String APP_ALERTS                       = "app_alerts";
@@ -335,6 +336,32 @@ public class NotificationChannels {
     return channelSound != null ? channelSound : Uri.EMPTY;
   }
 
+  public @NonNull Uri getReactionRingtone(@NonNull Recipient recipient) {
+    if (!supported() || !isMessagesChannelGroupEnabled()) {
+      return Uri.EMPTY;
+    }
+
+    NotificationManager manager = ServiceUtil.getNotificationManager(context);
+    NotificationChannel reactions = manager.getNotificationChannel(REACTIONS);
+    if (reactions == null || reactions.getImportance() < NotificationManager.IMPORTANCE_DEFAULT) {
+      return Uri.EMPTY;
+    }
+
+    Uri sound = reactions.getSound();
+    if (sound == null || Uri.EMPTY.equals(sound)) {
+      return Uri.EMPTY;
+    }
+
+    String customChannelId = recipient.getNotificationChannel();
+    NotificationChannel customChannel = customChannelId != null ? manager.getNotificationChannel(customChannelId) : null;
+    if (customChannel == null) {
+      return sound;
+    }
+
+    Uri customSound = customChannel.getSound();
+    return customChannel.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT && customSound != null ? customSound : Uri.EMPTY;
+  }
+
   /**
    * Update the message ringtone for the default message channel.
    */
@@ -400,6 +427,11 @@ public class NotificationChannels {
       return getMessageVibrate();
     }
 
+    return isVibrationEnabled(channel);
+  }
+
+  @TargetApi(26)
+  public static boolean isVibrationEnabled(@NonNull NotificationChannel channel) {
     return channel.shouldVibrate() && !Arrays.equals(channel.getVibrationPattern(), EMPTY_VIBRATION_PATTERN);
   }
 
@@ -520,7 +552,7 @@ public class NotificationChannels {
       Optional<NotificationChannel> channel = ServiceUtil.getNotificationManager(context)
                                                          .getNotificationChannels()
                                                          .stream()
-                                                         .filter(c -> Objects.equals(shortcutId, c.getConversationId()))
+                                                         .filter(c -> !REACTIONS.equals(c.getParentChannelId()) && Objects.equals(shortcutId, c.getConversationId()))
                                                          .findFirst();
 
       if (channel.isPresent()) {
@@ -648,6 +680,16 @@ public class NotificationChannels {
     messages.setSound(SignalStore.settings().getMessageNotificationSound(), getRingtoneAudioAttributes());
     setLedPreference(messages, SignalStore.settings().getMessageLedColor());
 
+    NotificationChannel reactions = notificationManager.getNotificationChannel(REACTIONS);
+    if (reactions == null) {
+      NotificationChannel currentMessages = notificationManager.getNotificationChannel(getMessagesChannel());
+      reactions = copyChannel(currentMessages != null ? currentMessages : messages, REACTIONS);
+      if (reactions.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+        reactions.setImportance(NotificationManager.IMPORTANCE_HIGH);
+      }
+    }
+    reactions.setName(context.getString(R.string.CollieNotificationChannel_reactions));
+
     calls.setShowBadge(false);
     backups.setShowBadge(false);
     lockedStatus.setShowBadge(false);
@@ -659,7 +701,7 @@ public class NotificationChannels {
     callStatus.setShowBadge(false);
     appAlerts.setShowBadge(false);
 
-    notificationManager.createNotificationChannels(Arrays.asList(messages, calls, failures, backups, lockedStatus, other, voiceNotes, joinEvents, background, callStatus, appAlerts, additionalMessageNotifications, newLinkedDevice, unreadReminders));
+    notificationManager.createNotificationChannels(Arrays.asList(messages, reactions, calls, failures, backups, lockedStatus, other, voiceNotes, joinEvents, background, callStatus, appAlerts, additionalMessageNotifications, newLinkedDevice, unreadReminders));
 
     if (BuildConfig.MANAGE_COLLIE_UPDATES) {
       NotificationChannel appUpdates = new NotificationChannel(APP_UPDATES, context.getString(R.string.NotificationChannel_app_updates), NotificationManager.IMPORTANCE_DEFAULT);

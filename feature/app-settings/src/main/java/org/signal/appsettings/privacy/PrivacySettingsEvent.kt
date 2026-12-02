@@ -5,8 +5,6 @@
 
 package org.signal.appsettings.privacy
 
-import kotlin.time.Duration
-
 /**
  * Reminder that these events are logged, so don't include anything sensitive in the toString.
  */
@@ -56,17 +54,9 @@ sealed interface PrivacySettingsEvent {
   /** The user tapped the change passphrase row. */
   data object ChangePassphraseClicked : PrivacySettingsEvent
 
-  /** The user tapped the automatic-lockdown row. */
-  data object AutomaticLockdownClicked : PrivacySettingsEvent
+  data class PassphraseLockTriggerToggled(val trigger: PassphraseLockTrigger, val enabled: Boolean) : PrivacySettingsEvent
 
-  /** The user confirmed an automatic-lockdown selection. */
-  data class AutomaticLockdownSelected(val triggers: Set<String>) : PrivacySettingsEvent
-
-  /** The user tapped the inactivity timeout row. */
-  data object PassphraseLockTimeoutClicked : PrivacySettingsEvent
-
-  /** The user picked an inactivity timeout. */
-  data class PassphraseLockTimeoutSelected(val timeout: Duration) : PrivacySettingsEvent
+  data class PassphraseLockTimeoutSelected(val trigger: PassphraseLockTrigger, val timeoutSeconds: Long) : PrivacySettingsEvent
 
   /** The user requested a biometric lock change. Enabling requires authentication first. */
   data class BiometricScreenLockToggled(val enabled: Boolean) : PrivacySettingsEvent
@@ -94,9 +84,6 @@ sealed interface PrivacySettingsEvent {
 
   /** The user tapped the advanced row. */
   data object AdvancedClicked : PrivacySettingsEvent
-
-  /** Dismisses whatever is in [PrivacySettingsState.dialog]. */
-  data object DialogDismissed : PrivacySettingsEvent
 
   /** The snackbar in [PrivacySettingsState.snackbar] has gone away. */
   data object SnackbarDismissed : PrivacySettingsEvent

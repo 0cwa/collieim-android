@@ -6,7 +6,9 @@ package org.thoughtcrime.securesms.backup.v2.barkup
 
 import android.graphics.Bitmap
 import android.view.WindowManager
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -113,8 +115,14 @@ class BarkupSettingsDeviceTest {
           }
 
           SignalStore.collieBarkup.disable()
-          compose.onNodeWithText(create).performClick()
-          await(context.getString(R.string.BackupMediaSelection__connection_changed))
+          assertNull(SignalStore.collieBarkup.enrollment(account))
+          compose.onNodeWithText(create).assertIsEnabled().performClick()
+          try {
+            await(context.getString(R.string.BackupMediaSelection__connection_changed))
+          } catch (failure: ComposeTimeoutException) {
+            capture("trailblazer-barkup-connection-error")
+            throw failure
+          }
           compose.onNodeWithText(create).assertIsNotEnabled()
           capture("trailblazer-barkup-connection-changed")
         }

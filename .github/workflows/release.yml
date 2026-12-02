@@ -188,15 +188,18 @@ jobs:
       - name: Reconstruct and compare the exact signed download
         env:
           SOURCE_COMMIT: ${{ steps.proof.outputs.source_commit }}
+          SOURCE_TREE: ${{ steps.proof.outputs.source_tree }}
           BUILD_RUN: ${{ steps.proof.outputs.build_run_id }}
           BUILD_ARTIFACT: ${{ steps.proof.outputs.artifact_id }}
           PUBLISHED_APK: ${{ steps.proof.outputs.published_apk }}
           LEGACY_RUN: ${{ inputs.verify_only && inputs.legacy_build_run || '' }}
         run: |
-          cd "$RUNNER_TEMP/release-source-build"
           if [[ -z "$LEGACY_RUN" ]]; then
-            test "$(cat source-commit.txt)" = "$SOURCE_COMMIT"
+            python3 "$GITHUB_WORKSPACE/tooling/release/apk_evidence.py" \
+              --verify-artifact-dir "$RUNNER_TEMP/release-source-build" \
+              --expected-commit "$SOURCE_COMMIT" --expected-tree "$SOURCE_TREE"
           fi
+          cd "$RUNNER_TEMP/release-source-build"
           shopt -s nullglob
           apks=(*.apk)
           test "${#apks[@]}" -eq 1

@@ -46,6 +46,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.thoughtcrime.securesms.PassphraseRequiredActivity
@@ -69,6 +71,7 @@ class GroupHubActivity : PassphraseRequiredActivity() {
   private val store by lazy { GroupHubStore(checkNotNull(accountId)) }
   private var snapshot by mutableStateOf<HubSnapshot?>(null)
   private var refreshFailed by mutableStateOf(false)
+  private val snapshotMutex = Mutex()
 
   override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
     super.onCreate(savedInstanceState, ready)
@@ -90,8 +93,13 @@ class GroupHubActivity : PassphraseRequiredActivity() {
   private fun refresh() {
     lifecycleScope.launch {
       try {
-        snapshot = withContext(Dispatchers.IO) { HubSnapshot(store.read(), loadGroupHubChats()) }
-        refreshFailed = false
+        snapshotMutex.withLock {
+          snapshot = withContext(Dispatchers.IO) {
+            val chats = loadGroupHubChats()
+            HubSnapshot(store.read(), chats)
+          }
+          refreshFailed = false
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -146,11 +154,15 @@ class GroupHubActivity : PassphraseRequiredActivity() {
       busy = true
       scope.launch {
         try {
-          snapshot = withContext(Dispatchers.IO) {
-            block()
-            HubSnapshot(store.read(), loadGroupHubChats())
+          snapshotMutex.withLock {
+            val hubs = withContext(Dispatchers.IO) {
+              block()
+              store.read()
+            }
+            snapshot = snapshot?.copy(hubs = hubs)
+            onSuccess()
           }
-          onSuccess()
+          refresh()
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {

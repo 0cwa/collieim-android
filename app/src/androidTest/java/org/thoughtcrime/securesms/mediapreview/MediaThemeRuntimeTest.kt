@@ -6,6 +6,10 @@
 package org.thoughtcrime.securesms.mediapreview
 
 import android.app.Activity
+import android.os.Bundle
+import android.view.Surface
+import android.view.SurfaceView
+import android.view.ViewTreeObserver
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -28,10 +32,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.shape.MaterialShapeDrawable
 import org.junit.After
@@ -95,6 +104,7 @@ class MediaThemeRuntimeTest {
   private var previousLockAtStart = false
   private var previousNightMode = AppCompatDelegate.MODE_NIGHT_UNSPECIFIED
   private var pausedVideo: VideoPlayer? = null
+  private var videoTrace: VideoTrace? = null
 
   @Before
   fun setUp() {
@@ -134,7 +144,22 @@ class MediaThemeRuntimeTest {
 
   @Test
   fun composeVideoUpdatesItsDarkPaletteWithoutRestarting() {
-    assertComposePaletteRoundTrip(Sample.VIDEO, SettingsValues.Theme.DARK)
+    val trace = VideoTrace()
+    val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+    videoTrace = trace
+    instrumentation.runOnMainSync { monitor.addLifecycleCallback(trace) }
+    try {
+      assertComposePaletteRoundTrip(Sample.VIDEO, SettingsValues.Theme.DARK)
+    } finally {
+      instrumentation.runOnMainSync {
+        monitor.removeLifecycleCallback(trace)
+        trace.close()
+      }
+      videoTrace = null
+      instrumentation.sendStatus(2, Bundle().apply {
+        putString("stream", "\nMedia surface trace (elapsed realtime ns)\n${trace.output()}\n")
+      })
+    }
   }
 
   private fun assertComposePaletteRoundTrip(sample: Sample, appTheme: SettingsValues.Theme) {
@@ -179,6 +204,76 @@ class MediaThemeRuntimeTest {
         previousActivity = activity
       }
     }
+  }
+
+  @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+  private inner class VideoTrace : ActivityLifecycleCallback {
+    private val events = mutableListOf<String>()
+    private val observers = mutableMapOf<Activity, ViewTreeObserver.OnPreDrawListener>()
+    private var player: ExoPlayer? = null
+    private var observedOutput: String? = null
+    private val firstFrame = object : AnalyticsListener {
+      override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+        record("first-frame output=${surfaceIdentity(output)} rendererElapsedMs=$renderTimeMs")
+      }
+    }
+
+    override fun onActivityLifecycleChanged(activity: Activity, stage: Stage) {
+      if (activity !is MediaViewerActivity) return
+      record("activity=${System.identityHashCode(activity)} stage=$stage")
+      when (stage) {
+        Stage.CREATED -> {
+          val listener = ViewTreeObserver.OnPreDrawListener {
+            observe(activity)
+            true
+          }
+          observers[activity] = listener
+          activity.window.decorView.viewTreeObserver.addOnPreDrawListener(listener)
+        }
+        Stage.DESTROYED -> removeObserver(activity)
+        else -> Unit
+      }
+    }
+
+    fun observe(activity: Activity): String {
+      val video = findVideoPlayer(activity)
+      val view = video?.findViewById<PlayerView>(VideoR.id.video_view)
+      val nextPlayer = view?.player as? ExoPlayer
+      val surface = (view?.videoSurfaceView as? SurfaceView)?.holder?.surface
+      val description = "activity=${System.identityHashCode(activity)} player=${System.identityHashCode(nextPlayer)} surface=${surfaceIdentity(surface)}"
+      if (description != observedOutput) {
+        record("observed-output $description")
+        observedOutput = description
+      }
+      if (nextPlayer !== player) {
+        player?.removeAnalyticsListener(firstFrame)
+        player = nextPlayer
+        player?.addAnalyticsListener(firstFrame)
+        if (nextPlayer != null) record("listener attached; earlier first-frame events unknown")
+      }
+      return description
+    }
+
+    private fun surfaceIdentity(output: Any?): String =
+      if (output is Surface) "${System.identityHashCode(output)} generation=${output.generationId} valid=${output.isValid}" else "unknown"
+
+    private fun removeObserver(activity: Activity) {
+      observers.remove(activity)?.let { activity.window.decorView.viewTreeObserver.removeOnPreDrawListener(it) }
+    }
+
+    fun close() {
+      observers.keys.toList().forEach(::removeObserver)
+      player?.removeAnalyticsListener(firstFrame)
+      record("trace teardown")
+    }
+
+    @Synchronized
+    fun record(event: String) {
+      events += "${SystemClock.elapsedRealtimeNanos()} $event"
+    }
+
+    @Synchronized
+    fun output(): String = events.joinToString("\n")
   }
 
   private fun selectTheme(theme: SettingsValues.Theme, dynamic: Boolean) {
@@ -326,13 +421,21 @@ class MediaThemeRuntimeTest {
       instrumentation.waitForIdleSync()
       var points = emptyList<PatternPoint>()
       var sampledVideo: VideoPlayer? = null
+      var sampledOutput: String? = null
       instrumentation.runOnMainSync {
-        if (sample == Sample.VIDEO) sampledVideo = findVideoPlayer(activity)
+        if (sample == Sample.VIDEO) {
+          sampledVideo = findVideoPlayer(activity)
+          sampledOutput = videoTrace?.observe(activity)
+        }
         points = fixturePoints(activity, sample)
       }
+      val captureStarted = SystemClock.elapsedRealtimeNanos()
       val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
       val pixels = points.map { point ->
         if (point.x in 0 until bitmap.width && point.y in 0 until bitmap.height) bitmap.getPixel(point.x, point.y) else Color.TRANSPARENT
+      }
+      if (sample == Sample.VIDEO) {
+        videoTrace?.record("capture $name startedNs=$captureStarted $sampledOutput pixels=${pixels.map(Integer::toHexString)}")
       }
       // Both fixtures have red, green, and blue vertical bands. Check two interior rows so a
       // blank frame, placeholder, or covering dialog cannot pass. Channel dominance is stable

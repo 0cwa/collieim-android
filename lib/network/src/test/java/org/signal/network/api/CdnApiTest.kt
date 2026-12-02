@@ -23,6 +23,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Test
 import org.signal.libsignal.net.RequestResult
+import org.signal.libsignal.net.S3UploadForm
 import org.signal.libsignal.net.ServerSideErrorException
 import org.signal.network.config.SignalCdnUrl
 import org.signal.network.config.SignalCdsiUrl
@@ -95,6 +96,37 @@ class CdnApiTest {
     assertThat(result).isEqualTo(RequestResult.Success("https://upload.test/resumable?id=1"))
     assertThat(requests.single().header("Content-Type")).isEqualTo("application/octet-stream")
     assertThat(requests.single().header("Upload-Defer-Length")).isNull()
+  }
+
+  @Test
+  fun `uploadSticker sends S3 fields and encrypted bytes to CDN0 without service credentials`() = runTest {
+    val form = S3UploadForm("object-key", "credential", "public-read", "AWS4-HMAC-SHA256", "date", "policy", "signature")
+    val encrypted = byteArrayOf(0, 1, 2, 0xff.toByte())
+
+    val result = cdnApi.uploadSticker(form, encrypted)
+
+    assertThat(result).isEqualTo(RequestResult.Success(Unit))
+    val request = requests.single()
+    assertThat(request.method).isEqualTo("POST")
+    assertThat(request.url).isEqualTo("https://cdn0.test/")
+    assertThat(request.header("Authorization")).isNull()
+    val body = request.body.toString(Charsets.ISO_8859_1)
+    listOf(
+      "name=\"key\"",
+      "object-key",
+      "name=\"x-amz-credential\"",
+      "credential",
+      "name=\"acl\"",
+      "public-read",
+      "name=\"x-amz-algorithm\"",
+      "name=\"x-amz-date\"",
+      "name=\"policy\"",
+      "name=\"x-amz-signature\"",
+      "name=\"file\""
+    ).forEach { value ->
+      assertThat(body.contains(value)).isEqualTo(true)
+    }
+    assertThat(request.body.toList().windowed(encrypted.size).any { it.toByteArray().contentEquals(encrypted) }).isEqualTo(true)
   }
 
   @Test
@@ -399,6 +431,7 @@ class CdnApiTest {
     return SignalServiceConfiguration(
       signalServiceUrls = arrayOf(SignalServiceUrl("https://service.test", DUMMY_TRUST_STORE)),
       signalCdnUrlMap = mapOf(
+        0 to arrayOf(SignalCdnUrl("https://cdn0.test", DUMMY_TRUST_STORE)),
         2 to arrayOf(SignalCdnUrl("https://cdn2.test", DUMMY_TRUST_STORE)),
         3 to arrayOf(SignalCdnUrl("https://cdn3.test", DUMMY_TRUST_STORE))
       ),

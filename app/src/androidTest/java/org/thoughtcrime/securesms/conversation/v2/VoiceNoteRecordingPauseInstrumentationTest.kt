@@ -119,10 +119,10 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     val recipientId = harness.others.single()
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(recipientId))
     val conversationIntent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId).build()
-    return harness.launchActivity {
-      action = ConversationIntents.ACTION
-      putExtras(conversationIntent)
-    }
+    val scenario = harness.launchActivity<MainActivity>()
+    scenario.onActivity { it.startActivity(conversationIntent) }
+    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    return scenario
   }
 
   /** Press the real mic, drag to the recorder's lock target, then release the pointer. */
@@ -141,15 +141,16 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     target.getLocationOnScreen(location)
     val x = location[0] + target.width / 2f
     val y = location[1] + target.height / 2f
+    val lockY = y + target.resources.getDimensionPixelSize(R.dimen.recording_voice_lock_target) - target.height
     val downTime = SystemClock.uptimeMillis()
     instrumentation.sendPointerSync(MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0))
     SystemClock.sleep(250)
     val moveTime = SystemClock.uptimeMillis()
     // Move well beyond the configured upward lock threshold while preserving the original pointer stream.
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, moveTime, MotionEvent.ACTION_MOVE, x, y - target.height * 3f, 0))
+    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, moveTime, MotionEvent.ACTION_MOVE, x, lockY, 0))
     SystemClock.sleep(250)
     val upTime = SystemClock.uptimeMillis()
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, y - target.height * 3f, 0))
+    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, lockY, 0))
     instrumentation.waitForIdleSync()
 
     assertTrue("Mic gesture should enter locked recording mode", requireNotNull(lockedRecorder).isRecordingLocked)

@@ -10,7 +10,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -44,14 +44,76 @@ import org.thoughtcrime.securesms.util.BackupUtil
 @RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "true")])
 class BackupKeyPromptOwnershipTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
-  @get:Rule val compose = createComposeRule()
+  @get:Rule val compose = createEmptyComposeRule()
+
+  private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+  private val recoveryRow get() = harness.context.getString(R.string.UnifiedOnDeviceBackupsSettingsScreen__view_recovery_key)
+  private val unlock get() = harness.context.getString(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key)
 
   @Test
-  fun onDeviceRecoveryKeyRequiresOneChallengeOnEveryEntry() {
+  fun onDeviceRecoveryKeyRequiresOneChallengeOnEveryEntry() = withSyntheticCredentials {
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use { scenario ->
+      repeat(2) {
+        respondToChallenge(Activity.RESULT_CANCELED) {
+          openRecoveryKeyRow(recoveryRow)
+          compose.onNodeWithText(unlock).assertExists()
+          compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
+        }
+        respondToChallenge(Activity.RESULT_OK) {
+          compose.onNodeWithText(unlock).performClick()
+          compose.onNodeWithTag(KEY_SCREEN).assertExists()
+        }
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+      }
+    }
+  }
+
+  @Test
+  fun unprotectedRecoveryKeyRetainsItsSourceChallenge() = withSyntheticCredentials {
+    BackupKeyAuthentication.setEnabled(harness.context, false)
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use {
+      respondToChallenge(Activity.RESULT_CANCELED) {
+        openRecoveryKeyRow(recoveryRow)
+        compose.onNodeWithText(recoveryRow).assertExists()
+        compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
+      }
+      respondToChallenge(Activity.RESULT_OK) {
+        openRecoveryKeyRow(recoveryRow)
+        compose.onNodeWithTag(KEY_SCREEN).assertExists()
+      }
+    }
+  }
+
+  @Test
+  fun directRecoveryKeyEntryRequiresAuthentication() = withSyntheticCredentials {
+    val directEntry = AppSettingsNavigationActivity.createIntent(harness.context, AppSettingsRoute.BackupsRoute.DisplayKey())
+    respondToChallenge(Activity.RESULT_CANCELED) {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(directEntry).use {
+        compose.onNodeWithText(unlock).assertExists()
+        compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
+      }
+    }
+  }
+
+  @Test
+  fun phoneNumberlessRecoveryKeyRequiresOneChallenge() = withSyntheticCredentials {
+    // SignalActivityRule created this account offline for this test.
+    SignalStore.account.clearE164AndPni()
+    assertTrue(SignalStore.account.isPhoneNumberless)
+    val loginTitle = harness.context.getString(SignalLoginR.string.SignalLoginViewDetailsScreen__signal_login)
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use {
+      respondToChallenge(Activity.RESULT_OK) {
+        openRecoveryKeyRow(recoveryRow)
+        compose.onNodeWithText(loginTitle).assertExists()
+      }
+    }
+  }
+
+  private fun withSyntheticCredentials(block: () -> Unit) {
     val context = harness.context
     val enabled = SignalStore.backup.newLocalBackupsEnabled
     val protectionEnabled = BackupKeyAuthentication.isEnabled(context)
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
     mockkStatic(BackupUtil::class)
     mockkConstructor(BiometricDeviceAuthentication::class, BiometricDeviceLockContract::class)
     try {
@@ -65,41 +127,7 @@ class BackupKeyPromptOwnershipTest {
       SignalStore.backup.newLocalBackupsEnabled = true
       BackupKeyAuthentication.setEnabled(context, true)
 
-      val entry = context.getString(R.string.UnifiedOnDeviceBackupsSettingsScreen__view_recovery_key)
-      val unlock = context.getString(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key)
-      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(context)).use { scenario ->
-        repeat(2) {
-          respondToChallenge(instrumentation, Activity.RESULT_CANCELED) {
-            openRecoveryKeyRow(entry)
-            compose.onNodeWithText(unlock).assertExists()
-            compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
-          }
-          respondToChallenge(instrumentation, Activity.RESULT_OK) {
-            compose.onNodeWithText(unlock).performClick()
-            compose.onNodeWithTag(KEY_SCREEN).assertExists()
-          }
-          scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-          compose.waitForIdle()
-        }
-      }
-      val directEntry = AppSettingsNavigationActivity.createIntent(context, AppSettingsRoute.BackupsRoute.DisplayKey())
-      respondToChallenge(instrumentation, Activity.RESULT_CANCELED) {
-        ActivityScenario.launch<AppSettingsNavigationActivity>(directEntry).use {
-          compose.onNodeWithText(unlock).assertExists()
-          compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
-        }
-      }
-
-      // SignalActivityRule created this account offline for this test.
-      SignalStore.account.clearE164AndPni()
-      assertTrue(SignalStore.account.isPhoneNumberless)
-      val loginTitle = context.getString(SignalLoginR.string.SignalLoginViewDetailsScreen__signal_login)
-      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(context)).use {
-        respondToChallenge(instrumentation, Activity.RESULT_OK) {
-          openRecoveryKeyRow(entry)
-          compose.onNodeWithText(loginTitle).assertExists()
-        }
-      }
+      block()
     } finally {
       BackupKeyAuthentication.setEnabled(context, protectionEnabled)
       SignalStore.backup.newLocalBackupsEnabled = enabled
@@ -115,11 +143,10 @@ class BackupKeyPromptOwnershipTest {
     compose.onNodeWithText(entry).performClick()
   }
 
-  private fun respondToChallenge(instrumentation: Instrumentation, response: Int, block: () -> Unit) {
+  private fun respondToChallenge(response: Int, block: () -> Unit) {
     val monitor = instrumentation.addMonitor(IntentFilter(TEST_CHALLENGE), Instrumentation.ActivityResult(response, null), true)
     try {
       block()
-      compose.waitForIdle()
       assertEquals("credential challenges for this action", 1, monitor.hits)
     } finally {
       instrumentation.removeMonitor(monitor)

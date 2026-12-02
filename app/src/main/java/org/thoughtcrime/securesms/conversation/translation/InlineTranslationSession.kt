@@ -141,6 +141,7 @@ internal class InlineTranslationSession(
         return null
       }
       if (ack.statusCode != TranslationContract.STATUS_ACCEPTED) {
+        request.dispatched = false
         if (ack.statusCode != TranslationContract.STATUS_BUSY && ack.statusCode != TranslationContract.STATUS_RATE_LIMITED) invalidate()
         return null
       }

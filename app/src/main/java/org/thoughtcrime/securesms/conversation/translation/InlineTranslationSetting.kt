@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +43,7 @@ import java.util.Locale
 @Composable
 internal fun InlineTranslationSetting(recipientId: RecipientId) {
   val context = LocalContext.current
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
   val identity = remember(context) { CollieglotIdentity(context) }
   if (!CollieglotIdentity.configured) return
 
@@ -63,9 +67,11 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
   )
   if (!showDialog) return
 
-  LaunchedEffect(identity, refresh) {
-    choices = null
-    choices = identity.loadChoices(context)
+  LaunchedEffect(identity, lifecycle, refresh) {
+    lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+      choices = null
+      choices = identity.loadChoices(context)
+    }
   }
 
   fun select(direction: TranslationDirection?) {
@@ -86,7 +92,9 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
           Text(stringResource(R.string.InlineTranslation__checking))
         } else {
           for (direction in snapshot.ready) {
-            Rows.TextRow(text = direction.label(locale), onClick = { select(direction) })
+            Rows.TextRow(text = direction.label(locale), onClick = {
+              if (direction in choices?.ready.orEmpty() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) select(direction)
+            })
           }
           if (snapshot.ready.isEmpty()) {
             Text(
@@ -94,6 +102,9 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
                 if (snapshot.setupAvailable) R.string.InlineTranslation__no_directions else R.string.InlineTranslation__unavailable
               )
             )
+          }
+          if (selected?.let { it !in snapshot.ready } == true) {
+            Text(stringResource(R.string.InlineTranslation__selected_unavailable))
           }
           if (snapshot.setupAvailable) {
             Rows.TextRow(

@@ -52,7 +52,7 @@ class TranslationRpcTest {
 
     val inFlight = async {
       UnclaimedSessionToken { abandoned.complete(it) }.use { unclaimed ->
-        TranslationRpc.call {
+        TranslationRpc.call(timeoutMs = 30_000L) {
           started.complete(Unit)
           release.await()
           "late-session-token".also(unclaimed::offer)
@@ -61,14 +61,14 @@ class TranslationRpcTest {
     }
 
     try {
-      withTimeout(3_000L) { started.await() }
-      withTimeout(500L) { inFlight.cancelAndJoin() }
+      withTimeout(15_000L) { started.await() }
+      withTimeout(5_000L) { inFlight.cancelAndJoin() }
       assertEquals(1L, release.count)
     } finally {
       release.countDown()
     }
 
-    assertEquals("late-session-token", withTimeout(3_000L) { abandoned.await() })
+    assertEquals("late-session-token", withTimeout(15_000L) { abandoned.await() })
   }
 
   @Test

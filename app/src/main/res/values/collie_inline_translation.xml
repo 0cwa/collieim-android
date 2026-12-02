@@ -7,6 +7,7 @@
     <string name="InlineTranslation__checking">Checking Collieglot…</string>
     <string name="InlineTranslation__unavailable">The approved Collieglot app is unavailable.</string>
     <string name="InlineTranslation__no_directions">Set up Collieglot and install a language pack to enable translation.</string>
+    <string name="InlineTranslation__selected_unavailable">This chat’s selected direction is unavailable.</string>
     <string name="InlineTranslation__set_up">Set up Collieglot</string>
     <string name="InlineTranslation__translated_message">Translation: %1$s</string>
 </resources>

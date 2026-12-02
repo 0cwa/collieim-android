@@ -19,10 +19,30 @@ import org.junit.Test
 class InlineTranslationProtocolTest {
   @Test
   fun onlyAdvertisedReadyDirectionsAreUsable() {
-    val caps = requireNotNull(InlineTranslationCapabilities.parse(snapshot().apply {
-      routes = listOf(route("es", "en"), route("en", "es", TranslationContract.READINESS_NEEDS_SETUP))
-    }))
-    assertEquals(setOf(TranslationDirection("es", "en")), caps.readyDirections)
+    val snapshot = snapshot().apply {
+      routes = listOf(
+        route("es", "en"),
+        route("en", "de"),
+        route("de", "en"),
+        route("en", "zh-Hant"),
+        route("en", "es", TranslationContract.READINESS_NEEDS_SETUP)
+      )
+    }
+    val ready = requireNotNull(InlineTranslationCapabilities.parse(snapshot))
+    assertEquals(
+      setOf(TranslationDirection("es", "en"), TranslationDirection("en", "de"), TranslationDirection("de", "en"), TranslationDirection("en", "zh-Hant")),
+      ready.readyDirections
+    )
+
+    snapshot.routes = listOf(route("en", "de"), route("en", "zh-Hant"))
+    snapshot.capabilityEpoch++
+    val afterRemoval = requireNotNull(InlineTranslationCapabilities.parse(snapshot))
+    assertEquals(setOf(TranslationDirection("en", "de"), TranslationDirection("en", "zh-Hant")), afterRemoval.readyDirections)
+    assertFalse(afterRemoval.matches(ready.capabilityEpoch, ready.grantEpoch))
+
+    snapshot.routes = emptyList()
+    snapshot.capabilityEpoch++
+    assertTrue(requireNotNull(InlineTranslationCapabilities.parse(snapshot)).readyDirections.isEmpty())
   }
 
   @Test

@@ -47,6 +47,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     const val LINK_PREVIEWS = "settings.link_previews"
     const val WEB_LINK_PREVIEW_IMAGES = "settings.web_link_preview_images"
     const val KEEP_MESSAGES_DURATION = "settings.keep_messages_duration"
+    const val KEEP_MESSAGES_CUSTOM_DAYS = "settings.keep_messages_custom_days"
 
     const val PREFER_SYSTEM_CONTACT_PHOTOS = "settings.prefer.system.contact.photos"
 
@@ -93,6 +94,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     private const val KEEP_MUTED_CHATS_ARCHIVED = "settings.keepMutedChatsArchived"
     private const val SWIPE_TO_ARCHIVE = "collie.settings.swipeToArchive"
     private const val USE_COMPACT_NAVIGATION_BAR = "settings.useCompactNavigationBar"
+    private const val SWIPE_TO_REPLY_TOWARD_START = "settings.swipeToReplyTowardStart"
     private const val THREAD_TRIM_SYNC_TO_LINKED_DEVICES = "settings.storage.syncThreadTrimDeletes"
     private const val PASSPHRASE_TIMEOUT_ENABLED = "settings.passphrase.timeout.enabled"
     private const val PASSPHRASE_TIMEOUT = "settings.passphrase.timeout"
@@ -205,9 +207,25 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var isAutoplayStickersAndGifsEnabled: Boolean by booleanValue(AUTOPLAY_STICKERS_AND_GIFS, true)
 
   var keepMessagesDuration: KeepMessagesDuration
-    get() = KeepMessagesDuration.fromId(getInteger(KEEP_MESSAGES_DURATION, 0))
+    get() {
+      val preset = KeepMessagesDuration.fromId(getInteger(KEEP_MESSAGES_DURATION, 0))
+      val customDays = getInteger(KEEP_MESSAGES_CUSTOM_DAYS, 0)
+      return if (preset == KeepMessagesDuration.FOREVER && customDays > 0) KeepMessagesDuration.Custom(customDays) else preset
+    }
     set(value) {
-      putInteger(KEEP_MESSAGES_DURATION, value.id)
+      // Older versions only understand preset IDs. On restore, let them keep messages indefinitely.
+      val writer = store.beginWrite()
+      when (value) {
+        is KeepMessagesDuration.Preset -> {
+          writer.putInteger(KEEP_MESSAGES_DURATION, value.id)
+          writer.putInteger(KEEP_MESSAGES_CUSTOM_DAYS, 0)
+        }
+        is KeepMessagesDuration.Custom -> {
+          writer.putInteger(KEEP_MESSAGES_DURATION, KeepMessagesDuration.FOREVER.id)
+          writer.putInteger(KEEP_MESSAGES_CUSTOM_DAYS, value.days)
+        }
+      }
+      writer.commit()
     }
 
   var isTrimByLengthEnabled: Boolean by booleanValue(THREAD_TRIM_ENABLED, false)
@@ -497,6 +515,8 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var swipeToArchive: Boolean by booleanValue(SWIPE_TO_ARCHIVE, true)
 
   var useCompactNavigationBar: Boolean by booleanValue(USE_COMPACT_NAVIGATION_BAR, false)
+
+  var swipeToReplyTowardStart: Boolean by booleanValue(SWIPE_TO_REPLY_TOWARD_START, false)
 
   /** MOLLY: For Signal compatibility only. */
   var syncedScreenLockTimeoutMinutes: Long? by nullableLongValue(SCREEN_LOCK_TIMEOUT_MINUTES_SYNCED, null)

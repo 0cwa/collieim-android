@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import org.signal.appsettings.R
 import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.SignalIcons
+import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.signal.core.ui.compose.theme.UserPalettes
 import org.signal.core.ui.compose.theme.paletteSwatch
 
@@ -179,6 +180,7 @@ private fun PaletteSwatch(swatch: List<Color>, modifier: Modifier = Modifier) {
 
 @Composable
 private fun paletteName(id: String): String {
+  if (CustomThemeColor.fromSelection(id) != null) return stringResource(R.string.preferences_appearance__custom_color)
   return when (id) {
     UserPalettes.COLLIE_ID -> stringResource(R.string.preferences_appearance__color_collie)
     UserPalettes.SYSTEM_ID -> stringResource(R.string.preferences_appearance__color_system)

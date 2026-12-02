@@ -118,6 +118,27 @@ class KeepMessagesSettingsViewModelTest {
     assertThat(viewModel.state.value.selection).isEqualTo(KeepMessagesDuration.FOREVER)
   }
 
+  @Test
+  fun `custom durations use days to decide whether to confirm deletion`() = runTest(testDispatcher) {
+    every { signalStore.settings.keepMessagesDuration } returns KeepMessagesDuration.THIRTY_DAYS
+    val viewModel = createViewModel()
+    val shorter = KeepMessagesDuration.Custom(7)
+    val longer = KeepMessagesDuration.Custom(45)
+
+    viewModel.onEvent(KeepMessagesSettingsEvent.DurationSelected(shorter))
+
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmDuration(shorter))
+    verify(exactly = 0) { repository.setKeepMessagesDuration(any()) }
+
+    viewModel.onEvent(KeepMessagesSettingsEvent.DurationConfirmed)
+    viewModel.onEvent(KeepMessagesSettingsEvent.DurationSelected(longer))
+
+    verify { repository.setKeepMessagesDuration(shorter) }
+    verify { repository.setKeepMessagesDuration(longer) }
+    assertThat(viewModel.state.value.selection).isEqualTo(longer)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+  }
+
   private fun createViewModel(): KeepMessagesSettingsViewModel {
     return KeepMessagesSettingsViewModel(
       parentEventEmitter = { navigationEvents += it },

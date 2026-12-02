@@ -12,6 +12,10 @@
 
 # Features
 
+[layers.message-source-provenance]
+kind = "feature"
+about = "Persist authenticated message source devices in local history"
+
 [layers.selected-message-translation]
 kind = "feature"
 about = "Translation through a verified external provider"

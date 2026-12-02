@@ -11,16 +11,24 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.Navigation
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.UiController
+import androidx.test.espresso.ViewAction
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
+import androidx.test.espresso.matcher.ViewMatchers.isClickable
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isEnabled
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import org.hamcrest.Matchers.allOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,7 +103,14 @@ class GuardedPinRecreationTest {
 
   private fun authorize() {
     onView(isAssignableFrom(EditText::class.java)).inRoot(isDialog()).perform(replaceText(EXISTING_PIN))
-    onView(withText(android.R.string.ok)).inRoot(isDialog()).perform(click())
+    // The IME can reposition the dialog between touch down and up after recreation.
+    onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(object : ViewAction {
+      override fun getConstraints() = allOf(isDisplayed(), isEnabled(), isClickable())
+      override fun getDescription() = "activate the verification dialog positive button"
+      override fun perform(uiController: UiController, view: View) {
+        assertTrue("The verification button must handle activation", view.performClick())
+      }
+    })
   }
 
   private fun withGuardedPinFlow(block: (ActivityScenario<CreateSvrPinActivity>) -> Unit) {

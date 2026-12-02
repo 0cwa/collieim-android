@@ -10,7 +10,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.thoughtcrime.securesms.backup.v2.drainBackupQueues
-import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.components.settings.app.backups.local.LocalBackupsSettingsState
 import org.thoughtcrime.securesms.jobmanager.Job
 import java.util.concurrent.CountDownLatch
@@ -19,17 +18,24 @@ import java.util.concurrent.TimeUnit
 
 class CollieRemoteArchivePolicyTest {
   @Test
-  fun rotationReplaysManualFullAndScheduledFullAsDistinctRequests() {
+  fun manualAdmissionWaitsForRotationAndScheduledReplay() {
     val gate = BarkupQueueGate()
-    val barrier = gate.beginBarrier()
-    val request = BarkupManualRequest("test-enrollment", BackupMediaSelection.ALL)
-    assertTrue(gate.deferManualRequest(request))
-    val replay = checkNotNull(gate.endBarrier(barrier))
+    assertTrue(gate.acceptsManualRequests())
+
+    val emptyBarrier = gate.beginBarrier()
+    assertFalse(gate.acceptsManualRequests())
+    assertEquals(null, gate.endBarrier(emptyBarrier))
+    assertTrue(gate.acceptsManualRequests())
+
+    val scheduledBarrier = gate.beginBarrier()
+    assertFalse(gate.acceptsManualRequests())
     assertEquals(null, gate.beginExternalRequest())
-    assertTrue(gate.schedule(replay, replay = true) {
-      assertEquals(setOf(request, null), gate.replayRequests())
-    })
-    assertEquals(null, gate.endBarrier(gate.beginBarrier()))
+    val replay = checkNotNull(gate.endBarrier(scheduledBarrier))
+    assertFalse(gate.acceptsManualRequests())
+    var scheduled = 0
+    assertTrue(gate.schedule(replay, replay = true) { scheduled++ })
+    assertEquals(1, scheduled)
+    assertTrue(gate.acceptsManualRequests())
   }
 
   @Test

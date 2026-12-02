@@ -44,6 +44,7 @@ import org.thoughtcrime.securesms.backup.v2.barkup.BarkupHttpException
 import org.thoughtcrime.securesms.backup.v2.barkup.BarkupOffer
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob
+import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob.ManualEnqueueResult
 import org.thoughtcrime.securesms.keyvalue.CollieBarkupValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.LocalBackupListener
@@ -84,17 +85,33 @@ internal fun BarkupSettingsRow(
   )
 
   var selectionEnrollmentId by rememberSaveable { mutableStateOf<String?>(null) }
+  var selectionError by rememberSaveable { mutableStateOf<Int?>(null) }
+  var submittingBackup by remember { mutableStateOf(false) }
   selectionEnrollmentId?.let { enrollmentId ->
     BackupMediaSelectionDialog(
-      onDismiss = { selectionEnrollmentId = null },
+      onDismiss = { if (!submittingBackup) selectionEnrollmentId = null },
+      submitting = submittingBackup,
+      errorMessage = selectionError,
       onConfirm = { selection ->
-        selectionEnrollmentId = null
-        scope.launch {
-          val queued = withContext(Dispatchers.IO) { CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId) }
-          if (!queued) {
-            summary = currentSummary()
-            onEnrollmentChanged()
-            snackbarHostState.showSnackbar(context.getString(R.string.BackupMediaSelection__connection_changed))
+        if (!submittingBackup) {
+          submittingBackup = true
+          selectionError = null
+          scope.launch {
+            try {
+              when (CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId)) {
+                ManualEnqueueResult.ENQUEUED -> selectionEnrollmentId = null
+                ManualEnqueueResult.ROTATION_IN_PROGRESS -> selectionError = R.string.BackupMediaSelection__rotation_in_progress
+                ManualEnqueueResult.FAILED -> selectionError = R.string.BackupMediaSelection__queue_failed
+                ManualEnqueueResult.ENROLLMENT_CHANGED -> {
+                  selectionEnrollmentId = null
+                  summary = currentSummary()
+                  onEnrollmentChanged()
+                  snackbarHostState.showSnackbar(context.getString(R.string.BackupMediaSelection__connection_changed))
+                }
+              }
+            } finally {
+              submittingBackup = false
+            }
           }
         }
       }
@@ -226,6 +243,7 @@ internal fun BarkupSettingsRow(
           enabled = !busy,
           onClick = {
             dismiss()
+            selectionError = null
             selectionEnrollmentId = current.enrollmentId
           }
         ) {

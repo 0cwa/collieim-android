@@ -8,4 +8,7 @@
     <string name="BackupMediaSelection__audio">Audio and voice messages</string>
     <string name="BackupMediaSelection__files">Other files</string>
     <string name="BackupMediaSelection__connection_changed">Barkup connection changed. Reopen Barkup to start a backup.</string>
+    <string name="BackupMediaSelection__queueing">Queueing backup…</string>
+    <string name="BackupMediaSelection__rotation_in_progress">The backup recovery key is being updated. Try again when the update finishes.</string>
+    <string name="BackupMediaSelection__queue_failed">Couldn’t queue the backup. Try again.</string>
 </resources>

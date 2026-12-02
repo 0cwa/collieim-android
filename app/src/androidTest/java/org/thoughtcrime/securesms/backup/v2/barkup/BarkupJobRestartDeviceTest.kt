@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.Assert.assertEquals
@@ -96,8 +97,18 @@ class BarkupJobRestartDeviceTest {
       val jobs = JobDatabase.getInstance(app)
       val selection = BackupMediaSelection.fromMask(0).toggle(BackupMediaSelection.Category.PHOTOS)
       val enrollmentId = checkNotNull(SignalStore.collieBarkup.enrollment(account)).id
-      assertTrue(CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId))
-      val queued = await("manual job was not persisted") { jobs.getMostEligibleJobInQueue(CollieRemoteArchiveJob.MANUAL_QUEUE) }
+      val barrier = CollieRemoteArchiveJob.beginKeyRotationBarrier()
+      try {
+        val rejected = runBlocking { CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId) }
+        assertEquals(CollieRemoteArchiveJob.ManualEnqueueResult.ROTATION_IN_PROGRESS, rejected)
+        assertNull(jobs.getMostEligibleJobInQueue(CollieRemoteArchiveJob.MANUAL_QUEUE))
+      } finally {
+        CollieRemoteArchiveJob.endKeyRotationBarrier(barrier)
+      }
+
+      val admitted = runBlocking { CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId) }
+      assertEquals(CollieRemoteArchiveJob.ManualEnqueueResult.ENQUEUED, admitted)
+      val queued = checkNotNull(jobs.getMostEligibleJobInQueue(CollieRemoteArchiveJob.MANUAL_QUEUE))
       val expected = "E$enrollmentId:${selection.mask}"
       assertEquals(expected, queued.serializedData!!.toString(Charsets.US_ASCII))
       assertEquals(0, queued.runAttempt)

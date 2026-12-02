@@ -4,6 +4,10 @@
  */
 package org.thoughtcrime.securesms.jobs
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import org.signal.core.util.concurrent.SignalExecutors
@@ -26,15 +30,11 @@ import java.io.IOException
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-internal data class BarkupManualRequest(val enrollmentId: String, val selection: BackupMediaSelection)
-
 /** Serializes queue additions with backup key rotation and rejects work from an older epoch. */
 internal class BarkupQueueGate {
   private var epoch = 0L
   private var barred = false
   private var deferredRequest = false
-  // A null selection represents the scheduled full-backup request.
-  private val deferredRequests = linkedSetOf<BarkupManualRequest?>()
   private var pendingReplayEpoch: Long? = null
 
   @Synchronized
@@ -44,14 +44,7 @@ internal class BarkupQueueGate {
   fun isCurrent(expectedEpoch: Long): Boolean = !barred && epoch == expectedEpoch
 
   @Synchronized
-  fun deferManualRequest(request: BarkupManualRequest): Boolean {
-    if (!barred && pendingReplayEpoch != epoch) return false
-    deferredRequests.add(request)
-    return true
-  }
-
-  @Synchronized
-  fun replayRequests(): Set<BarkupManualRequest?> = deferredRequests.toSet()
+  fun acceptsManualRequests(): Boolean = !barred && pendingReplayEpoch == null
 
   @Synchronized
   fun beginExternalRequest(): Long? {
@@ -59,11 +52,7 @@ internal class BarkupQueueGate {
       deferredRequest = true
       return null
     }
-    if (pendingReplayEpoch == epoch) {
-      deferredRequests.add(null)
-      return null
-    }
-    return epoch
+    return if (pendingReplayEpoch == epoch) null else epoch
   }
 
   @Synchronized
@@ -76,20 +65,15 @@ internal class BarkupQueueGate {
     if (replay) {
       if (pendingReplayEpoch != expectedEpoch) return false
       pendingReplayEpoch = null
-      try {
-        action()
-      } finally {
-        deferredRequests.clear()
-      }
-    } else {
-      action()
     }
+    action()
     return true
   }
 
   @Synchronized
   fun beginBarrier(): Long {
     if (pendingReplayEpoch != null) {
+      deferredRequest = true
       pendingReplayEpoch = null
     }
     epoch += 1
@@ -101,8 +85,7 @@ internal class BarkupQueueGate {
   fun endBarrier(barrierEpoch: Long): Long? {
     if (!barred || epoch != barrierEpoch) return null
     barred = false
-    if (!deferredRequest && deferredRequests.isEmpty()) return null
-    if (deferredRequest) deferredRequests.add(null)
+    if (!deferredRequest) return null
     deferredRequest = false
     pendingReplayEpoch = epoch
     return epoch
@@ -149,8 +132,16 @@ class CollieRemoteArchiveJob private constructor(
   parameters: Parameters,
   private val enrollmentId: String,
   private val transfer: Boolean,
-  private val manualSelection: BackupMediaSelection?
+  private val manualSelection: BackupMediaSelection?,
+  private val onEnqueued: (() -> Unit)? = null
 ) : Job(parameters) {
+  enum class ManualEnqueueResult {
+    ENQUEUED,
+    ROTATION_IN_PROGRESS,
+    ENROLLMENT_CHANGED,
+    FAILED
+  }
+
   @Volatile
   private var runningClient: BarkupClient? = null
 
@@ -190,17 +181,39 @@ class CollieRemoteArchiveJob private constructor(
       )
     }
 
-    fun enqueueManual(selection: BackupMediaSelection, expectedEnrollmentId: String): Boolean {
-      return synchronized(queueGate) {
-        val enrollment = activeEnrollment()?.takeIf { it.id == expectedEnrollmentId } ?: return@synchronized false
-        if (!queueGate.deferManualRequest(BarkupManualRequest(enrollment.id, selection))) {
-          addJob(enrollment.id, false, selection)
+    suspend fun enqueueManual(selection: BackupMediaSelection, expectedEnrollmentId: String): ManualEnqueueResult = withContext(Dispatchers.IO) {
+      val persisted = CompletableDeferred<Unit>()
+      val rejected = synchronized(queueGate) {
+        val enrollment = activeEnrollment()?.takeIf { it.id == expectedEnrollmentId }
+        when {
+          enrollment == null -> ManualEnqueueResult.ENROLLMENT_CHANGED
+          !queueGate.acceptsManualRequests() -> ManualEnqueueResult.ROTATION_IN_PROGRESS
+          else -> {
+            try {
+              // JobManager submits inline off the main thread. Keep admission and
+              // insertion together so a rotation cannot drain between them.
+              addJob(enrollment.id, false, selection) { persisted.complete(Unit) }
+              null
+            } catch (e: RuntimeException) {
+              Log.w(TAG, "Failed to queue manual Barkup backup", e)
+              ManualEnqueueResult.FAILED
+            }
+          }
         }
-        true
+      }
+      rejected ?: if (withTimeoutOrNull(5_000) { persisted.await() } != null) {
+        ManualEnqueueResult.ENQUEUED
+      } else {
+        ManualEnqueueResult.FAILED
       }
     }
 
-    private fun addJob(id: String, transfer: Boolean, selection: BackupMediaSelection? = null) {
+    private fun addJob(
+      id: String,
+      transfer: Boolean,
+      selection: BackupMediaSelection? = null,
+      onEnqueued: (() -> Unit)? = null
+    ) {
       val manual = selection != null
       val parameters = Parameters.Builder()
         .setQueue(when {
@@ -212,7 +225,7 @@ class CollieRemoteArchiveJob private constructor(
       // Allow one replacement to wait while a revoked enrollment's job leaves the queue.
       if (!manual) parameters.setMaxInstancesForQueue(2)
       if (transfer || manual) parameters.addConstraint(NetworkConstraint.KEY)
-      AppDependencies.jobManager.add(CollieRemoteArchiveJob(parameters.build(), id, transfer, selection))
+      AppDependencies.jobManager.add(CollieRemoteArchiveJob(parameters.build(), id, transfer, selection, onEnqueued))
     }
 
     private fun enqueue(id: String, transfer: Boolean, expectedEpoch: Long) {
@@ -233,17 +246,8 @@ class CollieRemoteArchiveJob private constructor(
         gate = queueGate,
         replayEpoch = replayEpoch,
         executor = SignalExecutors.BOUNDED_IO::execute,
-        isEnabled = { true },
-        submit = {
-          val requests = queueGate.replayRequests()
-          activeEnrollment()?.let { enrollment ->
-            requests.forEach { request ->
-              if (request == null || request.enrollmentId == enrollment.id) {
-                addJob(enrollment.id, false, request?.selection)
-              }
-            }
-          }
-        }
+        isEnabled = { CollieFlags.barkupRemoteBackup && activeEnrollment() != null },
+        submit = { activeEnrollment()?.let { addJob(it.id, false) } }
       )
     }
 
@@ -287,6 +291,10 @@ class CollieRemoteArchiveJob private constructor(
     val fullScope = "${enrollment.id}:${backupId.value.toByteString().hex()}"
     val identity = manualSelection?.let { "$fullScope:$id:${it.mask}" } ?: fullScope
     return identity.encodeUtf8().sha256().hex()
+  }
+
+  override fun onAdded() {
+    onEnqueued?.invoke()
   }
 
   override fun getFactoryKey(): String = KEY

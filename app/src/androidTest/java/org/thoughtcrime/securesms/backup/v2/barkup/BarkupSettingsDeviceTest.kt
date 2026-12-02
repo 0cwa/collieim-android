@@ -7,6 +7,7 @@ package org.thoughtcrime.securesms.backup.v2.barkup
 import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -93,10 +94,25 @@ class BarkupSettingsDeviceTest {
         withScreenSecurityTemporarilyDisabled(scenario) {
           compose.onNodeWithText(title).performClick()
           compose.onNodeWithText(context.getString(R.string.BarkupSettings__backup_now)).performClick()
-          await(context.getString(R.string.BackupMediaSelection__title))
+          val picker = context.getString(R.string.BackupMediaSelection__title)
+          val create = context.getString(R.string.BackupsPreferenceFragment__create_backup)
+          val videos = compose.onNodeWithText(context.getString(R.string.BackupMediaSelection__videos))
+          await(picker)
+          videos.performClick()
+
+          val barrier = CollieRemoteArchiveJob.beginKeyRotationBarrier()
+          try {
+            compose.onNodeWithText(create).performClick()
+            await(context.getString(R.string.BackupMediaSelection__rotation_in_progress))
+            compose.onNodeWithText(picker).assertIsDisplayed()
+            videos.assertIsOff()
+            capture("trailblazer-barkup-rotation-in-progress")
+          } finally {
+            CollieRemoteArchiveJob.endKeyRotationBarrier(barrier)
+          }
 
           SignalStore.collieBarkup.disable()
-          compose.onNodeWithText(context.getString(R.string.BackupsPreferenceFragment__create_backup)).performClick()
+          compose.onNodeWithText(create).performClick()
           await(context.getString(R.string.BackupMediaSelection__connection_changed))
           capture("trailblazer-barkup-connection-changed")
         }

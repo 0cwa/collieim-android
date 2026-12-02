@@ -265,6 +265,8 @@ import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryChanged
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryReplacement
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryResultsControllerV2
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryViewModelV2
+import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationRows
 import org.thoughtcrime.securesms.conversation.v2.computed.ConversationMessageComputeWorkers
 import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationMessageElement
@@ -362,6 +364,7 @@ import org.thoughtcrime.securesms.revealable.ViewOnceUtil
 import org.thoughtcrime.securesms.safety.SafetyNumberBottomSheet
 import org.thoughtcrime.securesms.sharing.MultiShareArgs
 import org.thoughtcrime.securesms.sharing.v2.ShareActivity
+import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.sms.MessageSender
 import org.thoughtcrime.securesms.stickers.StickerEventListener
 import org.thoughtcrime.securesms.stickers.StickerLocator
@@ -2784,6 +2787,12 @@ class ConversationFragment :
       chatColorsDataProvider = viewModel::chatColorsSnapshot,
       displayDialogFragment = { it.show(childFragmentManager, null) }
     )
+
+    if (!args.isIncognito && CollieglotIdentity.configured) {
+      adapter.inlineTranslationRows = InlineTranslationRows(binding.conversationItemRecycler, viewLifecycleOwner, args.recipientId, args.threadId) {
+        isResumed && isDisplayedByHost() && adapter.isMessageRequestAccepted
+      }
+    }
 
     typingIndicatorAdapter = ConversationTypingIndicatorAdapter(Glide.with(this))
 
@@ -5488,6 +5497,10 @@ class ConversationFragment :
     }
 
     override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+      if (composeText.hasFocus() && composeText.hasWindowFocus()) {
+        // Soft keyboard edits reach the focused editor without an Activity key event.
+        KeyCachingService.onAppInteraction()
+      }
       handleSaveDraftOnTextChange(composeText.textTrimmed)
       handleTypingIndicatorOnTextChange(s.toString())
     }

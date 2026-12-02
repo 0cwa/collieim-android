@@ -6,7 +6,8 @@ import org.thoughtcrime.securesms.util.adapter.mapping.MappingModel
 class ChatColorMappingModel(
   val chatColors: ChatColors,
   val isSelected: Boolean,
-  val isAuto: Boolean
+  val isAuto: Boolean,
+  val isSystem: Boolean = false
 ) : MappingModel<ChatColorMappingModel> {
 
   val isCustom: Boolean = chatColors.id is ChatColors.Id.Custom

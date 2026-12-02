@@ -6,6 +6,7 @@ import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.database.documents.IdentityKeyMismatch
 import org.thoughtcrime.securesms.database.documents.NetworkFailure
 import org.thoughtcrime.securesms.database.model.Mention
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.ParentStoryId
 import org.thoughtcrime.securesms.database.model.StoryType
 import org.thoughtcrime.securesms.database.model.databaseprotos.BodyRangeList
@@ -60,7 +61,9 @@ data class OutgoingMessage(
   val isUnblocked: Boolean = false,
   val poll: Poll? = null,
   val messageExtras: MessageExtras? = null,
-  val isSelfGroupAdd: Boolean = false
+  val isSelfGroupAdd: Boolean = false,
+  val sourceKind: MessageSourceKind = MessageSourceKind.UNKNOWN,
+  val sourceDeviceId: Int? = null
 ) {
 
   val isV2Group: Boolean = messageGroupContext != null && GroupV2UpdateMessageUtil.isGroupV2(messageGroupContext)

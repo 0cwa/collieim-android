@@ -72,7 +72,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import im.molly.unifiedpush.UnifiedPushDistributor
+import im.molly.unifiedpush.UnifiedPushRecoveryDistributorLinkActivity
+import org.thoughtcrime.securesms.notifications.UnifiedPushPickerLaunchGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -134,6 +135,7 @@ import org.thoughtcrime.securesms.conversationlist.RestoreCompleteBottomSheetDia
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.devicetransfer.olddevice.OldDeviceExitActivity
+import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.ui.creategroup.CreateGroupActivity
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.lock.v2.CreateSvrPinActivity
@@ -200,6 +202,7 @@ class MainActivity :
     private val TAG = Log.tag(MainActivity::class)
 
     private const val KEY_STARTING_TAB = "STARTING_TAB"
+    private const val KEY_PUSH_PICKER_OUTSTANDING = "push_picker_outstanding"
     private const val KEY_EXIT_DETAIL = "EXIT_DETAIL"
 
     /** Width the navigation rail occupies inside the list pane. */
@@ -248,6 +251,10 @@ class MainActivity :
   }
 
   private val openSettings: ActivityResultLauncher<Intent> = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+  private val pushPickerGuard = UnifiedPushPickerLaunchGuard()
+  private val pushPicker = registerForActivityResult(UnifiedPushRecoveryDistributorLinkActivity.Contract(useDefault = false)) {
+    pushPickerGuard.onResult()
+  }
 
   private val toolbarViewModel: MainToolbarViewModel by viewModels()
   private val toolbarCallback = ToolbarCallback()
@@ -272,7 +279,16 @@ class MainActivity :
 
 
   override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
-    return motionEventRelay.offer(ev) || super.dispatchTouchEvent(ev)
+    if (motionEventRelay.offer(ev)) {
+      KeyCachingService.onAppInteraction()
+      return true
+    }
+    return super.dispatchTouchEvent(ev)
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    outState.putBoolean(KEY_PUSH_PICKER_OUTSTANDING, pushPickerGuard.outstanding)
+    super.onSaveInstanceState(outState)
   }
 
   @OptIn(ExperimentalMaterial3AdaptiveApi::class)
@@ -286,6 +302,7 @@ class MainActivity :
     AppStartup.getInstance().onCriticalRenderEventStart()
 
     super.onCreate(savedInstanceState, ready)
+    pushPickerGuard.restore(savedInstanceState?.getBoolean(KEY_PUSH_PICKER_OUTSTANDING) ?: false)
     navigator = MainNavigator(this, mainNavigationViewModel)
 
     AppForegroundObserver.addListener(object : AppForegroundObserver.Listener {
@@ -895,7 +912,14 @@ class MainActivity :
   private fun presentVitalsState(state: VitalsViewModel.State) {
     when (state) {
       VitalsViewModel.State.NONE -> Unit
-      VitalsViewModel.State.PROMPT_UNIFIEDPUSH_SELECT_DISTRIBUTOR_DIALOG -> UnifiedPushDistributor.showSelectDistributorDialog(this)
+      VitalsViewModel.State.PROMPT_UNIFIEDPUSH_SELECT_DISTRIBUTOR_DIALOG -> if (pushPickerGuard.tryLaunch()) {
+        try {
+          pushPicker.launch(Unit)
+        } catch (e: RuntimeException) {
+          pushPickerGuard.onResult()
+          throw e
+        }
+      }
       VitalsViewModel.State.PROMPT_SPECIFIC_BATTERY_SAVER_DIALOG -> DeviceSpecificNotificationBottomSheet.show(supportFragmentManager)
       VitalsViewModel.State.PROMPT_GENERAL_BATTERY_SAVER_DIALOG -> PromptBatterySaverDialogFragment.show(supportFragmentManager)
     }
@@ -1087,6 +1111,10 @@ class MainActivity :
   }
 
   inner class ToolbarCallback : MainToolbarCallback {
+
+    override fun onGroupHubsClick() {
+      startActivity(Intent(this@MainActivity, GroupHubActivity::class.java))
+    }
 
     override fun onNewGroupClick() {
       startActivity(CreateGroupActivity.createIntent(this@MainActivity))

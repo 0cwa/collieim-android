@@ -33,4 +33,12 @@ class ChatStyleColorTest {
     assertEquals(ChatStyle.BubbleColorPreset.SOLID_ULTRAMARINE, exported.bubbleColorPreset)
     assertEquals(ultramarine, exported.toLocal(importState))
   }
+
+  @Test
+  fun `system color round-trips through the V2 known preset fallback`() {
+    val exported = ChatStyleConverter.constructRemoteChatStyle(database, ChatColors.system(), ChatColors.Id.System, null, backupMode)!!
+
+    assertEquals(ChatStyle.BubbleColorPreset.SOLID_ULTRAMARINE, exported.bubbleColorPreset)
+    assertEquals(ChatColorsPalette.Bubbles.default, exported.toLocal(importState))
+  }
 }

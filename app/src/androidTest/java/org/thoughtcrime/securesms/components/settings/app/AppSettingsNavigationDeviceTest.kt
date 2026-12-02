@@ -31,10 +31,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import io.mockk.coVerify
-import io.mockk.every
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +39,6 @@ import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.collie.CollieSettingsTestTags
 import org.signal.appsettings.help.HelpSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
-import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestTags
 import org.signal.appsettings.privacy.PrivacySettingsTestTags
 import org.signal.appsettings.routes.AppSettingsNavigation
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
@@ -54,13 +49,13 @@ import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.isSplitPane
 import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
-import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.testing.RawFlag
 import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import org.thoughtcrime.securesms.util.SignalE164Util
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.Espresso.pressBackUnconditionally
 import org.junit.Assert.assertTrue
@@ -78,6 +73,12 @@ import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.mediapreview.MediaIntentFactory
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestTags
+import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35, maxSdkVersion = 35)
@@ -338,6 +339,26 @@ class AppSettingsNavigationDeviceTest {
   private fun awaitNode(tag: String) {
     compose.waitUntil(15_000) {
       compose.onAllNodesWithTag(tag).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    }
+  }
+
+  @Test
+  fun settingsProfilePhoneNumberCanBeRevealedAndHidden() {
+    val number = SignalE164Util.prettyPrint(harness.self.e164.get())
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
+      awaitNode(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+      withScreenSecurityTemporarilyDisabled(scenario) {
+        val reveal = compose.onNodeWithTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+        compose.onNodeWithText(number, useUnmergedTree = true).assertDoesNotExist()
+        captureScreenshot(scenario, "settings-profile-number-hidden")
+
+        reveal.performClick()
+        compose.onNodeWithText(number, useUnmergedTree = true).assertIsDisplayed()
+        captureScreenshot(scenario, "settings-profile-number-revealed")
+
+        reveal.performClick()
+        compose.onNodeWithText(number, useUnmergedTree = true).assertDoesNotExist()
+      }
     }
   }
 

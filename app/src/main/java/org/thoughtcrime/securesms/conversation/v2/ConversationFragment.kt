@@ -364,6 +364,7 @@ import org.thoughtcrime.securesms.revealable.ViewOnceUtil
 import org.thoughtcrime.securesms.safety.SafetyNumberBottomSheet
 import org.thoughtcrime.securesms.sharing.MultiShareArgs
 import org.thoughtcrime.securesms.sharing.v2.ShareActivity
+import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.sms.MessageSender
 import org.thoughtcrime.securesms.stickers.StickerEventListener
 import org.thoughtcrime.securesms.stickers.StickerLocator
@@ -5496,6 +5497,10 @@ class ConversationFragment :
     }
 
     override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+      if (composeText.hasFocus() && composeText.hasWindowFocus()) {
+        // Soft keyboard edits reach the focused editor without an Activity key event.
+        KeyCachingService.onAppInteraction()
+      }
       handleSaveDraftOnTextChange(composeText.textTrimmed)
       handleTypingIndicatorOnTextChange(s.toString())
     }

@@ -41,7 +41,7 @@ class KeepMessagesSettingsViewModel(
         parentEventEmitter.navigateBack()
       }
       is KeepMessagesSettingsEvent.DurationSelected -> {
-        val deletesMoreMessages = event.duration.ordinal > _state.value.selection.ordinal
+        val deletesMoreMessages = event.duration.duration < _state.value.selection.duration
         if (deletesMoreMessages) {
           _state.update { it.copy(dialog = Dialog.ConfirmDuration(event.duration)) }
         } else {

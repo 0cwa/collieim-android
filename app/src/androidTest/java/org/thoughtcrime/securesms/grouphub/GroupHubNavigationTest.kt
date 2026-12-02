@@ -4,6 +4,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.view.View
 import android.widget.TextView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
@@ -147,7 +150,9 @@ class GroupHubNavigationTest {
       compose.onAllNodes(hasText("Neighborhood")).assertCountEquals(1)
       clickRow("New hub")
       compose.onNodeWithText("Choose a General chat").assertIsDisplayed()
-      compose.onNodeWithText("Neighborhood General").assertDoesNotExist()
+      val generalOption = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+      compose.onNode(hasText("Trail Cleanup") and generalOption).assertIsDisplayed()
+      compose.onNode(hasText("Neighborhood General") and generalOption).assertDoesNotExist()
       compose.onNodeWithText("Back").performClick()
       clickRow("Neighborhood")
       compose.onNodeWithText("Neighborhood General").assertIsDisplayed()

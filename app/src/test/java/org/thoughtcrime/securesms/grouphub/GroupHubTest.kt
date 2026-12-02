@@ -1,6 +1,8 @@
 package org.thoughtcrime.securesms.grouphub
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -39,6 +41,16 @@ class GroupHubTest {
     assertNull(composeGroupHubDirectory("Group directory", listOf("missing"), emptyList(), directory))
     assertNull(composeGroupHubDirectory("Group directory", listOf("hiking"), listOf("hiking"), directory))
     assertNull(composeGroupHubDirectory("Group directory", emptyList(), emptyList(), directory))
+  }
+
+  @Test
+  fun stagingRequiresAStoredHubWithEveryPreviewedGroup() {
+    val selected = listOf("one", "two")
+    val hub = GroupHub(name = "Fixture", general = "general", subgroups = selected + "unselected")
+
+    assertTrue(hub.copy(subgroups = selected + "changed-unselected").containsDirectorySelection(selected))
+    assertFalse(hub.copy(subgroups = listOf("one", "unselected")).containsDirectorySelection(selected))
+    assertFalse(null.containsDirectorySelection(selected))
   }
 
   @Test(expected = IllegalArgumentException::class)

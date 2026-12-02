@@ -220,7 +220,9 @@ class GroupHubActivity : PassphraseRequiredActivity() {
                   val current = loadGroupHubChats().associateBy { it.id }
                   val destination = current[hub.general]
                   val directory = directoryText(heading, entries, linked, current)
+                  val savedHub = store.read().find { it.general == hub.general }
                   when {
+                    !savedHub.containsDirectorySelection(entries) -> R.string.GroupHub__directory_changed
                     destination == null || !destination.canPost -> R.string.GroupHub__general_unavailable
                     destination != general || directory != shown -> R.string.GroupHub__directory_changed
                     SignalDatabase.drafts.getDrafts(destination.threadId).isNotEmpty() -> R.string.GroupHub__draft_exists

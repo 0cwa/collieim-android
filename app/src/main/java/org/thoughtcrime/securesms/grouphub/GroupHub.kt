@@ -14,6 +14,10 @@ internal data class GroupHub(
   }
 }
 
+internal fun GroupHub?.containsDirectorySelection(selected: List<String>): Boolean {
+  return this != null && subgroups.containsAll(selected)
+}
+
 internal data class GroupHubDirectoryEntry(val name: String, val inviteLink: String?)
 
 /**

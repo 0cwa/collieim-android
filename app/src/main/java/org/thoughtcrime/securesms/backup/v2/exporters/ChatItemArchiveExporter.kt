@@ -709,9 +709,12 @@ private fun BackupMessageRecord.toBasicChatItemBuilder(selfRecipientId: Recipien
     }
   }
 
-  if (record.localEventExpiresAt > record.dateReceived) {
-    builder.expireStartDate = record.dateReceived
-    builder.expiresInMs = record.localEventExpiresAt - record.dateReceived
+  if (record.localEventExpiresAt > 0L) {
+    if (record.localEventExpiresAt == 1L) return null
+    // Directionless restores can derive dateReceived from a skewed sender timestamp.
+    val start = record.dateReceived.coerceIn(1L, record.localEventExpiresAt - 1L)
+    builder.expireStartDate = start
+    builder.expiresInMs = record.localEventExpiresAt - start
   }
 
   if ((!MessageTypes.isExpirationTimerUpdate(record.type) || record.localEventExpiresAt > 0) && builder.expiresInMs != null) {

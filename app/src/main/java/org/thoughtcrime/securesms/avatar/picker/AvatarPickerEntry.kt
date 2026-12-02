@@ -86,6 +86,8 @@ fun AvatarPickerEntry(
     val media = result.data?.getParcelableExtraCompat(AvatarSelectionActivity.EXTRA_MEDIA, Media::class.java)
     if (result.resultCode == Activity.RESULT_OK && media != null) {
       viewModel.onEvent(AvatarPickerEvents.PhotoSelected(media))
+    } else if (result.resultCode == AvatarSelectionActivity.RESULT_EXTERNAL_IMAGE_FAILED) {
+      scope.launch { snackbarHostState.showSnackbar(openFailedMessage) }
     }
   }
 

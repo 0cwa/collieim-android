@@ -41,6 +41,8 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
   private static final String IMAGE_EDITOR  = "IMAGE_EDITOR";
   private static final String ARG_GALLERY   = "ARG_GALLERY";
 
+  public static final int RESULT_EXTERNAL_IMAGE_FAILED = RESULT_FIRST_USER;
+
   public static final String EXTRA_MEDIA = "avatar.media";
 
   private Media currentMedia;
@@ -199,6 +201,14 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
 
   @Override
   public void onMainImageFailedToLoad() {
+    if (getIntent().getData() != null) {
+      finishWithExternalImageFailure();
+    }
+  }
+
+  private void finishWithExternalImageFailure() {
+    setResult(RESULT_EXTERNAL_IMAGE_FAILED);
+    finish();
   }
 
   @Override
@@ -264,8 +274,7 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
 
                                                 if (getIntent().getData() != null &&
                                                     (transformed == null || getIntent().getData().equals(transformed.getUri()))) {
-                                                  setResult(RESULT_CANCELED);
-                                                  finish();
+                                                  finishWithExternalImageFailure();
                                                   return;
                                                 }
 

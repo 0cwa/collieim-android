@@ -76,7 +76,7 @@
         "org.thoughtcrime.securesms.mediapreview.MediaThemeRuntimeTest"
       ],
       "methods": {
-        "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest": ["photoColorReachesThePickerPreviewAndReadableOutgoingBubbles"],
+        "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest": ["photoColorReachesThePickerPreviewAndReadableOutgoingBubbles", "systemColorRendersAnOutgoingQuoteLinkAndReaction"],
         "org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest": ["storiesFollowsChatsAndOpensFromSettingsHome"],
         "org.thoughtcrime.securesms.components.settings.app.DonationLinksTest": ["colliePrecedesMollyAndEachLinkOpensItsOwnRecipient"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest": ["nonDonor_suppressesStandardDonateMegaphone", "signalDonorBadge_suppressesStandardDonateMegaphone", "youngInstallation_suppressesStandardDonateMegaphone"],

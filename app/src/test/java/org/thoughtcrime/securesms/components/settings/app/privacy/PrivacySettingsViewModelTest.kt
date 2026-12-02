@@ -33,21 +33,17 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.signal.appsettings.privacy.PassphraseDialogMode
-import org.signal.appsettings.privacy.PassphraseLockTriggerOption
+import org.signal.appsettings.privacy.PassphraseLockPolicy
+import org.signal.appsettings.privacy.PassphraseLockTrigger
 import org.signal.appsettings.privacy.PrivacySettingsAction
 import org.signal.appsettings.privacy.PrivacySettingsEvent
-import org.signal.appsettings.privacy.PrivacySettingsState.Dialog
 import org.signal.appsettings.privacy.PrivacySettingsState.NetworkConnectionStatus
 import org.signal.appsettings.privacy.PrivacySettingsState.ProxySummary
 import org.signal.appsettings.privacy.PrivacySettingsState.Snackbar
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PrivacySettingsViewModelTest {
@@ -64,12 +60,13 @@ class PrivacySettingsViewModelTest {
   private val screenSecurityFlow = MutableStateFlow(false)
   private var incognitoKeyboard = false
   private var passphraseLock = false
-  private var passphraseLockTriggers: Set<String> = setOf("timeout")
-  private var passphraseLockTimeout: Duration = 5.minutes
+  private val policies = mutableMapOf(
+    PassphraseLockTrigger.ScreenOff to PassphraseLockPolicy(true, 300),
+    PassphraseLockTrigger.AppInactivity to PassphraseLockPolicy(false, 300)
+  )
   private var biometricScreenLock = false
   private var screenSecurityForced = false
   private var proxySummary: ProxySummary = ProxySummary.None
-  private val triggerOptions = listOf(PassphraseLockTriggerOption("timeout", "On inactivity timeout"))
   private var hiddenContactsAvailable = false
   private val navigationEvents = mutableListOf<AppSettingsNavigationEvent>()
 
@@ -91,12 +88,15 @@ class PrivacySettingsViewModelTest {
     every { PrivacySettingsRepository.getUniversalExpireTimer() } returns 1.days
     every { PrivacySettingsRepository.isPassphraseLockEnabled() } answers { passphraseLock }
     every { PrivacySettingsRepository.setPassphraseLockEnabled(any()) } answers { passphraseLock = firstArg() }
-    every { PrivacySettingsRepository.getPassphraseLockTriggers() } answers { passphraseLockTriggers }
-    every { PrivacySettingsRepository.isPassphraseLockTimeoutEnabled() } answers { "timeout" in passphraseLockTriggers }
-    every { PrivacySettingsRepository.setPassphraseLockTriggers(any()) } answers { passphraseLockTriggers = firstArg() }
-    every { PrivacySettingsRepository.getPassphraseLockTimeout() } answers { passphraseLockTimeout }
-    every { PrivacySettingsRepository.setPassphraseLockTimeout(any()) } answers { passphraseLockTimeout = firstArg<Long>().seconds }
-    every { PrivacySettingsRepository.getPassphraseLockTriggerOptions() } returns triggerOptions
+    every { PrivacySettingsRepository.getPassphraseLockPolicy(any()) } answers { policies.getValue(firstArg()) }
+    every { PrivacySettingsRepository.setPassphraseLockTriggerEnabled(any(), any()) } answers {
+      val trigger = firstArg<PassphraseLockTrigger>()
+      policies[trigger] = policies.getValue(trigger).copy(enabled = secondArg())
+    }
+    every { PrivacySettingsRepository.setPassphraseLockTimeout(any(), any()) } answers {
+      val trigger = firstArg<PassphraseLockTrigger>()
+      policies[trigger] = policies.getValue(trigger).copy(timeoutSeconds = secondArg())
+    }
     every { PrivacySettingsRepository.isBiometricScreenLockEnabled() } answers { biometricScreenLock }
     every { PrivacySettingsRepository.setBiometricScreenLockEnabled(any()) } answers { biometricScreenLock = firstArg() }
     every { PrivacySettingsRepository.isScreenSecurityForced() } answers { screenSecurityForced }
@@ -126,8 +126,8 @@ class PrivacySettingsViewModelTest {
     assertThat(state.readReceipts).isTrue()
     assertThat(state.universalExpireTimer).isEqualTo(1.days)
     assertThat(state.hasPhoneNumber).isTrue()
-    assertThat(state.passphraseLockTriggerValues).isEqualTo(setOf("timeout"))
-    assertThat(state.passphraseLockTimeout).isEqualTo(5.minutes)
+    assertThat(state.screenOffLock).isEqualTo(PassphraseLockPolicy(true, 300))
+    assertThat(state.appInactivityLock).isEqualTo(PassphraseLockPolicy(false, 300))
   }
 
   @Test
@@ -260,51 +260,28 @@ class PrivacySettingsViewModelTest {
   }
 
   @Test
-  fun `automatic lockdown stores the confirmed trigger set`() = runTest(testDispatcher) {
+  fun `changing an inactivity policy leaves the saved screen-off timeout intact`() = runTest(testDispatcher) {
+    passphraseLock = true
+    policies[PassphraseLockTrigger.ScreenOff] = PassphraseLockPolicy(true, Long.MAX_VALUE)
     val viewModel = createViewModel()
 
-    viewModel.onEvent(PrivacySettingsEvent.AutomaticLockdownClicked)
-    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.AutomaticLockdown)
-    viewModel.onEvent(PrivacySettingsEvent.AutomaticLockdownSelected(emptySet()))
+    viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTriggerToggled(PassphraseLockTrigger.AppInactivity, true))
+    viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTimeoutSelected(PassphraseLockTrigger.AppInactivity, 123))
 
-    verify { PrivacySettingsRepository.setPassphraseLockTriggers(emptySet()) }
-    assertThat(viewModel.state.value.passphraseLockTriggerValues).isEmpty()
-    assertThat(viewModel.state.value.isPassphraseLockTimeoutEnabled).isFalse()
-    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    assertThat(viewModel.state.value.screenOffLock).isEqualTo(PassphraseLockPolicy(true, Long.MAX_VALUE))
+    assertThat(viewModel.state.value.appInactivityLock).isEqualTo(PassphraseLockPolicy(true, 123))
   }
 
   @Test
-  fun `automatic lockdown selection is ignored after dismissal`() = runTest(testDispatcher) {
+  fun `zero seconds is a valid screen-off timeout only`() = runTest(testDispatcher) {
+    passphraseLock = true
     val viewModel = createViewModel()
 
-    viewModel.onEvent(PrivacySettingsEvent.AutomaticLockdownClicked)
-    viewModel.onEvent(PrivacySettingsEvent.DialogDismissed)
-    viewModel.onEvent(PrivacySettingsEvent.AutomaticLockdownSelected(emptySet()))
+    viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTimeoutSelected(PassphraseLockTrigger.ScreenOff, 0))
+    viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTimeoutSelected(PassphraseLockTrigger.AppInactivity, 0))
 
-    verify(exactly = 0) { PrivacySettingsRepository.setPassphraseLockTriggers(any()) }
-  }
-
-  @Test
-  fun `timeout row launches Molly native picker with the current value`() = runTest(testDispatcher) {
-    val viewModel = createViewModel()
-    val actions = collectActions(viewModel.actions)
-
-    viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTimeoutClicked)
-
-    assertThat(actions).containsExactly(PrivacySettingsAction.LaunchPassphraseLockTimeoutPicker(5.minutes))
-  }
-
-  @Test
-  fun `selected passphrase timeout is stored as seconds including instant`() = runTest(testDispatcher) {
-    val viewModel = createViewModel()
-
-    viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTimeoutSelected(2.hours))
-    verify { PrivacySettingsRepository.setPassphraseLockTimeout(2.hours.inWholeSeconds) }
-    assertThat(viewModel.state.value.passphraseLockTimeout).isEqualTo(2.hours)
-
-    viewModel.onEvent(PrivacySettingsEvent.PassphraseLockTimeoutSelected(Duration.ZERO))
-    verify { PrivacySettingsRepository.setPassphraseLockTimeout(0) }
-    assertThat(viewModel.state.value.passphraseLockTimeout).isEqualTo(Duration.ZERO)
+    assertThat(viewModel.state.value.screenOffLock.timeoutSeconds).isEqualTo(0L)
+    verify(exactly = 0) { PrivacySettingsRepository.setPassphraseLockTimeout(PassphraseLockTrigger.AppInactivity, 0) }
   }
 
   @Test

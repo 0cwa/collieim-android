@@ -31,6 +31,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   val viewModel: LabsSettingsViewModel = viewModel { LabsSettingsViewModel(parentEventEmitter) }
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  var swipeToArchive by remember { mutableStateOf(SignalStore.settings.swipeToArchive) }
   var recoveryPinGuardEnabled by remember { mutableStateOf(SignalStore.pin.recoveryPinGuardEnabled) }
   var protectBackupKey by remember { mutableStateOf(BackupKeyAuthentication.isEnabled(context)) }
   val authenticate = rememberBackupKeyPhoneAuthentication(stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key))
@@ -42,6 +43,11 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     showGroupPrivacy = CollieFlags.groupAdmission,
     showHardening = CollieFlags.hardeningSettings,
     onAppUpdatesClick = { parentEventEmitter.navigateTo(AppSettingsRoute.AppUpdates) },
+    swipeToArchive = swipeToArchive,
+    onSwipeToArchiveChanged = { desired ->
+      SignalStore.settings.swipeToArchive = desired
+      swipeToArchive = desired
+    },
     onGroupPrivacyClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.GroupPrivacy) },
     onCallsClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieCalls) },
     recoveryPinGuardEnabled = recoveryPinGuardEnabled,

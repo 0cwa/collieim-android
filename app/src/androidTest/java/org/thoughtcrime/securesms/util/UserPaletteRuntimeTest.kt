@@ -29,7 +29,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.appsettings.home.AppSettingsTestTags
@@ -40,7 +39,6 @@ import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.ScreenLockController
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
-import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
@@ -82,7 +80,6 @@ class UserPaletteRuntimeTest {
 
   @Before
   fun savePreferences() {
-    assumeTrue(CollieFlags.userTheming)
     previousTheme = SignalStore.settings.theme
     previousDynamicColors = SignalStore.settings.isDynamicColorsEnabled
     previousPalette = ThemePalettes.storedId(context)
@@ -101,7 +98,6 @@ class UserPaletteRuntimeTest {
 
   @After
   fun restorePreferences() {
-    if (!CollieFlags.userTheming) return
     instrumentation.runOnMainSync {
       ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList().forEach(Activity::finish)
       SignalStore.settings.setTheme(previousTheme, previousDynamicColors)

@@ -4,6 +4,8 @@
  */
 package org.thoughtcrime.securesms.backup.v2.barkup
 
+import android.system.ErrnoException
+import android.system.OsConstants
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -308,8 +310,17 @@ class BarkupRuntimeSecurityDeviceTest {
                 tunnels.incrementAndGet()
                 client.soTimeout = 0
                 if (!start {
-                    try { target.getInputStream().copyTo(output); client.shutdownOutput() }
-                    finally { reverseFinished.countDown() }
+                    try {
+                      target.getInputStream().copyTo(output)
+                      try {
+                        client.shutdownOutput()
+                      } catch (e: IOException) {
+                        // Eviction can disconnect the client before the relay forwards upstream EOF.
+                        if ((e.cause as? ErrnoException)?.errno != OsConstants.ENOTCONN) throw e
+                      }
+                    } finally {
+                      reverseFinished.countDown()
+                    }
                   }) return@worker
                 input.copyTo(target.getOutputStream())
                 target.shutdownOutput()

@@ -125,6 +125,4 @@
     <string name="please_wait">Сачекајте…</string>
     <string name="NotificationsSettingsFragment__notify_when">Пошаљи обавештење када…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Копирање или дељење линка корисничког имена</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Укључи приче</string>
 </resources>

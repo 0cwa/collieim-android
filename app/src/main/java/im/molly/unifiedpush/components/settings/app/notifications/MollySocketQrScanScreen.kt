@@ -5,22 +5,33 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.signal.camera.CameraCaptureMode
@@ -48,9 +59,17 @@ fun MollySocketQrScanScreen(
   onOpenCameraClicked: () -> Unit,
   onOpenGalleryClicked: () -> Unit,
   onDataFound: (String) -> Unit,
+  onManualEntryStarted: () -> Unit,
+  onManualEntryDismissed: () -> Unit,
+  onManualDataSubmitted: (String) -> Unit,
+  manualLookupError: QrScanResult?,
+  manualLookupInProgress: Boolean,
   hasCameraPermission: Boolean,
   modifier: Modifier = Modifier
 ) {
+  var showManualEntry by rememberSaveable { mutableStateOf(false) }
+  var manualLink by rememberSaveable { mutableStateOf("") }
+
   when (qrScanResult) {
     QrScanResult.InvalidData -> {
       QrScanResultDialog(message = stringResource(AppSettingsR.string.UsernameLinkSettings_qr_result_invalid), onDismiss = onQrResultHandled)
@@ -98,7 +117,7 @@ fun MollySocketQrScanScreen(
         CameraScreen(
           state = cameraState,
           emitter = cameraEmitter,
-          enableQrScanning = true,
+          enableQrScanning = !showManualEntry,
           captureMode = CameraCaptureMode.ImageOnly,
           roundCorners = false,
           fillViewport = true,
@@ -140,21 +159,79 @@ fun MollySocketQrScanScreen(
           }
         }
       }
-      FloatingActionButton(
-        shape = CircleShape,
-        containerColor = SignalTheme.colors.colorSurface1,
+      Row(
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .padding(bottom = 24.dp),
-        onClick = onOpenGalleryClicked
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
       ) {
-        Image(
-          painter = painterResource(id = CoreUiR.drawable.symbol_album_24),
-          contentDescription = null,
-          colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface)
-        )
+        TextButton(onClick = {
+          manualLink = ""
+          onManualEntryStarted()
+          showManualEntry = true
+        }) {
+          Text(stringResource(R.string.MollySocketQrScan__enter_link), color = Color.White)
+        }
+        FloatingActionButton(
+          shape = CircleShape,
+          containerColor = SignalTheme.colors.colorSurface1,
+          onClick = onOpenGalleryClicked
+        ) {
+          Image(
+            painter = painterResource(id = CoreUiR.drawable.symbol_album_24),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface)
+          )
+        }
       }
     }
+  }
+
+  if (showManualEntry) {
+    LaunchedEffect(Unit) { onManualEntryStarted() }
+    val dismissManualEntry = {
+      showManualEntry = false
+      onManualEntryDismissed()
+    }
+    AlertDialog(
+      onDismissRequest = dismissManualEntry,
+      title = { Text(stringResource(R.string.MollySocketQrScan__manual_link_title)) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedTextField(
+            value = manualLink,
+            onValueChange = { manualLink = it },
+            label = { Text(stringResource(R.string.MollySocketQrScan__manual_link_hint)) },
+            singleLine = true,
+            enabled = !manualLookupInProgress,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
+          )
+          manualLookupError?.let { error ->
+            val message = when (error) {
+              QrScanResult.InvalidData -> stringResource(R.string.MollySocketQrScan__invalid_manual_link)
+              QrScanResult.InvalidPairingDestination -> stringResource(R.string.PairingV1__invalid_submit_url)
+              QrScanResult.NetworkError -> stringResource(R.string.MollySocketLink_experienced_a_network_error_please_try_again)
+              QrScanResult.QrNotFound -> stringResource(R.string.MollySocketLink_try_scanning_another_image_containing_a_mollysocket_qr_code)
+              is QrScanResult.NotFound -> stringResource(R.string.MollySocketLink_mollysocket_server_not_found_at_s, error.data)
+              is QrScanResult.Success -> null
+            }
+            message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+          enabled = manualLink.isNotBlank() && !manualLookupInProgress,
+          onClick = { onManualDataSubmitted(manualLink.trim()) }
+        ) { Text(stringResource(R.string.MollySocketQrScan__submit_link)) }
+      },
+      dismissButton = {
+        TextButton(onClick = dismissManualEntry) {
+          Text(stringResource(android.R.string.cancel))
+        }
+      }
+    )
   }
 }
 

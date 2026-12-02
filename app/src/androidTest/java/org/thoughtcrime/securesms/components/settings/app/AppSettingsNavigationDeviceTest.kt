@@ -31,6 +31,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +43,7 @@ import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.collie.CollieSettingsTestTags
 import org.signal.appsettings.help.HelpSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
+import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestTags
 import org.signal.appsettings.privacy.PrivacySettingsTestTags
 import org.signal.appsettings.routes.AppSettingsNavigation
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
@@ -49,6 +54,7 @@ import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.isSplitPane
 import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
+import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.KeyCachingService
@@ -332,6 +338,38 @@ class AppSettingsNavigationDeviceTest {
   private fun awaitNode(tag: String) {
     compose.waitUntil(15_000) {
       compose.onAllNodesWithTag(tag).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    }
+  }
+
+  @Test
+  fun linkedSharingChangeBlocksPendingDiscoverabilityConfirmation() {
+    val sharing = AtomicBoolean(false)
+    mockkObject(PhoneNumberPrivacySettingsRepository)
+    every { PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled() } answers { sharing.get() }
+    every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } returns true
+    try {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_PRIVACY)
+        compose.onNodeWithTag(AppSettingsTestTags.ROW_PRIVACY).performClick()
+        awaitNode(PrivacySettingsTestTags.ROW_PHONE_NUMBER)
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_PHONE_NUMBER).performClick()
+        awaitNode(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND).performClick()
+          compose.onNodeWithText("Are you sure?").assertIsDisplayed()
+
+          sharing.set(true)
+          compose.onNodeWithText("OK").performClick()
+          compose.onNodeWithText("To change this setting", substring = true).assertIsDisplayed()
+          coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+          captureScreenshot(scenario, "phone-discoverability-sharing-changed")
+        }
+      }
+    } finally {
+      unmockkObject(PhoneNumberPrivacySettingsRepository)
     }
   }
 

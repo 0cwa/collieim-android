@@ -24,7 +24,8 @@ jobs:
         with:
           python-version: '3.12.14'
       - name: Install pinned screenshot decoder
-        run: python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r tooling/ci/png-requirements.txt
+        run: |
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r tooling/ci/png-requirements.txt
       - name: Check CI result gates
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling/ci -p 'test_*.py'
       - name: Record source identity
@@ -74,6 +75,8 @@ jobs:
             :core:network:test :lib:network:test :fast-lint:test :lintchecks:test
       - name: Record source identity
         if: always()
+        env:
+          SHARD: modules
         run: |
           mkdir -p build/ci
           python3 tooling/ci/module_run_evidence.py > build/ci/modules-run-evidence.json
@@ -122,6 +125,6 @@ jobs:
         with:
           name: modules-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/modules-result
-      - uses: actions/attest@e8998f949152b193b063cb0ec769d69d929409be # v3.0.0
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v3.0.0
         with:
           subject-path: ${{ runner.temp }}/modules-result/modules-result.tar

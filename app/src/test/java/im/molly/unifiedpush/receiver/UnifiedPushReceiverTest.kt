@@ -647,7 +647,7 @@ class UnifiedPushReceiverTest {
     every { LockedPushState.hasPending(any()) } answers { pending.get() != null }
     every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } answers {
       pending.set(secondArg())
-      registration.set(LockedPushState.PendingRegistration(thirdArg(), fourthArg(), false))
+      registration.set(LockedPushState.PendingRegistration(thirdArg(), arg(3), false))
       true
     }
     every { LockedPushState.markRegistrationReady(any(), any()) } answers {
@@ -737,7 +737,7 @@ class UnifiedPushReceiverTest {
     every { LockedPushState.hasPending(any()) } answers { pending.get() != null }
     every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } answers {
       pending.set(secondArg())
-      registration.set(LockedPushState.PendingRegistration(thirdArg(), fourthArg(), false))
+      registration.set(LockedPushState.PendingRegistration(thirdArg(), arg(3), false))
       true
     }
     every { LockedPushState.markRegistrationReady(any(), any()) } answers {

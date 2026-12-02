@@ -89,7 +89,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
     assertEquals(Intent.ACTION_CHOOSER, started.intent.action)
-    activity.onActivityResult(started.requestCode, Activity.RESULT_CANCELED, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_CANCELED, resultIntent())
     assertNull(pending)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
@@ -99,7 +99,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPush.getDistributors(any()) } returns listOf("org.example.other")
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertNull(pending)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
@@ -109,7 +109,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPush.getDistributors(any()) } returnsMany listOf(listOf(context.packageName), emptyList())
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
 
@@ -119,7 +119,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPushDistributor.canSelectForRecovery(any(), any()) } returns false
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertNull(pending)
     assertEquals("org.example.old", saved)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
@@ -135,7 +135,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     }
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertEquals(LockedPushState.Endpoint("https://push.example.invalid/new", "p", "a", "default"), pending)
   }
 
@@ -145,7 +145,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } returns false
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertEquals("org.example.old", saved)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
@@ -159,7 +159,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     }
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertEquals(context.packageName, saved)
     assertNull(shadowOf(activity).resultIntent)
     verify(exactly = 1) { LockedPushState.markRegistrationReady(any(), any()) }
@@ -171,7 +171,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPush.saveDistributor(any(), any()) } throws IllegalStateException("fixture")
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertEquals("org.example.old", saved)
     assertNull(shadowOf(activity).resultIntent)
     assertEquals(LockedPushState.Endpoint(null, null, null, "default"), pending)
@@ -184,7 +184,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertNull(pending)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
@@ -195,7 +195,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     val activity = launch(useDefault = true)
     val started = shadowOf(activity).nextStartedActivityForResult
     assertEquals(Intent.ACTION_VIEW, started.intent.action)
-    activity.onActivityResult(started.requestCode, Activity.RESULT_CANCELED, null)
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_CANCELED, null)
     assertNull(pending)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
@@ -206,7 +206,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     val activity = launch(useDefault = true)
     val started = shadowOf(activity).nextStartedActivityForResult
     assertEquals(Intent.ACTION_VIEW, started.intent.action)
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     assertEquals(context.packageName, saved)
     assertEquals(LockedPushState.Endpoint(null, null, null, "default"), pending)
   }
@@ -216,7 +216,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, Intent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, Intent())
     assertNull(pending)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
@@ -263,7 +263,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
     val activity = launch(useDefault = true)
     val started = shadowOf(activity).nextStartedActivityForResult
-    activity.onActivityResult(started.requestCode + 1, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode + 1, Activity.RESULT_OK, resultIntent())
     assertNull(pending)
     verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
   }
@@ -278,7 +278,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
     assertEquals(Intent.ACTION_CHOOSER, started.intent.action)
-    activity.onActivityResult(started.requestCode, Activity.RESULT_OK, resultIntent())
+    activity.activityResultRegistry.dispatchResult(started.requestCode, Activity.RESULT_OK, resultIntent())
     verify(exactly = 1) { UnifiedPush.saveDistributor(activity, context.packageName) }
   }
 

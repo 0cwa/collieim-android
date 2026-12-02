@@ -283,7 +283,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
 
   /**
    * MOLLY: Keep backing up the theme mode and legacy Dynamic Colors flag for compatibility.
-   * TrailBlazer Beta writes the current color choice to device-local storage.
+   * Collie writes the current color choice to device-local storage.
    */
   fun setAppearance(theme: Theme, dynamicColorsEnabled: Boolean) {
     putString(THEME, theme.serialize())

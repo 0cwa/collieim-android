@@ -71,8 +71,8 @@
         <item name="navbar_container_color">@color/dynamic_surface_container_high_light</item>
 
         <!-- System Bars -->
-        <item name="android:navigationBarColor">@color/dynamic_surface_light</item>
-        <item name="android:statusBarColor">@color/dynamic_surface_light</item>
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
     </style>
 
     <style name="Theme.Molly.Dynamic.Light" parent="Theme.Molly.Dynamic.Shared.Light" />
@@ -147,8 +147,8 @@
         <item name="navbar_container_color">@color/dynamic_surface_container_high_dark</item>
 
         <!-- System Bars -->
-        <item name="android:navigationBarColor">@color/dynamic_surface_dark</item>
-        <item name="android:statusBarColor">@color/dynamic_surface_dark</item>
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
     </style>
 
     <style name="Theme.Molly.Dynamic.Dark" parent="Theme.Molly.Dynamic.Shared.Dark" />

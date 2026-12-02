@@ -30,12 +30,9 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
-import org.junit.Assume.assumeFalse
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.signal.appsettings.appearance.AppearanceSettingsAction
 import org.signal.appsettings.appearance.AppearanceSettingsEvent
-import org.thoughtcrime.securesms.flags.CollieFlags
 import org.signal.appsettings.appearance.AppearanceSettingsState
 import org.signal.appsettings.appearance.AppearanceSettingsState.Dialog
 import org.signal.appsettings.appearance.AppearanceSettingsState.Theme
@@ -104,10 +101,10 @@ class AppearanceSettingsViewModelTest {
         language = "de",
         theme = Theme.DARK,
         dynamicColors = true,
-        userThemingEnabled = CollieFlags.userTheming,
-        palette = if (CollieFlags.userTheming) "slate_neutral" else "collie",
-        availablePalettes = if (CollieFlags.userTheming) ALL_PALETTES - "system" else emptyList(),
-        pureBlack = CollieFlags.userTheming,
+        userThemingEnabled = true,
+        palette = "slate_neutral",
+        availablePalettes = ALL_PALETTES - "system",
+        pureBlack = true,
         messageFontSize = 22,
         isCompactNavigationBar = true,
         isSystemThemeAvailable = false,
@@ -208,7 +205,6 @@ class AppearanceSettingsViewModelTest {
 
   @Test
   fun `PaletteSelected stores a built-in palette and updates the splash screen`() = runTest(testDispatcher) {
-    assumeTrue(CollieFlags.userTheming)
     every { AppearanceSettingsRepository.getTheme() } returns Theme.DARK
     val viewModel = createViewModel()
     val actions = collectActions(viewModel.actions)
@@ -224,7 +220,6 @@ class AppearanceSettingsViewModelTest {
 
   @Test
   fun `PaletteSelected switches between every offered choice in turn`() = runTest(testDispatcher) {
-    assumeTrue(CollieFlags.userTheming)
     val viewModel = createViewModel()
     val actions = collectActions(viewModel.actions)
     val order = listOf("blue_tonal_spot", "teal_vibrant", "system", "plum_expressive", "slate_neutral", "collie")
@@ -239,7 +234,6 @@ class AppearanceSettingsViewModelTest {
 
   @Test
   fun `PaletteSelected ignores the current choice and choices this device does not offer`() = runTest(testDispatcher) {
-    assumeTrue(CollieFlags.userTheming)
     every { AppearanceSettingsRepository.getAvailablePalettes() } returns ALL_PALETTES - "system"
     val viewModel = createViewModel()
     val actions = collectActions(viewModel.actions)
@@ -255,7 +249,6 @@ class AppearanceSettingsViewModelTest {
 
   @Test
   fun `PureBlackChanged stores the flag without touching the theme or palette`() = runTest(testDispatcher) {
-    assumeTrue(CollieFlags.userTheming)
     every { AppearanceSettingsRepository.getPalette() } returns "teal_vibrant"
     val viewModel = createViewModel()
     val actions = collectActions(viewModel.actions)
@@ -272,17 +265,17 @@ class AppearanceSettingsViewModelTest {
   }
 
   @Test
-  fun `Stable handles Dynamic Colors and ignores the Beta events`() = runTest(testDispatcher) {
-    assumeFalse(CollieFlags.userTheming)
+  fun `accepts palette and Pure black selections`() = runTest(testDispatcher) {
     val viewModel = createViewModel()
     viewModel.onEvent(AppearanceSettingsEvent.PaletteSelected("teal_vibrant"))
     viewModel.onEvent(AppearanceSettingsEvent.PureBlackChanged(true))
     viewModel.onEvent(AppearanceSettingsEvent.DynamicColorsChanged(true))
 
-    verify(exactly = 0) { AppearanceSettingsRepository.setPalette(any()) }
-    verify(exactly = 0) { AppearanceSettingsRepository.setPureBlack(any()) }
-    verify(exactly = 1) { AppearanceSettingsRepository.setAppearance(Theme.SYSTEM, true) }
-    assertThat(viewModel.state.value.dynamicColors).isTrue()
+    verify(exactly = 1) { AppearanceSettingsRepository.setPalette("teal_vibrant") }
+    verify(exactly = 1) { AppearanceSettingsRepository.setPureBlack(true) }
+    verify(exactly = 0) { AppearanceSettingsRepository.setAppearance(any(), any()) }
+    assertThat(viewModel.state.value.palette).isEqualTo("teal_vibrant")
+    assertThat(viewModel.state.value.pureBlack).isTrue()
   }
 
   @Test

@@ -105,6 +105,11 @@ class MollySocketQrScannerActivity : AppCompatActivity() {
               galleryPermissionState.launchMultiplePermissionRequest()
             }
           },
+          onManualEntryStarted = viewModel::onManualEntryStarted,
+          onManualEntryDismissed = viewModel::onManualEntryDismissed,
+          onManualDataSubmitted = viewModel::onManualLinkSubmitted,
+          manualLookupError = state.manualLookupError,
+          manualLookupInProgress = state.manualLookupInProgress,
           onDataFound = { data ->
             setResult(RESULT_OK, Intent().putExtra(Contract.EXTRA_DATA, data))
             finish()
@@ -160,6 +165,11 @@ fun Content(
   onOpenCameraClicked: () -> Unit,
   onOpenGalleryClicked: () -> Unit,
   onDataFound: (String) -> Unit,
+  onManualEntryStarted: () -> Unit,
+  onManualEntryDismissed: () -> Unit,
+  onManualDataSubmitted: (String) -> Unit,
+  manualLookupError: QrScanResult?,
+  manualLookupInProgress: Boolean,
   onBackNavigationPressed: () -> Unit
 ) {
   Scaffold(
@@ -187,11 +197,16 @@ fun Content(
       onOpenCameraClicked = onOpenCameraClicked,
       onOpenGalleryClicked = onOpenGalleryClicked,
       onDataFound = onDataFound,
+      onManualEntryStarted = onManualEntryStarted,
+      onManualEntryDismissed = onManualEntryDismissed,
+      onManualDataSubmitted = onManualDataSubmitted,
+      manualLookupError = manualLookupError,
+      manualLookupInProgress = manualLookupInProgress,
       hasCameraPermission = cameraPermissionState.status.isGranted,
       modifier = Modifier.padding(contentPadding)
     )
 
-    if (state.indeterminateProgress) {
+    if (state.indeterminateProgress && !state.manualLookupInProgress) {
       Dialogs.IndeterminateProgressDialog()
     }
   }

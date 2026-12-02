@@ -110,6 +110,4 @@
     <string name="please_wait">잠시만 기다려 주세요.</string>
     <string name="NotificationsSettingsFragment__notify_when">다음 경우에 알림</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">사용자 이름 링크를 복사하거나 공유하세요.</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">스토리 활성화하기</string>
 </resources>

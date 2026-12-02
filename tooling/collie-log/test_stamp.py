@@ -34,7 +34,10 @@ class StampTests(unittest.TestCase):
         (self.root / "tooling/gradle.properties.docker").write_text("ordinary=builder\n")
         build = self.root / "app/build.gradle.kts"
         build.parent.mkdir(parents=True)
-        build.write_text('val basePackageId = "im.collie.app"\napplicationIdSuffix = ".trailblazer"\n'
+        build.write_text('val basePackageId = "im.collie.app"\n')
+        build = self.root / "build-logic/plugins/src/main/java/collie-app.gradle.kts"
+        build.parent.mkdir(parents=True)
+        build.write_text('applicationIdSuffix = ".trailblazer"\n'
                          + 'val betaReleaseVersionCode = providers.gradleProperty("betaReleaseVersionCode")\n'
                          + 'val betaReleaseVersionName = providers.gradleProperty("betaReleaseVersionName")\n'
                          + 'output.versionCode.set(betaReleaseVersionCode.get().toInt())\n'
@@ -126,20 +129,21 @@ class StampTests(unittest.TestCase):
 
     def test_inactive_product_wiring_does_not_consume_pending_notes(self):
         build = self.root / "app/build.gradle.kts"
-        active = build.read_text()
+        beta_build = self.root / "build-logic/plugins/src/main/java/collie-app.gradle.kts"
         note = self.pending("keep.txt", "topic: fixes\nKeep this pending note.\n")
-        for line in active.splitlines():
-            edition = "stable" if line.startswith("val basePackageId") else "beta"
-            for inactive in ("// " + line, "/* outer /* inner */\n" + line + "\n*/"):
-                with self.subTest(edition=edition, line=line, inactive=inactive):
-                    build.write_text(active.replace(line, inactive))
-                    self.commit()
-                    before = self.snapshot()
-                    result = self.stamp(edition=edition)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("build configuration", result.stderr)
-                    self.assertEqual(self.snapshot(), before)
-                    self.assertTrue(note.is_file())
+        for build, edition in ((build, "stable"), (beta_build, "beta")):
+            active = build.read_text()
+            for line in active.splitlines():
+                for inactive in ("// " + line, "/* outer /* inner */\n" + line + "\n*/"):
+                    with self.subTest(edition=edition, line=line, inactive=inactive):
+                        build.write_text(active.replace(line, inactive))
+                        self.commit()
+                        before = self.snapshot()
+                        result = self.stamp(edition=edition)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("build configuration", result.stderr)
+                        self.assertEqual(self.snapshot(), before)
+                        self.assertTrue(note.is_file())
 
     def test_preparation_waits_for_checkout_lock_before_testing_cleanliness(self):
         lock_path = self.root / ".git/collie-release-prep.lock"

@@ -5174,39 +5174,56 @@ class ConversationFragment :
       }
     }
 
-    override fun onExternalMediaSelected(uris: List<Uri>, requestedRecipientId: RecipientId?, requestedText: CharSequence?, requestedIsReply: Boolean?) {
-      if (uris.isEmpty()) return
-      val recipientId = requestedRecipientId ?: viewModel.recipientSnapshot?.id ?: return
-      val media = uris.mapNotNull { uri ->
-        if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT) return@mapNotNull null
-        val mimeType = MediaUtil.getMimeType(requireContext(), uri) ?: return@mapNotNull null
-        if (!MediaUtil.isImageType(mimeType) && !MediaUtil.isVideoType(mimeType)) return@mapNotNull null
+    override fun onExternalMediaSelected(uris: List<Uri>, recipientId: RecipientId, text: CharSequence?, isReply: Boolean) {
+      if (recipientId != viewModel.recipientId) {
+        Toast.makeText(requireContext(), R.string.ConversationGallery_could_not_open_selected_media, Toast.LENGTH_LONG).show()
+        return
+      }
 
-        Media(
-          uri = uri,
-          contentType = mimeType,
-          date = 0,
-          width = 0,
-          height = 0,
-          size = 0,
-          duration = 0,
-          isBorderless = false,
-          isVideoGif = false,
-          bucketId = null,
-          caption = null,
-          transformProperties = TransformProperties.forSentMediaQuality(SignalStore.settings.sentMediaQuality.code),
-          fileName = null
-        )
-      }.take(RemoteConfig.maxAttachmentCount.coerceAtLeast(0))
+      val context = requireContext().applicationContext
+      val transform = TransformProperties.forSentMediaQuality(SignalStore.settings.sentMediaQuality.code)
+      val limit = RemoteConfig.maxAttachmentCount.coerceAtLeast(0)
+      viewLifecycleOwner.lifecycleScope.launch {
+        val media = withContext(Dispatchers.IO) {
+          uris.asSequence().mapNotNull { uri ->
+            if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT || !UriUtil.isValidExternalUri(context, uri)) {
+              return@mapNotNull null
+            }
+            val mimeType = try {
+              val type = MediaUtil.getMimeType(context, uri) ?: return@mapNotNull null
+              if (!MediaUtil.isImageType(type) && !MediaUtil.isVideoType(type)) return@mapNotNull null
+              context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { type } ?: return@mapNotNull null
+            } catch (_: java.io.IOException) {
+              Log.w(TAG, "Unable to open a gallery item")
+              return@mapNotNull null
+            } catch (_: RuntimeException) {
+              Log.w(TAG, "Unable to access a gallery provider")
+              return@mapNotNull null
+            }
 
-      if (media.isNotEmpty()) {
-        conversationActivityResultContracts.launchMediaEditor(
-          media,
-          recipientId,
-          requestedText ?: composeText.textTrimmed,
-          requestedIsReply ?: inputPanel.quote.isPresent,
-          grantReadAccess = true
-        )
+            Media(
+              uri = uri,
+              contentType = mimeType,
+              date = 0,
+              width = 0,
+              height = 0,
+              size = 0,
+              duration = 0,
+              isBorderless = false,
+              isVideoGif = false,
+              bucketId = null,
+              caption = null,
+              transformProperties = transform,
+              fileName = null
+            )
+          }.take(limit).toList()
+        }
+
+        if (media.isEmpty() || recipientId != viewModel.recipientId) {
+          Toast.makeText(requireContext(), R.string.ConversationGallery_could_not_open_selected_media, Toast.LENGTH_LONG).show()
+          return@launch
+        }
+        conversationActivityResultContracts.launchMediaEditor(media, recipientId, text, isReply, grantReadAccess = true)
       }
     }
 

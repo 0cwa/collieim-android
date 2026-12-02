@@ -16,6 +16,7 @@ import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.content.IntentCompat
+import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import org.signal.core.models.media.Media
 import org.signal.core.models.recipients.RecipientId
@@ -46,6 +47,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
   companion object {
     private val TAG = Log.tag(ConversationActivityResultContracts::class.java)
+    private const val GALLERY_STATE_KEY = "conversation_external_gallery"
   }
 
   private val contactShareLauncher = fragment.registerForActivityResult(ContactShareEditor) { contacts -> callbacks.onSendContacts(contacts) }
@@ -55,13 +57,36 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   private val systemMediaPickerLauncher = fragment.registerForActivityResult(SystemMediaPicker) { uris ->
     val input = pendingSystemMediaSelection
     pendingSystemMediaSelection = null
-    callbacks.onExternalMediaSelected(uris, input?.recipientId, input?.text, input?.isReply)
+    if (uris.isNotEmpty()) {
+      if (input == null) {
+        Toast.makeText(fragment.requireContext(), R.string.ConversationGallery_could_not_open_selected_media, Toast.LENGTH_LONG).show()
+      } else {
+        callbacks.onExternalMediaSelected(uris, input.recipientId, input.text, input.isReply)
+      }
+    }
   }
   private val gifSearchLauncher = fragment.registerForActivityResult(GifSearch) { result -> callbacks.onMediaSend(result) }
   private val selectLocationLauncher = fragment.registerForActivityResult(SelectLocation) { result -> callbacks.onLocationSelected(result?.place, result?.uri) }
   private val selectFileLauncher = fragment.registerForActivityResult(SelectFile) { result -> callbacks.onFileSelected(result) }
   private val cameraLauncher = fragment.registerForActivityResult(MediaCapture) { result -> callbacks.onMediaSend(result) }
-  private var pendingSystemMediaSelection: MediaSelectionInput? = null
+  private var pendingSystemMediaSelection: GallerySelection? =
+    fragment.savedStateRegistry.consumeRestoredStateForKey(GALLERY_STATE_KEY)?.let { state ->
+      RecipientId.fromNullable(state.getString("recipient"))?.let { recipientId ->
+        GallerySelection(recipientId, state.getCharSequence("text"), state.getBoolean("reply"))
+      }
+    }
+
+  init {
+    fragment.savedStateRegistry.registerSavedStateProvider(GALLERY_STATE_KEY) {
+      pendingSystemMediaSelection?.let { selection ->
+        bundleOf(
+          "recipient" to selection.recipientId.serialize(),
+          "text" to selection.text,
+          "reply" to selection.isReply
+        )
+      } ?: bundleOf()
+    }
+  }
 
   fun launchVCardShareEditor(uri: Uri, recipientId: RecipientId) {
     contactShareLauncher.launch(SharedContactSource.VCard(uri) to recipientId)
@@ -89,7 +114,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   }
 
   fun launchGallery(recipientId: RecipientId, text: CharSequence?, isReply: Boolean) {
-    pendingSystemMediaSelection = MediaSelectionInput(emptyList(), recipientId, text ?: "", isReply)
+    pendingSystemMediaSelection = GallerySelection(recipientId, text, isReply)
     try {
       systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.GALLERY)
     } catch (e: ActivityNotFoundException) {
@@ -322,6 +347,8 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
     }
   }
 
+  private data class GallerySelection(val recipientId: RecipientId, val text: CharSequence?, val isReply: Boolean)
+
   private data class MediaSelectionInput(val media: List<Media>, val recipientId: RecipientId, val text: CharSequence?, val isReply: Boolean = false, val grantReadAccess: Boolean = false)
 
   private data class GifSearchInput(val recipientId: RecipientId, val text: CharSequence?)
@@ -331,7 +358,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   interface Callbacks {
     fun onSendContacts(contacts: List<Contact>)
     fun onMediaSend(result: MediaSendActivityResult?)
-    fun onExternalMediaSelected(uris: List<Uri>, recipientId: RecipientId?, text: CharSequence?, isReply: Boolean?)
+    fun onExternalMediaSelected(uris: List<Uri>, recipientId: RecipientId, text: CharSequence?, isReply: Boolean)
     fun onContactSelect(source: SharedContactSource?)
     fun onLocationSelected(place: SignalPlace?, uri: Uri?)
     fun onFileSelected(uri: Uri?)

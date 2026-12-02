@@ -24,7 +24,8 @@ jobs:
         with:
           python-version: '3.12.14'
       - name: Install pinned screenshot decoder
-        run: python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r tooling/ci/png-requirements.txt
+        run: |
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r tooling/ci/png-requirements.txt
       - name: Check CI result gates
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling/ci -p 'test_*.py'
       - name: Record source identity

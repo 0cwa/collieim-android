@@ -132,6 +132,10 @@ def check_product_package(edition):
     if 'val basePackageId = "im.collie.app"' not in lines:
         raise Invalid("Stable package identity is missing from the Android build configuration")
     if edition == "beta":
+        path = Path("build-logic/plugins/src/main/java/collie-app.gradle.kts")
+        if any(parent.is_symlink() for parent in (path, *path.parents)) or not path.is_file():
+            raise Invalid("Android product build configuration must be a regular file")
+        lines = kotlin_configuration_lines(path.read_text(encoding="utf-8"))
         beta_contract = {
             'applicationIdSuffix = ".trailblazer"',
             'val betaReleaseVersionCode = providers.gradleProperty("betaReleaseVersionCode")',

@@ -51,6 +51,8 @@ object NotificationFactory {
   private val GROUP_THROTTLE: Duration = 20.seconds
   private val STILL_DECRYPTING_THROTTLE: Duration = 30.seconds
 
+  data class Result(val threadsWithNewAlerts: Set<ConversationId>, val playedInChatSound: Boolean)
+
   @WorkerThread
   fun notify(
     context: Context,
@@ -63,21 +65,22 @@ object NotificationFactory {
     alertOverrides: Set<ConversationId>,
     previousState: NotificationState,
     lastThreadNotification: MutableMap<ConversationId, Long>
-  ): Set<ConversationId> {
+  ): Result {
     if (state.isEmpty) {
       Log.d(TAG, "State is empty, bailing")
-      return emptySet()
+      return Result(emptySet(), false)
     }
 
     val nonVisibleThreadCount: Int = state.conversations.count { it.thread != visibleThread }
-    return if (Build.VERSION.SDK_INT < 24) {
+    val visibleConversation = state.conversations.find { it.thread == visibleThread }
+    val playedInChatSound = visibleConversation != null && playInChatSound(context, visibleConversation, lastAudibleNotification)
+    val threadsWithNewAlerts = if (Build.VERSION.SDK_INT < 24) {
       notify19(
         context = context,
         state = state,
         visibleThread = visibleThread,
         targetThread = targetThread,
         defaultBubbleState = defaultBubbleState,
-        lastAudibleNotification = lastAudibleNotification,
         alertOverrides = alertOverrides,
         nonVisibleThreadCount = nonVisibleThreadCount,
         lastThreadNotification = lastThreadNotification
@@ -89,7 +92,6 @@ object NotificationFactory {
         visibleThread = visibleThread,
         targetThread = targetThread,
         defaultBubbleState = defaultBubbleState,
-        lastAudibleNotification = lastAudibleNotification,
         notificationConfigurationChanged = notificationConfigurationChanged,
         alertOverrides = alertOverrides,
         nonVisibleThreadCount = nonVisibleThreadCount,
@@ -97,6 +99,7 @@ object NotificationFactory {
         lastThreadNotification = lastThreadNotification
       )
     }
+    return Result(threadsWithNewAlerts, playedInChatSound)
   }
 
   @WorkerThread
@@ -106,19 +109,11 @@ object NotificationFactory {
     visibleThread: ConversationId?,
     targetThread: ConversationId?,
     defaultBubbleState: BubbleUtil.BubbleState,
-    lastAudibleNotification: Long,
     alertOverrides: Set<ConversationId>,
     nonVisibleThreadCount: Int,
     lastThreadNotification: MutableMap<ConversationId, Long>
   ): Set<ConversationId> {
     val threadsThatNewlyAlerted: MutableSet<ConversationId> = mutableSetOf()
-
-    state.conversations.find { it.thread == visibleThread }?.let { conversation ->
-      if (conversation.hasNewNotifications()) {
-        Log.internal().i(TAG, "Thread is visible, notifying in thread. notificationId: ${conversation.notificationId}")
-        notifyInThread(context, conversation.recipient, lastAudibleNotification)
-      }
-    }
 
     if (nonVisibleThreadCount == 1) {
       state.conversations.first { it.thread != visibleThread }.let { conversation ->
@@ -134,13 +129,13 @@ object NotificationFactory {
           defaultBubbleState = defaultBubbleState,
           shouldAlert = shouldAlert
         )
-        if (conversation.hasNewNotifications()) {
+        if (conversation.getAlertItem() != null) {
           threadsThatNewlyAlerted += conversation.thread
         }
       }
     } else if (nonVisibleThreadCount > 1) {
       val nonVisibleConversations: List<NotificationConversation> = state.getNonVisibleConversation(visibleThread)
-      threadsThatNewlyAlerted += nonVisibleConversations.filter { it.hasNewNotifications() }.map { it.thread }
+      threadsThatNewlyAlerted += nonVisibleConversations.filter { it.getAlertItem() != null }.map { it.thread }
       notifySummary(context = context, state = state.copy(conversations = nonVisibleConversations))
     }
 
@@ -155,7 +150,6 @@ object NotificationFactory {
     visibleThread: ConversationId?,
     targetThread: ConversationId?,
     defaultBubbleState: BubbleUtil.BubbleState,
-    lastAudibleNotification: Long,
     notificationConfigurationChanged: Boolean,
     alertOverrides: Set<ConversationId>,
     nonVisibleThreadCount: Int,
@@ -164,14 +158,9 @@ object NotificationFactory {
   ): Set<ConversationId> {
     val threadsThatNewlyAlerted: MutableSet<ConversationId> = mutableSetOf()
 
-    state.conversations.forEach { conversation ->
-      if (conversation.thread == visibleThread) {
-        if (conversation.hasNewNotifications()) {
-          Log.internal().i(TAG, "Thread is visible, notifying in thread. notificationId: ${conversation.notificationId}")
-          notifyInThread(context, conversation.recipient, lastAudibleNotification)
-        }
-      } else if (notificationConfigurationChanged || conversation.hasNewNotifications() || alertOverrides.contains(conversation.thread) || !conversation.hasSameContent(previousState.getConversation(conversation.thread))) {
-        if (conversation.hasNewNotifications()) {
+    state.getNonVisibleConversation(visibleThread).forEach { conversation ->
+      if (notificationConfigurationChanged || conversation.hasNewNotifications() || alertOverrides.contains(conversation.thread) || !conversation.hasSameContent(previousState.getConversation(conversation.thread))) {
+        if (conversation.getAlertItem() != null) {
           threadsThatNewlyAlerted += conversation.thread
         }
 
@@ -207,15 +196,16 @@ object NotificationFactory {
   }
 
   private fun shouldAlert(conversation: NotificationConversation, lastNotificationTimestamp: Long, alertOverride: Boolean): Boolean {
+    val alertItem = conversation.getAlertItem(alertOverride) ?: return false
     val throttle: Duration = when {
       !AppDependencies.incomingMessageObserver.decryptionDrained -> STILL_DECRYPTING_THROTTLE
-      conversation.recipient.isGroup && (conversation.mostRecentNotification as? MessageNotification)?.hasSelfMention != true && (conversation.mostRecentNotification as? MessageNotification)?.isReplyToSelf != true -> GROUP_THROTTLE
+      conversation.recipient.isGroup && (alertItem as? MessageNotification)?.hasSelfMention != true && (alertItem as? MessageNotification)?.isReplyToSelf != true -> GROUP_THROTTLE
       else -> INDIVIDUAL_THROTTLE
     }
     val canAlertBasedOnTime: Boolean = lastNotificationTimestamp < System.currentTimeMillis() - throttle.inWholeMilliseconds || lastNotificationTimestamp > System.currentTimeMillis()
-    val isUnreadNoteToSelf: Boolean = conversation.recipient.isSelf && (conversation.mostRecentNotification as? MessageNotification)?.isUnread == true
+    val isUnreadNoteToSelf: Boolean = conversation.recipient.isSelf && (alertItem as? MessageNotification)?.isUnread == true
 
-    return ((conversation.hasNewNotifications() && canAlertBasedOnTime) || alertOverride) && (!conversation.mostRecentNotification.authorRecipient.isSelf || isUnreadNoteToSelf)
+    return (canAlertBasedOnTime || alertOverride) && (!alertItem.authorRecipient.isSelf || isUnreadNoteToSelf)
   }
 
   @WorkerThread
@@ -280,7 +270,7 @@ object NotificationFactory {
       return
     }
 
-    val hasNewNotifications: Boolean = state.notificationItems.any { it.isNewNotification }
+    val hasNewAlerts: Boolean = state.conversations.any { it.getAlertItem() != null }
     val builder: NotificationBuilder = NotificationBuilder.create(context)
 
     builder.apply {
@@ -289,7 +279,7 @@ object NotificationFactory {
       setCategory(NotificationCompat.CATEGORY_MESSAGE)
       setGroup(DefaultMessageNotifier.NOTIFICATION_GROUP)
       setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-      setChannelId(NotificationChannels.getInstance().messagesChannel)
+      setChannelId(state.getSummaryChannelId())
       setContentTitle(context.getString(R.string.app_name))
       setContentIntent(NotificationPendingIntentHelper.getActivity(context, 0, MainActivity.clearTop(context), PendingIntentFlags.mutable()))
       setGroupSummary(true)
@@ -301,8 +291,8 @@ object NotificationFactory {
       setWhen(state.mostRecentNotification)
       addMarkAsReadAction(state)
       addMessages(state)
-      setOnlyAlertOnce(!hasNewNotifications)
-      setSilent(!hasNewNotifications)
+      setOnlyAlertOnce(!hasNewAlerts)
+      setSilent(!hasNewAlerts)
       setPriority(SignalStore.settings.messageNotificationPriority)
       setLights()
       setAlarms(state.mostRecentSender)
@@ -319,17 +309,35 @@ object NotificationFactory {
     return getString(R.string.MessageNotifier_s_in_s, messageString, threadString)
   }
 
-  private fun notifyInThread(context: Context, recipient: Recipient, lastAudibleNotification: Long) {
+  private fun playInChatSound(context: Context, conversation: NotificationConversation, lastAudibleNotification: Long): Boolean {
+    if (!conversation.hasNewNotifications()) {
+      return false
+    }
+
+    val reactionRingtone = if (NotificationChannels.supported() && conversation.notificationItems.any { it is ReactionNotification }) {
+      NotificationChannels.getInstance().getReactionRingtone(conversation.recipient)
+    } else {
+      null
+    }
+    val alertItem = conversation.getAlertItem(allowReactions = reactionRingtone != Uri.EMPTY) ?: return false
+    val ringtone = reactionRingtone.takeIf { alertItem is ReactionNotification }
+    Log.internal().i(TAG, "Thread is visible, notifying in thread. notificationId: ${conversation.notificationId}")
+    return notifyInThread(context, conversation.recipient, lastAudibleNotification, ringtone)
+  }
+
+  private fun notifyInThread(context: Context, recipient: Recipient, lastAudibleNotification: Long, reactionRingtone: Uri? = null): Boolean {
     if (!NotificationChannels.getInstance().areNotificationsEnabled() ||
       !SignalStore.settings.isMessageNotificationsInChatSoundsEnabled ||
       ServiceUtil.getAudioManager(context).ringerMode != AudioManager.RINGER_MODE_NORMAL ||
       (System.currentTimeMillis() - lastAudibleNotification) < DefaultMessageNotifier.MIN_AUDIBLE_PERIOD_MILLIS ||
       InChatNotificationSoundSuppressor.isSuppressed
     ) {
-      return
+      return false
     }
 
-    val uri: Uri = if (NotificationChannels.supported()) {
+    val uri: Uri = if (reactionRingtone != null) {
+      reactionRingtone
+    } else if (NotificationChannels.supported()) {
       NotificationChannels.getInstance().getMessageRingtone(recipient) ?: NotificationChannels.getInstance().messageRingtone
     } else {
       recipient.messageRingtone ?: SignalStore.settings.messageNotificationSound
@@ -337,14 +345,14 @@ object NotificationFactory {
 
     if (uri == Uri.EMPTY || uri.toString().isEmpty()) {
       Log.d(TAG, "ringtone uri is empty")
-      return
+      return false
     }
 
     val ringtone = RingtoneManager.getRingtone(context, uri)
 
     if (ringtone == null) {
       Log.w(TAG, "ringtone is null")
-      return
+      return false
     }
 
     ringtone.audioAttributes = AudioAttributes.Builder()
@@ -353,6 +361,7 @@ object NotificationFactory {
       .build()
 
     ringtone.play()
+    return true
   }
 
   fun notifyMessageDeliveryFailed(context: Context, recipient: Recipient, thread: ConversationId, visibleThread: ConversationId?, visibleBubbleThread: ConversationId?) {

@@ -7,33 +7,51 @@ package org.signal.appsettings.privacy
 
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.PreviewWrapper
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.signal.appsettings.AppSettingsLazyColumn
 import org.signal.appsettings.R
 import org.signal.appsettings.asCollieSettingTitle
+import org.signal.core.ui.WindowInteractionObserver
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dialogs
 import org.signal.core.ui.compose.Dividers
@@ -46,8 +64,7 @@ import org.signal.core.ui.compose.Texts
 import org.signal.core.ui.util.ExpirationUtil
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
+import kotlin.math.roundToInt
 import org.signal.core.ui.R as CoreUiR
 
 @VisibleForTesting
@@ -64,8 +81,10 @@ object PrivacySettingsTestTags {
   const val ROW_DEFAULT_TIMER = "row-default-timer"
   const val ROW_PASSPHRASE_LOCK = "row-passphrase-lock"
   const val ROW_CHANGE_PASSPHRASE = "row-change-passphrase"
-  const val ROW_AUTOMATIC_LOCKDOWN = "row-automatic-lockdown"
-  const val ROW_PASSPHRASE_LOCK_TIMEOUT = "row-passphrase-lock-timeout"
+  const val ROW_SCREEN_OFF_LOCK = "row-screen-off-lock"
+  const val ROW_SCREEN_OFF_TIMEOUT = "row-screen-off-timeout"
+  const val ROW_INACTIVITY_LOCK = "row-inactivity-lock"
+  const val ROW_INACTIVITY_TIMEOUT = "row-inactivity-timeout"
   const val ROW_BIOMETRIC_SCREEN_LOCK = "row-biometric-screen-lock"
   const val ROW_SCREEN_SECURITY = "row-screen-security"
   const val ROW_INCOGNITO_KEYBOARD = "row-incognito-keyboard"
@@ -81,7 +100,8 @@ object PrivacySettingsTestTags {
 fun PrivacySettingsScreen(
   state: PrivacySettingsState,
   onEvent: (PrivacySettingsEvent) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onUserInteraction: () -> Unit = {}
 ) {
   LifecycleResumeEffect(Unit) {
     onEvent(PrivacySettingsEvent.ScreenResumed)
@@ -224,23 +244,23 @@ fun PrivacySettingsScreen(
       }
 
       item {
-        Rows.TextRow(
-          text = stringResource(R.string.preferences__automatic_lockdown),
-          label = automaticLockdownSummary(state),
-          enabled = state.passphraseLock,
-          onClick = { onEvent(PrivacySettingsEvent.AutomaticLockdownClicked) },
-          modifier = Modifier.testTag(PrivacySettingsTestTags.ROW_AUTOMATIC_LOCKDOWN)
-        )
+        PassphraseLockSwitch(PassphraseLockTrigger.ScreenOff, state.screenOffLock, state.passphraseLock, onEvent)
+      }
+
+      if (state.passphraseLock && state.screenOffLock.enabled) {
+        item {
+          PassphraseTimeoutControls(PassphraseLockTrigger.ScreenOff, state.screenOffLock.timeoutSeconds, onEvent, onUserInteraction)
+        }
       }
 
       item {
-        Rows.TextRow(
-          text = stringResource(R.string.preferences__device_lock_timeout),
-          label = passphraseLockTimeoutSummary(state.passphraseLockTimeout),
-          enabled = state.passphraseLock && state.isPassphraseLockTimeoutEnabled,
-          onClick = { onEvent(PrivacySettingsEvent.PassphraseLockTimeoutClicked) },
-          modifier = Modifier.testTag(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK_TIMEOUT)
-        )
+        PassphraseLockSwitch(PassphraseLockTrigger.AppInactivity, state.appInactivityLock, state.passphraseLock, onEvent)
+      }
+
+      if (state.passphraseLock && state.appInactivityLock.enabled) {
+        item {
+          PassphraseTimeoutControls(PassphraseLockTrigger.AppInactivity, state.appInactivityLock.timeoutSeconds, onEvent, onUserInteraction)
+        }
       }
 
       item {
@@ -316,39 +336,119 @@ fun PrivacySettingsScreen(
         )
       }
     }
+  }
+}
 
-    when (state.dialog) {
-      PrivacySettingsState.Dialog.None -> Unit
-      PrivacySettingsState.Dialog.AutomaticLockdown -> {
-        Dialogs.MultiSelectListDialog(
-          title = stringResource(R.string.preferences__automatic_lockdown),
-          labels = state.passphraseLockTriggerOptions.map { it.label }.toTypedArray(),
-          values = state.passphraseLockTriggerOptions.map { it.key }.toTypedArray(),
-          selection = state.passphraseLockTriggerValues.toTypedArray(),
-          onSelectionChanged = { onEvent(PrivacySettingsEvent.AutomaticLockdownSelected(it.toSet())) },
-          onDismissRequest = { onEvent(PrivacySettingsEvent.DialogDismissed) }
-        )
+@Composable
+private fun PassphraseLockSwitch(
+  trigger: PassphraseLockTrigger,
+  policy: PassphraseLockPolicy,
+  enabled: Boolean,
+  onEvent: (PrivacySettingsEvent) -> Unit
+) {
+  val screenOff = trigger == PassphraseLockTrigger.ScreenOff
+  val title = if (screenOff) R.string.PrivacySettingsScreen__screen_off_lock else R.string.PrivacySettingsScreen__app_inactivity_lock
+  val tag = if (screenOff) PrivacySettingsTestTags.ROW_SCREEN_OFF_LOCK else PrivacySettingsTestTags.ROW_INACTIVITY_LOCK
+  Rows.ToggleRow(
+    checked = policy.enabled,
+    text = stringResource(title).asCollieSettingTitle(),
+    enabled = enabled,
+    onCheckChanged = { onEvent(PrivacySettingsEvent.PassphraseLockTriggerToggled(trigger, it)) },
+    modifier = Modifier.testTag(tag)
+  )
+}
+
+private val timeoutPresets = listOf(1L, 15L, 30L, 60L, 120L, 300L, 600L, 900L, 1800L, 3600L, 14400L, 86400L)
+
+@Composable
+private fun PassphraseTimeoutControls(
+  trigger: PassphraseLockTrigger,
+  timeoutSeconds: Long,
+  onEvent: (PrivacySettingsEvent) -> Unit,
+  onUserInteraction: () -> Unit
+) {
+  val screenOff = trigger == PassphraseLockTrigger.ScreenOff
+  val minimum = if (screenOff) 0L else 1L
+  val current = timeoutSeconds.coerceAtLeast(minimum)
+  val choices = remember(screenOff, current) {
+    (timeoutPresets + minimum + current).distinct().sorted()
+  }
+  var selected by remember(current) { mutableLongStateOf(current) }
+  var showingExactEntry by rememberSaveable { mutableStateOf(false) }
+  val title = stringResource(if (screenOff) R.string.PrivacySettingsScreen__screen_off_timeout else R.string.PrivacySettingsScreen__app_inactivity_timeout)
+  val tag = if (screenOff) PrivacySettingsTestTags.ROW_SCREEN_OFF_TIMEOUT else PrivacySettingsTestTags.ROW_INACTIVITY_TIMEOUT
+  val displayValue = when {
+    selected == 0L -> stringResource(R.string.PrivacySettingsScreen__lock_immediately)
+    selected <= Int.MAX_VALUE -> ExpirationUtil.getExpirationDisplayValue(LocalContext.current, selected.toInt())
+    else -> stringResource(R.string.PrivacySettingsScreen__timeout_seconds, selected)
+  }
+  fun save(seconds: Long) {
+    onEvent(PrivacySettingsEvent.PassphraseLockTimeoutSelected(trigger, seconds))
+  }
+
+  Rows.TextRow(
+    text = title.asCollieSettingTitle(),
+    label = AnnotatedString(displayValue),
+    onClick = { showingExactEntry = true },
+    modifier = Modifier.testTag(tag)
+  )
+  Slider(
+    value = choices.indexOf(selected).toFloat(),
+    onValueChange = { selected = choices[it.roundToInt()] },
+    onValueChangeFinished = { if (selected != current) save(selected) },
+    valueRange = 0f..choices.lastIndex.toFloat(),
+    steps = choices.size - 2,
+    modifier = Modifier
+      .fillMaxWidth()
+      .padding(horizontal = dimensionResource(CoreUiR.dimen.gutter))
+      .semantics {
+        contentDescription = title
+        stateDescription = displayValue
       }
-    }
-  }
-}
+  )
 
-@Composable
-private fun automaticLockdownSummary(state: PrivacySettingsState): String {
-  if (state.passphraseLockTriggerValues.isEmpty()) {
-    return stringResource(CoreUiR.string.preferences__none)
-  }
-
-  val labels = state.passphraseLockTriggerOptions.associate { it.key to it.label }
-  return state.passphraseLockTriggerValues.joinToString(", ") { labels[it] ?: it }
-}
-
-@Composable
-private fun passphraseLockTimeoutSummary(timeout: Duration): String {
-  return if (timeout <= Duration.ZERO) {
-    stringResource(R.string.AppProtectionPreferenceFragment_instant)
-  } else {
-    ExpirationUtil.getExpirationDisplayValue(LocalContext.current, timeout.inWholeSeconds.toInt())
+  if (showingExactEntry) {
+    var input by rememberSaveable(current) { mutableStateOf(current.toString()) }
+    val seconds = input.toLongOrNull()?.takeIf { it >= minimum }
+    Dialogs.BaseAlertDialog(
+      modifier = Modifier,
+      onDismissRequest = { showingExactEntry = false },
+      title = { Text(title) },
+      text = {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val reportInteraction by rememberUpdatedState(onUserInteraction)
+        SideEffect {
+          window?.let { WindowInteractionObserver.observeDialog(it, Runnable { reportInteraction() }) }
+        }
+        OutlinedTextField(
+          value = input,
+          onValueChange = {
+            onUserInteraction()
+            input = it
+          },
+          label = { Text(stringResource(R.string.PrivacySettingsScreen__seconds)) },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          singleLine = true,
+          isError = input.isNotEmpty() && seconds == null
+        )
+      },
+      confirmButton = {
+        TextButton(
+          enabled = seconds != null,
+          onClick = {
+            seconds?.let(::save)
+            showingExactEntry = false
+          }
+        ) {
+          Text(stringResource(android.R.string.ok))
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showingExactEntry = false }) {
+          Text(stringResource(android.R.string.cancel))
+        }
+      }
+    )
   }
 }
 
@@ -482,10 +582,8 @@ private val previewState = PrivacySettingsState(
   typingIndicators = true,
   universalExpireTimer = 1.days,
   passphraseLock = true,
-  passphraseLockTriggerValues = setOf("timeout"),
-  passphraseLockTriggerOptions = listOf(PassphraseLockTriggerOption("timeout", "On inactivity timeout")),
-  isPassphraseLockTimeoutEnabled = true,
-  passphraseLockTimeout = 5.minutes,
+  screenOffLock = PassphraseLockPolicy(true, 300),
+  appInactivityLock = PassphraseLockPolicy(true, 900),
   biometricScreenLock = true,
   screenSecurity = true
 )
@@ -516,17 +614,7 @@ private fun PrivacySettingsScreenInsecureDevicePreview() {
 @Composable
 private fun PrivacySettingsScreenPassphrasePreview() {
   PrivacySettingsScreen(
-    state = previewState.copy(passphraseLockTimeout = 2.hours),
-    onEvent = {}
-  )
-}
-
-@PreviewWrapper(SignalPreviewWrapper::class)
-@DayNightPreviews
-@Composable
-private fun PrivacySettingsScreenAutomaticLockdownDialogPreview() {
-  PrivacySettingsScreen(
-    state = previewState.copy(dialog = PrivacySettingsState.Dialog.AutomaticLockdown),
+    state = previewState.copy(screenOffLock = PassphraseLockPolicy(true, 7200)),
     onEvent = {}
   )
 }

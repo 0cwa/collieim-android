@@ -22,6 +22,10 @@ if (!nativeInputsAccepted) {
 val releaseVersionCode = providers.gradleProperty("releaseVersionCode")
 val releaseVersionName = providers.gradleProperty("releaseVersionName")
 
+val betaReleaseVersionCode = providers.gradleProperty("betaReleaseVersionCode")
+val betaReleaseVersionName = providers.gradleProperty("betaReleaseVersionName")
+val betaInstrumentation = providers.gradleProperty("collieBetaInstrumentation").map(String::toBoolean).getOrElse(false)
+
 // Reproducible build identity: the commit time and revision are tracked properties, not read from Git.
 val buildTimestamp = providers.gradleProperty("collieBuildTimestamp")
 val buildRevision = providers.gradleProperty("collieBuildRevision")
@@ -32,7 +36,29 @@ val imoTests = providers.gradleProperty("imoTests").isPresent
 val collieReleasePrepared = providers.gradleProperty("collieReleasePrepared").map { it.toBoolean() }.orElse(false)
 
 pluginManager.withPlugin("com.android.application") {
+  extensions.configure<ApplicationExtension> { buildTypes.create("beta") }
   extensions.getByType<ApplicationAndroidComponentsExtension>().finalizeDsl { android ->
+    android.testBuildType = if (betaInstrumentation) "beta" else "debug"
+    android.defaultConfig.buildConfigField("boolean", "TRAILBLAZER_BETA", "false")
+    android.productFlavors.getByName("store").buildConfigField("boolean", "MANAGE_COLLIE_UPDATES", "false")
+    android.productFlavors.getByName("website").buildConfigField("boolean", "MANAGE_COLLIE_UPDATES", "true")
+    android.buildTypes.getByName("beta").apply {
+      initWith(android.buildTypes.getByName("release"))
+      matchingFallbacks += "release"
+      if (betaInstrumentation) {
+        signingConfig = android.signingConfigs.getByName("debug")
+        isDebuggable = true
+        isMinifyEnabled = false
+        isShrinkResources = false
+      }
+      applicationIdSuffix = ".trailblazer"
+      resValue("string", "app_name", "Collie TrailBlazer")
+      resValue("string", "package_name", "im.collie.app.trailblazer")
+      buildConfigField("String", "BACKUP_BASE_NAME", "\"Collie-TrailBlazer\"")
+      buildConfigField("String", "FDROID_UPDATE_URL", "\"https://repo.collie.im/fdroid/repo\"")
+      buildConfigField("boolean", "MANAGE_COLLIE_UPDATES", "true")
+      buildConfigField("boolean", "TRAILBLAZER_BETA", "true")
+    }
     android.defaultConfig.apply {
       versionCode = releaseVersionCode.orNull?.toInt()
         ?.also { require(it > 177702) { "Release versionCode must exceed published RC1 and all later reservations" } }
@@ -66,6 +92,19 @@ pluginManager.withPlugin("com.android.application") {
       }
       buildConfigField("String", "GIT_HASH", "\"abc123def456\"")
     }
+  }
+
+  extensions.getByType<ApplicationAndroidComponentsExtension>().apply {
+  onVariants(selector().withBuildType("beta")) { variant ->
+    variant.outputs.forEach { output ->
+      output.versionCode.set(betaReleaseVersionCode.get().toInt())
+      output.versionName.set(betaReleaseVersionName.get())
+    }
+    // Share the release stubs for debug-only screens.
+    checkNotNull(variant.sources.kotlin).addStaticSourceDirectory("src/release/java")
+    variant.packaging.jniLibs.excludes.add("**/libsignal_jni_testing.so")
+    variant.androidResources.ignoreAssetsPatterns.add("libsignal-testing.md")
+  }
   }
 
   // Unit tests run in two CI shards with a bounded heap.

@@ -48,6 +48,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.individual.In
 import org.thoughtcrime.securesms.components.settings.conversation.individual.NoteToSelfSettingsScreen
 import org.thoughtcrime.securesms.components.settings.conversation.individual.ReleaseNotesSettingsScreen
 import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.memberlabel.MemberLabelEducationSheet
 import org.thoughtcrime.securesms.groups.ui.EndGroupDialog
@@ -245,7 +246,8 @@ class ConversationSettingsFragment : ComposeFragment() {
       state = state,
       onEvent = groupViewModel::onEvent,
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
-      onAvatarViewCreated = { avatarView = it }
+      onAvatarViewCreated = { avatarView = it },
+      onGroupHubClick = { startActivity(GroupHubActivity.forGeneral(requireContext(), state.groupId)) }
     )
   }
 

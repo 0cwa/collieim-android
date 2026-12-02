@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import org.signal.core.util.logging.Log
 import org.signal.mediaoverview.MediaOverviewAction
 import org.thoughtcrime.securesms.R
+import org.signal.core.models.database.AttachmentId
 import org.thoughtcrime.securesms.attachments.AttachmentSaver
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.MediaTable
@@ -43,7 +44,7 @@ internal object MediaActions {
     val selectedCount = records.size
     val ids = records.mapNotNull { it.attachment?.attachmentId }.distinct()
     return Single.fromCallable {
-      getShareableMedia(SignalDatabase.media.getMediaRecords(ids, emptyList()))
+      getShareableMedia(ids)
     }
       .subscribeOn(Schedulers.io())
       .observeOn(AndroidSchedulers.mainThread())
@@ -52,8 +53,8 @@ internal object MediaActions {
   }
 
   /** Rechecks each message and attachment immediately before issuing an external read grant. */
-  fun getShareableMedia(records: Collection<MediaTable.MediaRecord>): List<MediaOverviewAction.SaveableMedia> {
-    return records.mapNotNull { record ->
+  fun getShareableMedia(ids: Collection<AttachmentId>): List<MediaOverviewAction.SaveableMedia> {
+    return SignalDatabase.media.getShareableAttachmentRecords(ids).mapNotNull { record ->
       val attachment = record.attachment ?: return@mapNotNull null
       val uri = attachment.uri ?: return@mapNotNull null
       val contentType = record.contentType ?: return@mapNotNull null
@@ -84,7 +85,7 @@ internal object MediaActions {
             activity.lifecycleScope.launch {
               val eligible = withContext(Dispatchers.IO) {
                 val ids = media.map { PartAuthority.requireAttachmentId(it.uri) }
-                getShareableMedia(SignalDatabase.media.getMediaRecords(ids, emptyList()))
+                getShareableMedia(ids)
               }
               if (eligible.size != media.size) {
                 launchShareSelectedMedia(activity, eligible, selectedCount, onShared)

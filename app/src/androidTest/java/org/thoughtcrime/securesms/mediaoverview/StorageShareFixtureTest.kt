@@ -14,6 +14,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.thoughtcrime.securesms.database.AttachmentTable
+import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.MmsHelper
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.UriAttachmentBuilder
@@ -75,11 +76,16 @@ class StorageShareFixtureTest {
     try {
       SignalDatabase.messages.markAsSent(messageId, true)
       val ids = SignalDatabase.attachments.getAttachmentsForMessage(messageId).map { it.attachmentId }
-      val stored = SignalDatabase.media.getMediaRecords(ids, emptyList())
-      val shareable = MediaActions.getShareableMedia(stored)
+      val shareable = MediaActions.getShareableMedia(ids)
       assertEquals(if (expiring) emptySet() else files.toSet(), shareable.map { it.fileName }.toSet())
       if (!expiring && mixedTypes) {
         assertEquals(setOf("image/png", "image/jpeg"), shareable.map { it.contentType }.toSet())
+      }
+      if (!retainFixture && !expiring) {
+        // Preserve the selected attachment IDs and simulate the database state after an edit.
+        SignalDatabase.rawDatabase.execSQL("UPDATE ${MessageTable.TABLE_NAME} SET ${MessageTable.LATEST_REVISION_ID} = $messageId WHERE ${MessageTable.ID} = $messageId")
+        assertEquals(ids.size, SignalDatabase.media.getMediaRecords(ids, emptyList()).size)
+        assertEquals(emptyList<Any>(), MediaActions.getShareableMedia(ids))
       }
     } finally {
       if (!retainFixture) SignalDatabase.messages.deleteMessage(messageId)

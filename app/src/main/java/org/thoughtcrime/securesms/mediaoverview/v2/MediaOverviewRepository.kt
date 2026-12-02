@@ -229,7 +229,7 @@ class MediaOverviewRepository(
   /** Rechecks current message and attachment state before sharing selected media. */
   suspend fun getShareableMedia(keys: Collection<MediaOverviewItem.Key>): List<MediaOverviewAction.SaveableMedia> {
     return withContext(SignalDispatchers.Default) {
-      MediaActions.getShareableMedia(getRecords(keys))
+      MediaActions.getShareableMedia(keys.filterIsInstance<MediaOverviewItem.Key.Attachment>().map { it.attachmentId }.distinct())
     }
   }
 

@@ -9,9 +9,9 @@ import org.thoughtcrime.securesms.BuildConfig
 
 /** Build-variant flags for Collie-only features. */
 object CollieFlags {
-  /** Enables the Material You propagation prepared for TrailBlazer Beta. */
+  /** Enables Material You and user-selected app appearance choices in both Collie editions. */
   val userTheming: Boolean
-    get() = BuildConfig.TRAILBLAZER_BETA
+    get() = true
 
   val previewIndependentSharedLinks: Boolean
     get() = BuildConfig.TRAILBLAZER_BETA

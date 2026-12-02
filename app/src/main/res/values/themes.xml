@@ -392,7 +392,10 @@
         <item name="navbar_container_color">@color/molly_secondary_fixed</item>
     </style>
 
-    <style name="TextSecure.BaseLightTheme" parent="TextSecure.SharedLightTheme" />
+    <style name="TextSecure.BaseLightTheme" parent="TextSecure.SharedLightTheme">
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+    </style>
 
     <style name="TextSecure.DarkTheme" parent="@style/TextSecure.BaseDarkTheme">
         <!-- leave empty to allow overriding -->
@@ -566,7 +569,10 @@
         <item name="navbar_container_color">@color/molly_surface_container_dark</item>
     </style>
 
-    <style name="TextSecure.BaseDarkTheme" parent="TextSecure.SharedDarkTheme" />
+    <style name="TextSecure.BaseDarkTheme" parent="TextSecure.SharedDarkTheme">
+        <item name="android:navigationBarColor">?attr/colorSurface</item>
+        <item name="android:statusBarColor">?attr/colorSurface</item>
+    </style>
 
     <style name="Theme.Signal.AlertDialog.Light.Cornered" parent="MaterialAlertDialog.Material3">
         <item name="android:windowBackground">@drawable/dialog_corners</item>
@@ -622,12 +628,12 @@
       navigation bar colour below is non-opaque. Re-homed here from the API-qualified theme files the fork merged
       into this one.
     -->
-    <style name="Theme.Signal.Light.BottomSheetDialog" parent="Theme.Material3.Light.BottomSheetDialog">
+    <style name="Theme.Signal.Light.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
         <item name="android:navigationBarColor">@color/signal_bottom_sheet_navigation_bar</item>
         <item name="enableEdgeToEdge">true</item>
     </style>
 
-    <style name="Theme.Signal.BottomSheetDialog" parent="Theme.Material3.Dark.BottomSheetDialog">
+    <style name="Theme.Signal.BottomSheetDialog" parent="ThemeOverlay.Material3.BottomSheetDialog">
         <item name="android:navigationBarColor">@color/signal_bottom_sheet_navigation_bar</item>
         <item name="enableEdgeToEdge">true</item>
     </style>

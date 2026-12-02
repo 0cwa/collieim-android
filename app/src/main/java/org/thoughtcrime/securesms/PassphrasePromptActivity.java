@@ -35,7 +35,6 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
-import android.view.animation.TranslateAnimation;
 import android.view.inputmethod.InputMethodManager;
 
 import com.google.android.material.textfield.TextInputLayout;
@@ -196,17 +195,13 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
               @Override
               public boolean onCancel(boolean fromUser) {
-                if (fromUser) {
-                  showFailureAndEnableInput(false);
-                } else {
-                  setInputEnabled(true);
-                }
+                setInputEnabled(true);
                 return fromUser;
               }
 
               @Override
               public boolean onError(@NonNull CharSequence errString) {
-                showFailureAndEnableInput(false);
+                setInputEnabled(true);
                 Toast.makeText(PassphrasePromptActivity.this, errString, Toast.LENGTH_LONG).show();
                 return true;
               }
@@ -225,7 +220,7 @@ public class PassphrasePromptActivity extends PassphraseActivity {
         handlePassphrase(passphrase);
       }
     } else {
-      showFailureAndEnableInput(true);
+      enableInputAndShowKeyboard();
     }
   }
 
@@ -365,24 +360,19 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     okButton.setProgress(progress);
   }
 
-  private void showFailureAndEnableInput(boolean focusOnInput) {
+  private void enableInputAndShowKeyboard() {
     setInputEnabled(true);
 
-    if (focusOnInput && passphraseInput.requestFocus()) {
+    if (passphraseInput.requestFocus()) {
       InputMethodManager imm = ServiceUtil.getInputMethodManager(this);
       imm.showSoftInput(passphraseInput, InputMethodManager.SHOW_IMPLICIT);
     }
-
-    TranslateAnimation shake = new TranslateAnimation(0, 30, 0, 0);
-    shake.setDuration(50);
-    shake.setRepeatCount(7);
-    passphraseAuthContainer.startAnimation(shake);
   }
 
   private void showInvalidPassphraseAndEnableInput() {
     // Editing the field removes the error, so clear it before showing the error.
     passphraseInput.setText("");
-    showFailureAndEnableInput(true);
+    enableInputAndShowKeyboard();
     passphraseLayout.setError(getString(R.string.PassphrasePromptActivity_invalid_passphrase_exclamation));
   }
 

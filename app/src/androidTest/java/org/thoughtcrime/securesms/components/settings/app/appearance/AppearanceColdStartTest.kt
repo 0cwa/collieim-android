@@ -32,7 +32,6 @@ import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.ui.util.ThemeUtil
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
-import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.SignalActivityRule
@@ -47,7 +46,6 @@ class AppearanceColdStartTest {
 
   @Test
   fun restoresDarkPresetAndPureBlackInANewProcess() {
-    assumeTrue(CollieFlags.userTheming)
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val stage = InstrumentationRegistry.getArguments().getString("appearanceColdStartStage")
     assumeTrue("Requires two explicit runs that keep package data", stage == "write" || stage == "verify")

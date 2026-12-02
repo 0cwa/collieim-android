@@ -7,11 +7,12 @@ package org.signal.appsettings.privacy
 
 import kotlin.time.Duration
 
-/** A selectable automatic-lockdown trigger, with its localized display label. */
-data class PassphraseLockTriggerOption(
-  val key: String,
-  val label: String
-)
+enum class PassphraseLockTrigger {
+  ScreenOff,
+  AppInactivity
+}
+
+data class PassphraseLockPolicy(val enabled: Boolean, val timeoutSeconds: Long)
 
 /**
  * Everything [PrivacySettingsScreen] needs to render.
@@ -26,10 +27,8 @@ data class PrivacySettingsState(
   val typingIndicators: Boolean = false,
   val universalExpireTimer: Duration = Duration.ZERO,
   val passphraseLock: Boolean = false,
-  val passphraseLockTriggerValues: Set<String> = emptySet(),
-  val passphraseLockTriggerOptions: List<PassphraseLockTriggerOption> = emptyList(),
-  val isPassphraseLockTimeoutEnabled: Boolean = false,
-  val passphraseLockTimeout: Duration = Duration.ZERO,
+  val screenOffLock: PassphraseLockPolicy = PassphraseLockPolicy(false, 0),
+  val appInactivityLock: PassphraseLockPolicy = PassphraseLockPolicy(false, 300),
   val biometricScreenLock: Boolean = false,
   val screenSecurity: Boolean = false,
   val isScreenSecurityForced: Boolean = false,
@@ -38,7 +37,6 @@ data class PrivacySettingsState(
   val networkConnectionStatus: NetworkConnectionStatus = NetworkConnectionStatus.NotChecked,
   /** COLLIE: The configured proxy, summarized under the proxy row. */
   val proxySummary: ProxySummary = ProxySummary.None,
-  val dialog: Dialog = Dialog.None,
   val snackbar: Snackbar = Snackbar.None
 ) {
 
@@ -68,14 +66,6 @@ data class PrivacySettingsState(
     data class Socks5(val host: String, val port: Int) : ProxySummary {
       override fun toString(): String = "Socks5"
     }
-  }
-
-  /** Whichever dialog the screen is showing, if any. */
-  sealed interface Dialog {
-    data object None : Dialog
-
-    /** Lets the user choose when Molly should automatically require its passphrase. */
-    data object AutomaticLockdown : Dialog
   }
 
   /** Whichever snackbar the screen is showing, if any. */

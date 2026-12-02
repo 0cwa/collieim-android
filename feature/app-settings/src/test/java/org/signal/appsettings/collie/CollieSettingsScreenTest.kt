@@ -6,6 +6,9 @@
 package org.signal.appsettings.collie
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -49,6 +52,30 @@ class CollieSettingsScreenTest {
 
     composeTestRule.onNodeWithText("Collie").assertIsDisplayed()
     composeTestRule.onNodeWithText("Labs").assertIsDisplayed()
+  }
+
+  @Test
+  fun `swipe to archive is enabled by default`() {
+    setContent(LabsSettingsState())
+    val tag = CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE
+    scrollTo(tag)
+
+    switchIn(tag).assertIsOn()
+  }
+
+  @Test
+  fun `swipe to archive can be disabled and enabled again`() {
+    var enabled by mutableStateOf(true)
+    composeTestRule.setContent {
+      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, swipeToArchive = enabled, onSwipeToArchiveChanged = { enabled = it })
+    }
+    val tag = CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE
+    scrollTo(tag)
+
+    composeTestRule.onNodeWithTag(tag).performClick()
+    switchIn(tag).assertIsOff()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    switchIn(tag).assertIsOn()
   }
 
   @Test

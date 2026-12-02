@@ -5,8 +5,6 @@
 
 package org.signal.appsettings.privacy
 
-import kotlin.time.Duration
-
 /** The native Molly passphrase operation requested by the privacy screen. */
 enum class PassphraseDialogMode {
   ENABLE,
@@ -30,9 +28,6 @@ sealed interface PrivacySettingsAction {
 
   /** Open the native Molly dialog without changing a setting until it succeeds. */
   data class LaunchPassphraseDialog(val mode: PassphraseDialogMode) : PrivacySettingsAction
-
-  /** Open Molly's original timeout picker, which supports seconds and zero for instant locking. */
-  data class LaunchPassphraseLockTimeoutPicker(val timeout: Duration) : PrivacySettingsAction
 
   /** Check biometric availability, enroll if necessary, and authenticate before enabling the lock. */
   data object EnableBiometricScreenLock : PrivacySettingsAction

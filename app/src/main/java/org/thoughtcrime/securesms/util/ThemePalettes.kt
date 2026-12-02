@@ -11,7 +11,7 @@ import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.flags.CollieFlags
 
 /**
- * Resolves the color palette choice. The device-local choice is authoritative in Beta. An unknown ID shows
+ * Resolves the color palette choice. The device-local choice is authoritative once selected. An unknown ID shows
  * Collie while the stored value is kept until the next explicit choice.
  */
 object ThemePalettes {

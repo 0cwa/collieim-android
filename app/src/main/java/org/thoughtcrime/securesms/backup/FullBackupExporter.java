@@ -409,10 +409,29 @@ public class FullBackupExporter extends FullBackupBase {
   {
     Log.d(TAG, "Exporting table: " + table);
 
-    String template = "INSERT INTO " + table + " VALUES ";
-
     try (Cursor cursor = input.rawQuery("SELECT * FROM " + table, null)) {
-      while (cursor != null && cursor.moveToNext()) {
+      if (cursor == null) return count;
+
+      String template = "INSERT INTO " + table + " VALUES ";
+      List<Integer> columns = new ArrayList<>();
+
+      for (int i = 0; i < cursor.getColumnCount(); i++) {
+        if (table.equals(MessageTable.TABLE_NAME)) {
+          String name = cursor.getColumnName(i);
+          if (MessageTable.SOURCE_KIND.equals(name) || MessageTable.SOURCE_DEVICE_ID.equals(name)) continue;
+        }
+        columns.add(i);
+      }
+
+      if (columns.size() != cursor.getColumnCount()) {
+        List<String> columnNames = new ArrayList<>(columns.size());
+        for (int i : columns) {
+          columnNames.add("\"" + cursor.getColumnName(i).replace("\"", "\"\"") + "\"");
+        }
+        template = "INSERT INTO " + table + " (" + TextUtils.join(",", columnNames) + ") VALUES ";
+      }
+
+      while (cursor.moveToNext()) {
         throwIfCanceled(cancellationSignal);
 
         if (predicate == null || predicate.test(cursor)) {
@@ -423,7 +442,8 @@ public class FullBackupExporter extends FullBackupBase {
 
           statement.append('(');
 
-          for (int i = 0; i < cursor.getColumnCount(); i++) {
+          for (int i : columns) {
+            if (!statementBuilder.parameters.isEmpty()) statement.append(',');
             statement.append('?');
 
             if (cursor.getType(i) == Cursor.FIELD_TYPE_STRING) {
@@ -440,9 +460,6 @@ public class FullBackupExporter extends FullBackupBase {
               throw new AssertionError("unknown type?" + cursor.getType(i));
             }
 
-            if (i < cursor.getColumnCount() - 1) {
-              statement.append(',');
-            }
           }
 
           statement.append(')');

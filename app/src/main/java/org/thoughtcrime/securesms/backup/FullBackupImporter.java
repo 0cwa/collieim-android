@@ -10,6 +10,7 @@ import kotlin.Pair;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
@@ -167,6 +168,7 @@ public class FullBackupImporter extends FullBackupBase {
         else                            count--;
       }
 
+      clearImportedMessageProvenance(db);
       deleteOrphanedCalls(db);
       db.setTransactionSuccessful();
       keyValueDatabase.setTransactionSuccessful();
@@ -188,6 +190,24 @@ public class FullBackupImporter extends FullBackupBase {
     }
 
     EventBus.getDefault().post(new BackupEvent(BackupEvent.Type.FINISHED, count, 0));
+  }
+
+  @VisibleForTesting
+  static void clearImportedMessageProvenance(@NonNull SupportSQLiteDatabase db) {
+    ContentValues values = new ContentValues();
+    List<String> predicates = new ArrayList<>();
+
+    if (SqlUtil.columnExists(db, MessageTable.TABLE_NAME, MessageTable.SOURCE_KIND)) {
+      values.put(MessageTable.SOURCE_KIND, 0);
+      predicates.add(MessageTable.SOURCE_KIND + " IS NOT 0");
+    }
+    if (SqlUtil.columnExists(db, MessageTable.TABLE_NAME, MessageTable.SOURCE_DEVICE_ID)) {
+      values.putNull(MessageTable.SOURCE_DEVICE_ID);
+      predicates.add(MessageTable.SOURCE_DEVICE_ID + " IS NOT NULL");
+    }
+    if (values.size() > 0) {
+      db.update(MessageTable.TABLE_NAME, SQLiteDatabase.CONFLICT_NONE, values, String.join(" OR ", predicates), null);
+    }
   }
 
   /**
@@ -223,7 +243,8 @@ public class FullBackupImporter extends FullBackupBase {
     db.setVersion(version.version);
   }
 
-  private static void processStatement(@NonNull SQLiteDatabase db, SqlStatement statement, boolean excludeKeyTables) {
+  @VisibleForTesting
+  static void processStatement(@NonNull SupportSQLiteDatabase db, SqlStatement statement, boolean excludeKeyTables) {
     if (statement.statement == null) {
       Log.w(TAG, "Null statement!");
       return;

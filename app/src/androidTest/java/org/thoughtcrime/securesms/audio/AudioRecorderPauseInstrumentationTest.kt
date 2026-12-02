@@ -35,6 +35,15 @@ class AudioRecorderPauseInstrumentationTest {
 
   @Test
   fun finalizedDurationExcludesLongPauseForBothRecorderBackends() {
+    assertFinalizedAudio(resumeBeforeStop = true)
+  }
+
+  @Test
+  fun bothRecorderBackendsCanFinalizePlayableAudioWhilePaused() {
+    assertFinalizedAudio(resumeBeforeStop = false)
+  }
+
+  private fun assertFinalizedAudio(resumeBeforeStop: Boolean) {
     listOf(
       "MediaRecorderWrapper" to { MediaRecorderWrapper() as Recorder },
       "AudioCodec" to { AudioCodec() as Recorder }
@@ -46,10 +55,15 @@ class AudioRecorderPauseInstrumentationTest {
         val pauseStarted = SystemClock.elapsedRealtime()
         SystemClock.sleep(5_000)
         val pausedForMs = SystemClock.elapsedRealtime() - pauseStarted
-        session.recorder.resume()
-        SystemClock.sleep(1_500)
+        if (resumeBeforeStop) {
+          session.recorder.resume()
+          SystemClock.sleep(1_500)
+        }
 
         val uri = session.finish()
+        AppDependencies.blobs.getStream(context, uri).use { audio ->
+          assertTrue("$name should store audio data", audio.read() >= 0)
+        }
         val durationMs = AudioWaveFormGenerator.generateWaveForm(context, uri).getDuration(TimeUnit.MILLISECONDS)
         assertTrue("$name should produce a non-empty recording (duration=$durationMs ms)", durationMs >= 1_000)
         assertTrue(

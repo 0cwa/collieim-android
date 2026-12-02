@@ -19,7 +19,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.audio.AudioWaveFormGenerator
 import org.thoughtcrime.securesms.components.MicrophoneRecorderView
+import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.util.concurrent.TimeUnit
 
@@ -56,13 +60,44 @@ class VoiceNoteRecordingPauseInstrumentationTest {
   }
 
   @Test
-  fun lockedRecordingCanBeCanceledAfterPauseAndResume() {
+  fun sendingWhilePausedStoresAPlayableVoiceNote() {
+    val threadId = localThreadId()
+    val previousMessageCount = SignalDatabase.messages.getMessageCountForThread(threadId)
+    launchChat().use { scenario ->
+      startAndLockRecording(scenario)
+      SystemClock.sleep(1_500)
+      onView(withId(R.id.record_pause_resume)).perform(click())
+      assertPaused(scenario, expected = true)
+      val pauseStarted = SystemClock.elapsedRealtime()
+      SystemClock.sleep(5_000)
+      val pausedForMs = SystemClock.elapsedRealtime() - pauseStarted
+
+      onView(withId(R.id.send_button)).perform(click())
+      waitForRecordingToStop(scenario)
+      val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(15)
+      while (SignalDatabase.messages.getMessageCountForThread(threadId) == previousMessageCount && SystemClock.elapsedRealtime() < deadline) {
+        SystemClock.sleep(100)
+      }
+
+      assertEquals(previousMessageCount + 1, SignalDatabase.messages.getMessageCountForThread(threadId))
+      val outgoing = SignalDatabase.messages.getConversationSnippet(threadId)
+      assertTrue("Sending while paused should persist an outgoing message", outgoing.isOutgoing)
+      val attachment = SignalDatabase.attachments.getAttachmentsForMessage(outgoing.id).single()
+      assertTrue("Outgoing message should contain a nonempty voice note", attachment.voiceNote && attachment.size > 0)
+      val context = InstrumentationRegistry.getInstrumentation().targetContext
+      val durationMs = AudioWaveFormGenerator.generateWaveForm(context, requireNotNull(attachment.uri)).getDuration(TimeUnit.MILLISECONDS)
+      assertTrue("Voice note should contain recorded audio and exclude the pause", durationMs in 1L until pausedForMs)
+    }
+  }
+
+  @Test
+  fun cancelingWhilePausedDoesNotSaveOrSendARecording() {
+    val threadId = localThreadId()
+    val previousMessageCount = SignalDatabase.messages.getMessageCountForThread(threadId)
     launchChat().use { scenario ->
       startAndLockRecording(scenario)
       onView(withId(R.id.record_pause_resume)).perform(click())
       assertPaused(scenario, expected = true)
-      onView(withId(R.id.record_pause_resume)).perform(click())
-      assertPaused(scenario, expected = false)
 
       onView(withId(R.id.record_cancel)).perform(click())
       waitForRecordingToStop(scenario)
@@ -70,7 +105,13 @@ class VoiceNoteRecordingPauseInstrumentationTest {
         assertFalse("Pause control should be hidden after cancel", view.visibility == View.VISIBLE)
       }
     }
+
+    assertEquals(previousMessageCount, SignalDatabase.messages.getMessageCountForThread(threadId))
+    assertEquals(null, SignalDatabase.drafts.getDrafts(threadId).getDraftOfType(DraftTable.Draft.VOICE_NOTE))
   }
+
+  private fun localThreadId(): Long =
+    SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(harness.others.single()))
 
   private fun launchChat(): ActivityScenario<ConversationActivity> =
     harness.launchActivity {

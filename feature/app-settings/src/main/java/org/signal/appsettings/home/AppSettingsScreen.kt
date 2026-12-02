@@ -18,8 +18,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,6 +67,7 @@ object AppSettingsTestTags {
   const val ROW_PROFILE = "row-profile"
   const val BUTTON_USERNAME_LINK = "button-username-link"
   const val TEXT_PROFILE_NAME = "text-profile-name"
+  const val BUTTON_PHONE_VISIBILITY = "button-phone-visibility"
   const val TEXT_USERNAME = "text-username"
   const val TEXT_ABOUT = "text-about"
   const val ROW_BACKUP_WARNING = "row-backup-warning"
@@ -138,12 +144,29 @@ fun AppSettingsScreen(
       ) {
         if (state.profile != null) {
           item {
-            ProfileRow(
-              profile = state.profile,
-              avatar = avatar,
-              onEvent = onEvent,
-              modifier = Modifier.selectionHighlight(selectedRoute.isProfile())
-            )
+            val phoneNumber = state.profile.formattedPhoneNumber
+            var phoneNumberRevealed by remember(phoneNumber, selectedRoute) { mutableStateOf(false) }
+            Column {
+              ProfileRow(
+                profile = state.profile,
+                displayedPhoneNumber = when {
+                  phoneNumber.isBlank() -> ""
+                  phoneNumberRevealed -> phoneNumber
+                  else -> "••••••••"
+                },
+                avatar = avatar,
+                onEvent = onEvent,
+                modifier = Modifier.selectionHighlight(selectedRoute.isProfile())
+              )
+              if (phoneNumber.isNotBlank()) {
+                TextButton(
+                  onClick = { phoneNumberRevealed = !phoneNumberRevealed },
+                  modifier = Modifier.horizontalGutters().testTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+                ) {
+                  Text(stringResource(if (phoneNumberRevealed) R.string.AppSettingsScreen__hide_phone_number else R.string.AppSettingsScreen__show_phone_number))
+                }
+              }
+            }
           }
         }
 
@@ -387,6 +410,7 @@ private fun BackupWarningRow(
 @Composable
 private fun ProfileRow(
   profile: AppSettingsState.Profile,
+  displayedPhoneNumber: String,
   avatar: @Composable () -> Unit,
   onEvent: (AppSettingsEvent) -> Unit,
   modifier: Modifier = Modifier
@@ -422,13 +446,11 @@ private fun ProfileRow(
         )
       }
 
-      if (profile.formattedPhoneNumber.isNotBlank()) {
+      if (displayedPhoneNumber.isNotBlank()) {
         Text(
-          text = profile.formattedPhoneNumber,
+          text = displayedPhoneNumber,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          style = TextStyle(
-            textDirection = TextDirection.ContentOrLtr
-          )
+          style = TextStyle(textDirection = TextDirection.ContentOrLtr)
         )
       }
 

@@ -2,6 +2,9 @@ package org.thoughtcrime.securesms.grouphub
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import android.view.View
 import android.widget.TextView
 import androidx.compose.ui.semantics.Role
@@ -21,7 +24,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.fragment.app.FragmentManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import okio.ByteString.Companion.toByteString
@@ -47,6 +49,8 @@ import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.GroupTestingUtils.asMember
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 @RunWith(AndroidJUnit4::class)
@@ -277,10 +281,23 @@ class GroupHubNavigationTest {
   }
 
   private fun screenshot(name: String) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    instrumentation.uiAutomation.waitForIdle(500, 5_000)
-    val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+    compose.waitForIdle()
+    val copied = CountDownLatch(1)
+    var copyResult = PixelCopy.ERROR_UNKNOWN
+    val bitmap = compose.runOnUiThread {
+      val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).single()
+      val view = activity.window.decorView
+      Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { target ->
+        PixelCopy.request(activity.window, target, { result ->
+          copyResult = result
+          copied.countDown()
+        }, Handler(Looper.getMainLooper()))
+      }
+    }
     try {
+      check(copied.await(5, TimeUnit.SECONDS) && copyResult == PixelCopy.SUCCESS) {
+        "Could not capture $name (PixelCopy status $copyResult)"
+      }
       val directory = checkNotNull(harness.context.getExternalFilesDir("group-hubs"))
       File(directory, "$name.png").outputStream().use { output ->
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))

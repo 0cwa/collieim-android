@@ -10,6 +10,7 @@
 [shared]
 paths = [
   "**/strings2.xml",
+  "**/collie_strings.xml",
   "app/src/main/res/values*/strings*.xml",
   "feature/app-settings/src/main/res/values*/strings*.xml",
   "tooling/layers.toml",
@@ -44,6 +45,7 @@ shared_paths = [
   "app/src/main/java/im/molly/unifiedpush/lifecycle/**",
   "app/src/main/java/im/molly/unifiedpush/components/settings/app/notifications/UnifiedPushSettings*.kt",
   "app/src/main/res/values/strings2.xml",
+  "app/src/main/res/values/collie_strings.xml",
 ]
 
 [features.encrypted-push]
@@ -70,6 +72,7 @@ shared_paths = [
   "app/src/main/java/org/thoughtcrime/securesms/jobs/UnifiedPushRefreshJob.kt",
   "app/src/main/java/org/thoughtcrime/securesms/keyvalue/UnifiedPushValues.kt",
   "app/src/main/res/values/strings2.xml",
+  "app/src/main/res/values/collie_strings.xml",
 ]
 
 [features.push-security]
@@ -89,6 +92,7 @@ shared_paths = [
   "app/src/main/java/im/molly/unifiedpush/lifecycle/**",
   "app/src/main/java/org/thoughtcrime/securesms/components/settings/app/notifications/NotificationsSettings*.kt",
   "app/src/main/res/values/strings2.xml",
+  "app/src/main/res/values/collie_strings.xml",
 ]
 
 [features.relay]
@@ -122,6 +126,7 @@ shared_paths = [
   "app/src/test/java/org/thoughtcrime/securesms/jobs/UnifiedPushRefreshJobTest.kt",
   "app/src/main/java/org/thoughtcrime/securesms/keyvalue/UnifiedPushValues.kt",
   "app/src/main/res/values/strings2.xml",
+  "app/src/main/res/values/collie_strings.xml",
 ]
 
 [features.linked-device-alerts]
@@ -147,6 +152,7 @@ shared_paths = [
   "app/src/main/java/org/thoughtcrime/securesms/linkdevice/LinkDeviceViewModel.kt",
   "app/src/main/protowire/JobData.proto",
   "app/src/main/res/values/strings2.xml",
+  "app/src/main/res/values/collie_strings.xml",
   "tooling/layers.toml",
 ]
 
@@ -224,7 +230,7 @@ paths = [
   "app/src/androidTest/assets/apkupdate/**",
   "app/src/test/resources/apkupdate/**",
 ]
-shared_paths = ["app/build.gradle.kts", "app/src/main/res/values/strings2.xml"]
+shared_paths = ["app/build.gradle.kts", "app/src/main/res/values/strings2.xml", "app/src/main/res/values/collie_strings.xml"]
 
 [features.trailblazer]
 about = "The TrailBlazer Beta edition and its package identity"
@@ -284,6 +290,7 @@ shared_paths = [
   "app/src/main/java/org/thoughtcrime/securesms/database/InAppPaymentTable.kt",
   "app/src/main/java/org/thoughtcrime/securesms/keyvalue/PaymentsValues.kt",
   "app/src/main/res/values/strings2.xml",
+  "app/src/main/res/values/collie_strings.xml",
 ]
 
 [features.backup]
@@ -355,6 +362,7 @@ paths = [
 shared_paths = [
   "app/src/main/java/org/thoughtcrime/securesms/components/settings/app/notifications/NotificationsSettings*.kt",
   "app/src/main/res/values/strings2.xml",
+  "app/src/main/res/values/collie_strings.xml",
 ]
 
 [features.project-log]

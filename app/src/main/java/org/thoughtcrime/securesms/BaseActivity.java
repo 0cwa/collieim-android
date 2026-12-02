@@ -1,11 +1,13 @@
 package org.thoughtcrime.securesms;
 
 import android.app.ActivityManager;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.widget.Toast;
 
@@ -15,10 +17,15 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.fragment.app.DialogFragment;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 
+import org.signal.core.ui.WindowInteractionObserver;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.util.AppStartup;
+import org.thoughtcrime.securesms.util.Dialogs;
 
 import org.signal.core.util.ConfigurationUtil;
 import org.signal.core.util.ServiceUtil;
@@ -48,8 +55,35 @@ public abstract class BaseActivity extends AppCompatActivity {
     logEvent("onCreate()");
     EdgeToEdge.enable(this);
     super.onCreate(savedInstanceState);
+    WindowInteractionObserver.observeAccessibility(getWindow(), KeyCachingService::onAppInteraction);
+    getSupportFragmentManager().registerFragmentLifecycleCallbacks(new FragmentManager.FragmentLifecycleCallbacks() {
+      @Override
+      public void onFragmentStarted(@NonNull FragmentManager manager, @NonNull Fragment fragment) {
+        if (fragment instanceof DialogFragment dialogFragment) {
+          Dialog dialog = dialogFragment.getDialog();
+          if (dialog != null) {
+            Dialogs.observeInteraction(dialog);
+          }
+        }
+      }
+    }, true);
     blockRecentAppsScreenshot(ScreenLockController.getAutoLock());
     AppStartup.getInstance().onCriticalRenderEventEnd();
+  }
+
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent event) {
+    // Android's onUserInteraction() only receives the start of a touch gesture.
+    if (event.getActionMasked() != MotionEvent.ACTION_DOWN) {
+      KeyCachingService.onAppInteraction();
+    }
+    return super.dispatchTouchEvent(event);
+  }
+
+  @Override
+  public void onUserInteraction() {
+    super.onUserInteraction();
+    KeyCachingService.onAppInteraction();
   }
 
   @Override

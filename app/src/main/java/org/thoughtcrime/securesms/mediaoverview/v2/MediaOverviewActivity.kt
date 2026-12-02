@@ -139,7 +139,7 @@ class MediaOverviewActivity : PassphraseRequiredActivity() {
         startShareChooser(shareIntent)
       }
       is MediaOverviewAction.ShareSelectedMedia -> {
-        MediaActions.launchShareSelectedMedia(this, action.media)
+        MediaActions.launchShareSelectedMedia(this, action.media, action.selectedCount)
       }
       is MediaOverviewAction.ShareLink -> {
         val shareIntent = ShareCompat.IntentBuilder(this)

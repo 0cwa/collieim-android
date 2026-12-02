@@ -13,12 +13,17 @@ import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.fragment.app.Fragment
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
 import io.reactivex.rxjava3.core.Completable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.schedulers.Schedulers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.signal.core.util.logging.Log
 import org.signal.mediaoverview.MediaOverviewAction
 import org.thoughtcrime.securesms.R
@@ -34,14 +39,16 @@ internal object MediaActions {
   private val TAG = Log.tag(MediaActions::class.java)
 
   @JvmStatic
-  fun handleShareSelectedMedia(fragment: Fragment, records: Collection<MediaTable.MediaRecord>): Single<Boolean> {
+  fun handleShareSelectedMedia(fragment: Fragment, records: Collection<MediaTable.MediaRecord>, onShared: Runnable): Completable {
+    val selectedCount = records.size
     val ids = records.mapNotNull { it.attachment?.attachmentId }.distinct()
     return Single.fromCallable {
       getShareableMedia(SignalDatabase.media.getMediaRecords(ids, emptyList()))
     }
       .subscribeOn(Schedulers.io())
       .observeOn(AndroidSchedulers.mainThread())
-      .map { media -> launchShareSelectedMedia(fragment.requireActivity(), media) }
+      .doOnSuccess { media -> launchShareSelectedMedia(fragment.requireActivity(), media, selectedCount, onShared::run) }
+      .ignoreElement()
   }
 
   /** Rechecks each message and attachment immediately before issuing an external read grant. */
@@ -56,9 +63,43 @@ internal object MediaActions {
     }
   }
 
-  fun launchShareSelectedMedia(activity: Activity, media: List<MediaOverviewAction.SaveableMedia>): Boolean {
-    if (media.isEmpty()) return false
+  fun launchShareSelectedMedia(
+    activity: FragmentActivity,
+    media: List<MediaOverviewAction.SaveableMedia>,
+    selectedCount: Int,
+    onShared: () -> Unit = {}
+  ) {
+    when {
+      media.isEmpty() -> {
+        MaterialAlertDialogBuilder(activity)
+          .setMessage(R.string.StorageShare_no_selected_items_can_be_shared)
+          .setPositiveButton(android.R.string.ok, null)
+          .show()
+      }
+      media.size < selectedCount -> {
+        MaterialAlertDialogBuilder(activity)
+          .setMessage(activity.getString(R.string.StorageShare_some_selected_items_can_be_shared, media.size, selectedCount))
+          .setNegativeButton(android.R.string.cancel, null)
+          .setPositiveButton(R.string.StorageShare_share) { _, _ ->
+            activity.lifecycleScope.launch {
+              val eligible = withContext(Dispatchers.IO) {
+                val ids = media.map { PartAuthority.requireAttachmentId(it.uri) }
+                getShareableMedia(SignalDatabase.media.getMediaRecords(ids, emptyList()))
+              }
+              if (eligible.size != media.size) {
+                launchShareSelectedMedia(activity, eligible, selectedCount, onShared)
+              } else if (startShareChooser(activity, eligible)) {
+                onShared()
+              }
+            }
+          }
+          .show()
+      }
+      startShareChooser(activity, media) -> onShared()
+    }
+  }
 
+  private fun startShareChooser(activity: Activity, media: List<MediaOverviewAction.SaveableMedia>): Boolean {
     val streams = media.map { PartAuthority.getAttachmentPublicUri(it.uri) }
     val mimeTypes = media.map { Intent.normalizeMimeType(it.contentType) ?: "*/*" }.distinct()
     val mimeType = mimeTypes.singleOrNull() ?: "*/*"

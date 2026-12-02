@@ -35,7 +35,7 @@ sealed interface MediaOverviewAction {
 
   data class ShareMedia(val uri: Uri, val contentType: String?) : MediaOverviewAction
 
-  data class ShareSelectedMedia(val media: List<SaveableMedia>) : MediaOverviewAction {
+  data class ShareSelectedMedia(val media: List<SaveableMedia>, val selectedCount: Int) : MediaOverviewAction {
     override fun toString(): String = "ShareSelectedMedia(count=${media.size})"
   }
 

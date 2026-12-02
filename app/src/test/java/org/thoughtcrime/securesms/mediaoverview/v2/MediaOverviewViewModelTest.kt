@@ -314,8 +314,42 @@ class MediaOverviewViewModelTest {
 
     viewModel.onEvent(MediaOverviewEvent.ShareSelectedClicked)
 
-    assertThat((actions.single() as MediaOverviewAction.ShareSelectedMedia).media.size).isEqualTo(2)
+    val action = actions.single() as MediaOverviewAction.ShareSelectedMedia
+    assertThat(action.media.size).isEqualTo(2)
+    assertThat(action.selectedCount).isEqualTo(3)
     coVerify(exactly = 1) { repository.getShareableMedia(listOf(first.key, second.key)) }
+  }
+
+  @Test
+  fun `sharing an unavailable selection reports no shareable items and keeps selection`() = runTest(testDispatcher) {
+    val unavailable = image(1, transferState = MediaOverviewItem.TransferState.OFFLOADED)
+    val selected = setOf(unavailable.key)
+    coEvery { repository.getItems(selected) } returns listOf(unavailable)
+    val viewModel = createViewModel()
+    val actions = collectActions(viewModel.actions)
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(unavailable))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+    viewModel.onEvent(MediaOverviewEvent.ShareSelectedClicked)
+
+    assertThat(actions.single()).isEqualTo(MediaOverviewAction.ShareSelectedMedia(emptyList(), selectedCount = 1))
+    assertThat(viewModel.state.value.selectedKeys).isEqualTo(selected)
+    coVerify(exactly = 0) { repository.getShareableMedia(any()) }
+  }
+
+  @Test
+  fun `sharing an ineligible attachment reports no shareable items and keeps selection`() = runTest(testDispatcher) {
+    val ineligible = image(1)
+    val selected = setOf(ineligible.key)
+    coEvery { repository.getItems(selected) } returns listOf(ineligible)
+    coEvery { repository.getShareableMedia(listOf(ineligible.key)) } returns emptyList()
+    val viewModel = createViewModel()
+    val actions = collectActions(viewModel.actions)
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(ineligible))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+    viewModel.onEvent(MediaOverviewEvent.ShareSelectedClicked)
+
+    assertThat(actions.single()).isEqualTo(MediaOverviewAction.ShareSelectedMedia(emptyList(), selectedCount = 1))
+    assertThat(viewModel.state.value.selectedKeys).isEqualTo(selected)
   }
 
   @Test

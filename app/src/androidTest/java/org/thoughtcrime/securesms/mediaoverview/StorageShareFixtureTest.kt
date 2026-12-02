@@ -5,6 +5,8 @@
 
 package org.thoughtcrime.securesms.mediaoverview
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -18,6 +20,7 @@ import org.thoughtcrime.securesms.database.UriAttachmentBuilder
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.mms.OutgoingMessage
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import java.io.ByteArrayOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class StorageShareFixtureTest {
@@ -26,15 +29,32 @@ class StorageShareFixtureTest {
   @Test
   fun ordinaryStoredImagesAreEligibleForSharing() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    val retainFixture = InstrumentationRegistry.getArguments().getString("storageShareCapture") == "true"
-    val files = listOf("sample_image.png", "theme_sample.png")
+    val args = InstrumentationRegistry.getArguments()
+    val retainFixture = args.getString("storageShareCapture") == "true"
+    val mixedTypes = args.getString("storageShareMixedTypes") == "true"
+    val expiring = args.getString("storageShareExpiring") == "true"
+    val files = listOf("sample_image.png", if (mixedTypes) "theme_sample.jpg" else "theme_sample.png")
     val attachments = files.mapIndexed { index, name ->
-      val bytes = instrumentation.context.assets.open("images/$name").use { it.readBytes() }
-      val uri = AppDependencies.blobs.forData(bytes).withMimeType("image/png").createForSingleSessionInMemory()
+      val input = instrumentation.context.assets.open("images/" + name.replace(".jpg", ".png")).use { it.readBytes() }
+      val contentType = if (name.endsWith(".jpg")) "image/jpeg" else "image/png"
+      val bytes = if (contentType == "image/jpeg") {
+        val bitmap = requireNotNull(BitmapFactory.decodeByteArray(input, 0, input.size))
+        try {
+          ByteArrayOutputStream().use { output ->
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, output))
+            output.toByteArray()
+          }
+        } finally {
+          bitmap.recycle()
+        }
+      } else {
+        input
+      }
+      val uri = AppDependencies.blobs.forData(bytes).withMimeType(contentType).createForSingleSessionInMemory()
       UriAttachmentBuilder.build(
         id = index.toLong(),
         uri = uri,
-        contentType = "image/png",
+        contentType = contentType,
         transferState = AttachmentTable.TRANSFER_PROGRESS_DONE,
         size = bytes.size.toLong(),
         fileName = name
@@ -47,6 +67,7 @@ class StorageShareFixtureTest {
         sentTimeMillis = System.currentTimeMillis(),
         body = "Offline storage sharing fixture",
         isSecure = true,
+        expiresIn = if (expiring) 600_000L else 0L,
         attachments = attachments
       ),
       threadId
@@ -56,7 +77,10 @@ class StorageShareFixtureTest {
       val ids = SignalDatabase.attachments.getAttachmentsForMessage(messageId).map { it.attachmentId }
       val stored = SignalDatabase.media.getMediaRecords(ids, emptyList())
       val shareable = MediaActions.getShareableMedia(stored)
-      assertEquals(files.toSet(), shareable.map { it.fileName }.toSet())
+      assertEquals(if (expiring) emptySet() else files.toSet(), shareable.map { it.fileName }.toSet())
+      if (!expiring && mixedTypes) {
+        assertEquals(setOf("image/png", "image/jpeg"), shareable.map { it.contentType }.toSet())
+      }
     } finally {
       if (!retainFixture) SignalDatabase.messages.deleteMessage(messageId)
     }

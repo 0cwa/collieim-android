@@ -506,12 +506,12 @@ public final class MediaOverviewPageFragment extends LoggingFragment
 
   private void handleShareSelectedMedia() {
     lifecycleDisposable.add(
-        MediaActions.handleShareSelectedMedia(this, getListAdapter().getSelectedMedia())
-                    .subscribe(shared -> {
-                      if (shared && actionMode != null) {
+        MediaActions.handleShareSelectedMedia(this, getListAdapter().getSelectedMedia(), () -> {
+                      if (actionMode != null) {
                         exitMultiSelect();
                       }
-                    }, error -> Log.w(TAG, "Unable to share selected media", error))
+                    })
+                    .subscribe(() -> {}, error -> Log.w(TAG, "Unable to share selected media", error))
     );
   }
 

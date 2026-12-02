@@ -80,6 +80,4 @@
     <string name="please_wait">Espereu, si us plau…</string>
     <string name="NotificationsSettingsFragment__notify_when">Notifica quan…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Copiar o compartir un enllaç d\'àlies</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Activa les històries</string>
 </resources>

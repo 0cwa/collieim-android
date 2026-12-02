@@ -243,9 +243,22 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
       throw new AssertionError();
     }
 
+    MediaTransform renderTransform = new ImageEditorModelRenderMediaTransform(model, AVATAR_DIMENSIONS);
+    MediaTransform transform       = renderTransform;
+    if (getIntent().getData() != null) {
+      transform = (context, media) -> {
+        try {
+          return renderTransform.transform(context, media);
+        } catch (RuntimeException e) {
+          // A document provider can become unavailable between preview and the blocking crop render.
+          return media;
+        }
+      };
+    }
+
     MediaRepository.transformMedia(this,
                                    Collections.singletonList(currentMedia),
-                                   Collections.singletonMap(currentMedia, new ImageEditorModelRenderMediaTransform(model, AVATAR_DIMENSIONS)),
+                                   Collections.singletonMap(currentMedia, transform),
                                    output -> {
                                                 Media transformed = output.get(currentMedia);
 

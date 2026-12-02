@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.thoughtcrime.securesms.conversation.v2.ConversationActivity
+import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.util.concurrent.TimeUnit
@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
 @SdkSuppress(minSdkVersion = 28)
 @RunWith(AndroidJUnit4::class)
 class VoiceNoteDefaultInputInstrumentationTest {
-  @get:Rule val harness = SignalActivityRule(othersCount = 1, networkEnabled = false)
+  @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
 
   @Test
   fun ordinaryVoiceRecordingWorksWithoutAHeadset() {
@@ -30,10 +30,7 @@ class VoiceNoteDefaultInputInstrumentationTest {
     assertNull("This test requires no connected Bluetooth microphone", VoiceNoteAudioInput.findBluetoothInput(connectedInputs))
     instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
 
-    val scenario = harness.launchActivity<ConversationActivity> {
-      putExtra("recipient_id", harness.others.single().serialize())
-    }
-    scenario.use {
+    harness.launchActivity<MainActivity>().use {
       for (preferMediaRecorder in listOf(true, false)) {
         val recorder = AudioRecorder(context, null)
         try {

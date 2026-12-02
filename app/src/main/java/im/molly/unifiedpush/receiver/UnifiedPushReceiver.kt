@@ -512,14 +512,17 @@ class UnifiedPushReceiver : MessagingReceiver() {
 
   private fun pendingEndpointAllowedLocked(context: Context, pending: LockedPushState.Endpoint): Boolean {
     check(Thread.holdsLock(UnifiedPushLifecycle.monitor))
-    val owner = UnifiedPushDistributor.savedDistributorSnapshot(context)
-    // The durable registration intent is written with the tombstone before the SDK save. Only
-    // accept callbacks after the connector snapshot confirms that exact selected distributor.
     val selectedDistributor = LockedPushState.pendingRegistration(context)?.distributor
-    val selectedRoute = selectedDistributor != null && owner == selectedDistributor
-    if (selectedDistributor != null && !selectedRoute) return false
-    if (!selectedRoute && owner != UnifiedPush.getAckDistributor(context)) return false
-    if (selectedDistributor != null && pending.url == null && owner != selectedDistributor) return false
+    val owner = if (selectedDistributor == null) {
+      UnifiedPush.getSavedDistributor(context).also {
+        if (it != UnifiedPush.getAckDistributor(context)) return false
+      }
+    } else {
+      // The selection is persisted before saving it in the connector.
+      UnifiedPushDistributor.savedDistributorSnapshot(context).also {
+        if (it != selectedDistributor) return false
+      }
+    }
     val values = SignalStore.unifiedpush
     val pairing = values.pairingEndpointBinding ?: return !PairingRegistrationGate.isPairingInstance(pending.instance)
     if (pending.instance != pairing.instance || owner != pairing.distributorId ||

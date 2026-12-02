@@ -9,7 +9,8 @@ package org.thoughtcrime.securesms.components.settings.app.account
 data class LinkedDeviceDeletionTarget(
   val accountId: String,
   val deviceId: Int,
-  val generation: Long
+  val generation: Long,
+  val accountGeneration: Long = generation
 ) {
   override fun toString(): String = "LinkedDeviceDeletionTarget(deviceId=$deviceId, generation=$generation)"
 }

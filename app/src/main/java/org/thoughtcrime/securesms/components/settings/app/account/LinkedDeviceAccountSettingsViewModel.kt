@@ -70,7 +70,7 @@ class LinkedDeviceAccountSettingsViewModel(
           return
         }
         stateEmitter(
-          if (target == currentTarget()) deletingState.copy(oneTimeEvent = OneTimeEvent.WipeData(target))
+          if (wipeIfCurrent(target) { true }) deletingState.copy(oneTimeEvent = OneTimeEvent.WipeData(target))
           else dismissed.copy(oneTimeEvent = OneTimeEvent.DeleteFailed)
         )
       }
@@ -86,7 +86,7 @@ private fun readDeletionTarget(): LinkedDeviceDeletionTarget? = synchronized(Uni
   if (!UnifiedPushLifecycle.isReadyLocked()) return@synchronized null
   val account = UnifiedPushAccountTransition.captureContextLocked() ?: return@synchronized null
   if (account.localDeviceId <= SignalServiceAddress.DEFAULT_DEVICE_ID) return@synchronized null
-  LinkedDeviceDeletionTarget(account.accountId, account.localDeviceId, UnifiedPushLifecycle.currentGeneration())
+  LinkedDeviceDeletionTarget(account.accountId, account.localDeviceId, UnifiedPushLifecycle.currentGeneration(), UnifiedPushLifecycle.currentAccountGeneration())
 }
 
 private suspend fun unlinkDeletionTarget(target: LinkedDeviceDeletionTarget) {
@@ -101,6 +101,8 @@ private suspend fun unlinkDeletionTarget(target: LinkedDeviceDeletionTarget) {
 
 private fun wipeDeletionTarget(target: LinkedDeviceDeletionTarget, wipe: () -> Boolean): Boolean {
   return synchronized(UnifiedPushLifecycle.monitor) {
-    readDeletionTarget() == target && wipe()
+    if (UnifiedPushLifecycle.currentAccountGeneration() != target.accountGeneration) return@synchronized false
+    val current = UnifiedPushAccountTransition.captureContextLocked() ?: return@synchronized false
+    current.accountId == target.accountId && current.localDeviceId == target.deviceId && wipe()
   }
 }

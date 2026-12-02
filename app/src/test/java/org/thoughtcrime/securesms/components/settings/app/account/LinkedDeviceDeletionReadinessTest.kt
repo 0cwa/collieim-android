@@ -84,6 +84,29 @@ class LinkedDeviceDeletionReadinessTest {
   }
 
   @Test
+  fun endpointRotationDuringUnlinkPreservesWipeButAccountTransitionRevokesIt() = runTest(dispatcher) {
+    UnifiedPushAccountTransition.initializeFromSignalStore()
+    val viewModel = LinkedDeviceAccountSettingsViewModel(removeDevice = {
+      synchronized(UnifiedPushLifecycle.monitor) { UnifiedPushLifecycle.invalidateLocked() }
+    })
+    var state = LinkedDeviceAccountSettingsState()
+    viewModel.applyEvent(state, LinkedDeviceAccountSettingsEvent.DeleteAppDataClicked) { state = it }
+    viewModel.applyEvent(state, LinkedDeviceAccountSettingsEvent.DeleteConfirmed) { state = it }
+    val event = state.oneTimeEvent as OneTimeEvent.WipeData
+
+    UnifiedPushLifecycle.withTransitionAndGeneration(
+      persistIncompleteMarker = {},
+      readyAfter = { true },
+      completesInvalidation = true,
+      endpointOnly = true
+    ) {}
+    assertTrue(viewModel.wipeData(event.target) { true })
+
+    UnifiedPushLifecycle.withTransition(persistIncompleteMarker = {}, readyAfter = { true }) {}
+    assertFalse(viewModel.wipeData(event.target) { error("Stale wipe must not run") })
+  }
+
+  @Test
   fun incoherentOrTransitioningAccountCannotOpenConfirmation() = runTest(dispatcher) {
     val viewModel = LinkedDeviceAccountSettingsViewModel(removeDevice = { error("Unexpected unlink") })
     var state = LinkedDeviceAccountSettingsState()

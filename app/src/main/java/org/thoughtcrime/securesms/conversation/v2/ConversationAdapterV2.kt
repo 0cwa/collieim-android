@@ -123,7 +123,7 @@ class ConversationAdapterV2(
       revealedFilteredMessages.remove(messageId)
     }
   }
-/^>>>>>>> origin/main$/d
+
   internal var inlineTranslationRows: InlineTranslationRows? = null
 
   private val _selected = hashSetOf<MultiselectPart>()

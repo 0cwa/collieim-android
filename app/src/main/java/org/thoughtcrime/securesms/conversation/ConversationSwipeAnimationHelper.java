@@ -33,13 +33,17 @@ final class ConversationSwipeAnimationHelper {
   private ConversationSwipeAnimationHelper() {
   }
 
-  public static void update(@NonNull InteractiveConversationElement interactiveConversationElement, float dx, float sign) {
+  public static void reset(@NonNull InteractiveConversationElement interactiveConversationElement) {
+    update(interactiveConversationElement, 0f, 1f, false);
+  }
+
+  public static void update(@NonNull InteractiveConversationElement interactiveConversationElement, float dx, float sign, boolean towardStart) {
     float progress = dx / TRIGGER_DX;
 
     updateBodyBubbleTransition(interactiveConversationElement.getBubbleViews(), dx, sign);
     updateReactionsTransition(interactiveConversationElement.getReactionsView(), dx, sign);
     updateQuotedIndicatorTransition(interactiveConversationElement.getQuotedIndicatorView(), dx, progress, sign);
-    updateReplyIconTransition(interactiveConversationElement.getReplyView(), dx, progress, sign);
+    updateReplyIconTransition(interactiveConversationElement.getReplyView(), interactiveConversationElement.getBubbleView(), dx, progress, sign, towardStart);
     updateContactPhotoHolderTransition(interactiveConversationElement.getContactPhotoHolderView(), progress, sign);
     updateContactPhotoHolderTransition(interactiveConversationElement.getBadgeImageView(), progress, sign);
   }
@@ -65,12 +69,20 @@ final class ConversationSwipeAnimationHelper {
     }
   }
 
-  private static void updateReplyIconTransition(@NonNull View replyIcon, float dx, float progress, float sign) {
+  static void updateReplyIconTransition(@NonNull View replyIcon, @NonNull View bubble, float dx, float progress, float sign, boolean towardStart) {
     if (progress > 0.05f) {
       replyIcon.setAlpha(REPLY_ALPHA_INTERPOLATOR.getInterpolation(progress));
     } else replyIcon.setAlpha(0f);
 
-    replyIcon.setTranslationX(REPLY_TRANSITION_INTERPOLATOR.getInterpolation(progress) * sign);
+    float edgeOffset = 0f;
+    if (towardStart) {
+      // Both item layouts place the icon and bubble in the same parent and align the icon to the bubble's start.
+      int endAlignedLeft = sign < 0f ? bubble.getRight() - replyIcon.getWidth() : bubble.getLeft();
+      edgeOffset = endAlignedLeft - replyIcon.getLeft();
+    }
+
+    replyIcon.setTranslationX(edgeOffset + REPLY_TRANSITION_INTERPOLATOR.getInterpolation(progress) * sign);
+    replyIcon.setRotationY(towardStart ? 180f : 0f);
 
     if (dx < TRIGGER_DX) {
       float scale = REPLY_SCALE_INTERPOLATOR.getInterpolation(progress);

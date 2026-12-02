@@ -33,6 +33,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   val viewModel: LabsSettingsViewModel = viewModel { LabsSettingsViewModel(parentEventEmitter) }
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
+  var swipeToReplyTowardStart by remember { mutableStateOf(SignalStore.settings.swipeToReplyTowardStart) }
   var swipeToArchive by remember { mutableStateOf(SignalStore.settings.swipeToArchive) }
   var recoveryPinGuardEnabled by remember { mutableStateOf(SignalStore.pin.recoveryPinGuardEnabled) }
   var protectBackupKey by remember { mutableStateOf(BackupKeyAuthentication.isEnabled(context)) }
@@ -53,6 +54,11 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   CollieSettingsScreen(
     state = state,
     onEvent = viewModel::onEvent,
+    swipeToReplyTowardStart = swipeToReplyTowardStart,
+    onSwipeToReplyDirectionChanged = { towardStart ->
+      SignalStore.settings.swipeToReplyTowardStart = towardStart
+      swipeToReplyTowardStart = towardStart
+    },
     showAppUpdates = CollieFlags.appUpdatesInCollieSettings && AppSettingsRepository.showAppUpdates(),
     showGroupPrivacy = CollieFlags.groupAdmission,
     showHardening = CollieFlags.hardeningSettings,

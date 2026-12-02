@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="StickerImport_create">Create sticker pack</string>
+    <string name="StickerImport_title">Pack name</string>
+    <string name="StickerImport_author">Author</string>
+    <string name="StickerImport_emoji">Emoji for sticker %1$d</string>
+    <string name="StickerImport_publish">Upload pack</string>
+    <string name="StickerImport_uploading">Uploading sticker pack…</string>
+    <string name="StickerImport_created">Sticker pack uploaded.</string>
+    <string name="StickerImport_failed">Couldn’t create the sticker pack. Check the images and try again.</string>
+    <string name="StickerImport_invalid_selection">Couldn’t use the selected images. Choose up to 200 still PNG or WebP images.</string>
+</resources>

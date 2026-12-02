@@ -9,8 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import org.signal.appsettings.R
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.Rows.TextAndLabel
 
 /** The choices are explicit; displaying the current default never converts INHERIT into a stored exception. */
 @Composable
@@ -25,9 +28,18 @@ fun CallPermissionOverrideRow(
   val block = stringResource(if (state.group) R.string.CollieCalls__block_group else R.string.CollieCalls__block_incoming)
   val inherited = stringResource(R.string.CollieCalls__inherit_summary, if (state.defaultAllowsCalls) allow else block)
 
+  val title = stringResource(if (state.group) R.string.CollieCalls__groups else R.string.CollieCalls__incoming)
+  val labels = arrayOf(inherited, allow, block)
+
   Rows.RadioListRow(
-    text = stringResource(if (state.group) R.string.CollieCalls__groups else R.string.CollieCalls__incoming),
-    labels = arrayOf(inherited, allow, block),
+    text = { selectedIndex ->
+      TextAndLabel(
+        text = title.asCollieSettingTitle(),
+        label = labels.getOrNull(selectedIndex)?.let { AnnotatedString(it) }
+      )
+    },
+    dialogTitle = title,
+    labels = labels,
     values = CallPermissionChoice.entries.map { it.name }.toTypedArray(),
     selectedValue = state.choice.name,
     enabled = state.available && !state.loading && !state.saving && !state.allCallingDisabled,

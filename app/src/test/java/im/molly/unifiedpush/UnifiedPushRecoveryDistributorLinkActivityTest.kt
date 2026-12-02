@@ -47,6 +47,8 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
   private var saved: String? = null
   private var pending: LockedPushState.Endpoint? = null
 
+  private var registration: LockedPushState.PendingRegistration? = null
+
   @Before fun setup() {
     Log.initialize(SystemOutLogger())
     mockkStatic(UnifiedPush::class, KeyCachingService::class)
@@ -54,13 +56,19 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     UnifiedPushLifecycle.resetForTests()
     saved = "org.example.old"
     pending = null
+    registration = null
     every { KeyCachingService.isLocked() } returns true
     every { UnifiedPush.getDistributors(any()) } returns emptyList()
     every { UnifiedPushDistributor.savedDistributorSnapshot(any()) } answers { saved }
     every { UnifiedPushDistributor.canSelectForRecovery(any(), any()) } returns true
     every { UnifiedPush.saveDistributor(any(), any()) } answers { saved = secondArg() }
     every { LockedPushState.trySavePending(any(), any()) } answers { pending = secondArg(); true }
-    every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } answers { pending = secondArg(); true }
+    every { LockedPushState.trySaveSelection(any(), any(), any(), any()) } answers {
+      pending = secondArg()
+      registration = LockedPushState.PendingRegistration(thirdArg(), arg(3), ready = false)
+      true
+    }
+    every { LockedPushState.pendingRegistration(any()) } answers { registration }
     every { LockedPushState.markRegistrationReady(any(), any()) } returns true
   }
 
@@ -129,9 +137,13 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     addResolver()
     every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
     every { UnifiedPush.saveDistributor(any(), any()) } answers {
-      assertEquals(LockedPushState.Endpoint(null, null, null, "default"), pending)
-      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint("https://push.example.invalid/new", PublicKeySet("p", "a")), "default")
+      val tombstone = LockedPushState.Endpoint(null, null, null, "default")
+      val endpoint = PushEndpoint("https://push.example.invalid/new", PublicKeySet("p", "a"))
+      assertEquals(tombstone, pending)
+      UnifiedPushReceiver().onNewEndpoint(context, endpoint, "default")
+      assertEquals(tombstone, pending)
       saved = secondArg()
+      UnifiedPushReceiver().onNewEndpoint(context, endpoint, "default")
     }
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult

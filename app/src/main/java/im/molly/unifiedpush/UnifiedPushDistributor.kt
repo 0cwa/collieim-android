@@ -77,6 +77,8 @@ object UnifiedPushDistributor {
     context.getSharedPreferences(CONNECTOR_PREFERENCES, Context.MODE_PRIVATE).getString(CONNECTOR_DISTRIBUTOR, null)
 
   internal fun canSelectForRecovery(context: Context, distributor: String): Boolean = synchronized(UnifiedPushLifecycle.monitor) {
+    val pendingPairing = PairingRegistrationGate.current()?.binding
+    if (pendingPairing != null && distributor != pendingPairing.previousDistributorId) return@synchronized false
     if (KeyCachingService.isLocked()) {
       LockedPushState.protectedPairingDistributor(context)?.let { return@synchronized it == distributor }
       true

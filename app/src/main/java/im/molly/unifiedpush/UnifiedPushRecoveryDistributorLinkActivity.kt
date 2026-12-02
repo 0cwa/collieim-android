@@ -105,12 +105,12 @@ class UnifiedPushRecoveryDistributorLinkActivity : AppCompatActivity() {
       finishWithoutLink()
       return
     }
-    if (!UnifiedPushDistributor.canSelectForRecovery(this, distributor)) {
-      finishWithoutLink()
-      return
-    }
     val selectionId = UUID.randomUUID().toString()
     val schedule = synchronized(UnifiedPushLifecycle.monitor) {
+      if (!UnifiedPushDistributor.canSelectForRecovery(this, distributor)) {
+        finishWithoutLink()
+        return
+      }
       UnifiedPushReceiver.recordEndpointLocked(
         this, LockedPushState.Endpoint(null, null, null, INSTANCE_DEFAULT),
         selectionId = selectionId, selectionDistributor = distributor,

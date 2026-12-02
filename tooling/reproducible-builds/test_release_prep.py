@@ -35,7 +35,12 @@ class ReleasePreparationTests(unittest.TestCase):
         build_file = self.root / "app/build.gradle.kts"
         build_file.parent.mkdir(parents=True)
         build_file.write_text(
-            'val basePackageId = "im.collie.app"\napplicationIdSuffix = ".trailblazer"\n'
+            'val basePackageId = "im.collie.app"\n'
+            )
+        build_file = self.root / "build-logic/plugins/src/main/java/collie-app.gradle.kts"
+        build_file.parent.mkdir(parents=True)
+        build_file.write_text(
+            'applicationIdSuffix = ".trailblazer"\n'
             'val betaReleaseVersionCode = providers.gradleProperty("betaReleaseVersionCode")\n'
             'val betaReleaseVersionName = providers.gradleProperty("betaReleaseVersionName")\n'
             'output.versionCode.set(betaReleaseVersionCode.get().toInt())\n'
@@ -225,10 +230,10 @@ class ReleasePreparationTests(unittest.TestCase):
         self.assertIn("conflicts", result.stderr)
 
     def test_beta_package_and_version_mapping_must_match(self):
-        path = self.root / "app/build.gradle.kts"
+        path = self.root / "build-logic/plugins/src/main/java/collie-app.gradle.kts"
         path.write_text(path.read_text().replace(
             'output.versionName.set(betaReleaseVersionName.get())\n', ""))
-        self.git("add", "app/build.gradle.kts")
+        self.git("add", str(path.relative_to(self.root)))
         self.commit("remove beta version mapping")
         self.source = self.git("rev-parse", "HEAD")
         self.timestamp = self.git("show", "-s", "--format=%ct", self.source)

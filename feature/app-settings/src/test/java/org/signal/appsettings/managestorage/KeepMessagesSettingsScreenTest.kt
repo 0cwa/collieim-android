@@ -7,11 +7,13 @@ package org.signal.appsettings.managestorage
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import org.junit.Rule
@@ -65,6 +67,23 @@ class KeepMessagesSettingsScreenTest {
     composeTestRule.onNodeWithText("Cancel").performClick()
 
     assertThat(events).containsExactly(KeepMessagesSettingsEvent.DialogDismissed)
+  }
+
+  @Test
+  fun `custom duration rejects zero and submits positive days`() {
+    setContent(KeepMessagesSettingsState())
+
+    composeTestRule.onNodeWithText("Custom duration").performClick()
+    val days = composeTestRule.onNodeWithText("Number of days")
+    val apply = composeTestRule.onNodeWithText("OK")
+
+    days.performTextReplacement("0")
+    apply.assertIsNotEnabled()
+
+    days.performTextReplacement("14")
+    apply.performClick()
+
+    assertThat(events).containsExactly(KeepMessagesSettingsEvent.DurationSelected(KeepMessagesDuration.Custom(14)))
   }
 
   private fun setContent(state: KeepMessagesSettingsState) {

@@ -48,6 +48,8 @@ import org.thoughtcrime.securesms.components.settings.conversation.individual.In
 import org.thoughtcrime.securesms.components.settings.conversation.individual.IndividualSettingsViewModel
 import org.thoughtcrime.securesms.components.settings.conversation.individual.NoteToSelfSettingsScreen
 import org.thoughtcrime.securesms.components.settings.conversation.individual.ReleaseNotesSettingsScreen
+import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationSetting
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.GroupId
@@ -203,8 +205,14 @@ class ConversationSettingsFragment : ComposeFragment() {
       onEvent = individualViewModel::onEvent,
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
       onAvatarViewCreated = { avatarView = it },
+      inlineTranslation = translationSetting(state.recipient.id),
       callPermissionContent = { CallPermissionOverrideEntry(state.recipient) }
     )
+  }
+
+  private fun translationSetting(recipientId: RecipientId): (@Composable () -> Unit)? {
+    if (!CollieglotIdentity.configured) return null
+    return { InlineTranslationSetting(recipientId) }
   }
 
   @Composable
@@ -250,6 +258,7 @@ class ConversationSettingsFragment : ComposeFragment() {
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
       onAvatarViewCreated = { avatarView = it },
       onGroupHubClick = { startActivity(GroupHubActivity.forGeneral(requireContext(), state.groupId)) },
+      inlineTranslation = translationSetting(state.recipient.id),
       callPermissionContent = if (state.recipient.isPushV2Group) {
         { CallPermissionOverrideEntry(state.recipient) }
       } else {

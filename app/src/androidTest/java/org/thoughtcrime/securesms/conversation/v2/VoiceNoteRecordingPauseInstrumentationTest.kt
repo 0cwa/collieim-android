@@ -2,6 +2,8 @@ package org.thoughtcrime.securesms.conversation.v2
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Rect
+import android.media.AudioManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
@@ -45,7 +47,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
   @Test
   fun lockedRecordingCanPauseResumeAndSend() {
     withChat { activity ->
-      startAndLockVoiceNoteRecording { action -> onMain(activity, action) }
+      startAndLockVoiceNoteRecording(requireStableTarget = true) { action -> onMain(activity, action) }
 
       clickVisibleRecorderControl(activity, R.id.record_pause_resume)
       assertPaused(activity, expected = true)
@@ -67,7 +69,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     val threadId = localThreadId()
     val previousMessageCount = SignalDatabase.messages.getMessageCountForThread(threadId)
     withChat { activity ->
-      val recordingStarted = startAndLockVoiceNoteRecording { action -> onMain(activity, action) }
+      val recordingStarted = startAndLockVoiceNoteRecording(requireStableTarget = true) { action -> onMain(activity, action) }
       SystemClock.sleep(1_500)
       clickVisibleRecorderControl(activity, R.id.record_pause_resume)
       assertPaused(activity, expected = true)
@@ -98,7 +100,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     val threadId = localThreadId()
     val previousMessageCount = SignalDatabase.messages.getMessageCountForThread(threadId)
     withChat { activity ->
-      startAndLockVoiceNoteRecording { action -> onMain(activity, action) }
+      startAndLockVoiceNoteRecording(requireStableTarget = true) { action -> onMain(activity, action) }
       clickVisibleRecorderControl(activity, R.id.record_pause_resume)
       assertPaused(activity, expected = true)
 
@@ -194,23 +196,36 @@ class VoiceNoteRecordingPauseInstrumentationTest {
 }
 
 /** Waits for the conversation composer, then drags the microphone past the lock target. */
-internal fun startAndLockVoiceNoteRecording(onActivity: ((MainActivity) -> Unit) -> Unit): Long {
+internal fun startAndLockVoiceNoteRecording(requireStableTarget: Boolean = false, onActivity: ((MainActivity) -> Unit) -> Unit): Long {
   val instrumentation = InstrumentationRegistry.getInstrumentation()
   val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
   var target: VoiceNoteLockGesture? = null
   var composerState = "not yet inspected"
+  var previousTarget: VoiceNoteLockGesture? = null
+  var unchangedReads = 0
   while (target == null && SystemClock.elapsedRealtime() < deadline) {
     onActivity { activity ->
       val microphone = activity.findViewById<View>(R.id.quick_audio_toggle)
       val recorder = activity.findViewById<MicrophoneRecorderView>(R.id.recorder_view)
-      composerState = "microphone present=${microphone != null}, shown=${microphone?.isShown}, laid out=${microphone?.isLaidOut}, recorder present=${recorder != null}"
+      composerState = microphoneState(activity, microphone, recorder)
+      var currentTarget: VoiceNoteLockGesture? = null
       if (microphone != null && microphone.isShown && microphone.isLaidOut && microphone.width > 0 && microphone.height > 0 && recorder != null) {
         val location = IntArray(2)
         microphone.getLocationOnScreen(location)
         val x = location[0] + microphone.width / 2f
         val y = location[1] + microphone.height / 2f
         val lockY = y + microphone.resources.getDimensionPixelSize(R.dimen.recording_voice_lock_target) - microphone.height
-        target = VoiceNoteLockGesture(x, y, lockY)
+        val visibleBounds = Rect()
+        if (!requireStableTarget || (activity.hasWindowFocus() && microphone.isAttachedToWindow && microphone.isEnabled &&
+            microphone.getLocalVisibleRect(visibleBounds) && visibleBounds.contains(microphone.width / 2, microphone.height / 2))
+        ) {
+          currentTarget = VoiceNoteLockGesture(x, y, lockY)
+        }
+      }
+      unchangedReads = if (currentTarget != null && currentTarget == previousTarget) unchangedReads + 1 else 0
+      previousTarget = currentTarget
+      if (!requireStableTarget || unchangedReads >= 3) {
+        target = currentTarget
       }
     }
     if (target == null) SystemClock.sleep(100)
@@ -229,11 +244,18 @@ internal fun startAndLockVoiceNoteRecording(onActivity: ((MainActivity) -> Unit)
 
   onActivity { activity ->
     val recorder = activity.findViewById<MicrophoneRecorderView>(R.id.recorder_view)
-    assertTrue("Mic gesture should enter locked recording mode", recorder.isRecordingLocked)
+    assertTrue("Mic gesture at $gesture should lock recording: ${microphoneState(activity, activity.findViewById(R.id.quick_audio_toggle), recorder)}", recorder.isRecordingLocked)
   }
   // Recording starts on AudioRecorder's executor after the view enters locked mode.
   SystemClock.sleep(750)
   return recordingStarted
+}
+
+private fun microphoneState(activity: MainActivity, microphone: View?, recorder: MicrophoneRecorderView?): String {
+  val audioMode = activity.getSystemService(AudioManager::class.java)?.mode
+  return "activity=${activity.localClassName}, windowFocus=${activity.hasWindowFocus()}, audioMode=$audioMode, " +
+    "micAttached=${microphone?.isAttachedToWindow}, micShown=${microphone?.isShown}, micEnabled=${microphone?.isEnabled}, " +
+    "micLaidOut=${microphone?.isLaidOut}, recording=${recorder?.isRecording}, locked=${recorder?.isRecordingLocked}"
 }
 
 private data class VoiceNoteLockGesture(val x: Float, val y: Float, val lockY: Float)

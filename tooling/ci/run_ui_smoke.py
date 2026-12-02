@@ -5,13 +5,30 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from pathlib import PurePosixPath
+import re
+import shlex
+import shutil
+import struct
 import subprocess
 import sys
 import time
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / 'tooling/ci/ui_smoke_manifest.json'
 ANIMATION_SETTINGS = ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale')
+CLASS_NAME = re.compile(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+')
+METHOD_NAME = re.compile(r'[A-Za-z_$][\w$]*')
+
+
+def parse_selector(value):
+    parts = value.split('#')
+    if len(parts) not in (1, 2) or not CLASS_NAME.fullmatch(parts[0]):
+        raise ValueError('--selector must be a fully qualified class or class#method')
+    if len(parts) == 2 and not METHOD_NAME.fullmatch(parts[1]):
+        raise ValueError('--selector method must be a simple method name')
+    return parts[0], parts[1] if len(parts) == 2 else None
 
 
 def digest(path):
@@ -34,7 +51,14 @@ def parse_instrumentation(raw, classname):
     status = {}
     events = []
     run_codes = []
+    terminal_seen = False
     for line in raw.splitlines():
+        if terminal_seen and (line.startswith('INSTRUMENTATION_STATUS:')
+                              or line.startswith('INSTRUMENTATION_STATUS_CODE:')
+                              or line.startswith('INSTRUMENTATION_CODE:')
+                              or line.startswith('INSTRUMENTATION_RESULT:')
+                              or line.startswith('INSTRUMENTATION_FAILED:')):
+            raise ValueError('instrumentation emitted events after its terminal result')
         kind, sep, value = line.partition(': ')
         if not sep:
             continue
@@ -42,20 +66,38 @@ def parse_instrumentation(raw, classname):
             key, _, item = value.partition('=')
             status[key] = item
         elif kind == 'INSTRUMENTATION_STATUS_CODE':
+            if value not in ('1', '0', '-2', '-3', '-4'):
+                raise ValueError(f'unexpected instrumentation status code: {value}')
             events.append({'code': value, 'class': status.get('class'), 'test': status.get('test')})
             status.clear()
         elif kind == 'INSTRUMENTATION_CODE':
             run_codes.append(value)
+            terminal_seen = True
         elif kind == 'INSTRUMENTATION_FAILED' or line.startswith('INSTRUMENTATION_RESULT: shortMsg='):
             raise ValueError(line)
+    if status:
+        raise ValueError('instrumentation ended with an incomplete status event')
     starts = [e for e in events if e['code'] == '1']
-    ended = [e for e in events if e['code'] in ('0', '-2', '-3', '-4')]
+    ended = [e for e in events if e['code'] != '1']
     failures = [e for e in ended if e['code'] == '-2']
     skips = [e for e in ended if e['code'] in ('-3', '-4')]
     passed = [e for e in ended if e['code'] == '0']
-    if any(e['class'] != classname for e in starts + ended):
-        raise ValueError('instrumentation reported an unexpected class')
-    if not starts or len(starts) != len(ended) or failures or skips or len(passed) != len(starts) or run_codes != ['-1']:
+    active = None
+    for event in events:
+        if event['class'] != classname or not event['test']:
+            raise ValueError('instrumentation reported an unexpected class or missing test name')
+        if event['code'] == '1':
+            if active is not None:
+                raise ValueError('instrumentation started another test before ending the current test')
+            active = event['test']
+        else:
+            if active is None or event['test'] != active:
+                raise ValueError('instrumentation terminal event did not match its active test')
+            active = None
+    if active is not None:
+        raise ValueError('instrumentation ended without a terminal result for the active test')
+    if (not starts or len(starts) != len(ended) or failures or skips or len(passed) != len(starts)
+            or len({event['test'] for event in passed}) != len(passed) or run_codes != ['-1']):
         raise ValueError(f'instrumentation not clean: started={len(starts)} passed={len(passed)} failures={len(failures)} skips={len(skips)} run_codes={run_codes}')
     return [event['test'] for event in passed]
 
@@ -73,13 +115,106 @@ def manifest_xml(apk, output):
     output.write_text(result.stdout)
 
 
+def retain_download_screenshots(output, serial=None):
+    listing = run(['adb', 'shell', 'find', '/sdcard/Download', '-type', 'f', '-name', '*.png'],
+                  serial=serial, timeout=60, check=False)
+    if listing.returncode != 0:
+        raise ValueError(f'could not list device screenshots: {listing.stdout}')
+    paths = sorted(set(line.strip() for line in (listing.stdout or '').splitlines() if line.strip()))
+    if len(paths) > 20:
+        raise ValueError('device has more than 20 downloadable screenshots')
+    destination = output / 'screenshots'
+    sizes = {}
+    total = 0
+    try:
+        for path in paths:
+            relative = PurePosixPath(path.removeprefix('/sdcard/Download/'))
+            if not path.startswith('/sdcard/Download/') or '..' in relative.parts or relative.is_absolute():
+                raise ValueError('device returned an unsafe screenshot path')
+            remote_stat = "stat -c '%s' -- " + shlex.quote(path)
+            size = run(['adb', 'shell', remote_stat], serial=serial, timeout=30).stdout.strip()
+            if not size.isdigit() or int(size) <= 0 or int(size) > 5 * 1024 * 1024:
+                raise ValueError(f'screenshot is empty or larger than 5 MiB: {relative.name}')
+            sizes[path] = int(size)
+            total += int(size)
+            if total > 20 * 1024 * 1024:
+                raise ValueError('device screenshots exceed the 20 MiB evidence limit')
+        for path, remote_size in sizes.items():
+            relative = PurePosixPath(path.removeprefix('/sdcard/Download/'))
+            target = destination.joinpath(*relative.parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            part = target.with_name(target.name + '.part')
+            run(['adb', 'pull', path, str(part)], serial=serial, timeout=60)
+            actual_size = part.stat().st_size
+            if actual_size != remote_size or actual_size > 5 * 1024 * 1024:
+                raise ValueError(f'pulled screenshot size changed or exceeded its limit: {relative.name}')
+            validate_png(part)
+            part.replace(target)
+        print(f'Retained {len(paths)} device screenshots ({total} bytes)')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if destination.exists():
+            shutil.rmtree(destination)
+        raise
+
+
+def validate_png(path):
+    data = path.read_bytes()
+    signature = b'\x89PNG\r\n\x1a\n'
+    if len(data) < len(signature) or not data.startswith(signature):
+        raise ValueError(f'pulled screenshot is not a PNG: {path.name}')
+    offset = len(signature)
+    saw_header = saw_data = saw_end = False
+    while offset + 12 <= len(data):
+        length = struct.unpack('>I', data[offset:offset + 4])[0]
+        kind = data[offset + 4:offset + 8]
+        end = offset + 12 + length
+        if end > len(data):
+            raise ValueError(f'pulled screenshot has a truncated PNG chunk: {path.name}')
+        chunk_data = data[offset + 8:offset + 8 + length]
+        expected_crc = struct.unpack('>I', data[offset + 8 + length:end])[0]
+        if zlib.crc32(kind + chunk_data) & 0xffffffff != expected_crc:
+            raise ValueError(f'pulled screenshot has an invalid PNG checksum: {path.name}')
+        if not saw_header:
+            if kind != b'IHDR' or length != 13:
+                raise ValueError(f'pulled screenshot has no valid PNG header: {path.name}')
+            width, height = struct.unpack('>II', chunk_data[:8])
+            if width <= 0 or height <= 0:
+                raise ValueError(f'pulled screenshot has invalid dimensions: {path.name}')
+            saw_header = True
+        elif kind == b'IHDR':
+            raise ValueError(f'pulled screenshot has a duplicate PNG header: {path.name}')
+        if kind == b'IDAT':
+            saw_data = True
+        if kind == b'IEND':
+            if length != 0 or end != len(data):
+                raise ValueError(f'pulled screenshot has trailing bytes or invalid PNG end: {path.name}')
+            saw_end = True
+            break
+        offset = end
+    if not (saw_header and saw_data and saw_end):
+        raise ValueError(f'pulled screenshot is incomplete PNG data: {path.name}')
+
+
 def execute(args):
     manifest = json.loads(MANIFEST.read_text())
     edition = manifest['editions'][args.edition]
     expected_api = args.expected_api_level or manifest['api_level']
-    classes = args.classes or edition['classes']
-    if len(classes) != len(set(classes)) or any(c not in edition['classes'] for c in classes):
-        raise ValueError('--classes must be a unique subset of the edition manifest')
+    selector = getattr(args, 'selector', None)
+    selected_method = getattr(args, 'method', None)
+    if selector:
+        if args.classes or selected_method:
+            raise ValueError('--selector cannot be combined with --classes or --method')
+        selected_class, selected_method = parse_selector(selector)
+        classes = [selected_class]
+    else:
+        classes = args.classes or edition['classes']
+    allow_unlisted = getattr(args, 'allow_unlisted_classes', False)
+    if len(classes) != len(set(classes)) or any(
+            (not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', classname)
+             if allow_unlisted else classname not in edition['classes']) for classname in classes):
+        raise ValueError('--classes must be unique fully qualified classes in the edition manifest')
+    if selected_method is not None and (len(classes) != 1 or not METHOD_NAME.fullmatch(selected_method)):
+        raise ValueError('--method requires exactly one class and a simple method name')
     output = Path(args.output_dir).resolve()
     output.mkdir(parents=True, exist_ok=True)
     app_apk = Path(args.app_apk or ROOT / edition['app_apk']).resolve()
@@ -92,8 +227,21 @@ def execute(args):
     (output / 'apk-before.txt').write_text(''.join(f'{sha}  {path}\n' for path, sha in hashes.items()))
     manifest_xml(app_apk, output / 'app-manifest.xml')
     manifest_xml(test_apk, output / 'test-manifest.xml')
-    source = run(['git', 'rev-parse', 'HEAD']).stdout.strip()
-    tree = run(['git', 'rev-parse', 'HEAD^{tree}']).stdout.strip()
+    identity_file = getattr(args, 'source_identity_file', None)
+    if identity_file:
+        identity = Path(identity_file).read_text().splitlines()
+        if len(identity) != 2:
+            raise ValueError('--source-identity-file must contain a source SHA and Git tree')
+        source_sha, source_tree = identity
+    else:
+        source_sha = getattr(args, 'source_sha', None)
+        source_tree = getattr(args, 'source_tree', None)
+        if bool(source_sha) != bool(source_tree):
+            raise ValueError('--source-sha and --source-tree must be supplied together')
+    source = source_sha or run(['git', 'rev-parse', 'HEAD']).stdout.strip()
+    tree = source_tree or run(['git', 'rev-parse', 'HEAD^{tree}']).stdout.strip()
+    if not re.fullmatch(r'[0-9a-f]{40}', source) or not re.fullmatch(r'[0-9a-f]{40}', tree):
+        raise ValueError('source SHA and tree must be full Git object IDs')
     (output / 'source.txt').write_text(f'{source}\n{tree}\n')
     api = run(['adb', 'shell', 'getprop', 'ro.build.version.sdk'], serial=args.serial).stdout.strip()
     fingerprint = run(['adb', 'shell', 'getprop', 'ro.build.fingerprint'], serial=args.serial).stdout.strip()
@@ -138,7 +286,8 @@ def execute(args):
                 run(['bash', 'tooling/ci/recover-pixel-launcher-anr.sh', str(focus_log), args.serial or ''],
                     timeout=20)
             instrumentation_args = edition.get('instrumentation_args', {}).get(classname, {})
-            command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', classname]
+            runner_class = shlex.quote(f'{classname}#{selected_method}' if selected_method else classname)
+            command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', runner_class]
             for key, value in sorted(instrumentation_args.items()):
                 command.extend(['-e', key, value])
             command.append(f'{edition["test_application_id"]}/{edition["runner"]}')
@@ -146,8 +295,10 @@ def execute(args):
             raw = result.stdout or ''
             log.write_text(raw)
             passing_tests = parse_instrumentation(result.stdout or '', classname)
-            expected_tests = edition['methods'][classname]
-            if sorted(passing_tests) != sorted(expected_tests):
+            expected_tests = None if allow_unlisted else edition['methods'].get(classname)
+            if selected_method:
+                expected_tests = [selected_method]
+            if expected_tests is not None and sorted(passing_tests) != sorted(expected_tests):
                 raise ValueError(f'expected test methods {expected_tests}; observed {passing_tests}')
             if result.returncode != 0:
                 raise ValueError(f'adb exited {result.returncode}')
@@ -180,6 +331,11 @@ def execute(args):
                         animation_restore_failures.append(f'{setting}: adb exited {restored.returncode}')
                 except (OSError, subprocess.SubprocessError) as error:
                     animation_restore_failures.append(f'{setting}: {error}')
+    if getattr(args, 'retain_screenshots', False) or os.environ.get('RETAIN_SCREENSHOTS') == 'true':
+        try:
+            retain_download_screenshots(output, args.serial)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            run_failures.append(f'screenshot retention failed: {error}')
     if animation_restore_failures:
         run_failures.append('could not restore device animation settings: ' + '; '.join(animation_restore_failures))
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
@@ -201,8 +357,16 @@ def main(argv=None):
                         help='Clear a focused Pixel Launcher ANR before each hosted emulator test class')
     parser.add_argument('--output-dir', default='build/ui-smoke')
     parser.add_argument('--classes', nargs='+')
+    parser.add_argument('--selector', help='one fully qualified class or class#method')
+    parser.add_argument('--allow-unlisted-classes', action='store_true',
+                        help='allow any fully qualified class instead of only manifest classes')
     parser.add_argument('--expected-api-level', type=int)
+    parser.add_argument('--source-sha', help='record the Git SHA proven for the supplied APKs')
+    parser.add_argument('--source-tree', help='record the Git tree proven for the supplied APKs')
+    parser.add_argument('--source-identity-file', help='read the source SHA and tree from a two-line file')
     parser.add_argument('--skip-install', action='store_true')
+    parser.add_argument('--retain-screenshots', action='store_true',
+                        help='copy at most 20 MiB of PNGs from the emulator Download directory')
     args = parser.parse_args(argv)
     try:
         return execute(args)

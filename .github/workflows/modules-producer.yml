@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12.14'
+      - name: Install pinned screenshot decoder
+        run: python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r tooling/ci/png-requirements.txt
       - name: Check CI result gates
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling/ci -p 'test_*.py'
       - name: Record source identity
@@ -76,8 +78,16 @@ jobs:
           mkdir -p build/ci
           python3 tooling/ci/module_run_evidence.py > build/ci/modules-run-evidence.json
       - name: Package modules bundle
+        id: package
         if: always()
         run: |
+          required=(build/ci/source-commit.txt build/ci/source-tree.txt build/ci/modules-run-evidence.json build/host-tests/receipt.json)
+          for file in "${required[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "Cannot package modules bundle: required file is missing: $file"
+              exit 0
+            fi
+          done
           mkdir -p "$RUNNER_TEMP/modules-bundle"
           find app core feature lib tooling -type f \( -path '*/build/test-results/*/TEST-*.xml' -o -path '*/build/reports/tests/*' \) -print0 > "$RUNNER_TEMP/test-reports-list"
           printf '%s\0' build/host-tests/receipt.json >> "$RUNNER_TEMP/test-reports-list"
@@ -86,8 +96,9 @@ jobs:
           cp build/host-tests/receipt.json "$RUNNER_TEMP/modules-bundle/host-tests-receipt.json"
           (cd "$RUNNER_TEMP/modules-bundle" && sha256sum tests.tar source-commit.txt source-tree.txt modules-run-evidence.json host-tests-receipt.json > SHA256SUMS)
           tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/modules-result.tar" modules-bundle
+          echo 'available=true' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ always() && steps.package.outputs.available == 'true' }}
         with:
           name: modules-result-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/modules-result.tar

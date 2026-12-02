@@ -98,6 +98,4 @@
     <string name="please_wait">ਕਿਰਪਾ ਕਰਕੇ ਉਡੀਕ ਕਰੋ…</string>
     <string name="NotificationsSettingsFragment__notify_when">ਸੂਚਨਾ ਦਿਓ ਜਦੋਂ…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">ਵਰਤੋਂਕਾਰ ਨਾਂ ਦਾ ਲਿੰਕ ਕਾਪੀ ਜਾਂ ਸਾਂਝਾ ਕਰੋ</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">ਕਹਾਣੀਆਂ ਚਾਲੂ ਕਰੋ</string>
 </resources>

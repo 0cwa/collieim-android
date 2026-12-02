@@ -11,10 +11,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.PreviewWrapper
 import org.signal.appsettings.R
 import org.signal.appsettings.appSettingsScreen
@@ -43,6 +53,9 @@ fun KeepMessagesSettingsScreen(
   onEvent: (KeepMessagesSettingsEvent) -> Unit,
   modifier: Modifier = Modifier
 ) {
+  var editingCustomDays by rememberSaveable { mutableStateOf(false) }
+  val customSelection = state.selection as? KeepMessagesDuration.Custom
+
   Scaffolds.Settings(
     title = stringResource(R.string.preferences__keep_messages),
     onNavigationClick = { onEvent(KeepMessagesSettingsEvent.NavigateBackClicked) },
@@ -59,7 +72,7 @@ fun KeepMessagesSettingsScreen(
     ) {
       KeepMessagesDuration.entries.forEach { duration ->
         Rows.RadioRow(
-          text = stringResource(duration.labelRes),
+          text = duration.label(),
           selected = duration == state.selection,
           modifier = Modifier
             .clickable { onEvent(KeepMessagesSettingsEvent.DurationSelected(duration)) }
@@ -67,8 +80,25 @@ fun KeepMessagesSettingsScreen(
         )
       }
 
+      Rows.RadioRow(
+        text = customSelection?.label() ?: stringResource(R.string.preferences_storage__custom_retention),
+        selected = customSelection != null,
+        modifier = Modifier.clickable { editingCustomDays = true }
+      )
+
       ChatLimitWarning(text = stringResource(R.string.ManageStorageSettingsFragment_keep_messages_duration_warning))
     }
+  }
+
+  if (editingCustomDays) {
+    CustomDurationDialog(
+      currentDays = customSelection?.days,
+      onDismiss = { editingCustomDays = false },
+      onApply = { days ->
+        editingCustomDays = false
+        onEvent(KeepMessagesSettingsEvent.DurationSelected(KeepMessagesDuration.Custom(days)))
+      }
+    )
   }
 
   when (val dialog = state.dialog) {
@@ -78,13 +108,52 @@ fun KeepMessagesSettingsScreen(
 }
 
 @Composable
+private fun CustomDurationDialog(currentDays: Int?, onDismiss: () -> Unit, onApply: (Int) -> Unit) {
+  var input by rememberSaveable { mutableStateOf(currentDays?.toString().orEmpty()) }
+  val days = input.toIntOrNull()?.takeIf { it > 0 }
+  val invalidInput = input.isNotEmpty() && days == null
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.preferences_storage__custom_retention)) },
+    text = {
+      OutlinedTextField(
+        value = input,
+        onValueChange = { input = it },
+        label = { Text(stringResource(R.string.preferences_storage__retention_days)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        isError = invalidInput,
+        supportingText = {
+          if (invalidInput) Text(stringResource(R.string.preferences_storage__invalid_retention_days))
+        }
+      )
+    },
+    confirmButton = {
+      TextButton(onClick = { days?.let(onApply) }, enabled = days != null) {
+        Text(stringResource(android.R.string.ok))
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) }
+    }
+  )
+}
+
+@Composable
 private fun ConfirmDurationDialog(
   dialog: KeepMessagesSettingsState.Dialog.ConfirmDuration,
   onEvent: (KeepMessagesSettingsEvent) -> Unit
 ) {
+  val deletionWarning = stringResource(
+    R.string.preferences_storage__this_will_permanently_delete_all_message_history_and_media,
+    dialog.duration.label()
+  )
+  val linkedDeviceWarning = stringResource(R.string.preferences_storage__linked_device_retention_warning)
+
   Dialogs.SimpleAlertDialog(
     title = stringResource(R.string.preferences_storage__delete_older_messages),
-    body = stringResource(R.string.preferences_storage__this_will_permanently_delete_all_message_history_and_media, stringResource(dialog.duration.labelRes)),
+    body = "$deletionWarning $linkedDeviceWarning",
     confirm = stringResource(R.string.preferences_storage__delete),
     dismiss = stringResource(android.R.string.cancel),
     onConfirm = { onEvent(KeepMessagesSettingsEvent.DurationConfirmed) },

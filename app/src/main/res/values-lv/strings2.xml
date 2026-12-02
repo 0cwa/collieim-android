@@ -130,6 +130,4 @@
     <string name="please_wait">Lūdzu uzgaidiet…</string>
     <string name="NotificationsSettingsFragment__notify_when">Paziņot, kad…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Kopēt vai kopīgot lietotājvārda saiti</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Ieslēgt stāstus</string>
 </resources>

@@ -130,6 +130,4 @@
     <string name="please_wait">Aguarde, por favor…</string>
     <string name="NotificationsSettingsFragment__notify_when">Notificar-me quando…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Copie ou partilhe o link de um nome de utilizador</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Ativar histórias</string>
 </resources>

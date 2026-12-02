@@ -95,6 +95,4 @@
     <string name="please_wait">אנא המתן…</string>
     <string name="NotificationsSettingsFragment__notify_when">יידע כאשר…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">העתקה או שיתוף של לינק שם משתמש</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">הפעלת סיפורים</string>
 </resources>

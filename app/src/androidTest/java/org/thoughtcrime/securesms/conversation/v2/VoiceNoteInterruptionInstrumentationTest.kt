@@ -46,7 +46,7 @@ class VoiceNoteInterruptionInstrumentationTest {
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(recipient)
 
     launchChat().use { scenario ->
-      startAndLockVoiceNoteRecording(scenario)
+      startAndLockVoiceNoteRecording { action -> scenario.onActivity { action(it) } }
       SystemClock.sleep(1_500)
 
       // ConversationFragment.onPause -> InputPanel.onPause -> cancelAction(false) -> saveDraft().

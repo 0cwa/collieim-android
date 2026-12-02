@@ -273,7 +273,11 @@ class MainActivity :
 
 
   override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
-    return motionEventRelay.offer(ev) || super.dispatchTouchEvent(ev)
+    if (motionEventRelay.offer(ev)) {
+      KeyCachingService.onAppInteraction()
+      return true
+    }
+    return super.dispatchTouchEvent(ev)
   }
 
   @OptIn(ExperimentalMaterial3AdaptiveApi::class)

@@ -6,6 +6,7 @@
 package org.signal.core.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.annotation.VisibleForTesting
 
 object CoreUiDependencies {
@@ -43,7 +44,12 @@ object CoreUiDependencies {
   val isScreenSecurityEnabled: Boolean
     get() = _provider.provideIsScreenSecurityEnabled()
 
+  fun customThemeSeed(context: Context): Int? =
+    if (this::_provider.isInitialized) _provider.provideCustomThemeSeed(context) else null
+
   interface Provider {
+    fun provideCustomThemeSeed(context: Context): Int? = null
+
     fun provideBackupBaseDirName(): String
     fun provideIsIncognitoKeyboardEnabled(): Boolean
     fun provideIsScreenSecurityEnabled(): Boolean

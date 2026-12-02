@@ -6,7 +6,6 @@
 package org.thoughtcrime.securesms.keyvalue
 
 import android.app.Application
-import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
@@ -15,8 +14,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
-import org.junit.Assume.assumeFalse
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,7 +24,6 @@ import org.signal.storage.keyvalue.KeyValueStore
 import org.signal.storage.keyvalue.MockKeyValuePersistentStorage
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.BuildConfig
-import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testutil.DirectExecutor
 import org.thoughtcrime.securesms.testutil.MasterSecretRule
 import org.thoughtcrime.securesms.util.DynamicTheme
@@ -146,7 +142,6 @@ class SettingsValuesAppearanceTest {
 
   @Test
   fun `palette choices leave V1 preferences unchanged and notify once each`() {
-    assumeTrue(CollieFlags.userTheming)
     val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
     val values = SettingsValues(store, context)
     val events = mutableListOf<String>()
@@ -180,15 +175,38 @@ class SettingsValuesAppearanceTest {
   @Test
   fun `unknown palettes cannot be selected`() {
     val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
-    assumeTrue(CollieFlags.userTheming)
     org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
       SettingsValues(store, context).setColorPalette("not_a_palette")
     }
   }
 
   @Test
+  @Config(sdk = [27])
+  fun `custom color falls back to Collie on unsupported Android without discarding the seed`() {
+    ThemePalettes.setStoredId(context, "custom:6750a4")
+
+    assertEquals(ThemePalettes.COLLIE, ThemePalettes.selectedId(context))
+    assertEquals("custom:6750a4", ThemePalettes.storedId(context))
+    assertFalse(ThemePalettes.isSelectable("custom:6750a4"))
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun `supported Android round trips a custom seed and rejects malformed selections`() {
+    val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
+    val values = SettingsValues(store, context)
+
+    values.setColorPalette("custom:6750a4")
+    assertFalse(values.isDynamicColorsEnabled)
+    assertEquals("custom:6750a4", values.colorPalette)
+    org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+      values.setColorPalette("custom:6750a")
+    }
+    assertEquals("custom:6750a4", values.colorPalette)
+  }
+
+  @Test
   fun `brightness changes and legacy dynamic writers keep the stored palette`() {
-    assumeTrue(CollieFlags.userTheming)
     val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
     val values = SettingsValues(store, context)
     values.setColorPalette(PILOT)
@@ -226,25 +244,41 @@ class SettingsValuesAppearanceTest {
   }
 
   @Test
-  fun `Stable ignores stored palettes and leaves them alone when toggling Dynamic Colors`() {
-    assumeFalse(CollieFlags.userTheming)
+  fun `palette choices are available in Stable and TrailBlazer Beta`() {
     val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
     val values = SettingsValues(store, context)
     ThemePalettes.setStoredId(context, PILOT)
 
-    assertEquals(ThemePalettes.COLLIE, values.colorPalette)
+    assertEquals(PILOT, values.colorPalette)
     values.setColorPalette(ThemePalettes.SYSTEM)
-    assertFalse(values.isDynamicColorsEnabled)
-    assertEquals(PILOT, ThemePalettes.storedId(context))
+    assertTrue(values.isDynamicColorsEnabled)
+    assertEquals(ThemePalettes.SYSTEM, ThemePalettes.storedId(context))
+  }
 
-    values.isDynamicColorsEnabled = true
+  @Test
+  fun `upgraded Stable preserves Dynamic Colors on and off until a local choice is made`() {
+    val values = SettingsValues(KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor()), context)
+
+    PlainTextKeyValueStore.isDynamicColorsEnabled = true
     assertEquals(ThemePalettes.SYSTEM, values.colorPalette)
-    assertEquals(PILOT, ThemePalettes.storedId(context))
+    assertTrue(values.isDynamicColorsEnabled)
+
+    values.setAppearance(SettingsValues.Theme.SYSTEM, false)
+    assertEquals(ThemePalettes.COLLIE, values.colorPalette)
+    assertFalse(values.isDynamicColorsEnabled)
+
+    ThemePalettes.setStoredId(context, null)
+    PlainTextKeyValueStore.isDynamicColorsEnabled = false
+    assertEquals(ThemePalettes.COLLIE, values.colorPalette)
+    assertFalse(values.isDynamicColorsEnabled)
+
+    values.setAppearance(SettingsValues.Theme.SYSTEM, true)
+    assertEquals(ThemePalettes.SYSTEM, values.colorPalette)
+    assertTrue(values.isDynamicColorsEnabled)
   }
 
   @Test
   fun `switching straight from one built-in palette to another keeps System off`() {
-    assumeTrue(CollieFlags.userTheming)
     val values = SettingsValues(KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor()), context)
     val events = mutableListOf<String>()
     values.onConfigurationSettingChanged.observeForever { events += it }
@@ -261,7 +295,6 @@ class SettingsValuesAppearanceTest {
 
   @Test
   fun `pure black is independent of the theme mode and palette and notifies once per change`() {
-    assumeTrue(CollieFlags.userTheming)
     val values = SettingsValues(KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor()), context)
     val events = mutableListOf<String>()
     values.onConfigurationSettingChanged.observeForever { events += it }
@@ -287,7 +320,6 @@ class SettingsValuesAppearanceTest {
 
   @Test
   fun `post-restore theme synchronization keeps device-local Pure black`() {
-    assumeTrue(CollieFlags.userTheming)
     ThemePalettes.setPureBlack(context, true)
     legacyPreferences().edit()
       .putString(PlainTextKeyValueStore.THEME, "light")
@@ -301,22 +333,6 @@ class SettingsValuesAppearanceTest {
 
     assertEquals("dark", PlainTextKeyValueStore.theme)
     assertTrue(values.isPureBlackEnabled)
-  }
-
-  @Test
-  fun `Stable ignores stored Pure black and does not write it`() {
-    assumeFalse(CollieFlags.userTheming)
-    val local = context.createDeviceProtectedStorageContext().getSharedPreferences("collie_appearance", Context.MODE_PRIVATE)
-    local.edit().putBoolean("pref_pure_black", true).commit()
-    try {
-      val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
-      val values = SettingsValues(store, context)
-      assertFalse(values.isPureBlackEnabled)
-      values.isPureBlackEnabled = false
-      assertTrue(local.getBoolean("pref_pure_black", false))
-    } finally {
-      local.edit().remove("pref_pure_black").commit()
-    }
   }
 
   private fun legacyPreferences() = SecurePreferenceManager.getSecurePreferences(context)

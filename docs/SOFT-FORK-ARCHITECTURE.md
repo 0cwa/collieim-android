@@ -10,7 +10,7 @@ Recurring hotspots include `ApplicationContext.java`, `AndroidManifest.xml`, `ap
 
 ## Isolate product data
 
-Keep Collie-only strings in a dedicated resource file such as `strings2.xml`; avoid inserting them into upstream `values*/strings.xml` unless an upstream resource must be changed in place. Keep Collie-only manifest declarations in the appropriate Collie flavor or a small manifest overlay. This makes upstream resource and manifest edits easier to merge independently.
+Keep Collie-only strings in a dedicated resource file such as `collie_strings.xml`; avoid inserting them into upstream `values*/strings.xml` unless an upstream resource must be changed in place. Keep Collie-only manifest declarations in the appropriate Collie flavor or a small manifest overlay. This makes upstream resource and manifest edits easier to merge independently.
 
 ## Model Signal and Molly separately
 

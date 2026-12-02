@@ -2,10 +2,9 @@
 
 Built-in palettes for [discussion #97](https://github.com/0cwa/collieim-android/discussions/97)
 are stored as a palette ID before unlock and applied as a roles-only theme overlay.
-TrailBlazer Beta users pick them in Settings > Appearance > Color, beside the
-existing theme mode, and turn on Pure black there. Stable keeps its existing
-Dynamic Colors switch. The [theme propagation checks](theme-propagation-83.md)
-still apply.
+Collie users in both Stable and TrailBlazer Beta pick palettes in Settings >
+Appearance > Color, beside the existing theme mode, and turn on Pure black there.
+The [theme propagation checks](theme-propagation-83.md) still apply.
 
 ## Appearance
 
@@ -25,9 +24,9 @@ still apply.
 
 ## Selection contract
 
-- Stable uses `pref_dynamic_colors`. TrailBlazer Beta uses that preference as
-  a fallback until a local color is chosen. The System choice still renders
-  Collie on devices without Dynamic Colors.
+- `pref_dynamic_colors` remains the fallback until a local color is chosen,
+  preserving existing Stable and TrailBlazer Beta settings. The System choice
+  still renders Collie on devices without Dynamic Colors.
 - The local `pref_theme_palette` stores the current color as Collie, System or a
   built-in palette ID. An unknown ID renders Collie and stays stored until the
   next explicit choice.
@@ -38,7 +37,7 @@ still apply.
   still use their existing Molly-compatible restore paths.
 - `pref_pure_black` is stored as a boolean beside the palette ID. A value of the
   wrong type reads as off. Both settings are enabled by `CollieFlags.userTheming`
-  in TrailBlazer Beta.
+  in Stable and TrailBlazer Beta.
 
 ## Generated palettes
 
@@ -103,7 +102,7 @@ keeps Collie's light scheme for QR codes.
 ## JVM tests
 
 ```sh
-./gradlew --no-daemon -PcollieBetaInstrumentation=true :app:testProdWebsiteBetaUnitTest \
+./gradlew --no-daemon :app:testProdWebsiteDebugUnitTest \
   --tests org.thoughtcrime.securesms.util.UserPaletteThemeTest \
   --tests org.thoughtcrime.securesms.util.DynamicThemeTest \
   --tests org.thoughtcrime.securesms.components.settings.app.appearance.AppearanceSettingsViewModelTest \
@@ -128,16 +127,27 @@ Collie straight between two palettes, turns Pure black on, returns to the
 overview and back to Collie, and keeps a screenshot of each state. One case
 captures the picker at font scale 2.0. `UserPaletteRuntimeTest` stores a palette,
 opens Settings and checks that View and Compose content agree, then restores the
-saved choice. `AppearanceThemePropagationTest` picks System from the same picker.
-Run it with the matching APKs as described in the theme propagation recipe:
+saved choice. `AppearanceThemePropagationTest` starts from both legacy Dynamic
+Colors values with no local choice, checks System/Collie in both hosts, and
+returns to Collie.
+Run the Stable runtime check with the matching APKs:
 
 ```sh
-./gradlew --no-daemon -PcollieBetaInstrumentation=true :app:connectedProdWebsiteBetaAndroidTest \
+./gradlew --no-daemon :app:connectedProdWebsiteDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=org.thoughtcrime.securesms.components.settings.app.appearance.AppearancePaletteRuntimeTest \
   -Pandroid.testInstrumentationRunnerArguments.clearPackageData=false
 ```
 
-For a cold start, run both stages on a disposable emulator. The write stage
+`AppearanceThemePropagationTest` covers the legacy Dynamic Colors on/off upgrade
+fallback through both Settings hosts. Run it as a separate class:
+
+```sh
+./gradlew --no-daemon :app:connectedProdWebsiteDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=org.thoughtcrime.securesms.components.settings.app.appearance.AppearanceThemePropagationTest \
+  -Pandroid.testInstrumentationRunnerArguments.clearPackageData=false
+```
+
+For a cold start, run both stages on a disposable emulator with TrailBlazer Beta. The write stage
 creates a synthetic account. The verify stage checks that the app process
 changed, opens Appearance and checks the selected preset, the Pure black
 switch and the black surface. Run these stages with the instrumentation

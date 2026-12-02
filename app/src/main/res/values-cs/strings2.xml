@@ -130,6 +130,4 @@
     <string name="please_wait">Prosím čekejte…</string>
     <string name="NotificationsSettingsFragment__notify_when">Upozornit, když…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Kopírovat nebo sdílet odkaz na uživatelské jméno</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Zapnout příběhy</string>
 </resources>

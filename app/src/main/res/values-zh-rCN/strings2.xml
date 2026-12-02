@@ -129,6 +129,4 @@
     <string name="please_wait">请稍候…</string>
     <string name="NotificationsSettingsFragment__notify_when">发送通知，当…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">复制或分享用户名链接</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">打开“故事”</string>
 </resources>

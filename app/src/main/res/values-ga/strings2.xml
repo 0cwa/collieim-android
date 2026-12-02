@@ -132,6 +132,4 @@
     <string name="please_wait">Fan le do thoil…</string>
     <string name="NotificationsSettingsFragment__notify_when">Cuir in iúl nuair…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Cóipeáil nó comhroinn nasc ainm úsáideora</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Cas ar scéalta</string>
 </resources>

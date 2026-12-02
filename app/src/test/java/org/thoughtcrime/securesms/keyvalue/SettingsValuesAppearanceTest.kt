@@ -181,6 +181,31 @@ class SettingsValuesAppearanceTest {
   }
 
   @Test
+  @Config(sdk = [27])
+  fun `custom color falls back to Collie on unsupported Android without discarding the seed`() {
+    ThemePalettes.setStoredId(context, "custom:6750a4")
+
+    assertEquals(ThemePalettes.COLLIE, ThemePalettes.selectedId(context))
+    assertEquals("custom:6750a4", ThemePalettes.storedId(context))
+    assertFalse(ThemePalettes.isSelectable("custom:6750a4"))
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun `supported Android round trips a custom seed and rejects malformed selections`() {
+    val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
+    val values = SettingsValues(store, context)
+
+    values.setColorPalette("custom:6750a4")
+    assertFalse(values.isDynamicColorsEnabled)
+    assertEquals("custom:6750a4", values.colorPalette)
+    org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+      values.setColorPalette("custom:6750a")
+    }
+    assertEquals("custom:6750a4", values.colorPalette)
+  }
+
+  @Test
   fun `brightness changes and legacy dynamic writers keep the stored palette`() {
     val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
     val values = SettingsValues(store, context)

@@ -4,6 +4,7 @@ interface AudioRecordingHandler {
   fun onRecordPressed()
   fun onRecordReleased()
   fun onRecordCanceled(byUser: Boolean)
+  fun onRecordingInterrupted()
   fun onRecordLocked()
   fun onRecordPaused()
   fun onRecordResumed()

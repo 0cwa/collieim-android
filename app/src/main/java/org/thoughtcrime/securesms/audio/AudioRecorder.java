@@ -39,7 +39,7 @@ public class AudioRecorder {
   private Recorder         recorder;
   private Future<Uri>      recordingUriFuture;
   private volatile Uri     recordingUri;
-  private SingleSubject<VoiceNoteDraft> recordingSubject;
+  private volatile SingleSubject<VoiceNoteDraft> recordingSubject;
 
   public AudioRecorder(@NonNull Context context, @Nullable AudioRecordingHandler uiHandler) {
     this.context   = context;
@@ -151,7 +151,7 @@ public class AudioRecorder {
         audioFocusManager.abandonAudioFocus();
       } catch (RuntimeException e) {
         Log.w(TAG, "Unable to pause recording. Finalizing it as a draft.", e);
-        stopRecording();
+        finalizeInterruptedRecording();
       }
     });
   }
@@ -171,7 +171,21 @@ public class AudioRecorder {
         recorder.resume();
       } catch (RuntimeException e) {
         Log.w(TAG, "Unable to resume recording. Finalizing it as a draft.", e);
-        stopRecording();
+        finalizeInterruptedRecording();
+      }
+    });
+  }
+
+  private void finalizeInterruptedRecording() {
+    if (uiHandler == null) {
+      stopRecording();
+      return;
+    }
+
+    SingleSubject<VoiceNoteDraft> interruptedRecording = recordingSubject;
+    ThreadUtil.runOnMain(() -> {
+      if (recordingSubject == interruptedRecording) {
+        uiHandler.onRecordingInterrupted();
       }
     });
   }
@@ -186,13 +200,12 @@ public class AudioRecorder {
       }
       InChatNotificationSoundSuppressor.allowNotification();
       audioFocusManager.abandonAudioFocus();
-      recorder.stop();
-
       try {
+        recorder.stop();
         Uri uri = recordingUriFuture.get();
         long size = MediaUtil.getMediaSize(context, uri);
         recordingSubject.onSuccess(new VoiceNoteDraft(uri, size));
-      } catch (IOException | ExecutionException | InterruptedException ioe) {
+      } catch (IOException | ExecutionException | InterruptedException | RuntimeException ioe) {
         Log.w(TAG, ioe);
         recordingSubject.onError(ioe);
       }

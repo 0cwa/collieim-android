@@ -52,7 +52,7 @@ class VoiceNoteInterruptionInstrumentationTest {
       // ConversationFragment.onPause -> InputPanel.onPause -> cancelAction(false) -> saveDraft().
       scenario.moveToState(Lifecycle.State.STARTED)
       await("voice-note draft row") {
-        SignalDatabase.drafts.getDrafts(threadId).getDraftOfType(DraftTable.Draft.VOICE_NOTE)
+        SignalDatabase.drafts.getDrafts(threadId).getDraftOfType(DraftTable.Draft.VOICE_NOTE) != null
       }
 
       val savedDraft = SignalDatabase.drafts.getDrafts(threadId).getDraftOfType(DraftTable.Draft.VOICE_NOTE)
@@ -92,13 +92,11 @@ class VoiceNoteInterruptionInstrumentationTest {
     return scenario
   }
 
-  private fun await(description: String, query: () -> Any?) {
+  private fun await(description: String, condition: () -> Boolean) {
     val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(20)
-    var result = query()
-    while (result == null && SystemClock.elapsedRealtime() < deadline) {
+    while (!condition()) {
+      assertTrue("Did not reach $description", SystemClock.elapsedRealtime() < deadline)
       SystemClock.sleep(100)
-      result = query()
     }
-    assertNotNull("Did not reach $description", result)
   }
 }

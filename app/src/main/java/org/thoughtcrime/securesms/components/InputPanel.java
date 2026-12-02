@@ -793,6 +793,7 @@ public class InputPanel extends ConstraintLayout
   @Override
   public void onRecordPaused() {
     recordTime.pause();
+    if (!microphoneRecorderView.isRecordingPaused()) return;
     updateRecordPauseResumeButton();
     if (listener != null) listener.onRecorderPaused();
   }
@@ -813,6 +814,11 @@ public class InputPanel extends ConstraintLayout
 
   public void onPause() {
     this.microphoneRecorderView.cancelAction(false);
+  }
+
+  @Override
+  public void onRecordingInterrupted() {
+    microphoneRecorderView.cancelAction(false);
   }
 
   public void onSaveRecordDraft() {
@@ -1119,6 +1125,11 @@ public class InputPanel extends ConstraintLayout
         startTime = 0;
         ThreadUtil.cancelRunnableOnMain(this);
         microphone.clearAnimation();
+        long elapsedSeconds = TimeUnit.MILLISECONDS.toSeconds(elapsedBeforePauseMs);
+        recordTimeView.setText(DateUtils.formatElapsedTime(elapsedSeconds));
+        if (elapsedSeconds >= limitSeconds) {
+          onLimitHit.run();
+        }
       }
     }
 

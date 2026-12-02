@@ -123,12 +123,24 @@ class AudioRecorderPauseInstrumentationTest {
     private val blobUri: android.net.Uri,
     private val blobFuture: java.util.concurrent.Future<android.net.Uri>
   ) {
+    private var stopped = false
+
+    private fun stop() {
+      if (!stopped) {
+        stopped = true
+        recorder.stop()
+      }
+    }
+
     fun finish(): android.net.Uri {
-      recorder.stop()
+      stop()
       return blobFuture.get(30, TimeUnit.SECONDS)
     }
 
     fun deleteBlob() {
+      if (!stopped) {
+        runCatching { finish() }
+      }
       if (!blobFuture.isCancelled && blobFuture.isDone) {
         val completedUri = runCatching { blobFuture.get(1, TimeUnit.SECONDS) }.getOrNull()
         if (completedUri != null) {

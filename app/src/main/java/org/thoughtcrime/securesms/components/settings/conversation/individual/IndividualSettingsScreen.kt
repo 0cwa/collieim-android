@@ -62,7 +62,8 @@ fun IndividualSettingsScreen(
   onEvent: (IndividualSettingsEvent) -> Unit,
   onNavigationClick: () -> Unit,
   onAvatarViewCreated: (View) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  inlineTranslation: (@Composable () -> Unit)? = null
 ) {
   val context = LocalContext.current
 
@@ -123,6 +124,10 @@ fun IndividualSettingsScreen(
     item { Dividers.Default() }
 
     callLogSection(state.calls)
+
+    if (inlineTranslation != null && !state.recipient.isBlocked && !state.isDeprecatedOrUnregistered) {
+      item { inlineTranslation() }
+    }
 
     if (!state.recipient.isBlocked) {
       item {

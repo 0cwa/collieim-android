@@ -213,3 +213,53 @@ private class ReleaseNotesScreenshotWriter(private val automation: UiAutomation)
   private fun shell(command: String): String =
     ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { String(it.readBytes()).trim() }
 }
+
+/** One-run probe. This class belongs only on the hosted proof branch. */
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 35, maxSdkVersion = 35)
+@RequiresApi(35)
+class ReleaseNotesCleanupProbeTest {
+  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  private val writer = ReleaseNotesScreenshotWriter(instrumentation.uiAutomation)
+
+  @Test
+  fun stageBeforePackageCleanup() {
+    val png = ByteArrayOutputStream()
+    val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+    try {
+      bitmap.eraseColor(0xff32a852.toInt())
+      check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, png))
+    } finally {
+      bitmap.recycle()
+    }
+    val bytes = png.toByteArray()
+    val staged = writer.stage(bytes)
+    val resolver = instrumentation.targetContext.contentResolver
+    val uri = checkNotNull(resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, android.content.ContentValues().apply {
+      put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "release-notes-cleanup-probe-original.png")
+      put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/collie-release-notes-cleanup-probe/")
+      put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png")
+      put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+    }))
+    checkNotNull(resolver.openOutputStream(uri)).use { it.write(bytes) }
+    instrumentation.sendStatus(2, android.os.Bundle().apply {
+      putString("releaseNotesProbeStage", staged.path)
+      putString("releaseNotesProbeDigest", staged.digest)
+    })
+  }
+
+  @Test
+  fun publishAfterPackageCleanup() {
+    val args = InstrumentationRegistry.getArguments()
+    val path = checkNotNull(args.getString("releaseNotesProbeStage"))
+    val digest = checkNotNull(args.getString("releaseNotesProbeDigest"))
+    require(path.matches(Regex("/sdcard/Download/collie-release-notes/[.][0-9a-f-]{36}[.]part")))
+    require(digest.matches(Regex("[0-9a-f]{64}")))
+    val staged = ReleaseNotesScreenshotWriter.Staged(path, digest)
+    try {
+      writer.publish(staged, "release-notes-cleanup-probe")
+    } finally {
+      writer.remove(staged)
+    }
+  }
+}

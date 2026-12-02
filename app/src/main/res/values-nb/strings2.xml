@@ -65,6 +65,4 @@
     <string name="please_wait">Vennligst vent…</string>
     <string name="NotificationsSettingsFragment__notify_when">Varsle når…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Kopier eller del en brukernavnlenke</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Skru på historier</string>
 </resources>

@@ -229,14 +229,23 @@ public class AudioRecorder {
    */
   @Nullable
   public VoiceNoteDraft getCurrentRecordingSnapshot() {
+    SingleSubject<VoiceNoteDraft> currentRecording = recordingSubject;
+    return currentRecording == null ? null : getCurrentRecordingSnapshot(currentRecording);
+  }
+
+  @Nullable
+  public VoiceNoteDraft getCurrentRecordingSnapshot(@NonNull Single<VoiceNoteDraft> owner) {
+    if (recordingSubject != owner) {
+      return null;
+    }
     Uri currentUri = recordingUri;
-    if (currentUri == null) {
+    if (currentUri == null || recordingSubject != owner) {
       return null;
     }
 
     try {
       long size = MediaUtil.getMediaSize(context, currentUri);
-      return new VoiceNoteDraft(currentUri, size);
+      return recordingSubject == owner ? new VoiceNoteDraft(currentUri, size) : null;
     } catch (IOException e) {
       Log.w(TAG, "Error getting current recording snapshot", e);
       return null;

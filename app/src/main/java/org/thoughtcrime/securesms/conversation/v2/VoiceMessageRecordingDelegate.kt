@@ -128,7 +128,7 @@ class VoiceMessageRecordingDelegate(
   }
 
   private inner class Session(
-    observable: Single<VoiceNoteDraft>,
+    private val observable: Single<VoiceNoteDraft>,
     private val sessionCallback: SessionCallback
   ) : SingleObserver<VoiceNoteDraft>, Disposable {
 
@@ -166,7 +166,7 @@ class VoiceMessageRecordingDelegate(
       Toast.makeText(fragment.requireContext(), R.string.ConversationActivity_unable_to_record_audio, Toast.LENGTH_LONG).show()
       Log.e(TAG, "Error in RecordingSession.", e)
 
-      val currentSnapshot = if (session === this) audioRecorder.getCurrentRecordingSnapshot() else null
+      val currentSnapshot = if (session === this) audioRecorder.getCurrentRecordingSnapshot(observable) else null
       if (currentSnapshot != null) {
         sessionCallback.cancelEphemeralVoiceNoteDraft(currentSnapshot)
       }
@@ -188,7 +188,7 @@ class VoiceMessageRecordingDelegate(
     override fun isDisposed(): Boolean = compositeDisposable.isDisposed
 
     private fun savePeriodicDraftSnapshot() {
-      val snapshot = audioRecorder.getCurrentRecordingSnapshot()
+      val snapshot = audioRecorder.getCurrentRecordingSnapshot(observable)
       if (snapshot != null) {
         sessionCallback.saveEphemeralVoiceNoteDraft(snapshot)
       }
@@ -203,7 +203,7 @@ class VoiceMessageRecordingDelegate(
       saveDraft = false
       shouldSend = false
 
-      val currentSnapshot = audioRecorder.getCurrentRecordingSnapshot()
+      val currentSnapshot = audioRecorder.getCurrentRecordingSnapshot(observable)
       audioRecorder.discardRecording()
 
       if (currentSnapshot != null) {

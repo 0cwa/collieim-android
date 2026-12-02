@@ -9,6 +9,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import io.reactivex.rxjava3.core.Single
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -16,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.core.util.contentproviders.BlobProvider
 import org.thoughtcrime.securesms.MainActivity
+import org.thoughtcrime.securesms.components.voice.VoiceNoteDraft
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.MediaUtil
@@ -96,8 +99,10 @@ class AudioRecorderPauseInstrumentationTest {
       val audioRecorder = AudioRecorder(context, null)
       try {
         // Do not subscribe: discard intentionally leaves the recording Single unresolved.
-        audioRecorder.startRecording(useMediaRecorderWrapper)
-        await(name, "recording snapshot") { audioRecorder.currentRecordingSnapshot != null }
+        val recording = audioRecorder.startRecording(useMediaRecorderWrapper)
+        await(name, "recording snapshot") { audioRecorder.getCurrentRecordingSnapshot(recording) != null }
+        val otherRecording = Single.never<VoiceNoteDraft>()
+        assertNull("Another session must not see the active recording", audioRecorder.getCurrentRecordingSnapshot(otherRecording))
         SystemClock.sleep(1_500)
         audioRecorder.pauseRecording()
         SystemClock.sleep(5_000)

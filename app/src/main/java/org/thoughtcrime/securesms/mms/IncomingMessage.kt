@@ -5,6 +5,7 @@ import org.thoughtcrime.securesms.attachments.Attachment
 import org.thoughtcrime.securesms.contactshare.Contact
 import org.thoughtcrime.securesms.database.MessageType
 import org.thoughtcrime.securesms.database.model.Mention
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.ParentStoryId
 import org.thoughtcrime.securesms.database.model.StoryType
 import org.thoughtcrime.securesms.database.model.databaseprotos.BodyRangeList
@@ -41,7 +42,9 @@ class IncomingMessage(
   val giftBadge: GiftBadge? = null,
   val messageExtras: MessageExtras? = null,
   val isNotifiable: Boolean = false,
-  val poll: Poll? = null
+  val poll: Poll? = null,
+  val sourceKind: MessageSourceKind = MessageSourceKind.UNKNOWN,
+  val sourceDeviceId: Int? = null
 ) {
 
   val attachments: List<Attachment> = ArrayList(attachments)

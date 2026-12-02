@@ -93,6 +93,7 @@ class BackupKeyPromptOwnershipTest {
   @Test
   fun directRecoveryKeyEntryRequiresAuthentication() = withSyntheticCredentials {
     val directEntry = AppSettingsNavigationActivity.createIntent(harness.context, AppSettingsRoute.BackupsRoute.DisplayKey())
+      .setAction(Intent.ACTION_VIEW)
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use { scenario ->
       respondToChallenge(Activity.RESULT_CANCELED) {
         scenario.onActivity { it.startActivity(directEntry) }

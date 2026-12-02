@@ -14,6 +14,8 @@ import android.os.Build
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -48,7 +50,11 @@ internal object MediaActions {
     }
       .subscribeOn(Schedulers.io())
       .observeOn(AndroidSchedulers.mainThread())
-      .doOnSuccess { media -> launchShareSelectedMedia(fragment.requireActivity(), media, selectedCount, onShared::run) }
+      .doOnSuccess { media ->
+        val activity = fragment.activity ?: return@doOnSuccess
+        val owner = fragment.viewLifecycleOwnerLiveData.value ?: return@doOnSuccess
+        launchShareSelectedMedia(activity, media, selectedCount, owner, onShared::run)
+      }
       .ignoreElement()
   }
 
@@ -68,10 +74,12 @@ internal object MediaActions {
     activity: FragmentActivity,
     media: List<MediaOverviewAction.SaveableMedia>,
     selectedCount: Int,
+    owner: LifecycleOwner = activity,
     onShared: () -> Unit = {}
   ) {
-    activity.lifecycleScope.launch {
-      showShareSelection(activity, recheckShareSelection(media), selectedCount, onShared)
+    if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+    owner.lifecycleScope.launch {
+      showShareSelection(activity, owner, recheckShareSelection(media), selectedCount, onShared)
     }
   }
 
@@ -84,10 +92,12 @@ internal object MediaActions {
 
   private fun showShareSelection(
     activity: FragmentActivity,
+    owner: LifecycleOwner,
     media: List<MediaOverviewAction.SaveableMedia>,
     selectedCount: Int,
     onShared: () -> Unit
   ) {
+    if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
     when {
       media.isEmpty() -> {
         MaterialAlertDialogBuilder(activity)
@@ -100,10 +110,11 @@ internal object MediaActions {
           .setMessage(activity.getString(R.string.StorageShare_some_selected_items_can_be_shared, media.size, selectedCount))
           .setNegativeButton(android.R.string.cancel, null)
           .setPositiveButton(R.string.StorageShare_share) { _, _ ->
-            activity.lifecycleScope.launch {
+            owner.lifecycleScope.launch {
               val eligible = recheckShareSelection(media)
+              if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@launch
               if (eligible.size != media.size) {
-                showShareSelection(activity, eligible, selectedCount, onShared)
+                showShareSelection(activity, owner, eligible, selectedCount, onShared)
               } else if (startShareChooser(activity, eligible)) {
                 onShared()
               }

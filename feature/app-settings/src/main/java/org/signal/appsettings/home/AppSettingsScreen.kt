@@ -146,7 +146,7 @@ fun AppSettingsScreen(
           item {
             val phoneNumber = state.profile.formattedPhoneNumber
             var phoneNumberRevealed by remember(phoneNumber, selectedRoute) { mutableStateOf(false) }
-            Column(modifier = Modifier.selectionHighlight(selectedRoute.isProfile())) {
+            Column {
               ProfileRow(
                 profile = state.profile,
                 displayedPhoneNumber = when {
@@ -155,7 +155,8 @@ fun AppSettingsScreen(
                   else -> "••••••••"
                 },
                 avatar = avatar,
-                onEvent = onEvent
+                onEvent = onEvent,
+                modifier = Modifier.selectionHighlight(selectedRoute.isProfile())
               )
               if (phoneNumber.isNotBlank()) {
                 TextButton(
@@ -411,13 +412,14 @@ private fun ProfileRow(
   profile: AppSettingsState.Profile,
   displayedPhoneNumber: String,
   avatar: @Composable () -> Unit,
-  onEvent: (AppSettingsEvent) -> Unit
+  onEvent: (AppSettingsEvent) -> Unit,
+  modifier: Modifier = Modifier
 ) {
   val hasUsername = profile.username.isNotBlank()
 
   Row(
     verticalAlignment = Alignment.CenterVertically,
-    modifier = Modifier
+    modifier = modifier
       .clickable(onClick = { onEvent(AppSettingsEvent.ProfileClicked) })
       .horizontalGutters()
       .testTag(AppSettingsTestTags.ROW_PROFILE)

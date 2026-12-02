@@ -319,7 +319,7 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    uses: 0cwa/collieim-android/.github/workflows/modules-producer.yml@16d1dc7719f3262ba626d4ded1bbef7f45c2ed85
+    uses: 0cwa/collieim-android/.github/workflows/modules-producer.yml@1140945597d9257d27d4642447aa65c0841271bf
 
   unit-tests:
     name: Unit tests

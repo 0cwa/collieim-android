@@ -803,6 +803,14 @@
     <string name="EditProfileNameScreen__failed_to_save_due_to_network_issues">Failed to save due to network issues. Try again later.</string>
 
     <!-- KeepMessagesSettingsScreen -->
+    <string name="preferences_storage__custom_retention">Custom duration</string>
+    <string name="preferences_storage__retention_days">Number of days</string>
+    <string name="preferences_storage__linked_device_retention_warning">If chat limits apply to linked devices, these deletions can also apply there.</string>
+    <string name="preferences_storage__invalid_retention_days">Enter a positive whole number of days.</string>
+    <plurals name="preferences_storage__custom_days">
+        <item quantity="one">%s day</item>
+        <item quantity="other">%s days</item>
+    </plurals>
     <string name="preferences__keep_messages">Keep messages</string>
     <!-- Option for keeping messages forever when managing storage -->
     <string name="preferences_storage__forever">Forever</string>
@@ -1292,4 +1300,11 @@
     <string name="AppSettingsNavigation__you_will_lose_changes">You\'ll lose the changes you\'ve made.</string>
     <!-- Button in a dialog that throws away unsaved edits and leaves the screen they were made on in settings -->
     <string name="AppSettingsNavigation__discard">Discard</string>
+    <string name="preferences_appearance__custom_color">Custom</string>
+    <string name="preferences_appearance__choose_custom_color">Choose a custom color</string>
+    <string name="preferences_appearance__hue">Hue</string>
+    <string name="preferences_appearance__saturation">Saturation</string>
+    <string name="preferences_appearance__brightness">Brightness</string>
+    <string name="preferences_appearance__hex_color">Hex color</string>
+    <string name="preferences_appearance__hex_color_hint">Enter six hex digits, like #6750A4</string>
 </resources>

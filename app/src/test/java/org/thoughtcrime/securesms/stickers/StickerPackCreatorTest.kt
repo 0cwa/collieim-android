@@ -125,6 +125,35 @@ class StickerPackCreatorTest {
     assertEquals(listOf("manifest", "sticker-1", "sticker-2"), attemptedForms)
   }
 
+  @Test
+  fun `duplicate images retain both sticker IDs and reuse sticker zero as the cover`() = runTest {
+    val uploads = linkedMapOf<String, ByteArray>()
+    val transport = object : StickerPackCreator.UploadTransport<String> {
+      override suspend fun getUploadForms(stickerCount: Int): StickerPackCreator.UploadForms<String> {
+        assertEquals(2, stickerCount)
+        return StickerPackCreator.UploadForms("00", "manifest", listOf("sticker-0", "sticker-1"))
+      }
+
+      override suspend fun upload(form: String, encryptedData: ByteArray) {
+        uploads[form] = encryptedData
+      }
+    }
+
+    val duplicate = sticker.copy(emoji = "🐈")
+    val pack = creator.create("Pack", "Artist", listOf(sticker, duplicate), transport)
+    assertEquals(listOf("manifest", "sticker-0", "sticker-1"), uploads.keys.toList())
+
+    fun decrypt(form: String): ByteArray =
+      AttachmentCipherInputStream.createForStickerData(uploads.getValue(form), pack.packKey).use { it.readBytes() }
+
+    val manifest = Pack.ADAPTER.decode(decrypt("manifest"))
+    assertEquals(manifest.stickers[0], manifest.cover)
+    assertEquals(listOf(0, 1), manifest.stickers.map { it.id })
+    assertEquals(listOf(sticker.emoji, duplicate.emoji), manifest.stickers.map { it.emoji })
+    assertTrue(sticker.data.contentEquals(decrypt("sticker-0")))
+    assertTrue(duplicate.data.contentEquals(decrypt("sticker-1")))
+  }
+
   private companion object {
     val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
   }

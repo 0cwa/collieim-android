@@ -55,6 +55,7 @@ import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.testing.RawFlag
 import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import org.thoughtcrime.securesms.util.SignalE164Util
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.Espresso.pressBackUnconditionally
 import org.junit.Assert.assertTrue
@@ -332,6 +333,26 @@ class AppSettingsNavigationDeviceTest {
   private fun awaitNode(tag: String) {
     compose.waitUntil(15_000) {
       compose.onAllNodesWithTag(tag).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    }
+  }
+
+  @Test
+  fun settingsProfilePhoneNumberCanBeRevealedAndHidden() {
+    val number = SignalE164Util.prettyPrint(harness.self.e164.get())
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
+      awaitNode(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+      withScreenSecurityTemporarilyDisabled(scenario) {
+        val reveal = compose.onNodeWithTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+        compose.onNodeWithText(number, useUnmergedTree = true).assertDoesNotExist()
+        captureScreenshot(scenario, "settings-profile-number-hidden")
+
+        reveal.performClick()
+        compose.onNodeWithText(number, useUnmergedTree = true).assertIsDisplayed()
+        captureScreenshot(scenario, "settings-profile-number-revealed")
+
+        reveal.performClick()
+        compose.onNodeWithText(number, useUnmergedTree = true).assertDoesNotExist()
+      }
     }
   }
 

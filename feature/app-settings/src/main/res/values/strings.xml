@@ -1292,4 +1292,11 @@
     <string name="AppSettingsNavigation__you_will_lose_changes">You\'ll lose the changes you\'ve made.</string>
     <!-- Button in a dialog that throws away unsaved edits and leaves the screen they were made on in settings -->
     <string name="AppSettingsNavigation__discard">Discard</string>
+    <string name="preferences_appearance__custom_color">Custom</string>
+    <string name="preferences_appearance__choose_custom_color">Choose a custom color</string>
+    <string name="preferences_appearance__hue">Hue</string>
+    <string name="preferences_appearance__saturation">Saturation</string>
+    <string name="preferences_appearance__brightness">Brightness</string>
+    <string name="preferences_appearance__hex_color">Hex color</string>
+    <string name="preferences_appearance__hex_color_hint">Enter six hex digits, like #6750A4</string>
 </resources>

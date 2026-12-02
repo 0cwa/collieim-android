@@ -91,6 +91,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     private const val SENT_MEDIA_QUALITY = "settings.sentMediaQuality"
     private const val CENSORSHIP_CIRCUMVENTION_ENABLED = "settings.censorshipCircumventionEnabled"
     private const val KEEP_MUTED_CHATS_ARCHIVED = "settings.keepMutedChatsArchived"
+    private const val SWIPE_TO_ARCHIVE = "collie.settings.swipeToArchive"
     private const val USE_COMPACT_NAVIGATION_BAR = "settings.useCompactNavigationBar"
     private const val SWIPE_TO_REPLY_TOWARD_START = "settings.swipeToReplyTowardStart"
     private const val THREAD_TRIM_SYNC_TO_LINKED_DEVICES = "settings.storage.syncThreadTrimDeletes"
@@ -275,7 +276,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
 
   /**
    * MOLLY: Keep backing up the theme mode and legacy Dynamic Colors flag for compatibility.
-   * TrailBlazer Beta writes the current color choice to device-local storage.
+   * Collie writes the current color choice to device-local storage.
    */
   fun setAppearance(theme: Theme, dynamicColorsEnabled: Boolean) {
     putString(THEME, theme.serialize())
@@ -493,6 +494,8 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   }
 
   var keepMutedChatsArchived: Boolean by booleanValue(KEEP_MUTED_CHATS_ARCHIVED, false)
+
+  var swipeToArchive: Boolean by booleanValue(SWIPE_TO_ARCHIVE, true)
 
   var useCompactNavigationBar: Boolean by booleanValue(USE_COMPACT_NAVIGATION_BAR, false)
 

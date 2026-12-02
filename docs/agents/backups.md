@@ -1,6 +1,8 @@
 # Backup agent rules
 
 - **V2 on-device backups are the only Collie backup creation format.** Any new Collie install routes directly to V2 on-device backups (`LocalBackupsEntry` / `LocalArchiveJob`). `BackupsPreferenceFragment` exists only for pre-V2 installs that already had legacy backups enabled until they upgrade.
+- **Phone-to-phone account transfer** streams data through `FullBackupExporter.transfer`. This migration path shares selection code with inherited Molly V1 backup jobs. Previously enabled legacy jobs can still reach the exporter. Keep new backup creation, scheduling options, and user-selectable content categories in V2.
+- For a message whose device-only timer is counting down, keep the message, its media, and its original deadline on the source phone. Exclude the message and dependent records from transfer and backup, even when a caller uses the shared legacy exporter. Keep device override settings on the source phone. The permitted legacy exporter change is limited to excluding these rows and their device-local timing metadata. Preserve import of existing Molly backups.
 - **Legacy V1 `.backup` is a Molly migration and compatibility format only:**
   - Never add Collie-only features, settings, triggers, or UI to `LocalBackupJob`, `LocalBackupJobApi29`, `FullBackupExporter`, `BackupsPreferenceFragment`, or `fragment_backups.xml`.
   - Keep Collie-only keys out of `SignalStore.getKeysToIncludeInBackup()` (for example, device-local tokens, sync task IDs, or remote backup config that must be recreated or re-paired after restore). Add legacy restore handling in `FullBackupImporter` only when needed to safely import genuine Molly legacy `.backup` data.

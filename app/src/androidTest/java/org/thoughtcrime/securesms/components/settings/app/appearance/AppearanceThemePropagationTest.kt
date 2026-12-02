@@ -14,6 +14,7 @@ import android.os.Process
 import android.util.TypedValue
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -33,6 +34,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -85,6 +87,7 @@ class AppearanceThemePropagationTest {
   private val context get() = harness.context
   private lateinit var previousTheme: SettingsValues.Theme
   private var previousDynamicColors = false
+  private var previousLegacyDynamicColors = false
   private var previousPalette: String? = null
   private var previousScreenSecurity = true
   private var previousBiometricLock = false
@@ -96,6 +99,7 @@ class AppearanceThemePropagationTest {
   fun savePreferences() {
     previousTheme = SignalStore.settings.theme
     previousDynamicColors = SignalStore.settings.isDynamicColorsEnabled
+    previousLegacyDynamicColors = PlainTextKeyValueStore.isDynamicColorsEnabled
     if (CollieFlags.userTheming) previousPalette = ThemePalettes.storedId(context)
     previousScreenSecurity = SignalStore.settings.isScreenSecurityEnabled
     previousBiometricLock = PlainTextKeyValueStore.biometricScreenLockEnabled
@@ -116,6 +120,7 @@ class AppearanceThemePropagationTest {
       ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).toList().forEach(Activity::finish)
       SignalStore.settings.setTheme(previousTheme, previousDynamicColors)
       if (CollieFlags.userTheming) ThemePalettes.setStoredId(context, previousPalette)
+      PlainTextKeyValueStore.isDynamicColorsEnabled = previousLegacyDynamicColors
       SignalStore.settings.isScreenSecurityEnabled = previousScreenSecurity
       PlainTextKeyValueStore.biometricScreenLockEnabled = previousBiometricLock
       ScreenLockController.enableAutoLock(previousAutoLock)
@@ -127,13 +132,13 @@ class AppearanceThemePropagationTest {
   @Test
   fun dynamicColorsRoundTripFromLegacySettingsInLightMode() {
     assertTrue("Run dynamic-color coverage on a supported Android device", DynamicTheme.isDynamicColorsAvailable())
-    assertDynamicColorsRoundTrip(SettingsValues.Theme.LIGHT, navigationSettings = false)
+    assertDynamicColorsRoundTrip(SettingsValues.Theme.LIGHT, initialDynamicColors = true)
   }
 
   @Test
   fun dynamicColorsRoundTripFromNavigationSettingsInDarkMode() {
     assertTrue("Run dynamic-color coverage on a supported Android device", DynamicTheme.isDynamicColorsAvailable())
-    assertDynamicColorsRoundTrip(SettingsValues.Theme.DARK, navigationSettings = true)
+    assertDynamicColorsRoundTrip(SettingsValues.Theme.DARK, initialDynamicColors = false)
   }
 
   @Test
@@ -170,41 +175,64 @@ class AppearanceThemePropagationTest {
     }
   }
 
-  private fun assertDynamicColorsRoundTrip(theme: SettingsValues.Theme, navigationSettings: Boolean) {
-    setInitialTheme(theme)
-    val processId = Process.myPid()
-    val application = context.applicationContext
+  private fun assertDynamicColorsRoundTrip(theme: SettingsValues.Theme, initialDynamicColors: Boolean) {
     val nightMode = if (theme == SettingsValues.Theme.DARK) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
 
-    ActivityScenario.launch(MainActivity::class.java).use { main ->
-      var previousActivity = awaitOverview(dynamicColors = false, nightMode = nightMode)
-      for (enabled in listOf(true, false)) {
+    for (navigationSettings in listOf(false, true)) {
+      setInitialTheme(theme, initialDynamicColors)
+      val processId = Process.myPid()
+      val application = context.applicationContext
+
+      ActivityScenario.launch(MainActivity::class.java).use { main ->
+        var previousActivity = awaitOverview(dynamicColors = initialDynamicColors, nightMode = nightMode)
         openAppearance(main, navigationSettings)
-        val previousSettings = awaitSettings()
-        val option = if (CollieFlags.userTheming) {
-          AppearanceSettingsTestTags.paletteOption(if (enabled) "system" else "collie")
-        } else {
-          AppearanceSettingsTestTags.ROW_DYNAMIC_COLORS
-        }
+        val initialSettings = awaitSettings()
+        assertEquals("The upgrade fallback remains unclaimed before the first picker choice", null, ThemePalettes.storedId(context))
+        assertEquals(initialDynamicColors, PlainTextKeyValueStore.isDynamicColorsEnabled)
+        val hostName = if (navigationSettings) "navigation" else "fragment"
+        val initialOption = AppearanceSettingsTestTags.paletteOption(if (initialDynamicColors) "system" else "collie")
+        compose.onNodeWithTag(AppearanceSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(initialOption))
+        compose.onNodeWithTag(initialOption).assertIsSelected()
+        saveSettingsScreenshot("appearance-$hostName-${theme.name.lowercase()}-legacy-$initialDynamicColors")
+
+        val enabled = !initialDynamicColors
+        val option = AppearanceSettingsTestTags.paletteOption(if (enabled) "system" else "collie")
         compose.onNodeWithTag(AppearanceSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(option))
         compose.onNodeWithTag(option).performClick()
         compose.waitUntil(15_000) { SignalStore.settings.isDynamicColorsEnabled == enabled }
-        closeSettings(previousSettings)
+        closeSettings(initialSettings)
 
-        val activity = awaitOverview(dynamicColors = enabled, nightMode = nightMode)
+        var activity = awaitOverview(dynamicColors = enabled, nightMode = nightMode)
         assertNotSame("Returning from Settings should rebuild the retained activity's palette", previousActivity, activity)
         assertSame(application, activity.application)
         assertEquals(processId, Process.myPid())
-        saveOverviewScreenshot(activity, "overview-${theme.name.lowercase()}-dynamic-$enabled", enabled)
+        saveOverviewScreenshot(activity, "$hostName-overview-${theme.name.lowercase()}-legacy-$initialDynamicColors-dynamic-$enabled", enabled)
         previousActivity = activity
+
+        if (enabled) {
+          openAppearance(main, navigationSettings)
+          val settings = awaitSettings()
+          val collie = AppearanceSettingsTestTags.paletteOption("collie")
+          compose.onNodeWithTag(AppearanceSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(collie))
+          compose.onNodeWithTag(collie).performClick()
+          compose.waitUntil(15_000) { !SignalStore.settings.isDynamicColorsEnabled }
+          closeSettings(settings)
+          activity = awaitOverview(dynamicColors = false, nightMode = nightMode)
+          assertNotSame("Returning to Collie should rebuild the retained activity's palette", previousActivity, activity)
+          saveOverviewScreenshot(activity, "$hostName-overview-${theme.name.lowercase()}-legacy-$initialDynamicColors-dynamic-false", dynamicColors = false)
+        }
+
+        assertEquals(ThemePalettes.COLLIE, ThemePalettes.selectedId(context))
+        assertFalse(SignalStore.settings.isDynamicColorsEnabled)
       }
     }
   }
 
-  private fun setInitialTheme(theme: SettingsValues.Theme) {
+  private fun setInitialTheme(theme: SettingsValues.Theme, dynamicColorsEnabled: Boolean = false) {
     instrumentation.runOnMainSync {
-      SignalStore.settings.setTheme(theme, false)
-      if (CollieFlags.userTheming) ThemePalettes.setStoredId(context, ThemePalettes.COLLIE)
+      ThemePalettes.setStoredId(context, null)
+      PlainTextKeyValueStore.isDynamicColorsEnabled = dynamicColorsEnabled
+      SignalStore.settings.setTheme(theme, dynamicColorsEnabled)
       DynamicTheme.setDefaultDayNightMode(context)
     }
   }
@@ -309,6 +337,20 @@ class AppearanceThemePropagationTest {
         }
       }
       assertTrue("The overview should render the selected surface: $matching/$sampled matching pixels", matching > sampled / 10)
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
+  private fun saveSettingsScreenshot(name: String) {
+    compose.waitForIdle()
+    instrumentation.uiAutomation.waitForIdle(300, 5_000)
+    val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) { "Could not capture $name" }
+    try {
+      val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+        ?.let(::File) ?: File(context.getExternalFilesDir(null), "theme-regression")
+      assertTrue(output.isDirectory || output.mkdirs())
+      File(output, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     } finally {
       bitmap.recycle()
     }

@@ -1,7 +1,12 @@
 package org.thoughtcrime.securesms.notifications.v2
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.net.Uri
+import androidx.annotation.RequiresApi
 import androidx.annotation.WorkerThread
 import org.signal.core.util.CursorUtil
+import org.signal.core.util.ServiceUtil
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.NoSuchMessageException
@@ -11,7 +16,9 @@ import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.MessageRecord
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.ReactionRecord
+import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.profiles.NotificationProfile
 import org.thoughtcrime.securesms.polls.PollVote
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -96,10 +103,29 @@ object NotificationStateProvider {
     val muteFilteredMessages: MutableList<NotificationState.FilteredMessage> = mutableListOf()
     val profileFilteredMessages: MutableList<NotificationState.FilteredMessage> = mutableListOf()
     val reactionsDisabledFilteredMessages: MutableList<NotificationState.FilteredMessage> = mutableListOf()
+    val channelBlockedReactionIds: MutableSet<Long> = mutableSetOf()
+    val reactionChannel by lazy {
+      if (NotificationChannels.supported()) {
+        ServiceUtil.getNotificationManager(AppDependencies.application).getNotificationChannel(NotificationChannels.REACTIONS)
+      } else {
+        null
+      }
+    }
 
     messages.groupBy { it.thread }
       .forEach { (thread, threadMessages) ->
         var notificationItems: MutableList<NotificationItem> = mutableListOf()
+        val recipient = threadMessages.first().threadRecipient
+        val messageChannel by lazy {
+          val manager = ServiceUtil.getNotificationManager(AppDependencies.application)
+          recipient.notificationChannel?.let { manager.getNotificationChannel(it) }
+            ?: manager.getNotificationChannel(NotificationChannels.getInstance().messagesChannel)
+        }
+        val showReactions by lazy {
+          val channel = reactionChannel
+          !NotificationChannels.supported() ||
+            (channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE && messageChannel?.importance != NotificationManager.IMPORTANCE_NONE)
+        }
 
         for (notification: NotificationMessage in threadMessages) {
           when (notification.includeMessage(notificationProfile)) {
@@ -113,7 +139,15 @@ object NotificationStateProvider {
           if (notification.hasUnreadReactions) {
             notification.reactions.forEach {
               when (notification.includeReaction(it, notificationProfile)) {
-                MessageInclusion.INCLUDE -> notificationItems.add(ReactionNotification(notification.threadRecipient, notification.messageRecord, it))
+                MessageInclusion.INCLUDE -> {
+                  val reaction = ReactionNotification(notification.threadRecipient, notification.messageRecord, it)
+                  if (showReactions) {
+                    notificationItems += reaction
+                  } else if (reaction.isNewNotification) {
+                    // Track freshness without marking the original message or its other events read.
+                    channelBlockedReactionIds += reaction.id
+                  }
+                }
                 MessageInclusion.EXCLUDE -> Unit
                 MessageInclusion.MUTE_FILTERED -> muteFilteredMessages += NotificationState.FilteredMessage(notification.messageRecord.id, notification.messageRecord.isMms)
                 MessageInclusion.PROFILE_FILTERED -> profileFilteredMessages += NotificationState.FilteredMessage(notification.messageRecord.id, notification.messageRecord.isMms)
@@ -142,12 +176,43 @@ object NotificationStateProvider {
         }
 
         if (notificationItems.isNotEmpty()) {
-          conversations += NotificationConversation(notificationItems[0].threadRecipient, thread, notificationItems)
+          val canAlertForReactions = if (NotificationChannels.supported() && notificationItems.any { it is ReactionNotification }) {
+            val usesReactionChannel = recipient.notificationChannel == null && notificationItems.all { it is ReactionNotification }
+            canAlertForReaction(checkNotNull(reactionChannel), if (usesReactionChannel) null else messageChannel)
+          } else {
+            true
+          }
+          conversations += NotificationConversation(recipient, thread, notificationItems, canAlertForReactions)
         }
       }
 
-    return NotificationState(conversations, muteFilteredMessages, profileFilteredMessages, reactionsDisabledFilteredMessages)
+    return NotificationState(conversations, muteFilteredMessages, profileFilteredMessages, reactionsDisabledFilteredMessages, channelBlockedReactionIds)
   }
+
+  @RequiresApi(26)
+  internal fun canAlertForReaction(reactions: NotificationChannel, fallback: NotificationChannel?): Boolean {
+    val hasSound = reactions.hasSound()
+    val hasVibration = NotificationChannels.isVibrationEnabled(reactions)
+    if (reactions.importance < NotificationManager.IMPORTANCE_DEFAULT || (!hasSound && !hasVibration)) {
+      return false
+    }
+
+    if (fallback == null) {
+      return true
+    }
+
+    // A mixed or customized notification uses the conversation's message channel. Alert only if that
+    // channel can make a sound or vibrate and Reactions allows each of the signals it would use.
+    val fallbackHasSound = fallback.hasSound()
+    val fallbackHasVibration = NotificationChannels.isVibrationEnabled(fallback)
+    return fallback.importance >= NotificationManager.IMPORTANCE_DEFAULT &&
+      (fallbackHasSound || fallbackHasVibration) &&
+      (hasSound || !fallbackHasSound) &&
+      (hasVibration || !fallbackHasVibration)
+  }
+
+  @RequiresApi(26)
+  private fun NotificationChannel.hasSound(): Boolean = sound != null && sound != Uri.EMPTY
 
   private data class NotificationMessage(
     val messageRecord: MessageRecord,

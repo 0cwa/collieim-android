@@ -32,7 +32,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -52,7 +51,6 @@ import org.signal.core.ui.util.ThemeUtil
 import org.signal.core.util.logging.Log
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.R
-import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testutil.EmptyLogger
 import com.google.android.material.R as MaterialR
 import org.signal.core.ui.R as CoreUiR
@@ -82,7 +80,6 @@ class UserPaletteThemeTest {
     PlainTextKeyValueStore.init(preferences, 0)
     ThemePalettes.setStoredId(context, null)
     ThemePalettes.setPureBlack(context, false)
-    assumeTrue(CollieFlags.userTheming)
   }
 
   @After

@@ -56,6 +56,10 @@ class MollyValues internal constructor(store: KeyValueStore, private val context
   var roundSyncEnabled: Boolean by booleanValue(ROUND_SYNC_ENABLED, false)
   var roundSyncTaskId: Int by integerValue(ROUND_SYNC_TASK_ID, -1)
   var hasSeenNetworkConfig: Boolean by booleanValue(NETWORK_CONFIG_SEEN, true)
+  // Device-local Collie policy. The existing Molly timeout and trigger remain the screen-off policy.
+  var appInactivityLockEnabled: Boolean by booleanValue("collie.passphrase.inactivity.enabled", false)
+  var appInactivityLockTimeout: Long by longValue("collie.passphrase.inactivity.seconds", 300)
+
   var passphraseLockTimeout: Long by longValue(PASSPHRASE_LOCK_TIMEOUT, 0)
 
   var proxyType: ProxyType

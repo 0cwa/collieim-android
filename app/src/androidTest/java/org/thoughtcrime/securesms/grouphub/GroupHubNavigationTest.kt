@@ -1,5 +1,6 @@
 package org.thoughtcrime.securesms.grouphub
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.view.View
 import android.widget.TextView
@@ -16,7 +17,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.fragment.app.FragmentManager
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -92,104 +92,101 @@ class GroupHubNavigationTest {
     SignalStore.settings.isScreenSecurityEnabled = false
     try {
       SignalStore.misc.groupHubs = """{"account":"a-different-account","hubs":[{"id":"other","name":"Other account hub","general":"foreign","subgroups":[]}]}"""
-      ActivityScenario.launch(MainActivity::class.java).use { main ->
-        openHubs()
-        compose.onNodeWithText("Other account hub").assertDoesNotExist()
-        clickRow("New hub")
-        compose.onNodeWithText("Hub name").performTextInput("Unsaved neighborhood")
-        compose.runOnUiThread {
-          ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-            .filterIsInstance<GroupHubActivity>()
-            .single()
-            .recreate()
-        }
-        awaitHubList()
-        compose.onNodeWithText("Unsaved neighborhood").assertDoesNotExist()
-        compose.onNodeWithText("Back").performClick()
-
-        main.onActivity { activity ->
-          activity.startActivity(ConversationIntents.createBuilderSync(activity, general.recipientId, general.threadId).build())
-        }
-        awaitConversation(general.threadId) { conversation ->
-          conversation.findConversationTitle()?.performClick() == true
-        }
-        awaitText("Group hub")
-        screenshot("group-hub-group-info")
-        clickGroupInfoHub()
-        awaitText("Hub name")
-        compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
-        compose.onNodeWithText("Choose a General chat").assertDoesNotExist()
-        compose.onNodeWithText("Hub name").performTextInput("Neighborhood")
-        // Scroll to the subgroup section before selecting rows that also appeared as General options.
-        for (name in listOf("Trail Cleanup", "Book Swap")) {
-          val matcher = hasText(name) and isToggleable()
-          compose.onNodeWithTag("group-hub-list").performScrollToNode(matcher)
-          compose.onNode(matcher).performClick()
-        }
-        clickRow("Save hub")
-        compose.waitUntil(10_000) { compose.onAllNodes(hasText("Share directory")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
-        screenshot("group-hub")
-
-        // A stale second setup attempt must open the original hub without replacing its details.
-        val store = GroupHubStore(checkNotNull(SignalStore.account.aci).toString())
-        store.save(GroupHub(name = "Duplicate", general = general.groupId, subgroups = emptyList()), isEditing = false)
-        assertEquals("Neighborhood", store.read().single().name)
-
-        compose.onNodeWithText("Back").performClick()
-        clickGroupInfoHub()
-        awaitText("Share directory")
-        compose.onNodeWithText("Neighborhood").assertIsDisplayed()
-        clickRow("Trail Cleanup")
-        awaitConversation(included.threadId) { true }
+      openChats()
+      openHubs()
+      compose.onNodeWithText("Other account hub").assertDoesNotExist()
+      clickRow("New hub")
+      compose.onNodeWithText("Hub name").performTextInput("Unsaved neighborhood")
+      compose.runOnUiThread {
+        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+          .filterIsInstance<GroupHubActivity>()
+          .single()
+          .recreate()
       }
+      awaitHubList()
+      compose.onNodeWithText("Unsaved neighborhood").assertDoesNotExist()
+      compose.onNodeWithText("Back").performClick()
 
-      ActivityScenario.launch(MainActivity::class.java).use {
-        openHubs()
-        compose.onAllNodes(hasText("Neighborhood")).assertCountEquals(1)
-        clickRow("New hub")
-        compose.onNodeWithText("Choose a General chat").assertIsDisplayed()
-        compose.onNodeWithText("Neighborhood General").assertDoesNotExist()
-        compose.onNodeWithText("Back").performClick()
-        clickRow("Neighborhood")
-        compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
-        clickRow("Share directory")
-        clickRow("Trail Cleanup")
-        clickRow("Include invite link")
-        clickRow("Preview directory")
-        compose.onNodeWithText("General chat: Neighborhood General").assertIsDisplayed()
-        compose.onNodeWithText(expected).assertIsDisplayed()
-        compose.onNodeWithText("Book Swap").assertDoesNotExist()
-        screenshot("group-hub-directory-preview")
-
-        val existingDraft = DraftTable.Draft(DraftTable.Draft.TEXT, "An unrelated draft")
-        SignalDatabase.drafts.replaceDrafts(general.threadId, listOf(existingDraft))
-        clickRow("Open General composer")
-        compose.waitUntil(10_000) {
-          compose.onAllNodes(hasText("General already has a draft. Send or clear that draft first.")).fetchSemanticsNodes().isNotEmpty()
-        }
-        assertEquals("An unrelated draft", SignalDatabase.drafts.getDrafts(general.threadId).single().value)
-        compose.onNodeWithText(harness.context.getString(android.R.string.ok)).performClick()
-        SignalDatabase.drafts.clearDrafts(general.threadId)
-        clickRow("Share directory")
-        clickRow("Trail Cleanup")
-        clickRow("Include invite link")
-        clickRow("Preview directory")
-        clickRow("Open General composer")
-
-        awaitConversation(general.threadId) { conversation ->
-          val editor = conversation.requireView().findViewById<TextView>(R.id.embedded_text_editor)
-          val timer = conversation.requireView().findViewById<TextView>(R.id.expiration_badge)
-          editor?.text?.toString() == expected &&
-            timer?.isShown == true &&
-            timer.contentDescription?.toString() == timerDescription
-        }
-        assertEquals(generalTimerSeconds, Recipient.resolved(general.recipientId).expiresInSeconds)
-        assertEquals(0, SignalDatabase.messages.getMessageCountForThread(general.threadId))
-        assertEquals(0, SignalDatabase.messages.getMessageCountForThread(included.threadId))
-        assertEquals(0, SignalDatabase.messages.getMessageCountForThread(omitted.threadId))
-        screenshot("group-hub-general-composer")
+      val generalIntent = ConversationIntents.createBuilderSync(harness.context, general.recipientId, general.threadId).build()
+      harness.context.startActivity(generalIntent)
+      awaitConversation(general.threadId) { conversation ->
+        conversation.findConversationTitle()?.performClick() == true
       }
+      awaitText("Group hub")
+      screenshot("group-hub-group-info")
+      clickGroupInfoHub()
+      awaitText("Hub name")
+      compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
+      compose.onNodeWithText("Choose a General chat").assertDoesNotExist()
+      compose.onNodeWithText("Hub name").performTextInput("Neighborhood")
+      // Scroll to the subgroup section before selecting rows that also appeared as General options.
+      for (name in listOf("Trail Cleanup", "Book Swap")) {
+        val matcher = hasText(name) and isToggleable()
+        compose.onNodeWithTag("group-hub-list").performScrollToNode(matcher)
+        compose.onNode(matcher).performClick()
+      }
+      clickRow("Save hub")
+      compose.waitUntil(10_000) { compose.onAllNodes(hasText("Share directory")).fetchSemanticsNodes().isNotEmpty() }
+      compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
+      screenshot("group-hub")
+
+      // A stale second setup attempt must open the original hub without replacing its details.
+      val store = GroupHubStore(checkNotNull(SignalStore.account.aci).toString())
+      store.save(GroupHub(name = "Duplicate", general = general.groupId, subgroups = emptyList()), isEditing = false)
+      assertEquals("Neighborhood", store.read().single().name)
+
+      compose.onNodeWithText("Back").performClick()
+      clickGroupInfoHub()
+      awaitText("Share directory")
+      compose.onNodeWithText("Neighborhood").assertIsDisplayed()
+      clickRow("Trail Cleanup")
+      awaitConversation(included.threadId) { true }
+
+      openChats()
+      openHubs()
+      compose.onAllNodes(hasText("Neighborhood")).assertCountEquals(1)
+      clickRow("New hub")
+      compose.onNodeWithText("Choose a General chat").assertIsDisplayed()
+      compose.onNodeWithText("Neighborhood General").assertDoesNotExist()
+      compose.onNodeWithText("Back").performClick()
+      clickRow("Neighborhood")
+      compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
+      clickRow("Share directory")
+      clickRow("Trail Cleanup")
+      clickRow("Include invite link")
+      clickRow("Preview directory")
+      compose.onNodeWithText("General chat: Neighborhood General").assertIsDisplayed()
+      compose.onNodeWithText(expected).assertIsDisplayed()
+      compose.onNodeWithText("Book Swap").assertDoesNotExist()
+      screenshot("group-hub-directory-preview")
+
+      val existingDraft = DraftTable.Draft(DraftTable.Draft.TEXT, "An unrelated draft")
+      SignalDatabase.drafts.replaceDrafts(general.threadId, listOf(existingDraft))
+      clickRow("Open General composer")
+      compose.waitUntil(10_000) {
+        compose.onAllNodes(hasText("General already has a draft. Send or clear that draft first.")).fetchSemanticsNodes().isNotEmpty()
+      }
+      assertEquals("An unrelated draft", SignalDatabase.drafts.getDrafts(general.threadId).single().value)
+      compose.onNodeWithText(harness.context.getString(android.R.string.ok)).performClick()
+      SignalDatabase.drafts.clearDrafts(general.threadId)
+      clickRow("Share directory")
+      clickRow("Trail Cleanup")
+      clickRow("Include invite link")
+      clickRow("Preview directory")
+      clickRow("Open General composer")
+
+      awaitConversation(general.threadId) { conversation ->
+        val editor = conversation.requireView().findViewById<TextView>(R.id.embedded_text_editor)
+        val timer = conversation.requireView().findViewById<TextView>(R.id.expiration_badge)
+        editor?.text?.toString() == expected &&
+          timer?.isShown == true &&
+          timer.contentDescription?.toString() == timerDescription
+      }
+      assertEquals(generalTimerSeconds, Recipient.resolved(general.recipientId).expiresInSeconds)
+      assertEquals(0, SignalDatabase.messages.getMessageCountForThread(general.threadId))
+      assertEquals(0, SignalDatabase.messages.getMessageCountForThread(included.threadId))
+      assertEquals(0, SignalDatabase.messages.getMessageCountForThread(omitted.threadId))
+      screenshot("group-hub-general-composer")
     } finally {
       SignalStore.settings.isScreenSecurityEnabled = oldSecurity
       SignalStore.misc.groupHubs = oldHubs
@@ -207,6 +204,14 @@ class GroupHubNavigationTest {
   private fun clickGroupInfoHub() {
     awaitText("Group hub")
     compose.onNodeWithText("Group hub").performClick()
+  }
+
+  private fun openChats() {
+    // The production conversation intent can switch tasks. Start clean without tracking
+    // a specific ActivityScenario instance across that switch.
+    harness.context.startActivity(Intent(harness.context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+    })
   }
 
   private fun openHubs() {

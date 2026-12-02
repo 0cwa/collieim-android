@@ -18,6 +18,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import arrow.core.right
+import io.mockk.clearMocks
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
@@ -30,11 +33,13 @@ import org.junit.Test
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.ui.biometrics.BiometricDeviceAuthentication
 import org.signal.core.ui.biometrics.BiometricDeviceLockContract
+import org.signal.network.api.ArchiveApiV2
 import org.signal.remoteconfig.RemoteConfig
 import org.signal.signallogin.R as SignalLoginR
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
+import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.RawFlag
 import org.thoughtcrime.securesms.testing.RemoteConfigForTest
@@ -88,9 +93,12 @@ class BackupKeyPromptOwnershipTest {
   @Test
   fun directRecoveryKeyEntryRequiresAuthentication() = withSyntheticCredentials {
     val directEntry = AppSettingsNavigationActivity.createIntent(harness.context, AppSettingsRoute.BackupsRoute.DisplayKey())
-    respondToChallenge(Activity.RESULT_CANCELED) {
-      ActivityScenario.launch<AppSettingsNavigationActivity>(directEntry).use {
-        compose.onNodeWithText(unlock).assertExists()
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use { scenario ->
+      respondToChallenge(Activity.RESULT_CANCELED) {
+        scenario.onActivity { it.startActivity(directEntry) }
+        compose.waitUntil(10_000) {
+          compose.onAllNodesWithText(unlock).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+        }
         compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
       }
     }
@@ -115,8 +123,10 @@ class BackupKeyPromptOwnershipTest {
     val enabled = SignalStore.backup.newLocalBackupsEnabled
     val protectionEnabled = BackupKeyAuthentication.isEnabled(context)
     mockkStatic(BackupUtil::class)
+    val archiveService = AppDependencies.archiveService
     mockkConstructor(BiometricDeviceAuthentication::class, BiometricDeviceLockContract::class)
     try {
+      coEvery { archiveService.getKeyRotationLimit() } returns ArchiveApiV2.KeyRotationLimit(hasPermitsRemaining = true).right()
       every { BackupUtil.canUserAccessUnifiedBackupDirectory(any()) } returns true
       every { anyConstructed<BiometricDeviceAuthentication>().shouldShowEducationSheet(any()) } returns false
       every { anyConstructed<BiometricDeviceAuthentication>().authenticate(any(), any(), any()) } answers {
@@ -132,6 +142,7 @@ class BackupKeyPromptOwnershipTest {
       BackupKeyAuthentication.setEnabled(context, protectionEnabled)
       SignalStore.backup.newLocalBackupsEnabled = enabled
       unmockkConstructor(BiometricDeviceAuthentication::class, BiometricDeviceLockContract::class)
+      clearMocks(archiveService)
       unmockkStatic(BackupUtil::class)
     }
   }

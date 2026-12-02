@@ -6,9 +6,11 @@
 package org.signal.appsettings.collie
 
 import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -20,8 +22,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
@@ -45,6 +50,41 @@ class CollieSettingsScreenTest {
   val composeTestRule = createComposeRule()
 
   private val events = mutableListOf<LabsSettingsEvent>()
+
+  @Test
+  fun `reply direction follows the layout direction and can be reversed`() {
+    val layoutDirection = mutableStateOf(LayoutDirection.Ltr)
+    val towardStart = mutableStateOf(false)
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalLayoutDirection provides layoutDirection.value) {
+        CollieSettingsScreen(
+          state = LabsSettingsState(),
+          onEvent = {},
+          swipeToReplyTowardStart = towardStart.value,
+          onSwipeToReplyDirectionChanged = { towardStart.value = it }
+        )
+      }
+    }
+
+    val tag = CollieSettingsTestTags.ROW_SWIPE_TO_REPLY
+    scrollTo(tag)
+    composeTestRule.onNodeWithText("Swipe right").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    composeTestRule.onNodeWithText("Swipe left").performClick()
+    composeTestRule.onNodeWithText("Swipe left").assertIsDisplayed()
+
+    composeTestRule.runOnIdle {
+      assertThat(towardStart.value).isTrue()
+      layoutDirection.value = LayoutDirection.Rtl
+    }
+    composeTestRule.onNodeWithText("Swipe right").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    composeTestRule.onNodeWithText("Swipe left").performClick()
+    composeTestRule.onNodeWithText("Swipe left").assertIsDisplayed()
+    composeTestRule.runOnIdle {
+      assertThat(!towardStart.value).isTrue()
+    }
+  }
 
   @Test
   fun `the Collie screen contains a Labs section`() {
@@ -190,8 +230,10 @@ class CollieSettingsScreenTest {
     assertThat(hardeningScroll).isLessThanOrEqualTo(labsScroll)
 
     scrollTo(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
-    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY).performClick()
-    assertThat(opened).isTrue()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
+      .assertIsDisplayed()
+      .performSemanticsAction(SemanticsActions.OnClick)
+    composeTestRule.runOnIdle { assertThat(opened).isTrue() }
   }
 
   @Test

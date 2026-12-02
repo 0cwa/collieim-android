@@ -11,9 +11,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewWrapper
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.signal.appsettings.AppSettingsLazyColumn
 import org.signal.appsettings.R
@@ -30,6 +32,7 @@ import org.signal.core.ui.compose.horizontalGutters
 @VisibleForTesting
 object CollieSettingsTestTags {
   const val SCROLLER = "collie-settings-scroller"
+  const val ROW_SWIPE_TO_REPLY = "collie-swipe-to-reply"
   const val ROW_APP_UPDATES = "collie-app-updates"
   const val ROW_SWIPE_TO_ARCHIVE = "collie-swipe-to-archive"
   const val ROW_GROUP_PRIVACY = "collie-group-privacy"
@@ -49,6 +52,8 @@ fun CollieSettingsScreen(
   state: LabsSettingsState,
   onEvent: (LabsSettingsEvent) -> Unit,
   modifier: Modifier = Modifier,
+  swipeToReplyTowardStart: Boolean = false,
+  onSwipeToReplyDirectionChanged: (Boolean) -> Unit = {},
   showAppUpdates: Boolean = false,
   showGroupPrivacy: Boolean = false,
   showHardening: Boolean = false,
@@ -73,6 +78,25 @@ fun CollieSettingsScreen(
       contentPadding = contentPadding,
       modifier = Modifier.testTag(CollieSettingsTestTags.SCROLLER)
     ) {
+      item {
+        val swipeRight = stringResource(R.string.CollieSwipeToReply__right)
+        val swipeLeft = stringResource(R.string.CollieSwipeToReply__left)
+        val labels = if (LocalLayoutDirection.current == LayoutDirection.Ltr) {
+          arrayOf(swipeRight, swipeLeft)
+        } else {
+          arrayOf(swipeLeft, swipeRight)
+        }
+
+        Rows.RadioListRow(
+          text = stringResource(R.string.CollieSwipeToReply__title),
+          labels = labels,
+          values = arrayOf("end", "start"),
+          selectedValue = if (swipeToReplyTowardStart) "start" else "end",
+          onSelected = { onSwipeToReplyDirectionChanged(it == "start") },
+          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
+        )
+      }
+
       if (showAppUpdates) {
         item {
           Rows.TextRow(

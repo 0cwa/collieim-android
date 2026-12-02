@@ -5,13 +5,18 @@
 
 package org.thoughtcrime.securesms.dependencies
 
+import android.content.Context
 import org.signal.core.ui.CoreUiDependencies
+import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.thoughtcrime.securesms.ScreenLockController
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.util.BackupUtil
+import org.thoughtcrime.securesms.util.ThemePalettes
 
 object CoreUiDependenciesProvider : CoreUiDependencies.Provider {
+  override fun provideCustomThemeSeed(context: Context): Int? = CustomThemeColor.fromSelection(ThemePalettes.selectedId(context))
+
   override fun provideBackupBaseDirName(): String {
     return BackupUtil.getBackupBaseDirName();
   }

@@ -73,6 +73,7 @@ import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.mediapreview.MediaIntentFactory
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockkObject
@@ -368,6 +369,7 @@ class AppSettingsNavigationDeviceTest {
     mockkObject(PhoneNumberPrivacySettingsRepository)
     every { PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled() } answers { sharing.get() }
     every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } returns true
+    coEvery { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() } answers { !sharing.get() }
     try {
       ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
         awaitNode(AppSettingsTestTags.ROW_PRIVACY)
@@ -385,7 +387,7 @@ class AppSettingsNavigationDeviceTest {
           sharing.set(true)
           compose.onNodeWithText("OK").performClick()
           compose.onNodeWithText("To change this setting", substring = true).assertIsDisplayed()
-          coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+          coVerify(exactly = 1) { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() }
           captureScreenshot(scenario, "phone-discoverability-sharing-changed")
         }
       }

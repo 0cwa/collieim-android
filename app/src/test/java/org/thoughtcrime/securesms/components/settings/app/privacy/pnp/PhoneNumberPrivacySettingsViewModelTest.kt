@@ -61,6 +61,10 @@ class PhoneNumberPrivacySettingsViewModelTest {
     every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } answers { discoverable }
     coEvery { PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(any()) } answers { sharing = firstArg() }
     coEvery { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) } answers { discoverable = firstArg() }
+    coEvery { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() } answers {
+      if (!sharing) discoverable = false
+      !sharing
+    }
   }
 
   @After
@@ -179,7 +183,7 @@ class PhoneNumberPrivacySettingsViewModelTest {
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberClicked)
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberConfirmed)
 
-    coVerify { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(false) }
+    coVerify { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() }
     assertThat(viewModel.state.value).isEqualTo(PhoneNumberPrivacySettingsState(phoneNumberSharing = false, discoverableByPhoneNumber = false))
   }
 
@@ -193,7 +197,7 @@ class PhoneNumberPrivacySettingsViewModelTest {
     refreshTicks.emit(Unit)
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberConfirmed)
 
-    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+    coVerify(exactly = 1) { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() }
     assertThat(viewModel.state.value.phoneNumberSharing).isTrue()
     assertThat(viewModel.state.value.discoverableByPhoneNumber).isTrue()
     assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
@@ -206,7 +210,7 @@ class PhoneNumberPrivacySettingsViewModelTest {
 
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberConfirmed)
 
-    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() }
     assertThat(viewModel.state.value.discoverableByPhoneNumber).isTrue()
   }
 

@@ -88,13 +88,11 @@ class PhoneNumberPrivacySettingsViewModel(
       PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberConfirmed -> {
         if (_state.value.dialog != PhoneNumberPrivacySettingsState.Dialog.ConfirmNotDiscoverable) return
         _state.update { it.copy(dialog = PhoneNumberPrivacySettingsState.Dialog.None) }
-        if (PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled()) {
-          refresh()
-          _state.update { it.copy(snackbar = PhoneNumberPrivacySettingsState.Snackbar.HideNumberFirst) }
-          return
-        }
-        PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(false)
+        val updated = PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability()
         refresh()
+        if (!updated) {
+          _state.update { it.copy(snackbar = PhoneNumberPrivacySettingsState.Snackbar.HideNumberFirst) }
+        }
       }
 
       PhoneNumberPrivacySettingsEvent.DialogDismissed -> _state.update { it.copy(dialog = PhoneNumberPrivacySettingsState.Dialog.None) }

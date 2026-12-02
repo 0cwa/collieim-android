@@ -281,6 +281,10 @@ def execute(args):
                 raw = clear.stdout or ''
                 raise ValueError(f'pm clear exited {clear.returncode}: {clear.stdout}')
             run(['adb', 'logcat', '-c'], serial=args.serial)
+            if getattr(args, 'recover_pixel_launcher_anr', False):
+                focus_log = log.with_name(log.stem + '-window-focus.txt')
+                run(['bash', 'tooling/ci/recover-pixel-launcher-anr.sh', str(focus_log), args.serial or ''],
+                    timeout=20)
             instrumentation_args = edition.get('instrumentation_args', {}).get(classname, {})
             runner_class = shlex.quote(f'{classname}#{selected_method}' if selected_method else classname)
             command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', runner_class]
@@ -349,6 +353,8 @@ def main(argv=None):
     parser.add_argument('--app-apk')
     parser.add_argument('--test-apk')
     parser.add_argument('--serial')
+    parser.add_argument('--recover-pixel-launcher-anr', action='store_true',
+                        help='Clear a focused Pixel Launcher ANR before each hosted emulator test class')
     parser.add_argument('--output-dir', default='build/ui-smoke')
     parser.add_argument('--classes', nargs='+')
     parser.add_argument('--selector', help='one fully qualified class or class#method')

@@ -180,7 +180,11 @@ class BarkupJobRestartDeviceTest {
   private fun runOnlyPersistedBackup(jobs: JobDatabase, jobId: String) {
     // The test enables networking for the loopback Barkup client. Remove jobs
     // created by synthetic registration before allowing the job runners to start.
-    jobs.deleteJobs(jobs.getAllMatchingFilter { it.id != jobId }.map { it.id })
+    val manager = AppDependencies.jobManager
+    manager.flush()
+    jobs.getAllMatchingFilter { it.id != jobId }.forEach { manager.cancel(it.id) }
+    manager.flush()
+    assertEquals(listOf(jobId), jobs.getAllMatchingFilter { true }.map { it.id })
     (app as SignalInstrumentationApplicationContext).beginJobLoopForTests()
   }
 

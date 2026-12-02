@@ -92,6 +92,7 @@ import org.thoughtcrime.securesms.recipients.rememberRecipientField
 import org.signal.core.ui.R as CoreUiR
 
 interface MainToolbarCallback {
+  fun onGroupHubsClick()
   fun onNewGroupClick()
   fun onClearPassphraseClick()
   fun onMarkReadClick()
@@ -119,6 +120,7 @@ interface MainToolbarCallback {
   fun onNotificationProfileTooltipDismissed()
 
   object Empty : MainToolbarCallback {
+    override fun onGroupHubsClick() = Unit
     override fun onNewGroupClick() = Unit
     override fun onClearPassphraseClick() = Unit
     override fun onMarkReadClick() = Unit
@@ -703,6 +705,15 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
     },
     onClick = {
       callback.onNewGroupClick()
+      onOptionSelected()
+    }
+  )
+
+  DropdownMenus.Item(
+    leadingIconResId = R.drawable.symbol_group_24,
+    text = { Text(text = stringResource(R.string.GroupHub__title)) },
+    onClick = {
+      callback.onGroupHubsClick()
       onOptionSelected()
     }
   )

@@ -73,13 +73,14 @@ import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.mediapreview.MediaIntentFactory
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import androidx.compose.ui.test.assertIsSelected
+import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestTags
+import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
-import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestTags
-import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35, maxSdkVersion = 35)
@@ -360,6 +361,82 @@ class AppSettingsNavigationDeviceTest {
         reveal.performClick()
         compose.onNodeWithText(number, useUnmergedTree = true).assertDoesNotExist()
       }
+    }
+  }
+
+  @Test
+  fun phoneNumberExposureChangesRequireConfirmationAndCaptureApi35Evidence() {
+    var sharing = false
+    var discoverable = false
+    mockkObject(PhoneNumberPrivacySettingsRepository)
+    every { PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled() } answers { sharing }
+    every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } answers { discoverable }
+    coEvery { PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(any()) } coAnswers { sharing = firstArg() }
+    coEvery { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) } coAnswers { discoverable = firstArg() }
+    coEvery { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() } answers {
+      if (!sharing) discoverable = false
+      !sharing
+    }
+
+    try {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_PRIVACY)
+        compose.onNodeWithTag(AppSettingsTestTags.ROW_PRIVACY).performClick()
+        awaitNode(PrivacySettingsTestTags.ROW_PHONE_NUMBER)
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_PHONE_NUMBER).performClick()
+        awaitNode(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "phone-exposure-settings-before")
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).performClick()
+          compose.onNodeWithText("Cancel").assertIsDisplayed()
+          captureScreenshot(scenario, "phone-exposure-sharing-confirmation")
+          compose.onNodeWithText("Cancel").performClick()
+          assertEquals(false, sharing)
+          assertEquals(false, discoverable)
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_SEE).assertIsSelected()
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).performClick()
+          awaitConfirmationCountdown()
+          compose.onNodeWithText("Continue").performClick()
+          compose.waitUntil(10_000) { sharing && discoverable }
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).assertIsSelected()
+          captureScreenshot(scenario, "phone-exposure-sharing-after-accept")
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_SEE).performClick()
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND).performClick()
+          compose.onNodeWithText("Are you sure?").assertIsDisplayed()
+          compose.onNodeWithText("OK").performClick()
+          compose.waitUntil(10_000) { !sharing && !discoverable }
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).performClick()
+          compose.onNodeWithText("Cancel").assertIsDisplayed()
+          captureScreenshot(scenario, "phone-exposure-discoverability-confirmation")
+          compose.onNodeWithText("Cancel").performClick()
+          assertEquals(false, sharing)
+          assertEquals(false, discoverable)
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).performClick()
+          awaitConfirmationCountdown()
+          compose.onNodeWithText("Continue").performClick()
+          compose.waitUntil(10_000) { !sharing && discoverable }
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).assertIsSelected()
+          captureScreenshot(scenario, "phone-exposure-discoverability-after-accept")
+        }
+      }
+    } finally {
+      unmockkObject(PhoneNumberPrivacySettingsRepository)
+    }
+  }
+
+  private fun awaitConfirmationCountdown() {
+    compose.waitUntil(7_000) {
+      compose.onAllNodesWithText("Continue").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
     }
   }
 

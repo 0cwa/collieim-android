@@ -28,6 +28,12 @@ sealed interface PhoneNumberPrivacySettingsEvent {
   /** The user confirmed that nobody should be able to find them by number. */
   data object NobodyCanFindMeByNumberConfirmed : PhoneNumberPrivacySettingsEvent
 
+  /** The user confirmed enabling phone number sharing after the countdown. */
+  data object SharingConfirmed : PhoneNumberPrivacySettingsEvent
+
+  /** The user confirmed enabling discoverability by phone number after the countdown. */
+  data object DiscoverabilityConfirmed : PhoneNumberPrivacySettingsEvent
+
   /** Dismisses whatever is in [PhoneNumberPrivacySettingsState.dialog]. */
   data object DialogDismissed : PhoneNumberPrivacySettingsEvent
 

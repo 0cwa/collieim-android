@@ -103,7 +103,11 @@ class GroupHubActivity : PassphraseRequiredActivity() {
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        refreshFailed = true
+        if (isCurrentAccount()) {
+          refreshFailed = true
+        } else {
+          finish()
+        }
       }
     }
   }
@@ -217,11 +221,13 @@ class GroupHubActivity : PassphraseRequiredActivity() {
           )
         }
 
+        if (refreshFailed) {
+          Text(stringResource(R.string.GroupHub__refresh_failed), Modifier.padding(16.dp))
+          TextButton(onClick = ::refresh) { Text(stringResource(R.string.GroupHub__retry)) }
+        }
+
         when {
-          refreshFailed -> {
-            Text(stringResource(R.string.GroupHub__error), Modifier.padding(16.dp))
-            TextButton(onClick = ::refresh) { Text(stringResource(R.string.GroupHub__retry)) }
-          }
+          data == null && refreshFailed -> Unit
           data == null || openingRequestedGeneral -> CircularProgressIndicator(Modifier.padding(16.dp))
           sharing && hub != null -> Directory(hub, general, groups, busy) { entries, linked, shown ->
             busy = true

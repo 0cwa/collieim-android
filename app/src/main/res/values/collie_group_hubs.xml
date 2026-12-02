@@ -20,6 +20,7 @@
     <string name="GroupHub__remove_body">Remove this hub from your device? The groups and their messages will stay in Chats.</string>
     <string name="GroupHub__back">Back</string>
     <string name="GroupHub__retry">Retry</string>
+    <string name="GroupHub__refresh_failed">Could not refresh group hubs.</string>
     <string name="GroupHub__error">Could not load or update group hubs.</string>
     <string name="GroupHub__share">Share directory</string>
     <string name="GroupHub__destination">General chat: %1$s</string>

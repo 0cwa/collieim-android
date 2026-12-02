@@ -129,6 +129,4 @@
     <string name="please_wait">தயவுசெய்து காத்திருங்கள்…</string>
     <string name="NotificationsSettingsFragment__notify_when">எப்போது அறிவிக்கவும்…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">ஒரு பயனர் பெயர் இணைப்பை நகலெடுக்கவும் அல்லது பகிரவும்</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">கதைகளை இயக்கவும்</string>
 </resources>

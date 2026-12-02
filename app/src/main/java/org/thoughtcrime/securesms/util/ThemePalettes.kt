@@ -6,6 +6,7 @@ package org.thoughtcrime.securesms.util
 
 import android.content.Context
 import androidx.core.content.edit
+import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.signal.core.ui.compose.theme.UserPalettes
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.flags.CollieFlags
@@ -68,9 +69,12 @@ object ThemePalettes {
     return listOf(COLLIE) + (if (systemAvailable) listOf(SYSTEM) else emptyList()) + GeneratedPaletteOverlays.IDS
   }
 
-  /** Whether [id] names Collie, System or a built-in palette. */
+  /** Whether [id] names a palette that can be resolved on this device. */
   @JvmStatic
-  fun isSelectable(id: String): Boolean = id == COLLIE || id == SYSTEM || id in GeneratedPaletteOverlays.IDS
+  fun isSelectable(id: String): Boolean {
+    return id == COLLIE || id == SYSTEM || id in GeneratedPaletteOverlays.IDS ||
+      (DynamicTheme.isDynamicColorsAvailable() && CustomThemeColor.fromSelection(id) != null)
+  }
 
   /** The built-in palette for a resolved choice, or null for System and Collie. */
   @JvmStatic

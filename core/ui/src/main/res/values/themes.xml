@@ -38,4 +38,10 @@
         <item name="colorSurfaceContainerLowest">@android:color/black</item>
     </style>
 
+    <style name="ThemeOverlay.Collie.CustomPalette" parent="">
+        <item name="collie_custom_palette">true</item>
+        <item name="colorPrimaryDark">?attr/colorPrimary</item>
+        <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
+    </style>
 </resources>

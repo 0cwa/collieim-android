@@ -130,7 +130,8 @@ public class FullBackupImporter extends FullBackupBase {
     // The restore writes key-values directly through KeyValueDatabase, so finish any queued SignalStore writes first.
     SignalStore.blockUntilAllWritesFinished();
 
-    SQLiteDatabase keyValueDatabase = KeyValueDatabase.getInstance(AppDependencies.getApplication()).getSqlCipherDatabase();
+    KeyValueDatabase keyValueStorage = KeyValueDatabase.getInstance(AppDependencies.getApplication());
+    SQLiteDatabase keyValueDatabase = keyValueStorage.getSqlCipherDatabase();
 
     db.setForeignKeyConstraintsEnabled(false);
     db.beginTransaction();
@@ -146,6 +147,9 @@ public class FullBackupImporter extends FullBackupBase {
       keyValueTransactionStarted = true;
 
       dropAllTables(db, excludeKeyTables);
+
+      // Older backups have no custom retention value to replace an existing one.
+      keyValueStorage.writeDataSet(new KeyValueDataSet(), Collections.singletonList(SettingsValues.KEEP_MESSAGES_CUSTOM_DAYS));
 
       BackupFrame frame;
 

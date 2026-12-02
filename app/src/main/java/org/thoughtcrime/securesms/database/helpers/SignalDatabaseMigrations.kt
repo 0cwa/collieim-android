@@ -387,7 +387,7 @@ object SignalDatabaseMigrations {
     335 to V335_AddLocalEventExpiry
   )
 
-  const val DATABASE_VERSION = 334
+  const val DATABASE_VERSION = 335
 
   // MOLLY: Optional additional migrations specific to Molly
   private val extraMigrations: List<Pair<Int, SignalDatabaseMigration>> = listOf(

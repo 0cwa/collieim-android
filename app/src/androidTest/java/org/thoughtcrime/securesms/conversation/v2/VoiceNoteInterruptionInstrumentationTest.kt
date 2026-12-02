@@ -2,7 +2,6 @@ package org.thoughtcrime.securesms.conversation.v2
 
 import android.Manifest
 import android.os.SystemClock
-import android.view.MotionEvent
 import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
@@ -22,7 +21,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
-import org.thoughtcrime.securesms.components.MicrophoneRecorderView
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -48,7 +46,7 @@ class VoiceNoteInterruptionInstrumentationTest {
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(recipient)
 
     launchChat().use { scenario ->
-      startAndLockRecording(scenario)
+      startAndLockVoiceNoteRecording(scenario)
       SystemClock.sleep(1_500)
 
       // ConversationFragment.onPause -> InputPanel.onPause -> cancelAction(false) -> saveDraft().
@@ -91,37 +89,7 @@ class VoiceNoteInterruptionInstrumentationTest {
     val conversationIntent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId).build()
     val scenario = harness.launchActivity<MainActivity>()
     scenario.onActivity { it.startActivity(conversationIntent) }
-    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     return scenario
-  }
-
-  private fun startAndLockRecording(scenario: ActivityScenario<MainActivity>) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    var mic: View? = null
-    var recorder: MicrophoneRecorderView? = null
-    scenario.onActivity { activity ->
-      mic = activity.findViewById(R.id.quick_audio_toggle)
-      recorder = activity.findViewById(R.id.recorder_view)
-    }
-    instrumentation.waitForIdleSync()
-
-    val target = requireNotNull(mic)
-    val location = IntArray(2)
-    target.getLocationOnScreen(location)
-    val x = location[0] + target.width / 2f
-    val y = location[1] + target.height / 2f
-    val lockY = y + target.resources.getDimensionPixelSize(R.dimen.recording_voice_lock_target) - target.height
-    val downTime = SystemClock.uptimeMillis()
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0))
-    SystemClock.sleep(250)
-    val moveTime = SystemClock.uptimeMillis()
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, moveTime, MotionEvent.ACTION_MOVE, x, lockY, 0))
-    SystemClock.sleep(250)
-    val upTime = SystemClock.uptimeMillis()
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, lockY, 0))
-    instrumentation.waitForIdleSync()
-
-    assertTrue("Mic gesture should enter locked recording mode", requireNotNull(recorder).isRecordingLocked)
   }
 
   private fun await(description: String, query: () -> Any?) {

@@ -44,7 +44,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
   @Test
   fun lockedRecordingCanPauseResumeAndSend() {
     launchChat().use { scenario ->
-      startAndLockRecording(scenario)
+      startAndLockVoiceNoteRecording(scenario)
 
       onView(withId(R.id.record_pause_resume)).perform(click())
       assertPaused(scenario, expected = true)
@@ -66,15 +66,14 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     val threadId = localThreadId()
     val previousMessageCount = SignalDatabase.messages.getMessageCountForThread(threadId)
     launchChat().use { scenario ->
-      startAndLockRecording(scenario)
+      val recordingStarted = startAndLockVoiceNoteRecording(scenario)
       SystemClock.sleep(1_500)
-      onView(withId(R.id.record_pause_resume)).perform(click())
+      clickVisibleRecorderControl(scenario, R.id.record_pause_resume)
       assertPaused(scenario, expected = true)
-      val pauseStarted = SystemClock.elapsedRealtime()
+      val activeForMs = SystemClock.elapsedRealtime() - recordingStarted
       SystemClock.sleep(5_000)
-      val pausedForMs = SystemClock.elapsedRealtime() - pauseStarted
 
-      onView(withId(R.id.send_button)).perform(click())
+      clickVisibleRecorderControl(scenario, R.id.send_button)
       waitForRecordingToStop(scenario)
       val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(15)
       while (SignalDatabase.messages.getMessageCountForThread(threadId) == previousMessageCount && SystemClock.elapsedRealtime() < deadline) {
@@ -88,7 +87,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
       assertTrue("Outgoing message should contain a nonempty voice note", attachment.voiceNote && attachment.size > 0)
       val context = InstrumentationRegistry.getInstrumentation().targetContext
       val durationMs = AudioWaveFormGenerator.generateWaveForm(context, requireNotNull(attachment.uri)).getDuration(TimeUnit.MILLISECONDS)
-      assertTrue("Voice note should contain recorded audio and exclude the pause", durationMs in 1L until pausedForMs)
+      assertTrue("Voice note should contain recorded audio and exclude the pause", durationMs in 1L..(activeForMs + 500))
     }
   }
 
@@ -97,7 +96,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     val threadId = localThreadId()
     val previousMessageCount = SignalDatabase.messages.getMessageCountForThread(threadId)
     launchChat().use { scenario ->
-      startAndLockRecording(scenario)
+      startAndLockVoiceNoteRecording(scenario)
       onView(withId(R.id.record_pause_resume)).perform(click())
       assertPaused(scenario, expected = true)
 
@@ -121,41 +120,16 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     val conversationIntent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId).build()
     val scenario = harness.launchActivity<MainActivity>()
     scenario.onActivity { it.startActivity(conversationIntent) }
-    InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     return scenario
   }
 
-  /** Press the real mic, drag to the recorder's lock target, then release the pointer. */
-  private fun startAndLockRecording(scenario: ActivityScenario<MainActivity>) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    var mic: View? = null
-    var lockedRecorder: MicrophoneRecorderView? = null
+  // Keep the duration test independent of Espresso waiting for the offline conversation to settle.
+  private fun clickVisibleRecorderControl(scenario: ActivityScenario<MainActivity>, viewId: Int) {
     scenario.onActivity { activity ->
-      mic = activity.findViewById(R.id.quick_audio_toggle)
-      lockedRecorder = activity.findViewById(R.id.recorder_view)
+      val control = requireNotNull(activity.findViewById<View>(viewId))
+      assertTrue("Recorder control should be visible and enabled", control.isShown && control.isEnabled)
+      assertTrue("Recorder control should handle its click", control.performClick())
     }
-    instrumentation.waitForIdleSync()
-
-    val target = requireNotNull(mic)
-    val location = IntArray(2)
-    target.getLocationOnScreen(location)
-    val x = location[0] + target.width / 2f
-    val y = location[1] + target.height / 2f
-    val lockY = y + target.resources.getDimensionPixelSize(R.dimen.recording_voice_lock_target) - target.height
-    val downTime = SystemClock.uptimeMillis()
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y, 0))
-    SystemClock.sleep(250)
-    val moveTime = SystemClock.uptimeMillis()
-    // Move well beyond the configured upward lock threshold while preserving the original pointer stream.
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, moveTime, MotionEvent.ACTION_MOVE, x, lockY, 0))
-    SystemClock.sleep(250)
-    val upTime = SystemClock.uptimeMillis()
-    instrumentation.sendPointerSync(MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, x, lockY, 0))
-    instrumentation.waitForIdleSync()
-
-    assertTrue("Mic gesture should enter locked recording mode", requireNotNull(lockedRecorder).isRecordingLocked)
-    // Recording starts on AudioRecorder's executor after the view enters locked mode.
-    SystemClock.sleep(750)
   }
 
   private fun assertPaused(scenario: ActivityScenario<MainActivity>, expected: Boolean) {
@@ -184,3 +158,48 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     assertFalse("Recording should finish after send/cancel", recording)
   }
 }
+
+/** Waits for the conversation composer, then drags the microphone past the lock target. */
+internal fun startAndLockVoiceNoteRecording(scenario: ActivityScenario<MainActivity>): Long {
+  val instrumentation = InstrumentationRegistry.getInstrumentation()
+  val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(10)
+  var target: VoiceNoteLockGesture? = null
+  var composerState = "not yet inspected"
+  while (target == null && SystemClock.elapsedRealtime() < deadline) {
+    scenario.onActivity { activity ->
+      val microphone = activity.findViewById<View>(R.id.quick_audio_toggle)
+      val recorder = activity.findViewById<MicrophoneRecorderView>(R.id.recorder_view)
+      composerState = "microphone present=${microphone != null}, shown=${microphone?.isShown}, laid out=${microphone?.isLaidOut}, recorder present=${recorder != null}"
+      if (microphone != null && microphone.isShown && microphone.isLaidOut && microphone.width > 0 && microphone.height > 0 && recorder != null) {
+        val location = IntArray(2)
+        microphone.getLocationOnScreen(location)
+        val x = location[0] + microphone.width / 2f
+        val y = location[1] + microphone.height / 2f
+        val lockY = y + microphone.resources.getDimensionPixelSize(R.dimen.recording_voice_lock_target) - microphone.height
+        target = VoiceNoteLockGesture(x, y, lockY)
+      }
+    }
+    if (target == null) SystemClock.sleep(100)
+  }
+
+  val gesture = checkNotNull(target) { "Voice-note composer did not finish laying out: $composerState" }
+  val recordingStarted = SystemClock.elapsedRealtime()
+  val downTime = SystemClock.uptimeMillis()
+  instrumentation.sendPointerSync(MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, gesture.x, gesture.y, 0))
+  SystemClock.sleep(250)
+  val moveTime = SystemClock.uptimeMillis()
+  instrumentation.sendPointerSync(MotionEvent.obtain(downTime, moveTime, MotionEvent.ACTION_MOVE, gesture.x, gesture.lockY, 0))
+  SystemClock.sleep(250)
+  val upTime = SystemClock.uptimeMillis()
+  instrumentation.sendPointerSync(MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, gesture.x, gesture.lockY, 0))
+
+  scenario.onActivity { activity ->
+    val recorder = activity.findViewById<MicrophoneRecorderView>(R.id.recorder_view)
+    assertTrue("Mic gesture should enter locked recording mode", recorder.isRecordingLocked)
+  }
+  // Recording starts on AudioRecorder's executor after the view enters locked mode.
+  SystemClock.sleep(750)
+  return recordingStarted
+}
+
+private data class VoiceNoteLockGesture(val x: Float, val y: Float, val lockY: Float)

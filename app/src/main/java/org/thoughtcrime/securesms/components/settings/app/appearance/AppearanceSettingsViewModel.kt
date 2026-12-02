@@ -22,6 +22,7 @@ import org.signal.appsettings.routes.navigateTo
 import org.signal.core.ui.compose.EventDrivenViewModel
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.flags.CollieFlags
+import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.thoughtcrime.securesms.util.ThemePalettes
 
 /**
@@ -70,7 +71,10 @@ class AppearanceSettingsViewModel(
       }
 
       is AppearanceSettingsEvent.PaletteSelected -> {
-        if (!currentState.userThemingEnabled || event.palette == currentState.palette || event.palette !in currentState.availablePalettes) return
+        val validCustom = currentState.isDynamicColorsAvailable && CustomThemeColor.fromSelection(event.palette) != null
+        if (!currentState.userThemingEnabled || event.palette == currentState.palette ||
+          (event.palette !in currentState.availablePalettes && !validCustom)
+        ) return
         val dynamicColors = event.palette == ThemePalettes.SYSTEM
         AppearanceSettingsRepository.setPalette(event.palette)
         _state.update { it.copy(palette = event.palette, dynamicColors = dynamicColors) }

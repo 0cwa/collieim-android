@@ -15,6 +15,7 @@ import org.thoughtcrime.securesms.database.model.MessageRecord
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.sms.MessageSender
+import org.thoughtcrime.securesms.util.Dialogs
 import org.thoughtcrime.securesms.verify.VerifyIdentityActivity
 
 /**
@@ -30,21 +31,21 @@ object ConversationDialogs {
     MaterialAlertDialogBuilder(context).setTitle(R.string.ConversationActivity_cant_start_group_call)
       .setMessage(R.string.ConversationActivity_only_admins_of_this_group_can_start_a_call)
       .setPositiveButton(android.R.string.ok) { d: DialogInterface, w: Int -> d.dismiss() }
-      .show()
+      .show().also(Dialogs::observeInteraction)
   }
 
   fun displayCannotStartGroupCallDueToNoLongerAMemberDialog(context: Context) {
     MaterialAlertDialogBuilder(context).setTitle(R.string.ConversationActivity_cant_start_group_call)
       .setMessage(R.string.CallLogFragment__cant_start_call_no_longer_a_member)
       .setPositiveButton(android.R.string.ok) { d: DialogInterface, _: Int -> d.dismiss() }
-      .show()
+      .show().also(Dialogs::observeInteraction)
   }
 
   fun displayCannotStartGroupCallDueToGroupEndedDialog(context: Context) {
     MaterialAlertDialogBuilder(context).setTitle(R.string.ConversationActivity_cant_start_group_call)
       .setMessage(R.string.conversation_activity__group_action_not_allowed_group_ended)
       .setPositiveButton(android.R.string.ok) { d: DialogInterface, _: Int -> d.dismiss() }
-      .show()
+      .show().also(Dialogs::observeInteraction)
   }
 
   fun displayChatSessionRefreshLearnMoreDialog(context: Context) {
@@ -55,7 +56,7 @@ object ConversationDialogs {
         context.startActivity(AppSettingsActivity.help(context, 0))
         d.dismiss()
       }
-      .show()
+      .show().also(Dialogs::observeInteraction)
   }
 
   fun displaySafetyNumberLearnMoreDialog(fragment: Fragment, recipient: Recipient) {
@@ -93,6 +94,7 @@ object ConversationDialogs {
     }
 
     dialog.show()
+    Dialogs.observeInteraction(dialog)
   }
 
   fun displayMessageCouldNotBeSentDialog(context: Context, messageRecord: MessageRecord) {
@@ -104,7 +106,7 @@ object ConversationDialogs {
           MessageSender.resend(context, messageRecord)
         }
       }
-      .show()
+      .show().also(Dialogs::observeInteraction)
   }
 
   fun displayTerminatedGroupSendFailedDialog(context: Context, messageRecord: MessageRecord) {
@@ -116,7 +118,7 @@ object ConversationDialogs {
         }
       }
       .setPositiveButton(android.R.string.ok, null)
-      .show()
+      .show().also(Dialogs::observeInteraction)
   }
 
   fun displayDeletionFailedDialog(context: Context, messageRecord: MessageRecord, canRetry: Boolean) {
@@ -129,12 +131,12 @@ object ConversationDialogs {
             MessageSender.resendAdminDelete(messageRecord, messageRecord.networkFailures.map { it.recipientId })
           }
         }
-        .show()
+        .show().also(Dialogs::observeInteraction)
     } else {
       MaterialAlertDialogBuilder(context)
         .setMessage(R.string.conversation_activity__message_failed_to_delete)
         .setPositiveButton(android.R.string.ok, null)
-        .show()
+        .show().also(Dialogs::observeInteraction)
     }
   }
 
@@ -157,6 +159,6 @@ object ConversationDialogs {
           setNegativeButton(R.string.ConversationActivity_delete) { _, _ -> onDelete() }
         }
       }
-      .show()
+      .show().also(Dialogs::observeInteraction)
   }
 }

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import org.junit.Rule
@@ -27,9 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.minutes
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -160,61 +159,55 @@ class PrivacySettingsScreenTest {
   }
 
   @Test
-  fun `passphrase controls emit Molly actions independently of biometric lock`() {
-    setContent(
-      PrivacySettingsState(
-        passphraseLock = true,
-        passphraseLockTriggerValues = setOf("timeout"),
-        passphraseLockTriggerOptions = listOf(PassphraseLockTriggerOption("timeout", "On inactivity timeout")),
-        isPassphraseLockTimeoutEnabled = true
-      )
-    )
+  fun `each lock trigger emits an independent switch event`() {
+    setContent(PrivacySettingsState(passphraseLock = true, screenOffLock = PassphraseLockPolicy(true, 0)))
 
-    scrollTo(PrivacySettingsTestTags.ROW_BIOMETRIC_SCREEN_LOCK)
-    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_BIOMETRIC_SCREEN_LOCK).assertExists()
-    scrollTo(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK)
-    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK).performClick()
-    scrollTo(PrivacySettingsTestTags.ROW_CHANGE_PASSPHRASE)
-    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_CHANGE_PASSPHRASE).performClick()
-    scrollTo(PrivacySettingsTestTags.ROW_AUTOMATIC_LOCKDOWN)
-    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_AUTOMATIC_LOCKDOWN).performClick()
-    scrollTo(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK_TIMEOUT)
-    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK_TIMEOUT).performClick()
+    scrollTo(PrivacySettingsTestTags.ROW_SCREEN_OFF_LOCK)
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_SCREEN_OFF_LOCK).performClick()
+    scrollTo(PrivacySettingsTestTags.ROW_INACTIVITY_LOCK)
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_INACTIVITY_LOCK).performClick()
 
     assertThat(interactionEvents).containsExactly(
-      PrivacySettingsEvent.PassphraseLockToggled(false),
-      PrivacySettingsEvent.ChangePassphraseClicked,
-      PrivacySettingsEvent.AutomaticLockdownClicked,
-      PrivacySettingsEvent.PassphraseLockTimeoutClicked
+      PrivacySettingsEvent.PassphraseLockTriggerToggled(PassphraseLockTrigger.ScreenOff, false),
+      PrivacySettingsEvent.PassphraseLockTriggerToggled(PassphraseLockTrigger.AppInactivity, true)
     )
   }
 
   @Test
   fun `passphrase subordinate controls are disabled while encryption is off`() {
-    setContent(PrivacySettingsState(passphraseLock = false, isPassphraseLockTimeoutEnabled = true))
+    setContent(PrivacySettingsState(passphraseLock = false, screenOffLock = PassphraseLockPolicy(true, 0)))
 
     scrollTo(PrivacySettingsTestTags.ROW_CHANGE_PASSPHRASE)
     composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_CHANGE_PASSPHRASE).assertIsNotEnabled()
-    scrollTo(PrivacySettingsTestTags.ROW_AUTOMATIC_LOCKDOWN)
-    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_AUTOMATIC_LOCKDOWN).assertIsNotEnabled()
-    scrollTo(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK_TIMEOUT)
-    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK_TIMEOUT).assertIsNotEnabled()
+    scrollTo(PrivacySettingsTestTags.ROW_SCREEN_OFF_LOCK)
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_SCREEN_OFF_LOCK).assertIsNotEnabled()
+    scrollTo(PrivacySettingsTestTags.ROW_INACTIVITY_LOCK)
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_INACTIVITY_LOCK).assertIsNotEnabled()
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_SCREEN_OFF_TIMEOUT).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_INACTIVITY_TIMEOUT).assertDoesNotExist()
   }
 
   @Test
-  fun `zero passphrase timeout displays instant`() {
-    setContent(PrivacySettingsState(passphraseLock = true, isPassphraseLockTimeoutEnabled = true, passphraseLockTimeout = Duration.ZERO))
+  fun `enabled screen-off timeout displays Immediate while inactivity controls stay hidden`() {
+    setContent(PrivacySettingsState(passphraseLock = true, screenOffLock = PassphraseLockPolicy(true, 0)))
 
-    scrollTo(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK_TIMEOUT)
-    composeTestRule.onNodeWithText("Instant").assertIsDisplayed()
+    scrollTo(PrivacySettingsTestTags.ROW_SCREEN_OFF_TIMEOUT)
+    composeTestRule.onNodeWithText("Immediate").assertIsDisplayed()
+    scrollTo(PrivacySettingsTestTags.ROW_INACTIVITY_LOCK)
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_INACTIVITY_TIMEOUT).assertDoesNotExist()
   }
 
   @Test
-  fun `positive passphrase timeout uses the existing duration formatter`() {
-    setContent(PrivacySettingsState(passphraseLock = true, isPassphraseLockTimeoutEnabled = true, passphraseLockTimeout = 5.minutes))
+  fun `exact entry shows the original large screen-off timeout and emits exact seconds`() {
+    setContent(PrivacySettingsState(passphraseLock = true, screenOffLock = PassphraseLockPolicy(true, Long.MAX_VALUE)))
 
-    scrollTo(PrivacySettingsTestTags.ROW_PASSPHRASE_LOCK_TIMEOUT)
-    composeTestRule.onNodeWithText("5 minutes").assertIsDisplayed()
+    scrollTo(PrivacySettingsTestTags.ROW_SCREEN_OFF_TIMEOUT)
+    composeTestRule.onNodeWithTag(PrivacySettingsTestTags.ROW_SCREEN_OFF_TIMEOUT).performClick()
+    composeTestRule.onNodeWithText(Long.MAX_VALUE.toString()).assertIsDisplayed()
+    composeTestRule.onNodeWithText(Long.MAX_VALUE.toString()).performTextReplacement("12345")
+    composeTestRule.onNodeWithText("OK").performClick()
+
+    assertThat(interactionEvents).containsExactly(PrivacySettingsEvent.PassphraseLockTimeoutSelected(PassphraseLockTrigger.ScreenOff, 12345))
   }
 
   @Test
@@ -265,25 +258,6 @@ class PrivacySettingsScreenTest {
   }
 
   @Test
-  fun `confirming automatic lockdown emits the selected triggers`() {
-    setContent(
-      PrivacySettingsState(
-        passphraseLock = true,
-        passphraseLockTriggerOptions = listOf(PassphraseLockTriggerOption("timeout", "On inactivity timeout")),
-        dialog = PrivacySettingsState.Dialog.AutomaticLockdown
-      )
-    )
-
-    composeTestRule.onNodeWithText("On inactivity timeout").performClick()
-    composeTestRule.onNodeWithText("OK").performClick()
-
-    assertThat(interactionEvents).containsExactly(
-      PrivacySettingsEvent.AutomaticLockdownSelected(setOf("timeout")),
-      PrivacySettingsEvent.DialogDismissed
-    )
-  }
-
-  @Test
   fun `the default timer row shows the abbreviated timer`() {
     setContent(PrivacySettingsState(universalExpireTimer = 1.days))
 
@@ -299,15 +273,6 @@ class PrivacySettingsScreenTest {
     composeTestRule.onNodeWithTag(PrivacySettingsTestTags.TEXT_INCOGNITO_KEYBOARD_DISCLAIMER).performFirstLinkClick()
 
     assertThat(interactionEvents).containsExactly(PrivacySettingsEvent.IncognitoKeyboardLearnMoreClicked)
-  }
-
-  @Test
-  fun `cancelling automatic lockdown emits DialogDismissed`() {
-    setContent(PrivacySettingsState(passphraseLock = true, dialog = PrivacySettingsState.Dialog.AutomaticLockdown))
-
-    composeTestRule.onNodeWithText("Cancel").performClick()
-
-    assertThat(interactionEvents).containsExactly(PrivacySettingsEvent.DialogDismissed)
   }
 
   @Test

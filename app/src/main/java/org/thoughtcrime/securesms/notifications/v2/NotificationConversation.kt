@@ -36,7 +36,8 @@ import org.thoughtcrime.securesms.stories.viewer.StoryViewerActivity
 data class NotificationConversation(
   val recipient: Recipient,
   val thread: ConversationId,
-  val notificationItems: List<NotificationItem>
+  val notificationItems: List<NotificationItem>,
+  val canAlertForReactions: Boolean = true
 ) {
   val mostRecentNotification: NotificationItem = notificationItems.last()
   val notificationId: Int = NotificationIds.getNotificationIdForThread(thread)
@@ -44,6 +45,15 @@ data class NotificationConversation(
   val messageCount: Int = notificationItems.size
   val isGroup: Boolean = recipient.isGroup
   val isOnlyContactJoinedEvent: Boolean = messageCount == 1 && mostRecentNotification.isJoined
+  val isReactionOnly: Boolean = notificationItems.all { it is ReactionNotification }
+
+  fun getAlertItem(alertOverride: Boolean = false, allowReactions: Boolean = canAlertForReactions): NotificationItem? {
+    if (allowReactions) {
+      return mostRecentNotification.takeIf { hasNewNotifications() || alertOverride }
+    }
+
+    return notificationItems.lastOrNull { it !is ReactionNotification && (it.isNewNotification || alertOverride) }
+  }
 
   fun getContentTitle(context: Context): CharSequence {
     return if (SignalStore.settings.messageNotificationsPrivacy.isDisplayContact) {
@@ -106,6 +116,8 @@ data class NotificationConversation(
   fun getChannelId(): String {
     return if (isOnlyContactJoinedEvent) {
       NotificationChannels.getInstance().JOIN_EVENTS
+    } else if (isReactionOnly && recipient.notificationChannel == null && NotificationChannels.supported()) {
+      NotificationChannels.REACTIONS
     } else {
       recipient.notificationChannel ?: NotificationChannels.getInstance().messagesChannel
     }
@@ -116,7 +128,11 @@ data class NotificationConversation(
       return false
     }
 
-    return messageCount == other.messageCount && notificationItems.zip(other.notificationItems).all { (item, otherItem) -> item.hasSameContent(otherItem) }
+    return canAlertForReactions == other.canAlertForReactions &&
+      isReactionOnly == other.isReactionOnly &&
+      recipient.notificationChannel == other.recipient.notificationChannel &&
+      messageCount == other.messageCount &&
+      notificationItems.zip(other.notificationItems).all { (item, otherItem) -> item.hasSameContent(otherItem) }
   }
 
   fun getPendingIntent(context: Context): PendingIntent? {

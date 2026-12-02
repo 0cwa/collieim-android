@@ -256,6 +256,20 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     verify(exactly = 1) { UnifiedPush.saveDistributor(activity, legacyProvider) }
   }
 
+  @Test fun `unrelated link activity is excluded from recovery choices`() {
+    addResolver()
+    addResolver("org.example.unrelated")
+    every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
+    val activity = launch(useDefault = true)
+    shadowOf(Looper.getMainLooper()).idle()
+    assertNull(shadowOf(activity).nextStartedActivityForResult)
+    val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+    assertEquals(1, dialog.listView.count)
+    dialog.cancel()
+    assertNull(pending)
+    verify(exactly = 0) { UnifiedPush.saveDistributor(any(), any()) }
+  }
+
   @Test fun `cancelling legacy list never selects a distributor`() {
     every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
     launch(useDefault = false)

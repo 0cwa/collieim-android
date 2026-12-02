@@ -45,7 +45,7 @@ class UnifiedPushRecoveryDistributorLinkActivity : AppCompatActivity() {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("unifiedpush://link"))
     val linkProviders = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
       .mapTo(mutableSetOf()) { it.activityInfo.packageName }
-    if (linkProviders.containsAll(distributors)) {
+    if (linkProviders == distributors.toSet()) {
       try {
         if (this.intent.getBooleanExtra(KEY_USE_DEFAULT, true)) link.launch(intent)
         else link.launch(Intent.createChooser(intent, "UnifiedPush"))

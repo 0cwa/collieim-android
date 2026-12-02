@@ -505,9 +505,12 @@ public final class MediaOverviewPageFragment extends LoggingFragment
   }
 
   private void handleShareSelectedMedia() {
+    ActionMode                        sharingMode = actionMode;
+    Collection<MediaTable.MediaRecord> selection   = getListAdapter().getSelectedMedia();
+
     lifecycleDisposable.add(
-        MediaActions.handleShareSelectedMedia(this, getListAdapter().getSelectedMedia(), () -> {
-                      if (actionMode != null) {
+        MediaActions.handleShareSelectedMedia(this, selection, () -> {
+                      if (sharingMode != null && sharingMode == actionMode && selection.equals(getListAdapter().getSelectedMedia())) {
                         exitMultiSelect();
                       }
                     })

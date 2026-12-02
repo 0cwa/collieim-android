@@ -70,6 +70,24 @@ internal object MediaActions {
     selectedCount: Int,
     onShared: () -> Unit = {}
   ) {
+    activity.lifecycleScope.launch {
+      showShareSelection(activity, recheckShareSelection(media), selectedCount, onShared)
+    }
+  }
+
+  private suspend fun recheckShareSelection(media: List<MediaOverviewAction.SaveableMedia>): List<MediaOverviewAction.SaveableMedia> {
+    if (media.isEmpty()) return emptyList()
+    return withContext(Dispatchers.IO) {
+      getShareableMedia(media.map { PartAuthority.requireAttachmentId(it.uri) })
+    }
+  }
+
+  private fun showShareSelection(
+    activity: FragmentActivity,
+    media: List<MediaOverviewAction.SaveableMedia>,
+    selectedCount: Int,
+    onShared: () -> Unit
+  ) {
     when {
       media.isEmpty() -> {
         MaterialAlertDialogBuilder(activity)
@@ -83,12 +101,9 @@ internal object MediaActions {
           .setNegativeButton(android.R.string.cancel, null)
           .setPositiveButton(R.string.StorageShare_share) { _, _ ->
             activity.lifecycleScope.launch {
-              val eligible = withContext(Dispatchers.IO) {
-                val ids = media.map { PartAuthority.requireAttachmentId(it.uri) }
-                getShareableMedia(ids)
-              }
+              val eligible = recheckShareSelection(media)
               if (eligible.size != media.size) {
-                launchShareSelectedMedia(activity, eligible, selectedCount, onShared)
+                showShareSelection(activity, eligible, selectedCount, onShared)
               } else if (startShareChooser(activity, eligible)) {
                 onShared()
               }

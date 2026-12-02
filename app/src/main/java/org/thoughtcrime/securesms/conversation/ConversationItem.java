@@ -526,7 +526,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
 
   @Override
   protected void onDetachedFromWindow() {
-    ConversationSwipeAnimationHelper.update(this, 0f, 1f);
+    ConversationSwipeAnimationHelper.reset(this);
     playVideoClickListener.cleanup();
     unbind();
     super.onDetachedFromWindow();

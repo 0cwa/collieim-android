@@ -19,9 +19,12 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -36,6 +39,7 @@ import org.junit.runner.RunWith
 import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
 import org.signal.appsettings.routes.AppSettingsRoute
+import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.signal.core.ui.compose.theme.UserPalettes
 import org.signal.core.ui.util.ThemeUtil
 import org.signal.remoteconfig.RemoteConfig
@@ -139,6 +143,62 @@ class AppearancePaletteRuntimeTest {
   @Test
   fun lightPalettesFromFragmentSettings() {
     assertPickerFlow(SettingsValues.Theme.LIGHT, navigationSettings = false, palettes = listOf("slate_neutral", "plum_expressive"))
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun customColorAppliesInDarkNavigationSettings() {
+    assertCustomColorFlow(SettingsValues.Theme.DARK, navigationSettings = true)
+  }
+
+  @Test
+  @SdkSuppress(minSdkVersion = 31)
+  fun customColorAppliesInLightFragmentSettings() {
+    assertCustomColorFlow(SettingsValues.Theme.LIGHT, navigationSettings = false)
+  }
+
+  private fun assertCustomColorFlow(theme: SettingsValues.Theme, navigationSettings: Boolean) {
+    val dark = theme == SettingsValues.Theme.DARK
+    val nightMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+    val seed = Color.rgb(150, 40, 100)
+    val selection = CustomThemeColor.selection(seed)
+    val mode = theme.name.lowercase()
+    setInitial(theme, null, pureBlack = false)
+
+    ActivityScenario.launch(MainActivity::class.java).use { main ->
+      val previous = openAppearance(main, navigationSettings)
+      scrollTo(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR)
+      compose.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).performClick()
+      compose.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX).performScrollTo().performTextReplacement(CustomThemeColor.hex(seed))
+      saveScreenshot("appearance-custom-$mode-picker")
+      compose.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_APPLY).performClick()
+
+      val settings = awaitResumed<Activity>(nightMode, previous = previous) {
+        it.javaClass == previous.javaClass && customPaletteMarker(it)
+      }
+      assertEquals(selection, ThemePalettes.storedId(context))
+      assertSelected(selection)
+      val surface = ThemeUtil.getThemedColor(settings, MaterialR.attr.colorSurface)
+      assertTrue(surface != collieSurface(dark))
+      assertScreenshot("appearance-custom-$mode-applied", surface)
+      val container = ThemeUtil.getThemedColor(settings, MaterialR.attr.colorSurfaceContainer)
+
+      val pureBlackSettings = pick(settings, nightMode, AppearanceSettingsTestTags.ROW_PURE_BLACK) {
+        customPaletteMarker(it) && pureBlackMarker(it) == dark
+      }
+      assertEquals(container, ThemeUtil.getThemedColor(pureBlackSettings, MaterialR.attr.colorSurfaceContainer))
+      assertScreenshot("appearance-custom-$mode-pure-black", if (dark) Color.BLACK else surface)
+
+      pick(pureBlackSettings, nightMode, AppearanceSettingsTestTags.paletteOption(ThemePalettes.COLLIE)) {
+        !customPaletteMarker(it) && paletteMarker(it) == null
+      }
+      assertEquals(ThemePalettes.COLLIE, ThemePalettes.storedId(context))
+    }
+  }
+
+  private fun customPaletteMarker(activity: Activity): Boolean {
+    val value = TypedValue()
+    return activity.theme.resolveAttribute(CoreUiR.attr.collie_custom_palette, value, true) && value.data != 0
   }
 
   /** Captures the picker at the largest standard font scale and checks every option keeps its full name on screen. */

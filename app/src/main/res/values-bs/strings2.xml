@@ -130,6 +130,4 @@
     <string name="please_wait">Molimo pričekajte…</string>
     <string name="NotificationsSettingsFragment__notify_when">Obavijesti kad…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Kopirajte ili dijelite poveznicu korisničkog imena</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Uključi priče</string>
 </resources>

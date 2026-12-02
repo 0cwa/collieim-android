@@ -40,6 +40,13 @@ about = "Finish Setup: setup, news and delivery problems under Collie"
 kind = "feature"
 about = "Settings screens and routes not owned by a narrower feature"
 
+[layers.swipe-to-reply]
+kind = "feature"
+about = "Configurable swipe-to-reply direction for conversation messages"
+[layers.conversation-list-archive-gesture]
+kind = "feature"
+about = "Optional swipe to archive in the conversation list"
+
 [layers.conversation-list-accessibility]
 kind = "feature"
 about = "Accessibility actions for conversation list rows"
@@ -191,6 +198,10 @@ about = "Theme propagation across screens"
 [layers.reaction-overlay-accessibility]
 kind = "feature"
 about = "Accessible reaction overlay labels and activation"
+
+[layers.reaction-notification-channel]
+kind = "feature"
+about = "Android notification channel for message reactions"
 [layers.user-theming]
 kind = "feature"
 about = "Built-in color palettes: selection, persistence, generation and theme application"

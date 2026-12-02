@@ -54,4 +54,9 @@
   <string name="PairingV1__close_request">Close</string>
   <string name="PairingV1__recovery_blocked">Collie could not verify the current push setup. Check pairing on your computer. To switch relays, use Remove relay access in Advanced first.</string>
   <string name="PairingV1__relay_conflict">The relay did not accept this setup. Check its pairing on your computer before trying again.</string>
+  <string name="MollySocketQrScan__enter_link">Enter link</string>
+  <string name="MollySocketQrScan__manual_link_title">Enter notification relay link</string>
+  <string name="MollySocketQrScan__manual_link_hint">MollySocket link</string>
+  <string name="MollySocketQrScan__submit_link">Continue</string>
+  <string name="MollySocketQrScan__invalid_manual_link">Enter a valid MollySocket or pairing link.</string>
 </resources>

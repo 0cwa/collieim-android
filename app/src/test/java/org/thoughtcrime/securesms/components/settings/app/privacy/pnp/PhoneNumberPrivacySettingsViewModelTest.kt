@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -100,11 +102,20 @@ class PhoneNumberPrivacySettingsViewModelTest {
   }
 
   @Test
-  fun `EveryoneCanSeeMyNumberClicked enables sharing and discovery`() = runTest(testDispatcher) {
+  fun `EveryoneCanSeeMyNumberClicked waits for confirmation before enabling sharing and discovery`() = runTest(testDispatcher) {
     discoverable = false
     val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
 
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanSeeMyNumberClicked)
+
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmSharing)
+    assertThat(viewModel.state.value.confirmationSecondsRemaining).isEqualTo(5)
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(any()) }
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+
+    advanceTimeBy(5_000)
+    runCurrent()
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.SharingConfirmed)
 
     coVerifyOrder {
       PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(true)
@@ -127,14 +138,60 @@ class PhoneNumberPrivacySettingsViewModelTest {
   }
 
   @Test
-  fun `EveryoneCanFindMeByNumberClicked enables discovery`() = runTest(testDispatcher) {
+  fun `EveryoneCanFindMeByNumberClicked waits for confirmation before enabling discovery`() = runTest(testDispatcher) {
     discoverable = false
     val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
 
     viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked)
 
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmDiscoverable)
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+    advanceTimeBy(5_000)
+    runCurrent()
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.DiscoverabilityConfirmed)
+
     coVerify { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(true) }
     assertThat(viewModel.state.value.discoverableByPhoneNumber).isTrue()
+  }
+
+  @Test
+  fun `dismissing the sharing confirmation leaves both settings unchanged`() = runTest(testDispatcher) {
+    discoverable = false
+    val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
+
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanSeeMyNumberClicked)
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.DialogDismissed)
+
+    assertThat(viewModel.state.value).isEqualTo(PhoneNumberPrivacySettingsState(phoneNumberSharing = false, discoverableByPhoneNumber = false))
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(any()) }
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+  }
+
+  @Test
+  fun `dismissing the discoverability confirmation leaves both settings unchanged`() = runTest(testDispatcher) {
+    sharing = false
+    discoverable = false
+    val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
+
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked)
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.DialogDismissed)
+
+    assertThat(viewModel.state.value).isEqualTo(PhoneNumberPrivacySettingsState(phoneNumberSharing = false, discoverableByPhoneNumber = false))
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(any()) }
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+  }
+
+  @Test
+  fun `exposure confirmation is ignored until the countdown finishes`() = runTest(testDispatcher) {
+    discoverable = false
+    val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
+
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmDiscoverable)
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.DiscoverabilityConfirmed)
+
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+    assertThat(viewModel.state.value.discoverableByPhoneNumber).isFalse()
   }
 
   @Test

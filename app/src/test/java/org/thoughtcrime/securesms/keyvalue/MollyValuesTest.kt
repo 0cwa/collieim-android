@@ -120,6 +120,27 @@ class MollyValuesTest {
   }
 
   @Test
+  fun `inactivity starts disabled and preserves the imported screen-off policy`() {
+    val dataSet = KeyValueDataSet()
+    val values = createValues(dataSet)
+    val existingTriggers = PassphraseLockTriggerPreference(setOf("timeout", "future-trigger"))
+    values.passphraseLockTrigger = existingTriggers
+    values.passphraseLockTimeout = Long.MAX_VALUE
+
+    val upgraded = createValues(dataSet)
+    assertFalse(upgraded.appInactivityLockEnabled)
+    upgraded.appInactivityLockEnabled = true
+    upgraded.appInactivityLockTimeout = 123
+
+    val restored = createValues(dataSet)
+    assertTrue(restored.appInactivityLockEnabled)
+    assertEquals(123L, restored.appInactivityLockTimeout)
+    assertEquals(existingTriggers.triggers, restored.passphraseLockTrigger.triggers)
+    assertEquals(Long.MAX_VALUE, restored.passphraseLockTimeout)
+    assertEquals(setOf("future-trigger"), restored.passphraseLockTrigger.withScreenOffTimeoutEnabled(false).triggers)
+  }
+
+  @Test
   fun `Molly settings declare their SignalStore backup keys`() {
     val values = createValues()
 

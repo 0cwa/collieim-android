@@ -50,7 +50,17 @@ class LocalEventArchiveTest {
     assertThat(exportNotice(deadline = 10_000L)).isNull()
   }
 
-  private fun exportNotice(deadline: Long): ChatItem? {
+  @Test
+  fun `linked transfer preserves deadline when received timestamp is after expiry`() {
+    val deadline = 172_801_001L
+    val item = requireNotNull(exportNotice(deadline, dateReceived = deadline + 60_000L, mode = BackupMode.LINK_SYNC))
+
+    assertThat(item.updateMessage?.expirationTimerChange?.expiresInMs).isEqualTo(0L)
+    assertThat(item.expireStartDate).isEqualTo(deadline - 1L)
+    assertThat(item.expiresInMs).isEqualTo(1L)
+  }
+
+  private fun exportNotice(deadline: Long, dateReceived: Long = 1_001L, mode: BackupMode = BackupMode.LOCAL): ChatItem? {
     val db = mockk<SignalDatabase>(relaxed = true)
     every { db.mentionTable.getMentionsForMessages(any()) } returns emptyMap()
     every { db.reactionTable.getReactionsForMessages(any()) } returns emptyMap()
@@ -58,7 +68,7 @@ class LocalEventArchiveTest {
     every { db.groupReceiptTable.getGroupReceiptInfoForMessages(any()) } returns emptyMap()
     every { db.pollTable.getPollsForMessages(any(), any()) } returns emptyMap()
 
-    val exportState = ExportState(backupTime = 2_000, backupMode = BackupMode.LOCAL, selfRecipientId = RecipientId.from(1)).apply {
+    val exportState = ExportState(backupTime = 2_000, backupMode = mode, selfRecipientId = RecipientId.from(1)).apply {
       recipientIds += setOf(1L, 2L)
       contactRecipientIds += setOf(1L, 2L)
       threadIds += 10L
@@ -75,15 +85,15 @@ class LocalEventArchiveTest {
       exportState = exportState,
       cursorGenerator = { _, _ -> MatrixCursor(arrayOf(MessageTable.ID)) }
     ).use { exporter ->
-      exporter.records = linkedMapOf(1L to notice(deadline))
+      exporter.records = linkedMapOf(1L to notice(deadline, dateReceived))
       exporter.next()
     }
   }
 
-  private fun notice(deadline: Long) = BackupMessageRecord(
+  private fun notice(deadline: Long, dateReceived: Long) = BackupMessageRecord(
     id = 1L,
     dateSent = 1_000,
-    dateReceived = 1_001,
+    dateReceived = dateReceived,
     dateServer = 1_000,
     type = MessageTypes.BASE_INBOX_TYPE or MessageTypes.SECURE_MESSAGE_BIT or MessageTypes.PUSH_MESSAGE_BIT or MessageTypes.EXPIRATION_TIMER_UPDATE_BIT,
     threadId = 10L,

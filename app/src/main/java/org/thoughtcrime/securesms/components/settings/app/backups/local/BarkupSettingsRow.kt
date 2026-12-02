@@ -87,7 +87,15 @@ internal fun BarkupSettingsRow(
   var submittingBackup by remember { mutableStateOf(false) }
   selectionEnrollmentId?.let { enrollmentId ->
     BackupMediaSelectionDialog(
-      onDismiss = { if (!submittingBackup) selectionEnrollmentId = null },
+      onDismiss = {
+        if (!submittingBackup) {
+          selectionEnrollmentId = null
+          if (selectionError == R.string.BackupMediaSelection__connection_changed) {
+            summary = currentSummary()
+            onEnrollmentChanged()
+          }
+        }
+      },
       submitting = submittingBackup,
       canConfirm = selectionError != R.string.BackupMediaSelection__connection_changed,
       errorMessage = selectionError,
@@ -101,11 +109,7 @@ internal fun BarkupSettingsRow(
                 ManualEnqueueResult.ENQUEUED -> selectionEnrollmentId = null
                 ManualEnqueueResult.ROTATION_IN_PROGRESS -> selectionError = R.string.BackupMediaSelection__rotation_in_progress
                 ManualEnqueueResult.FAILED -> selectionError = R.string.BackupMediaSelection__queue_failed
-                ManualEnqueueResult.ENROLLMENT_CHANGED -> {
-                  selectionError = R.string.BackupMediaSelection__connection_changed
-                  summary = currentSummary()
-                  onEnrollmentChanged()
-                }
+                ManualEnqueueResult.ENROLLMENT_CHANGED -> selectionError = R.string.BackupMediaSelection__connection_changed
               }
             } finally {
               submittingBackup = false

@@ -125,6 +125,8 @@ class BarkupSettingsDeviceTest {
           }
           compose.onNodeWithText(create).assertIsNotEnabled()
           capture("trailblazer-barkup-connection-changed")
+          compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
+          await(context.getString(R.string.BarkupSettings__not_connected))
         }
       }
     } finally {

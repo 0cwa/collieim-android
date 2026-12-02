@@ -30,7 +30,6 @@ import org.signal.core.models.backup.MediaName
 import org.signal.core.util.CryptoUtil
 import org.signal.core.util.Hex
 import org.thoughtcrime.securesms.BuildConfig
-import org.thoughtcrime.securesms.SignalInstrumentationApplicationContext
 import org.thoughtcrime.securesms.backup.v2.SelectiveBackupMedia
 import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.backup.v2.seedSelectiveBackupMessage
@@ -38,6 +37,7 @@ import org.thoughtcrime.securesms.database.JobDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobmanager.JobTracker
 import org.thoughtcrime.securesms.jobmanager.impl.NetworkConstraint
+import org.thoughtcrime.securesms.jobmanager.startSingleJobTestRunner
 import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.net.Networking
@@ -112,7 +112,7 @@ class BarkupJobRestartDeviceTest {
       assertEquals(expected, queued.serializedData!!.toString(Charsets.US_ASCII))
       assertEquals(0, queued.runAttempt)
 
-      runOnlyPersistedBackup(jobs, queued.id)
+      AppDependencies.jobManager.startSingleJobTestRunner(app, queued.id)
       await("interrupted upload did not persist its retry") { jobs.getJobSpec(queued.id)?.takeIf { it.runAttempt > queued.runAttempt } }
       val media = checkNotNull(File(pending, "media").listFiles()).single()
       val main = File(pending, "main")
@@ -156,7 +156,7 @@ class BarkupJobRestartDeviceTest {
         val listener = JobTracker.JobListener { _, state -> if (state == JobTracker.JobState.SUCCESS) success.countDown() }
         AppDependencies.jobManager.addListener(JobTracker.JobFilter { it.id == jobId }, listener)
         try {
-          runOnlyPersistedBackup(jobs, jobId)
+          AppDependencies.jobManager.startSingleJobTestRunner(app, jobId)
           assertTrue("The original manual job did not finish", success.await(60, TimeUnit.SECONDS))
         } finally {
           AppDependencies.jobManager.removeListener(listener)
@@ -175,17 +175,6 @@ class BarkupJobRestartDeviceTest {
       CollieRemoteArchiveJob.disconnect()
       checkpoint.delete()
     }
-  }
-
-  private fun runOnlyPersistedBackup(jobs: JobDatabase, jobId: String) {
-    // The test enables networking for the loopback Barkup client. Remove jobs
-    // created by synthetic registration before allowing the job runners to start.
-    val manager = AppDependencies.jobManager
-    manager.flush()
-    jobs.getAllMatchingFilter { it.id != jobId }.forEach { manager.cancel(it.id) }
-    manager.flush()
-    assertEquals(listOf(jobId), jobs.getAllMatchingFilter { true }.map { it.id })
-    (app as SignalInstrumentationApplicationContext).beginJobLoopForTests()
   }
 
   private fun readMember(http: OkHttpClient, api: String, token: String, timestamp: String, member: String): ByteArray {

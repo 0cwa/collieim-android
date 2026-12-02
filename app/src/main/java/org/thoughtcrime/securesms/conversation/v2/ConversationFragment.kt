@@ -113,6 +113,8 @@ import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.kotlin.subscribeBy
 import io.reactivex.rxjava3.schedulers.Schedulers
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1314,8 +1316,11 @@ class ConversationFragment :
     }
   }
 
+  private var externalGalleryValidation: Job? = null
+
   override fun onPause() {
     super.onPause()
+    externalGalleryValidation?.cancel()
 
     adapter.playInlineContent(null)
 
@@ -5183,9 +5188,11 @@ class ConversationFragment :
       val context = requireContext().applicationContext
       val transform = TransformProperties.forSentMediaQuality(SignalStore.settings.sentMediaQuality.code)
       val limit = RemoteConfig.maxAttachmentCount.coerceAtLeast(0)
-      viewLifecycleOwner.lifecycleScope.launch {
+      externalGalleryValidation?.cancel()
+      externalGalleryValidation = viewLifecycleOwner.lifecycleScope.launch {
         val media = withContext(Dispatchers.IO) {
           uris.asSequence().mapNotNull { uri ->
+            ensureActive()
             if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT || !UriUtil.isValidExternalUri(context, uri)) {
               return@mapNotNull null
             }
@@ -5541,6 +5548,7 @@ class ConversationFragment :
     }
 
     override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+      externalGalleryValidation?.cancel()
       handleSaveDraftOnTextChange(composeText.textTrimmed)
       handleTypingIndicatorOnTextChange(s.toString())
     }
@@ -5661,10 +5669,12 @@ class ConversationFragment :
     }
 
     override fun onQuoteChanged(id: Long, author: RecipientId) {
+      externalGalleryValidation?.cancel()
       draftViewModel.setQuoteDraft(id, author)
     }
 
     override fun onQuoteCleared() {
+      externalGalleryValidation?.cancel()
       draftViewModel.clearQuoteDraft()
     }
 
@@ -5760,6 +5770,7 @@ class ConversationFragment :
   private inner class AttachmentKeyboardFragmentListener : FragmentResultListener {
     @Suppress("DEPRECATION")
     override fun onFragmentResult(requestKey: String, result: Bundle) {
+      externalGalleryValidation?.cancel()
       val recipient = viewModel.recipientSnapshot ?: return
       val button: AttachmentKeyboardButton? = result.getSerializable(AttachmentKeyboardFragment.BUTTON_RESULT) as? AttachmentKeyboardButton
       val media: Media? = result.getParcelable(AttachmentKeyboardFragment.MEDIA_RESULT)

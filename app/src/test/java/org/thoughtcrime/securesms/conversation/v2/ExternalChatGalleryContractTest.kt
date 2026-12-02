@@ -11,34 +11,17 @@ import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
-import io.mockk.every
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.signal.remoteconfig.RemoteConfig
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class ExternalChatGalleryContractTest {
 
   private val context: Application = ApplicationProvider.getApplicationContext()
-
-  @Before
-  fun setUp() {
-    mockkObject(RemoteConfig)
-    every { RemoteConfig.maxAttachmentCount } returns 2
-  }
-
-  @After
-  fun tearDown() {
-    unmockkObject(RemoteConfig)
-  }
 
   @Test
   fun `document picker requests multiple images and videos with read access`() {
@@ -59,7 +42,7 @@ class ExternalChatGalleryContractTest {
   }
 
   @Test
-  fun `picker result keeps clip order and applies the configured selection limit`() {
+  fun `picker keeps later candidates in order when earlier items may be unreadable`() {
     val first = Uri.parse("content://gallery/first")
     val second = Uri.parse("content://gallery/second")
     val third = Uri.parse("content://gallery/third")
@@ -71,7 +54,7 @@ class ExternalChatGalleryContractTest {
     }
 
     assertEquals(
-      listOf(first, second),
+      listOf(first, second, third),
       ConversationActivityResultContracts.SystemMediaPicker.parseResult(Activity.RESULT_OK, intent)
     )
   }

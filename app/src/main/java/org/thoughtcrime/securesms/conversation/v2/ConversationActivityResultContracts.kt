@@ -235,7 +235,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
         if (isEmpty()) intent.data?.let(::add)
       }
 
-      return selected.distinct().take(RemoteConfig.maxAttachmentCount.coerceAtLeast(0))
+      return selected.distinct()
     }
 
     enum class Mode {

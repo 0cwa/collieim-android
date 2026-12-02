@@ -22,6 +22,7 @@ class MiscellaneousValues internal constructor(store: KeyValueStore, context: Co
   companion object {
     private val TAG = Log.tag(MiscellaneousValues::class)
 
+    private const val GROUP_HUBS = "misc.group_hubs"
     private const val LAST_PREKEY_REFRESH_TIME = "last_prekey_refresh_time"
     private const val MESSAGE_REQUEST_ENABLE_TIME = "message_request_enable_time"
     private const val LAST_PROFILE_REFRESH_TIME = "misc.last_profile_refresh_time"
@@ -134,6 +135,13 @@ class MiscellaneousValues internal constructor(store: KeyValueStore, context: Co
   var notificationChannelVersion: Int by integerValue(NOTIFICATION_CHANNEL_VERSION, 1)
 
   var notificationMessagesChannelVersion: Int by integerValue(NOTIFICATION_MESSAGES_CHANNEL_VERSION, 1)
+
+  /** Local organization. Deliberately excluded from the backup allowlist. */
+  internal var groupHubs: String?
+    get() = getString(GROUP_HUBS, null)
+    set(value) {
+      store.beginWrite().putString(GROUP_HUBS, value).commitAndWaitForPersistence()
+    }
 
   public override fun onFirstEverAppLaunch() {
     putLong(MESSAGE_REQUEST_ENABLE_TIME, 0)

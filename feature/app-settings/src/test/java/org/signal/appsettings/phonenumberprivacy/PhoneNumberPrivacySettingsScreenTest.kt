@@ -7,6 +7,7 @@ package org.signal.appsettings.phonenumberprivacy
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -104,6 +105,22 @@ class PhoneNumberPrivacySettingsScreenTest {
       PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberConfirmed,
       PhoneNumberPrivacySettingsEvent.DialogDismissed
     )
+  }
+
+  @Test
+  fun `sharing confirmation shows the countdown and requires an explicit accept`() {
+    setContent(
+      PhoneNumberPrivacySettingsState(
+        dialog = PhoneNumberPrivacySettingsState.Dialog.ConfirmSharing,
+        confirmationSecondsRemaining = 5
+      )
+    )
+
+    composeTestRule.onNodeWithText("Your phone number will be visible to people and groups you message. Anyone who has your number can find you on Signal.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Continue (5)").assertIsNotEnabled()
+    composeTestRule.onNodeWithText("Cancel").performClick()
+
+    assertThat(events).containsExactly(PhoneNumberPrivacySettingsEvent.DialogDismissed)
   }
 
   @Test

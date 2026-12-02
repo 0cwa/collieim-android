@@ -477,6 +477,10 @@
     <string name="PhoneNumberPrivacySettingsFragment__nobody_can_find_me_warning_message">Setting \"Who can find me by number\" to \"Nobody\" will make it harder for people to find you on Signal.</string>
     <!-- Dialog button text for canceling change action -->
     <string name="PhoneNumberPrivacySettingsFragment__cancel">Cancel</string>
+    <string name="PhoneNumberPrivacySettingsFragment__sharing_confirmation_message">Your phone number will be visible to people and groups you message. Anyone who has your number can find you on Signal.</string>
+    <string name="PhoneNumberPrivacySettingsFragment__discoverability_confirmation_message">Anyone who has your phone number will see you’re on Signal and can start chats with you.</string>
+    <string name="PhoneNumberPrivacySettingsFragment__confirm_after_seconds">Continue (%1$d)</string>
+    <string name="PhoneNumberPrivacySettingsFragment__confirm_change">Continue</string>
     <string name="PhoneNumberPrivacy_everyone">Everyone</string>
     <string name="PhoneNumberPrivacy_nobody">Nobody</string>
     <string name="arrays__images">Images</string>
@@ -721,6 +725,8 @@
     <string name="preferences__privacy">Privacy</string>
     <!-- Title of the top level app settings screen -->
     <string name="AppSettingsScreen__settings">Settings</string>
+    <string name="AppSettingsScreen__show_phone_number">Show phone number</string>
+    <string name="AppSettingsScreen__hide_phone_number">Hide phone number</string>
     <!-- Content description for the back button on the top level app settings screen -->
     <string name="AppSettingsScreen__go_back">Go back</string>
     <!-- Warning row in app settings shown when the user\'s backups subscription was already redeemed -->
@@ -803,6 +809,14 @@
     <string name="EditProfileNameScreen__failed_to_save_due_to_network_issues">Failed to save due to network issues. Try again later.</string>
 
     <!-- KeepMessagesSettingsScreen -->
+    <string name="preferences_storage__custom_retention">Custom duration</string>
+    <string name="preferences_storage__retention_days">Number of days</string>
+    <string name="preferences_storage__linked_device_retention_warning">If chat limits apply to linked devices, these deletions can also apply there.</string>
+    <string name="preferences_storage__invalid_retention_days">Enter a positive whole number of days.</string>
+    <plurals name="preferences_storage__custom_days">
+        <item quantity="one">%s day</item>
+        <item quantity="other">%s days</item>
+    </plurals>
     <string name="preferences__keep_messages">Keep messages</string>
     <!-- Option for keeping messages forever when managing storage -->
     <string name="preferences_storage__forever">Forever</string>
@@ -1292,4 +1306,11 @@
     <string name="AppSettingsNavigation__you_will_lose_changes">You\'ll lose the changes you\'ve made.</string>
     <!-- Button in a dialog that throws away unsaved edits and leaves the screen they were made on in settings -->
     <string name="AppSettingsNavigation__discard">Discard</string>
+    <string name="preferences_appearance__custom_color">Custom</string>
+    <string name="preferences_appearance__choose_custom_color">Choose a custom color</string>
+    <string name="preferences_appearance__hue">Hue</string>
+    <string name="preferences_appearance__saturation">Saturation</string>
+    <string name="preferences_appearance__brightness">Brightness</string>
+    <string name="preferences_appearance__hex_color">Hex color</string>
+    <string name="preferences_appearance__hex_color_hint">Enter six hex digits, like #6750A4</string>
 </resources>

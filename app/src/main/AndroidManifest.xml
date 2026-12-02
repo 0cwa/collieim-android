@@ -78,6 +78,10 @@
 
     <queries>
         <package android:name="de.felixnuesse.extract" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="unifiedpush" />
+        </intent>
     </queries>
 
     <application
@@ -427,6 +431,11 @@
             android:exported="false"
             android:theme="@style/Theme.Signal.DayNight.NoActionBar"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".grouphub.GroupHubActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Signal.DayNight.NoActionBar" />
 
         <activity
             android:name=".calls.new.NewCallActivity"
@@ -930,6 +939,11 @@
 
         <activity
             android:name="im.molly.unifiedpush.UnifiedPushDefaultDistributorLinkActivity"
+            android:exported="false"
+            android:theme="@style/TextSecure.DialogActivity" />
+
+        <activity
+            android:name="im.molly.unifiedpush.UnifiedPushRecoveryDistributorLinkActivity"
             android:exported="false"
             android:theme="@style/TextSecure.DialogActivity" />
 

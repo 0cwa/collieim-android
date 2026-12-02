@@ -18,10 +18,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.signal.core.database.select
 import org.signal.core.models.recipients.RecipientId
+import org.signal.core.util.readToSingleObject
+import org.signal.core.util.requireInt
+import org.signal.core.util.requireIntOrNull
 import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.database.MessageType
+import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testutil.RecipientTestRule
@@ -97,5 +103,17 @@ class EditMessageProcessorTest_viewOnce {
     assertThat(revision).isNotNull()
     assertThat(revision!!.body).isEqualTo("edited message")
     assertThat(revision.isViewOnce).isFalse()
+
+    val source = checkNotNull(
+      SignalDatabase.readableDatabase
+        .select(MessageTable.SOURCE_KIND, MessageTable.SOURCE_DEVICE_ID)
+        .from(MessageTable.TABLE_NAME)
+        .where("${MessageTable.ID} = ?", revision.id)
+        .run()
+        .readToSingleObject { it.requireInt(MessageTable.SOURCE_KIND) to it.requireIntOrNull(MessageTable.SOURCE_DEVICE_ID) }
+    )
+
+    assertThat(source.first).isEqualTo(MessageSourceKind.INCOMING_CIPHER.databaseValue)
+    assertThat(source.second).isEqualTo(1)
   }
 }

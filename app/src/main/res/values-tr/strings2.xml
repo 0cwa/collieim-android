@@ -103,6 +103,4 @@
     <string name="please_wait">Lütfen bekleyin…</string>
     <string name="NotificationsSettingsFragment__notify_when">Şu durumlarda bildir…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Kullanıcı adı bağlantısını kopyala veya paylaş</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Hikayeleri etkinleştir</string>
 </resources>

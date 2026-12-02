@@ -187,6 +187,10 @@ about = "Theme propagation across screens"
 [layers.reaction-overlay-accessibility]
 kind = "feature"
 about = "Accessible reaction overlay labels and activation"
+
+[layers.reaction-notification-channel]
+kind = "feature"
+about = "Android notification channel for message reactions"
 [layers.user-theming]
 kind = "feature"
 about = "Built-in color palettes: selection, persistence, generation and theme application"

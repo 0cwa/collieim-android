@@ -16,7 +16,9 @@ import androidx.annotation.VisibleForTesting;
 import androidx.appcompat.app.AppCompatDelegate;
 
 import com.google.android.material.color.DynamicColors;
+import com.google.android.material.color.DynamicColorsOptions;
 
+import org.signal.core.ui.compose.theme.CustomThemeColor;
 import org.signal.core.ui.util.ThemeUtil;
 import org.signal.core.util.logging.Log;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
@@ -72,6 +74,10 @@ public class DynamicTheme {
     globalIdentity                 = onCreateIdentity.withoutActivityStyle();
 
     activity.setTheme(onCreateIdentity.baseTheme);
+    Integer seed = CustomThemeColor.fromSelection(onCreateIdentity.paletteId);
+    if (seed != null) {
+      DynamicColors.applyToActivityIfAvailable(activity, customColorOptions(seed));
+    }
     onCreateIdentity.applyOverlays(activity.getTheme());
 
     if (previousGlobalConfiguration != globalNightModeConfiguration || !Objects.equals(previousGlobalIdentity, globalIdentity)) {
@@ -119,11 +125,22 @@ public class DynamicTheme {
     String  selection = ThemePalettes.selectedId(context);
     boolean dynamic   = usesSystemColors(selection);
     String  paletteId = policy == PalettePolicy.NONE ? null : ThemePalettes.builtInPaletteId(selection);
+    if (policy != PalettePolicy.NONE && CustomThemeColor.fromSelection(selection) != null) {
+      paletteId = selection;
+    }
     boolean dark      = policy == PalettePolicy.ALWAYS_DARK || effectiveDark;
-    int     overlay   = paletteId != null ? GeneratedPaletteOverlays.overlay(paletteId, dark) : 0;
+    int     overlay   = paletteId != null && CustomThemeColor.fromSelection(paletteId) == null ? GeneratedPaletteOverlays.overlay(paletteId, dark) : 0;
     boolean pureBlack = policy == PalettePolicy.FOLLOW_ACTIVITY && effectiveDark && ThemePalettes.isPureBlackEnabled(context);
 
     return new Identity(dynamic ? dynamicStyle : regularStyle, dynamic, paletteId, overlay, pureBlack);
+  }
+
+  private static @NonNull DynamicColorsOptions customColorOptions(@ColorInt int seed) {
+    return new DynamicColorsOptions.Builder()
+        .setThemeOverlay(com.google.android.material.R.style.ThemeOverlay_Material3_PersonalizedColors)
+        .setContentBasedSource(seed)
+        .setOnAppliedCallback(activity -> activity.getTheme().applyStyle(org.signal.core.ui.R.style.ThemeOverlay_Collie_CustomPalette, true))
+        .build();
   }
 
   private static boolean usesSystemColors(@NonNull String selection) {
@@ -153,9 +170,14 @@ public class DynamicTheme {
     Identity identity   = resolveIdentity(context, regularTheme, dynamicTheme, PalettePolicy.FOLLOW_ACTIVITY, dark);
 
     ContextThemeWrapper themeWrapper = new ContextThemeWrapper(configured, identity.baseTheme);
-    Resources.Theme     theme        = themeWrapper.getTheme();
+    Integer             seed         = CustomThemeColor.fromSelection(identity.paletteId);
+    Context             themed       = seed == null ? themeWrapper : DynamicColors.wrapContextIfAvailable(themeWrapper, customColorOptions(seed));
+    Resources.Theme     theme        = themed.getTheme();
+    if (themed != themeWrapper) {
+      theme.applyStyle(org.signal.core.ui.R.style.ThemeOverlay_Collie_CustomPalette, true);
+    }
     identity.applyOverlays(theme);
-    return ThemeUtil.getThemedColor(configured, colorRef, theme);
+    return ThemeUtil.getThemedColor(themed, colorRef, theme);
   }
 
   /**
@@ -173,7 +195,10 @@ public class DynamicTheme {
     CharSequence palette = theme.resolveAttribute(org.signal.core.ui.R.attr.collie_palette, value, true) ? value.string : null;
     boolean pureBlack = theme.resolveAttribute(org.signal.core.ui.R.attr.collie_pure_black, value, true) && value.data != 0;
 
-    return ConfigurationUtil.getNightModeConfiguration(context) + "|" + dynamic + "|" + (palette != null ? palette : "") + "|" + pureBlack;
+    String custom = theme.resolveAttribute(org.signal.core.ui.R.attr.collie_custom_palette, value, true) && value.data != 0
+                    ? "|" + ThemeUtil.getThemedColor(context, com.google.android.material.R.attr.colorPrimary)
+                    : "";
+    return ConfigurationUtil.getNightModeConfiguration(context) + "|" + dynamic + "|" + (palette != null ? palette : "") + "|" + pureBlack + custom;
   }
 
   private static boolean isEffectiveDark(@NonNull Context context) {

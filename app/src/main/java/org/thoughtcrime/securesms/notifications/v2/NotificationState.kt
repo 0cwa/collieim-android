@@ -6,6 +6,7 @@ import android.content.Intent
 import org.signal.core.util.PendingIntentFlags
 import org.thoughtcrime.securesms.notifications.DeleteNotificationReceiver
 import org.thoughtcrime.securesms.notifications.MarkReadReceiver
+import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.NotificationIds
 import org.thoughtcrime.securesms.recipients.Recipient
 
@@ -16,7 +17,8 @@ data class NotificationState(
   val conversations: List<NotificationConversation>,
   val muteFilteredMessages: List<FilteredMessage>,
   val profileFilteredMessages: List<FilteredMessage>,
-  val reactionsDisabledFilteredMessages: List<FilteredMessage>
+  val reactionsDisabledFilteredMessages: List<FilteredMessage>,
+  val channelBlockedReactionIds: Set<Long> = emptySet()
 ) {
 
   val threadCount: Int = conversations.size
@@ -44,6 +46,14 @@ data class NotificationState(
 
   val mostRecentSender: Recipient?
     get() = mostRecentNotification?.authorRecipient
+
+  fun getSummaryChannelId(): String {
+    return if (NotificationChannels.supported() && conversations.all { it.isReactionOnly }) {
+      NotificationChannels.REACTIONS
+    } else {
+      NotificationChannels.getInstance().messagesChannel
+    }
+  }
 
   fun getNonVisibleConversation(visibleThread: ConversationId?): List<NotificationConversation> {
     return conversations.filterNot { it.thread == visibleThread }

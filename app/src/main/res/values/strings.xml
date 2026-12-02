@@ -3015,6 +3015,7 @@
 
     <!-- Notification Channels -->
     <string name="NotificationChannel_channel_messages">Messages</string>
+    <string name="CollieNotificationChannel_reactions">Reactions</string>
     <string name="NotificationChannel_calls">Calls</string>
     <!-- Notification channel name for notifications involving failures of some sort (eg donations, message sends, etc.) -->
     <string name="NotificationChannel_failures">Failures</string>

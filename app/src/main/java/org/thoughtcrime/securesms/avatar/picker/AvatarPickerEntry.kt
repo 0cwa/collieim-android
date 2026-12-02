@@ -6,6 +6,7 @@
 package org.thoughtcrime.securesms.avatar.picker
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,7 +22,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.core.models.media.Media
 import org.signal.core.ui.compose.CollectActions
@@ -32,6 +35,8 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.Avatar
 import org.thoughtcrime.securesms.avatar.photo.PhotoEditorActivity
 import org.thoughtcrime.securesms.mediasend.AvatarSelectionActivity
+import org.thoughtcrime.securesms.util.UriUtil
+import java.io.IOException
 
 /** What the user chose in the avatar picker. */
 sealed interface AvatarPickerResult {
@@ -67,6 +72,7 @@ fun AvatarPickerEntry(
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val saveFailedMessage = stringResource(R.string.AvatarPickerRepository__failed_to_save_avatar)
+  val openFailedMessage = stringResource(R.string.AvatarPickerEntry_could_not_open_selected_image)
 
   LaunchedEffect(Unit) {
     ViewUtil.hideKeyboard(context, view)
@@ -91,7 +97,25 @@ fun AvatarPickerEntry(
 
   val fileSelectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) {
-      photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForExternalImage(context, externalImage(uri)))
+      scope.launch {
+        val readable = withContext(Dispatchers.IO) {
+          if (uri.scheme != ContentResolver.SCHEME_CONTENT || !UriUtil.isValidExternalUri(context, uri)) {
+            return@withContext false
+          }
+          try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+          } catch (_: IOException) {
+            false
+          } catch (_: RuntimeException) {
+            false
+          }
+        }
+        if (readable) {
+          photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForExternalImage(context, externalImage(uri)))
+        } else {
+          snackbarHostState.showSnackbar(openFailedMessage)
+        }
+      }
     }
   }
 

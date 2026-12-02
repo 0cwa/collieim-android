@@ -103,7 +103,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
   }
 
   @Test fun `pending intent from an unknown package cannot be selected`() {
-    addResolver()
+    addResolver("org.example.other")
     every { UnifiedPush.getDistributors(any()) } returns listOf("org.example.other")
     val activity = launch(useDefault = false)
     val started = shadowOf(activity).nextStartedActivityForResult
@@ -243,6 +243,19 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     verify(exactly = 1) { UnifiedPush.saveDistributor(activity, context.packageName) }
   }
 
+  @Test fun `mixed providers allow selecting an installed distributor without a link activity`() {
+    addResolver()
+    val legacyProvider = "org.example.legacy"
+    every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName, legacyProvider)
+    val activity = launch(useDefault = false)
+    shadowOf(Looper.getMainLooper()).idle()
+    val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+    val list = dialog.listView
+    assertEquals(2, list.count)
+    list.performItemClick(list.getChildAt(1), 1, list.adapter.getItemId(1))
+    verify(exactly = 1) { UnifiedPush.saveDistributor(activity, legacyProvider) }
+  }
+
   @Test fun `cancelling legacy list never selects a distributor`() {
     every { UnifiedPush.getDistributors(any()) } returns listOf(context.packageName)
     launch(useDefault = false)
@@ -281,7 +294,7 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
   }
 
   private fun chooseKnownDistributor(distributors: List<String>) {
-    addResolver()
+    distributors.forEach(::addResolver)
     every { UnifiedPush.getDistributors(any()) } returns distributors
     every { UnifiedPush.saveDistributor(any(), any()) } answers {
       assertEquals(LockedPushState.Endpoint(null, null, null, "default"), pending)
@@ -301,9 +314,9 @@ class UnifiedPushRecoveryDistributorLinkActivityTest {
     return controller.create().start().resume().get()
   }
 
-  private fun addResolver() {
+  private fun addResolver(provider: String = context.packageName) {
     val info = ResolveInfo().apply {
-      activityInfo = ActivityInfo().apply { packageName = "android"; name = "Resolver"; exported = true }
+      activityInfo = ActivityInfo().apply { packageName = provider; name = "LinkActivity"; exported = true }
     }
     shadowOf(context.packageManager).addResolveInfoForIntent(Intent(Intent.ACTION_VIEW, Uri.parse("unifiedpush://link")), info)
   }

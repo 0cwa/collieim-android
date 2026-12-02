@@ -36,13 +36,16 @@ class UnifiedPushRecoveryDistributorLinkActivity : AppCompatActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     if (savedInstanceState != null) return
-    if (UnifiedPush.getDistributors(this).isEmpty()) {
+    val distributors = UnifiedPush.getDistributors(this)
+    if (distributors.isEmpty()) {
       finishWithoutLink()
       return
     }
 
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("unifiedpush://link"))
-    if (intent.resolveActivity(packageManager) != null) {
+    val linkProviders = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+      .mapTo(mutableSetOf()) { it.activityInfo.packageName }
+    if (linkProviders.containsAll(distributors)) {
       try {
         if (this.intent.getBooleanExtra(KEY_USE_DEFAULT, true)) link.launch(intent)
         else link.launch(Intent.createChooser(intent, "UnifiedPush"))
@@ -51,17 +54,8 @@ class UnifiedPushRecoveryDistributorLinkActivity : AppCompatActivity() {
         finishWithoutLink()
       }
     } else {
-      selectLegacyDistributor()
+      LegacyDistributorDialog.create(distributors).show(supportFragmentManager, KEY_LEGACY_DIALOG)
     }
-  }
-
-  private fun selectLegacyDistributor() {
-    val distributors = UnifiedPush.getDistributors(this)
-    if (distributors.isEmpty()) {
-      finishWithoutLink()
-      return
-    }
-    LegacyDistributorDialog.create(distributors).show(supportFragmentManager, KEY_LEGACY_DIALOG)
   }
 
   /** FragmentManager restores the legacy list if the picker activity is recreated. */

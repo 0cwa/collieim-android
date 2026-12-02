@@ -260,6 +260,7 @@ class UnifiedPushHealthJob private constructor(
       } else if (live.pendingEpoch != attempted.pendingEpoch ||
         live.pendingFrame?.contentEquals(attempted.pendingFrame ?: byteArrayOf()) != true ||
         live.pendingTarget != attempted.pendingTarget) return
+      if (v4Only && !manual && attempted != null && !NetworkConstraint.isMet(AppDependencies.application)) return
       // Pin a queued mode change to this verdict too; the connector may be replaced after this job returns.
       val expectedPairing = pairing
       val result = hop ?: when {

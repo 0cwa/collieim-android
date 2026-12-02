@@ -9,11 +9,12 @@ import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.rule.GrantPermissionRule
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,12 +24,16 @@ import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.util.concurrent.TimeUnit
 
 /** Exercises the actual locked voice-note recorder and pause control against an offline local chat. */
+@SdkSuppress(minSdkVersion = 28)
 @RunWith(AndroidJUnit4::class)
 class VoiceNoteRecordingPauseInstrumentationTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 1, networkEnabled = false)
 
-  @get:Rule val microphonePermission: GrantPermissionRule =
-    GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
+  @Before
+  fun grantMicrophonePermission() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+  }
 
   @Test
   fun lockedRecordingCanPauseResumeAndSend() {

@@ -11,11 +11,12 @@ import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,12 +29,16 @@ import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.util.concurrent.TimeUnit
 
 /** Verifies that a real conversation lifecycle interruption preserves a playable voice-note draft. */
+@SdkSuppress(minSdkVersion = 28)
 @RunWith(AndroidJUnit4::class)
 class VoiceNoteInterruptionInstrumentationTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 1, networkEnabled = false)
 
-  @get:Rule val microphonePermission: GrantPermissionRule =
-    GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
+  @Before
+  fun grantMicrophonePermission() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+  }
 
   @Test
   fun activityPauseSavesVoiceNoteDraftAndRestoresPreviewWithoutPlayback() {

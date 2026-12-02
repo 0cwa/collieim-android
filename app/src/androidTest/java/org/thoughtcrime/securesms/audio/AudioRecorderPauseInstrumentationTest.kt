@@ -5,9 +5,10 @@ import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.rule.GrantPermissionRule
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,12 +19,16 @@ import org.thoughtcrime.securesms.util.MediaUtil
 import java.util.concurrent.TimeUnit
 
 /** Exercises real recorder backends without launching playback or sending a message. */
+@SdkSuppress(minSdkVersion = 28)
 @RunWith(AndroidJUnit4::class)
 class AudioRecorderPauseInstrumentationTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
 
-  @get:Rule val microphonePermission: GrantPermissionRule =
-    GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
+  @Before
+  fun grantMicrophonePermission() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+  }
 
   private val context: Context
     get() = InstrumentationRegistry.getInstrumentation().targetContext

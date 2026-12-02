@@ -40,7 +40,7 @@ class UnifiedPushDistributorTest {
       .putBoolean("unifiedpush.distributor_ack", true).commit()
     every { UnifiedPush.getDistributors(AppDependencies.application) } returns emptyList()
 
-    assertFalse(UnifiedPushDistributor.checkIfActive())
+    assertFalse(UnifiedPushDistributor.checkIfActiveWithoutChangingDistributor())
     verify(exactly = 0) { UnifiedPush.getAckDistributor(any()) }
   }
 
@@ -49,7 +49,7 @@ class UnifiedPushDistributorTest {
       .putBoolean("unifiedpush.distributor_ack", true).commit()
     every { UnifiedPush.getDistributors(AppDependencies.application) } returns listOf("org.example.installed")
 
-    assertTrue(UnifiedPushDistributor.checkIfActive())
+    assertTrue(UnifiedPushDistributor.checkIfActiveWithoutChangingDistributor())
     verify(exactly = 0) { UnifiedPush.getAckDistributor(any()) }
   }
 }

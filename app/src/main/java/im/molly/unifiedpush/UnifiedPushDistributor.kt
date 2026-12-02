@@ -90,7 +90,9 @@ object UnifiedPushDistributor {
     }
   }
 
-  fun checkIfActive(): Boolean {
+  fun checkIfActive(): Boolean = UnifiedPush.getAckDistributor(AppDependencies.application) != null
+
+  internal fun checkIfActiveWithoutChangingDistributor(): Boolean {
     val context = AppDependencies.application
     val preferences = context.getSharedPreferences(CONNECTOR_PREFERENCES, Context.MODE_PRIVATE)
     val saved = preferences.getString(CONNECTOR_DISTRIBUTOR, null) ?: return false

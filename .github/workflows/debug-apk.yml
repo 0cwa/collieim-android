@@ -521,11 +521,18 @@ jobs:
           timeout 10s adb shell wm dismiss-keyguard
           run_case() {
             local method=$1 result=0
+            local focus_log="$evidence/$method-window-focus.txt"
+            timeout 5s adb shell dumpsys window | awk '/mCurrentFocus=|mFocusedApp=|mShowingLockscreen=/' > "$focus_log"
+            # Clear only the Pixel Launcher ANR observed over the consent window.
+            if grep 'mCurrentFocus=' "$focus_log" | grep -F 'Application Not Responding: com.google.android.apps.nexuslauncher}' >/dev/null; then
+              printf '%s\n' 'Clearing the focused Pixel Launcher ANR' >> "$focus_log"
+              timeout 10s adb shell am force-stop com.google.android.apps.nexuslauncher
+            fi
             while true; do
               date -u +%FT%TZ
               timeout 5s adb shell dumpsys window | awk '/mCurrentFocus=|mFocusedApp=|mShowingLockscreen=/' || true
               sleep 2
-            done > "$evidence/$method-window-focus.txt" &
+            done >> "$focus_log" &
             local focus_monitor=$!
             timeout 300s adb shell am instrument -w -r \
               -e class "im.molly.unifiedpush.enrollment.RelayDisclosureUiTest#$method" \

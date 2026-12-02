@@ -153,7 +153,7 @@ class CollieSettingsScreenTest {
     val backup = CollieSettingsTestTags.ROW_PROTECT_BACKUP_KEY
     scrollTo(backup)
     switchIn(backup).assertIsOn()
-    composeTestRule.onNodeWithTag(backup).performClick()
+    composeTestRule.onNodeWithTag(backup).performSemanticsAction(SemanticsActions.OnClick)
     switchIn(backup).assertIsOn()
     assertThat(backupChanges).containsExactly(false)
   }

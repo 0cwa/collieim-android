@@ -9,11 +9,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import org.signal.appsettings.privacy.PassphraseDialogMode
+import org.signal.appsettings.privacy.PassphraseLockTrigger
 import kotlinx.coroutines.launch
 import org.signal.appsettings.privacy.PrivacySettingsAction
 import org.signal.appsettings.privacy.PrivacySettingsEvent
 import org.signal.appsettings.privacy.PrivacySettingsState
-import org.signal.appsettings.privacy.PrivacySettingsState.Dialog
 import org.signal.appsettings.privacy.PrivacySettingsState.NetworkConnectionStatus
 import org.signal.appsettings.privacy.PrivacySettingsState.Snackbar
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
@@ -108,21 +108,16 @@ class PrivacySettingsViewModel(
 
       PrivacySettingsEvent.ChangePassphraseClicked -> _actions.send(PrivacySettingsAction.LaunchPassphraseDialog(PassphraseDialogMode.CHANGE))
 
-      PrivacySettingsEvent.AutomaticLockdownClicked -> _state.update { it.copy(dialog = Dialog.AutomaticLockdown) }
-
-      is PrivacySettingsEvent.AutomaticLockdownSelected -> {
-        if (_state.value.dialog != Dialog.AutomaticLockdown) return
-        _state.update { it.copy(dialog = Dialog.None) }
-        PrivacySettingsRepository.setPassphraseLockTriggers(event.triggers)
+      is PrivacySettingsEvent.PassphraseLockTriggerToggled -> {
+        if (!_state.value.passphraseLock) return
+        PrivacySettingsRepository.setPassphraseLockTriggerEnabled(event.trigger, event.enabled)
         refresh()
       }
 
-      PrivacySettingsEvent.PassphraseLockTimeoutClicked -> {
-        _actions.send(PrivacySettingsAction.LaunchPassphraseLockTimeoutPicker(_state.value.passphraseLockTimeout))
-      }
-
       is PrivacySettingsEvent.PassphraseLockTimeoutSelected -> {
-        PrivacySettingsRepository.setPassphraseLockTimeout(event.timeout.inWholeSeconds)
+        val minimum = if (event.trigger == PassphraseLockTrigger.ScreenOff) 0L else 1L
+        if (!_state.value.passphraseLock || event.timeoutSeconds < minimum) return
+        PrivacySettingsRepository.setPassphraseLockTimeout(event.trigger, event.timeoutSeconds)
         refresh()
       }
 
@@ -162,8 +157,6 @@ class PrivacySettingsViewModel(
 
       PrivacySettingsEvent.AdvancedClicked -> parentEventEmitter.navigateTo(AppSettingsRoute.PrivacyRoute.Advanced)
 
-      PrivacySettingsEvent.DialogDismissed -> _state.update { it.copy(dialog = Dialog.None) }
-
       PrivacySettingsEvent.SnackbarDismissed -> _state.update { it.copy(snackbar = Snackbar.None) }
     }
   }
@@ -195,10 +188,8 @@ class PrivacySettingsViewModel(
         typingIndicators = PrivacySettingsRepository.isTypingIndicatorsEnabled(),
         universalExpireTimer = PrivacySettingsRepository.getUniversalExpireTimer(),
         passphraseLock = PrivacySettingsRepository.isPassphraseLockEnabled(),
-        passphraseLockTriggerValues = PrivacySettingsRepository.getPassphraseLockTriggers(),
-        passphraseLockTriggerOptions = PrivacySettingsRepository.getPassphraseLockTriggerOptions(),
-        isPassphraseLockTimeoutEnabled = PrivacySettingsRepository.isPassphraseLockTimeoutEnabled(),
-        passphraseLockTimeout = PrivacySettingsRepository.getPassphraseLockTimeout(),
+        screenOffLock = PrivacySettingsRepository.getPassphraseLockPolicy(PassphraseLockTrigger.ScreenOff),
+        appInactivityLock = PrivacySettingsRepository.getPassphraseLockPolicy(PassphraseLockTrigger.AppInactivity),
         biometricScreenLock = PrivacySettingsRepository.isBiometricScreenLockEnabled(),
         screenSecurity = PrivacySettingsRepository.isScreenSecurityEnabled(),
         isScreenSecurityForced = PrivacySettingsRepository.isScreenSecurityForced(),

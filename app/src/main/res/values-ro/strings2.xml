@@ -133,6 +133,4 @@
     <string name="please_wait">Te rugăm așteaptă…</string>
     <string name="NotificationsSettingsFragment__notify_when">Anunță-mă când…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Copiază sau trimite un link pentru numele de utilizator</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Activează poveștile</string>
 </resources>

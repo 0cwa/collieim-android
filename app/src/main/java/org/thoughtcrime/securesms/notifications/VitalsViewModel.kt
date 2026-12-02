@@ -44,7 +44,7 @@ class VitalsViewModel(private val context: Application) : AndroidViewModel(conte
 
   private fun checkHeuristics(): Single<State> {
     return Single.fromCallable {
-      if (SignalStore.unifiedpush.enabled && !UnifiedPushDistributor.checkIfActive()) {
+      if (SignalStore.unifiedpush.enabled && !UnifiedPushDistributor.checkIfActiveWithoutChangingDistributor()) {
         return@fromCallable State.PROMPT_UNIFIEDPUSH_SELECT_DISTRIBUTOR_DIALOG
       }
 

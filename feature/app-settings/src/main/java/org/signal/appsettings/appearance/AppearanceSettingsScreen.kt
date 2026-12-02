@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -24,8 +25,13 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.integerArrayResource
 import androidx.compose.ui.res.painterResource
@@ -47,6 +53,7 @@ import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.ui.compose.SignalPreviewWrapper
 import org.signal.core.ui.compose.Texts
 import org.signal.core.ui.compose.horizontalGutters
+import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.compose.theme.UserPalettes
 
@@ -57,6 +64,9 @@ object AppearanceSettingsTestTags {
   const val ROW_THEME = "row-theme"
   const val ROW_DYNAMIC_COLORS = "row-dynamic-colors"
   const val ROW_COLOR = "row-color"
+  const val ROW_CUSTOM_COLOR = "row-custom-color"
+  const val CUSTOM_COLOR_HEX = "custom-color-hex"
+  const val CUSTOM_COLOR_APPLY = "custom-color-apply"
   const val ROW_PURE_BLACK = "row-pure-black"
   const val ROW_CHAT_COLOR_AND_WALLPAPER = "row-chat-color-and-wallpaper"
   const val ROW_APP_ICON = "row-app-icon"
@@ -79,6 +89,8 @@ fun AppearanceSettingsScreen(
   onEvent: (AppearanceSettingsEvent) -> Unit,
   modifier: Modifier = Modifier
 ) {
+  var editingColor by rememberSaveable { mutableStateOf(false) }
+
   Scaffolds.Settings(
     title = stringResource(R.string.preferences__appearance),
     onNavigationClick = { onEvent(AppearanceSettingsEvent.NavigateBackClicked) },
@@ -117,11 +129,25 @@ fun AppearanceSettingsScreen(
       if (state.userThemingEnabled) {
         item {
           PalettePicker(
-            paletteIds = state.availablePalettes,
+            paletteIds = if (CustomThemeColor.fromSelection(state.palette) != null) state.availablePalettes + state.palette else state.availablePalettes,
             selectedId = state.palette,
-            onSelected = { onEvent(AppearanceSettingsEvent.PaletteSelected(it)) },
+            onSelected = {
+              if (CustomThemeColor.fromSelection(it) != null) editingColor = true
+              else onEvent(AppearanceSettingsEvent.PaletteSelected(it))
+            },
             modifier = Modifier.testTag(AppearanceSettingsTestTags.ROW_COLOR)
           )
+        }
+
+        if (state.isDynamicColorsAvailable) {
+          item {
+            TextButton(
+              onClick = { editingColor = true },
+              modifier = Modifier.horizontalGutters().testTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR)
+            ) {
+              Text(stringResource(R.string.preferences_appearance__choose_custom_color).asCollieSettingTitle())
+            }
+          }
         }
 
         item {
@@ -192,6 +218,17 @@ fun AppearanceSettingsScreen(
           modifier = Modifier.testTag(AppearanceSettingsTestTags.ROW_NAVIGATION_BAR_SIZE)
         )
       }
+    }
+
+    if (editingColor && state.userThemingEnabled && state.isDynamicColorsAvailable) {
+      CustomColorDialog(
+        initialColor = CustomThemeColor.fromSelection(state.palette) ?: MaterialTheme.colorScheme.primary.toArgb(),
+        onDismiss = { editingColor = false },
+        onApply = {
+          editingColor = false
+          onEvent(AppearanceSettingsEvent.PaletteSelected(CustomThemeColor.selection(it)))
+        }
+      )
     }
 
     when (val dialog = state.dialog) {

@@ -115,7 +115,7 @@ object SetupStatusRepository {
 
     val unifiedPushEnabled = SignalStore.unifiedpush.enabled
     val health = SignalStore.unifiedpush.health
-    val distributorActive = delivery == Delivery.UNIFIEDPUSH && UnifiedPushDistributor.checkIfActive()
+    val distributorActive = delivery == Delivery.UNIFIEDPUSH && UnifiedPushDistributor.checkIfActiveWithoutChangingDistributor()
 
     val channels = NotificationChannels.getInstance()
     val systemAllowsNotifications = channels.areNotificationsEnabled() &&

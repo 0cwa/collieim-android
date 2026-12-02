@@ -115,6 +115,25 @@ class AppSettingsScreenTest {
   }
 
   @Test
+  fun `phone number is hidden from semantics until the accessible reveal action is clicked`() {
+    setContent(createState())
+
+    composeTestRule.onNodeWithText("+1 555-555-5555", useUnmergedTree = true).assertDoesNotExist()
+    composeTestRule.onNodeWithText("••••••••").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
+      .assertIsDisplayed()
+      .performClick()
+
+    composeTestRule.onNodeWithText("+1 555-555-5555").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY).performClick()
+    composeTestRule.onNodeWithText("+1 555-555-5555", useUnmergedTree = true).assertDoesNotExist()
+    assertThat(interactionEvents).isEmpty()
+
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ROW_PROFILE).performClick()
+    assertThat(interactionEvents).containsExactly(AppSettingsEvent.ProfileClicked)
+  }
+
+  @Test
   fun `the username link button is shown only with a username`() {
     setContent(createState(profile = profile(username = "")))
 

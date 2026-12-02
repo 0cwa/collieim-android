@@ -26,7 +26,9 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.SystemClock;
 
 import androidx.core.app.NotificationCompat;
@@ -72,6 +74,17 @@ public class KeyCachingService extends Service {
 
   private final IBinder binder  = new KeySetBinder();
 
+  private static final long INACTIVITY_RETRY_MS = 5_000L;
+
+  // Accessed on the main thread by the service, activities and the settings screen.
+  private static KeyCachingService activeService;
+
+  private final Handler inactivityHandler = new Handler(Looper.getMainLooper());
+  private final Runnable inactivityExpiration = this::onInactivityExpired;
+  private long inactivityTimeoutMillis;
+  private long lastAppInteraction;
+  private boolean screenOff;
+
   private boolean pendingAlarm;
   private boolean foregroundPromotionFailed;
 
@@ -104,6 +117,18 @@ public class KeyCachingService extends Service {
     locking = false;
   }
 
+  public static void onAppInteraction() {
+    if (activeService != null && activeService.inactivityTimeoutMillis > 0) {
+      activeService.lastAppInteraction = SystemClock.uptimeMillis();
+    }
+  }
+
+  public static void onInactivitySettingsChanged() {
+    if (activeService != null) {
+      activeService.refreshInactivityTimeout();
+    }
+  }
+
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
     if (intent == null || (intent.getAction() != null && isLocked())) {
@@ -119,7 +144,13 @@ public class KeyCachingService extends Service {
     if (intent.getAction() != null) {
       switch (intent.getAction()) {
         case CLEAR_KEY_ACTION -> handleClearKey(false);
-        case PASSPHRASE_EXPIRED_EVENT -> handleClearKey(true);
+        case PASSPHRASE_EXPIRED_EVENT -> {
+          if (isScreenOffLockEnabled()) {
+            handleClearKey(true);
+          } else {
+            cancelTimeout();
+          }
+        }
         case LOCALE_CHANGE_EVENT -> handleLocaleChanged();
       }
     } else {
@@ -133,13 +164,20 @@ public class KeyCachingService extends Service {
   public void onCreate() {
     super.onCreate();
     Log.d(TAG, "onCreate");
+    activeService = this;
+    screenOff = !ServiceUtil.getPowerManager(this).isInteractive();
     registerScreenReceiver();
+    refreshInactivityTimeout();
   }
 
   @Override
   public void onDestroy() {
     super.onDestroy();
     Log.w(TAG, "KCS Is Being Destroyed!");
+    if (activeService == this) {
+      activeService = null;
+    }
+    inactivityHandler.removeCallbacks(inactivityExpiration);
     unregisterScreenReceiver();
     if (locking) {
       clearMasterSecret();
@@ -162,7 +200,8 @@ public class KeyCachingService extends Service {
 
     foregroundService();
 
-    if (ServiceUtil.getKeyguardManager(this).isKeyguardLocked()) {
+    refreshInactivityTimeout();
+    if (!isDeviceInteractive()) {
       startTimeoutIfAppropriate();
     }
 
@@ -177,13 +216,13 @@ public class KeyCachingService extends Service {
     Log.d(TAG, "handleClearKey() keyExpired: " + keyExpired);
 
     cancelTimeout();
-
-    if ((ApplicationMigrations.isUpdate(this) && ApplicationMigrations.isUiBlockingMigrationRunning()) ||
-        (EventBus.getDefault().getStickyEvent(TransferStatus.class) != null)) {
-      Log.w(TAG, "Cannot lock during app migration or device transfer.");
-      return;
+    if (canLock()) {
+      broadcastLock(keyExpired);
     }
+  }
 
+  private void broadcastLock(boolean keyExpired) {
+    inactivityHandler.removeCallbacks(inactivityExpiration);
     KeyCachingService.locking = true;
 
     Log.i(TAG, "Broadcasting " + CLEAR_KEY_EVENT);
@@ -194,14 +233,70 @@ public class KeyCachingService extends Service {
     sendBroadcast(intent, KEY_PERMISSION);
   }
 
+  private boolean canLock() {
+    if ((ApplicationMigrations.isUpdate(this) && ApplicationMigrations.isUiBlockingMigrationRunning()) ||
+        (EventBus.getDefault().getStickyEvent(TransferStatus.class) != null)) {
+      Log.w(TAG, "Cannot lock during app migration or device transfer.");
+      return false;
+    }
+    return true;
+  }
+
   private void handleLocaleChanged() {
     foregroundService();
   }
 
+  private boolean isScreenOffLockEnabled() {
+    return !isLocked() &&
+           PlainTextKeyValueStore.getPassphraseLockEnabled() &&
+           SignalStore.molly().getPassphraseLockTrigger().isTimeoutEnabled();
+  }
+
+  private boolean isDeviceInteractive() {
+    return !screenOff &&
+           ServiceUtil.getPowerManager(this).isInteractive() &&
+           !ServiceUtil.getKeyguardManager(this).isKeyguardLocked();
+  }
+
+  private void refreshInactivityTimeout() {
+    inactivityTimeoutMillis = !isLocked() && PlainTextKeyValueStore.getPassphraseLockEnabled() &&
+                              SignalStore.molly().getAppInactivityLockEnabled()
+                              ? TimeUnit.SECONDS.toMillis(SignalStore.molly().getAppInactivityLockTimeout())
+                              : 0;
+    restartInactivityTimeout();
+  }
+
+  private void restartInactivityTimeout() {
+    inactivityHandler.removeCallbacks(inactivityExpiration);
+    if (inactivityTimeoutMillis > 0 && isDeviceInteractive()) {
+      lastAppInteraction = SystemClock.uptimeMillis();
+      inactivityHandler.postAtTime(inactivityExpiration, deadline(lastAppInteraction, inactivityTimeoutMillis));
+    }
+  }
+
+  private void onInactivityExpired() {
+    if (!isDeviceInteractive() || isLocked() || !PlainTextKeyValueStore.getPassphraseLockEnabled() ||
+        !SignalStore.molly().getAppInactivityLockEnabled()) {
+      return;
+    }
+
+    long expiresAt = deadline(lastAppInteraction, inactivityTimeoutMillis);
+    if (SystemClock.uptimeMillis() < expiresAt) {
+      inactivityHandler.postAtTime(inactivityExpiration, expiresAt);
+    } else if (canLock()) {
+      cancelTimeout();
+      broadcastLock(true);
+    } else {
+      inactivityHandler.postDelayed(inactivityExpiration, INACTIVITY_RETRY_MS);
+    }
+  }
+
+  private static long deadline(long now, long delay) {
+    return Math.min(Long.MAX_VALUE - now, delay) + now;
+  }
+
   private void startTimeoutIfAppropriate() {
-    if (!KeyCachingService.isLocked()
-        && PlainTextKeyValueStore.getPassphraseLockEnabled()
-        && SignalStore.molly().getPassphraseLockTrigger().isTimeoutEnabled()) {
+    if (isScreenOffLockEnabled()) {
       long lockTimeoutSeconds = SignalStore.molly().getPassphraseLockTimeout();
       if (lockTimeoutSeconds > 0) {
         scheduleTimeout(lockTimeoutSeconds);
@@ -219,7 +314,7 @@ public class KeyCachingService extends Service {
       return;
     }
 
-    long at = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(timeoutSeconds);
+    long at = deadline(SystemClock.elapsedRealtime(), TimeUnit.SECONDS.toMillis(timeoutSeconds));
 
     AlarmManager alarmManager = ServiceUtil.getAlarmManager(this);
     alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, buildExpirationIntent());
@@ -335,14 +430,19 @@ public class KeyCachingService extends Service {
 
       switch (action) {
         case Intent.ACTION_SCREEN_OFF:
+          screenOff = true;
+          inactivityHandler.removeCallbacks(inactivityExpiration);
           startTimeoutIfAppropriate();
           break;
         case Intent.ACTION_SCREEN_ON:
+          screenOff = false;
+          restartInactivityTimeout();
           if (!foregroundPromotionFailed && !ServiceUtil.getKeyguardManager(context).isKeyguardLocked()) {
             cancelTimeout();
           }
           break;
         case Intent.ACTION_USER_PRESENT:
+          restartInactivityTimeout();
           if (!foregroundPromotionFailed) {
             cancelTimeout();
           }

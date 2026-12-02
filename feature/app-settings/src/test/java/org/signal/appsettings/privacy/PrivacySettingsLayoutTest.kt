@@ -11,8 +11,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import org.junit.Test
 import org.signal.core.ui.SignalLayoutStressTest
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
 
 /** Stress-tests Molly's privacy screen, including Collie's inline network section. */
 class PrivacySettingsLayoutTest : SignalLayoutStressTest() {
@@ -26,13 +24,8 @@ class PrivacySettingsLayoutTest : SignalLayoutStressTest() {
     typingIndicators = true,
     universalExpireTimer = 4.days,
     passphraseLock = true,
-    passphraseLockTriggerValues = setOf("timeout"),
-    passphraseLockTriggerOptions = listOf(
-      PassphraseLockTriggerOption("timeout", "After a period of inactivity"),
-      PassphraseLockTriggerOption("screen_off", "When the screen turns off")
-    ),
-    isPassphraseLockTimeoutEnabled = true,
-    passphraseLockTimeout = 6.days + 23.hours,
+    screenOffLock = PassphraseLockPolicy(true, Long.MAX_VALUE),
+    appInactivityLock = PassphraseLockPolicy(true, 1800),
     biometricScreenLock = true,
     screenSecurity = true,
     incognitoKeyboard = true,
@@ -59,15 +52,9 @@ class PrivacySettingsLayoutTest : SignalLayoutStressTest() {
   fun `checking the connection through a proxy`() = assertPassesLayoutChecks {
     Screen(
       populated.copy(
-        passphraseLockTimeout = 30.minutes,
         networkConnectionStatus = PrivacySettingsState.NetworkConnectionStatus.Checking(throughProxy = true)
       )
     )
-  }
-
-  @Test
-  fun `picking automatic lockdown triggers`() = assertPassesLayoutChecks {
-    Screen(populated.copy(dialog = PrivacySettingsState.Dialog.AutomaticLockdown))
   }
 
   @Test

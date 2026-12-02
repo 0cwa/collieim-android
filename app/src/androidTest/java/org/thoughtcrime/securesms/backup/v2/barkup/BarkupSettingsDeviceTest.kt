@@ -7,6 +7,7 @@ package org.thoughtcrime.securesms.backup.v2.barkup
 import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -114,6 +115,7 @@ class BarkupSettingsDeviceTest {
           SignalStore.collieBarkup.disable()
           compose.onNodeWithText(create).performClick()
           await(context.getString(R.string.BackupMediaSelection__connection_changed))
+          compose.onNodeWithText(create).assertIsNotEnabled()
           capture("trailblazer-barkup-connection-changed")
         }
       }

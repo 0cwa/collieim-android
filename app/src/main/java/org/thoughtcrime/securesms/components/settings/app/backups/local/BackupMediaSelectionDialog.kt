@@ -35,6 +35,7 @@ internal fun BackupMediaSelectionDialog(
   onDismiss: () -> Unit,
   onConfirm: (BackupMediaSelection) -> Unit,
   submitting: Boolean = false,
+  canConfirm: Boolean = true,
   errorMessage: Int? = null
 ) {
   var mask by rememberSaveable { mutableIntStateOf(BackupMediaSelection.ALL.mask) }
@@ -71,7 +72,7 @@ internal fun BackupMediaSelectionDialog(
       }
     },
     confirmButton = {
-      TextButton(onClick = { onConfirm(selection) }, enabled = !submitting) {
+      TextButton(onClick = { onConfirm(selection) }, enabled = canConfirm && !submitting) {
         Text(stringResource(if (submitting) R.string.BackupMediaSelection__queueing else R.string.BackupsPreferenceFragment__create_backup))
       }
     },

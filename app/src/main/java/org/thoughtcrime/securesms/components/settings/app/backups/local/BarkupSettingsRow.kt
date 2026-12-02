@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,7 +53,6 @@ import java.io.IOException
 internal fun BarkupSettingsRow(
   canPair: Boolean,
   onEnrollmentChanged: () -> Unit,
-  snackbarHostState: SnackbarHostState,
   viewRecoveryKey: () -> Unit
 ) {
   if (!CollieFlags.barkupRemoteBackup) return
@@ -91,6 +89,7 @@ internal fun BarkupSettingsRow(
     BackupMediaSelectionDialog(
       onDismiss = { if (!submittingBackup) selectionEnrollmentId = null },
       submitting = submittingBackup,
+      canConfirm = selectionError != R.string.BackupMediaSelection__connection_changed,
       errorMessage = selectionError,
       onConfirm = { selection ->
         if (!submittingBackup) {
@@ -103,10 +102,9 @@ internal fun BarkupSettingsRow(
                 ManualEnqueueResult.ROTATION_IN_PROGRESS -> selectionError = R.string.BackupMediaSelection__rotation_in_progress
                 ManualEnqueueResult.FAILED -> selectionError = R.string.BackupMediaSelection__queue_failed
                 ManualEnqueueResult.ENROLLMENT_CHANGED -> {
-                  selectionEnrollmentId = null
+                  selectionError = R.string.BackupMediaSelection__connection_changed
                   summary = currentSummary()
                   onEnrollmentChanged()
-                  snackbarHostState.showSnackbar(context.getString(R.string.BackupMediaSelection__connection_changed))
                 }
               }
             } finally {

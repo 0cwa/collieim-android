@@ -81,7 +81,6 @@ class BarkupJobRestartDeviceTest {
     assertFalse(checkpoint.exists())
     val offer = BarkupOffer.parse(File(input, "offer.json").readText())
     assertEquals("127.0.0.1", offer.api.host)
-    assertTrue(NetworkConstraint.isMet(app))
     val fixture = listOf(
       SelectiveBackupMedia("image/jpeg", "restart-photo.jpg", byteArrayOf(21, 22, 23)),
       SelectiveBackupMedia("video/mp4", "restart-video.mp4", byteArrayOf(24, 25, 26))
@@ -151,7 +150,6 @@ class BarkupJobRestartDeviceTest {
     val account = checkNotNull(CollieRemoteArchiveJob.account())
     val enrollment = checkNotNull(SignalStore.collieBarkup.enrollment(account))
     assertEquals("127.0.0.1", enrollment.api.host)
-    assertTrue(NetworkConstraint.isMet(app))
     try {
       withLoopbackClient(interruptPublish = false) { http ->
         val success = CountDownLatch(1)
@@ -222,6 +220,7 @@ class BarkupJobRestartDeviceTest {
       mockkObject(BarkupClient.Companion)
       try {
         every { BarkupClient.newHttpClient() } returns http
+        assertTrue("Loopback network unavailable", NetworkConstraint.isMet(app))
         block(http)
       } finally {
         unmockkObject(BarkupClient.Companion)

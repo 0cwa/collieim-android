@@ -184,6 +184,23 @@ class PhoneNumberPrivacySettingsViewModelTest {
   }
 
   @Test
+  fun `a linked device enabling sharing invalidates a pending discovery decrease`() = runTest(testDispatcher) {
+    val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmNotDiscoverable)
+
+    sharing = true
+    refreshTicks.emit(Unit)
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberConfirmed)
+
+    coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+    assertThat(viewModel.state.value.phoneNumberSharing).isTrue()
+    assertThat(viewModel.state.value.discoverableByPhoneNumber).isTrue()
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    assertThat(viewModel.state.value.snackbar).isEqualTo(Snackbar.HideNumberFirst)
+  }
+
+  @Test
   fun `NobodyCanFindMeByNumberConfirmed is ignored without the confirmation dialog`() = runTest(testDispatcher) {
     val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
 

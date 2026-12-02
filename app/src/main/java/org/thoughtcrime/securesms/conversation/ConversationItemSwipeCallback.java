@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.thoughtcrime.securesms.conversation.v2.items.InteractiveConversationElement;
 import org.signal.core.util.AccessibilityUtil;
 import org.signal.core.util.ServiceUtil;
+import org.thoughtcrime.securesms.keyvalue.SignalStore;
 
 import java.util.Objects;
 
@@ -36,7 +37,7 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
   public ConversationItemSwipeCallback(@NonNull SwipeAvailabilityProvider swipeAvailabilityProvider,
                                        @NonNull OnSwipeListener onSwipeListener)
   {
-    super(0, ItemTouchHelper.END);
+    super(0, 0);
     this.itemTouchListener          = new ConversationItemTouchListener(this::updateLatestDownCoordinate);
     this.swipeAvailabilityProvider  = swipeAvailabilityProvider;
     this.onSwipeListener            = onSwipeListener;
@@ -66,7 +67,7 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
                           @NonNull RecyclerView.ViewHolder viewHolder)
   {
     if (cannotSwipeViewHolder(viewHolder)) return 0;
-    return super.getSwipeDirs(recyclerView, viewHolder);
+    return SignalStore.settings().getSwipeToReplyTowardStart() ? ItemTouchHelper.START : ItemTouchHelper.END;
   }
 
   @Override
@@ -87,24 +88,38 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
   {
     if (cannotSwipeViewHolder(viewHolder)) return;
 
-    float   sign              = getSignFromDirection(viewHolder.itemView);
-    boolean isCorrectSwipeDir = sameSign(dx, sign);
+    boolean towardStart = SignalStore.settings().getSwipeToReplyTowardStart();
+    float sign = getSwipeSign(recyclerView.getLayoutDirection(), towardStart);
+    InteractiveConversationElement element = requireInteractiveConversationElement(viewHolder);
 
-    if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE && isCorrectSwipeDir) {
-      ConversationSwipeAnimationHelper.update(requireInteractiveConversationElement(viewHolder), Math.abs(dx), sign);
+    if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
+      float distance = Math.max(0f, dx * sign);
+      ConversationSwipeAnimationHelper.update(element, distance, sign, towardStart);
       recyclerView.invalidate();
-      handleSwipeFeedback(recyclerView.getContext(), requireInteractiveConversationElement(viewHolder), Math.abs(dx));
-      if (canTriggerSwipe) {
-        setTouchListener(recyclerView, viewHolder, Math.abs(dx));
+      if (isCurrentlyActive) {
+        handleSwipeFeedback(recyclerView.getContext(), element, distance);
+        if (canTriggerSwipe) {
+          setTouchListener(recyclerView, viewHolder, distance);
+        }
       }
-    } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE || dx == 0) {
-      ConversationSwipeAnimationHelper.update(requireInteractiveConversationElement(viewHolder), 0, 1);
+    } else if (actionState == ItemTouchHelper.ACTION_STATE_IDLE) {
+      ConversationSwipeAnimationHelper.reset(element);
       recyclerView.invalidate();
     }
 
     if (dx == 0) {
       shouldTriggerSwipeFeedback = true;
       canTriggerSwipe            = true;
+    }
+  }
+
+  @Override
+  public void clearView(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+    super.clearView(recyclerView, viewHolder);
+    InteractiveConversationElement element = getInteractiveConversationElement(viewHolder);
+    if (element != null) {
+      ConversationSwipeAnimationHelper.reset(element);
+      recyclerView.invalidate();
     }
   }
 
@@ -137,6 +152,7 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
         case MotionEvent.ACTION_UP:
           handleTouchActionUp(recyclerView, viewHolder, dx);
         case MotionEvent.ACTION_CANCEL:
+          recyclerView.setOnTouchListener(null);
           swipeBack = true;
           shouldTriggerSwipeFeedback = false;
           resetProgressIfAnimationsDisabled(recyclerView, viewHolder);
@@ -156,16 +172,13 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
       if (shouldTriggerSwipeFeedback) {
         vibrate(viewHolder.itemView.getContext());
       }
-      recyclerView.setOnTouchListener(null);
     }
     recyclerView.cancelPendingInputEvents();
   }
 
   private void resetProgressIfAnimationsDisabled(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
     if (AccessibilityUtil.areAnimationsDisabled(viewHolder.itemView.getContext())) {
-      ConversationSwipeAnimationHelper.update(requireInteractiveConversationElement(viewHolder),
-                                              0f,
-                                              getSignFromDirection(viewHolder.itemView));
+      ConversationSwipeAnimationHelper.reset(requireInteractiveConversationElement(viewHolder));
       recyclerView.invalidate();
     }
   }
@@ -199,12 +212,8 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
     latestDownY = y;
   }
 
-  private static float getSignFromDirection(@NonNull View view) {
-    return view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -1f : 1f;
-  }
-
-  private static boolean sameSign(float dX, float sign) {
-    return dX * sign > 0;
+  static float getSwipeSign(int layoutDirection, boolean towardStart) {
+    return (layoutDirection == View.LAYOUT_DIRECTION_RTL) == towardStart ? 1f : -1f;
   }
 
   private static void vibrate(@NonNull Context context) {

@@ -182,6 +182,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     const val BODY = "body"
     const val FROM_RECIPIENT_ID = "from_recipient_id"
     const val FROM_DEVICE_ID = "from_device_id"
+    const val SOURCE_KIND = "source_kind"
+    const val SOURCE_DEVICE_ID = "source_device_id"
     const val TO_RECIPIENT_ID = "to_recipient_id"
     const val HAS_DELIVERY_RECEIPT = "has_delivery_receipt"
     const val HAS_READ_RECEIPT = "has_read_receipt"
@@ -314,6 +316,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
         $STARRED INTEGER DEFAULT 0,
         $COLLAPSED_STATE INTEGER DEFAULT 0,
         $COLLAPSED_HEAD_ID INTEGER DEFAULT 0,
+        $SOURCE_KIND INTEGER NOT NULL DEFAULT 0,
+        $SOURCE_DEVICE_ID INTEGER DEFAULT NULL,
         $LOCAL_EVENT_EXPIRES_AT INTEGER NOT NULL DEFAULT 0
       )
     """
@@ -3284,6 +3288,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       PARENT_STORY_ID to if (retrieved.parentStoryId != null) retrieved.parentStoryId.serialize() else 0,
       READ to read.toInt(),
       UNIDENTIFIED to retrieved.isUnidentified,
+      SOURCE_KIND to retrieved.sourceKind.databaseValue,
+      SOURCE_DEVICE_ID to retrieved.sourceDeviceId,
       SERVER_GUID to retrieved.serverGuid,
       LATEST_REVISION_ID to null,
       ORIGINAL_MESSAGE_ID to editedMessage?.getOriginalOrOwnMessageId()?.id,
@@ -3740,6 +3746,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     contentValues.put(VIEW_ONCE, message.isViewOnce)
     contentValues.put(FROM_RECIPIENT_ID, Recipient.self().id.serialize())
     contentValues.put(FROM_DEVICE_ID, SignalStore.account.deviceId)
+    contentValues.put(SOURCE_KIND, message.sourceKind.databaseValue)
+    contentValues.put(SOURCE_DEVICE_ID, message.sourceDeviceId)
     contentValues.put(TO_RECIPIENT_ID, message.threadRecipient.id.serialize())
     contentValues.put(HAS_DELIVERY_RECEIPT, earlyDeliveryReceipts.values.sumOf { it.count })
     contentValues.put(RECEIPT_TIMESTAMP, earlyDeliveryReceipts.values.map { it.timestamp }.maxOrNull() ?: -1L)

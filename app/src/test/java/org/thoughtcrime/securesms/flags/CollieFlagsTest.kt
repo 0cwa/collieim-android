@@ -24,4 +24,9 @@ class CollieFlagsTest {
     assertThat(CollieFlags.groupAdmission).isEqualTo(BuildConfig.TRAILBLAZER_BETA)
     assertThat(CollieFlags.attachmentRemoval).isEqualTo(BuildConfig.TRAILBLAZER_BETA)
   }
+
+  @Test
+  fun `user theming is enabled in both editions`() {
+    assertThat(CollieFlags.userTheming).isTrue()
+  }
 }

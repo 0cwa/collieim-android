@@ -102,7 +102,7 @@ fun ManageStorageSettingsScreen(
 
       Rows.TextRow(
         text = stringResource(R.string.preferences__keep_messages),
-        label = stringResource(state.keepMessagesDuration.labelRes),
+        label = state.keepMessagesDuration.label(),
         onClick = { onEvent(ManageStorageSettingsEvent.KeepMessagesClicked) },
         modifier = Modifier.testTag(ManageStorageSettingsTestTags.ROW_KEEP_MESSAGES)
       )

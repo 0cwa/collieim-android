@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.function.BooleanSupplier;
 
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.subjects.SingleSubject;
@@ -140,6 +141,10 @@ public class AudioRecorder {
   }
 
   public void pauseRecording() {
+    pauseRecording(() -> true);
+  }
+
+  public void pauseRecording(@NonNull BooleanSupplier isCurrentUiSession) {
     Log.i(TAG, "pauseRecording()");
     executor.execute(() -> {
       if (recorder == null) {
@@ -151,12 +156,12 @@ public class AudioRecorder {
         audioFocusManager.abandonAudioFocus();
       } catch (RuntimeException e) {
         Log.w(TAG, "Unable to pause recording. Finalizing it as a draft.", e);
-        finalizeInterruptedRecording();
+        finalizeInterruptedRecording(isCurrentUiSession);
       }
     });
   }
 
-  public void resumeRecording() {
+  public void resumeRecording(@NonNull BooleanSupplier isCurrentUiSession) {
     Log.i(TAG, "resumeRecording()");
     executor.execute(() -> {
       if (recorder == null) {
@@ -171,12 +176,12 @@ public class AudioRecorder {
         recorder.resume();
       } catch (RuntimeException e) {
         Log.w(TAG, "Unable to resume recording. Finalizing it as a draft.", e);
-        finalizeInterruptedRecording();
+        finalizeInterruptedRecording(isCurrentUiSession);
       }
     });
   }
 
-  private void finalizeInterruptedRecording() {
+  private void finalizeInterruptedRecording(BooleanSupplier isCurrentUiSession) {
     if (uiHandler == null) {
       stopRecording();
       return;
@@ -184,7 +189,7 @@ public class AudioRecorder {
 
     SingleSubject<VoiceNoteDraft> interruptedRecording = recordingSubject;
     ThreadUtil.runOnMain(() -> {
-      if (recordingSubject == interruptedRecording) {
+      if (recordingSubject == interruptedRecording && isCurrentUiSession.getAsBoolean()) {
         uiHandler.onRecordingInterrupted();
       }
     });

@@ -60,13 +60,15 @@ class VoiceMessageRecordingDelegate(
   }
 
   fun onRecorderPaused() {
+    val recordingSession = session ?: return
     voiceRecorderWakeLock.release()
-    audioRecorder.pauseRecording()
+    audioRecorder.pauseRecording { session === recordingSession }
   }
 
   fun onRecorderResumed() {
+    val recordingSession = session ?: return
     voiceRecorderWakeLock.acquire()
-    audioRecorder.resumeRecording()
+    audioRecorder.resumeRecording { session === recordingSession }
   }
 
   fun onRecorderFinished() {
@@ -157,21 +159,26 @@ class VoiceMessageRecordingDelegate(
         else -> sessionCallback.saveEphemeralVoiceNoteDraft(draft)
       }
 
-      session?.dispose()
-      session = null
+      finishSession()
     }
 
     override fun onError(e: Throwable) {
       Toast.makeText(fragment.requireContext(), R.string.ConversationActivity_unable_to_record_audio, Toast.LENGTH_LONG).show()
       Log.e(TAG, "Error in RecordingSession.", e)
 
-      val currentSnapshot = audioRecorder.getCurrentRecordingSnapshot()
+      val currentSnapshot = if (session === this) audioRecorder.getCurrentRecordingSnapshot() else null
       if (currentSnapshot != null) {
         sessionCallback.cancelEphemeralVoiceNoteDraft(currentSnapshot)
       }
 
-      session?.dispose()
-      session = null
+      finishSession()
+    }
+
+    private fun finishSession() {
+      dispose()
+      if (session === this) {
+        session = null
+      }
     }
 
     override fun dispose() {
@@ -203,8 +210,7 @@ class VoiceMessageRecordingDelegate(
         sessionCallback.cancelEphemeralVoiceNoteDraft(currentSnapshot)
       }
 
-      session?.dispose()
-      session = null
+      finishSession()
     }
 
     fun saveDraft() {

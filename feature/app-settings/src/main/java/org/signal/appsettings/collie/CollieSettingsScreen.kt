@@ -31,6 +31,7 @@ import org.signal.core.ui.compose.horizontalGutters
 object CollieSettingsTestTags {
   const val SCROLLER = "collie-settings-scroller"
   const val ROW_APP_UPDATES = "collie-app-updates"
+  const val ROW_SWIPE_TO_ARCHIVE = "collie-swipe-to-archive"
   const val ROW_GROUP_PRIVACY = "collie-group-privacy"
   const val SECTION_GROUP_PRIVACY = "collie-group-privacy-section"
   const val SECTION_HARDENING = "collie-hardening-section"
@@ -56,7 +57,9 @@ fun CollieSettingsScreen(
   recoveryPinGuardEnabled: Boolean = false,
   onRecoveryPinGuardChanged: (Boolean) -> Unit = {},
   protectBackupKey: Boolean = false,
-  onProtectBackupKeyChanged: (Boolean) -> Unit = {}
+  onProtectBackupKeyChanged: (Boolean) -> Unit = {},
+  swipeToArchive: Boolean = true,
+  onSwipeToArchiveChanged: (Boolean) -> Unit = {}
 ) {
   Scaffolds.Settings(
     title = stringResource(R.string.CollieSettings__title),
@@ -79,6 +82,16 @@ fun CollieSettingsScreen(
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_APP_UPDATES)
           )
         }
+      }
+
+      item {
+        Rows.ToggleRow(
+          checked = swipeToArchive,
+          text = stringResource(R.string.CollieSettings__swipe_to_archive),
+          label = stringResource(R.string.CollieSettings__swipe_to_archive_description),
+          onCheckChanged = onSwipeToArchiveChanged,
+          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
+        )
       }
 
       if (showGroupPrivacy) {

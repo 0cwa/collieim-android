@@ -50,7 +50,10 @@ import org.signal.core.ui.compose.split.detailEntry
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.isSplitPane
 import org.signal.remoteconfig.RemoteConfig
+import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.testing.RawFlag
 import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
@@ -213,6 +216,55 @@ class AppSettingsNavigationDeviceTest {
       }
     } finally {
       unmockkObject(PhoneNumberPrivacySettingsRepository)
+    }
+  }
+
+  @Test
+  fun independentPassphraseLockControlsShowBothTimeouts() {
+    val context = harness.context
+    val molly = SignalStore.molly
+    val originalPassphrase = PlainTextKeyValueStore.passphraseLockEnabled
+    val originalScreenOff = molly.passphraseLockTrigger
+    val originalScreenOffTimeout = molly.passphraseLockTimeout
+    val originalInactivity = molly.appInactivityLockEnabled
+    val originalInactivityTimeout = molly.appInactivityLockTimeout
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    try {
+      instrumentation.runOnMainSync {
+        // Use the fixture's cached key. Long timeouts keep this screenshot test in the app process.
+        PlainTextKeyValueStore.passphraseLockEnabled = true
+        molly.passphraseLockTrigger = originalScreenOff.withScreenOffTimeoutEnabled(true)
+        molly.passphraseLockTimeout = 7 * 3600L
+        molly.appInactivityLockEnabled = true
+        molly.appInactivityLockTimeout = 2 * 3600L
+        KeyCachingService.onInactivitySettingsChanged()
+      }
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_PRIVACY)
+        compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_PRIVACY))
+        compose.onNodeWithTag(AppSettingsTestTags.ROW_PRIVACY).performClick()
+        awaitNode(PrivacySettingsTestTags.SCROLLER)
+        compose.onNodeWithTag(PrivacySettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(PrivacySettingsTestTags.ROW_INACTIVITY_TIMEOUT))
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_SCREEN_OFF_LOCK).assertIsDisplayed()
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_SCREEN_OFF_TIMEOUT).assertIsDisplayed()
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_INACTIVITY_LOCK).assertIsDisplayed()
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_INACTIVITY_TIMEOUT).assertIsDisplayed()
+        compose.onNodeWithText("7 hours").assertIsDisplayed()
+        compose.onNodeWithText("2 hours").assertIsDisplayed()
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "independent-lockdown-triggers")
+        }
+      }
+    } finally {
+      instrumentation.runOnMainSync {
+        PlainTextKeyValueStore.passphraseLockEnabled = originalPassphrase
+        molly.passphraseLockTrigger = originalScreenOff
+        molly.passphraseLockTimeout = originalScreenOffTimeout
+        molly.appInactivityLockEnabled = originalInactivity
+        molly.appInactivityLockTimeout = originalInactivityTimeout
+        KeyCachingService.onInactivitySettingsChanged()
+      }
     }
   }
 

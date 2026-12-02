@@ -22,7 +22,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
@@ -228,8 +230,10 @@ class CollieSettingsScreenTest {
     assertThat(hardeningScroll).isLessThanOrEqualTo(labsScroll)
 
     scrollTo(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
-    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY).performClick()
-    assertThat(opened).isTrue()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
+      .assertIsDisplayed()
+      .performSemanticsAction(SemanticsActions.OnClick)
+    composeTestRule.runOnIdle { assertThat(opened).isTrue() }
   }
 
   @Test

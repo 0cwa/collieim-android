@@ -580,6 +580,7 @@ dependencies {
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.compose.ui.test.manifest)
   androidTestImplementation(testLibs.androidx.test.ext.junit)
+  androidTestImplementation(testLibs.androidx.test.uiautomator)
   androidTestImplementation(testLibs.espresso.core)
   androidTestImplementation(testLibs.espresso.contrib) {
     // espresso-contrib transitively pulls the full checkerframework jar (only its annotations are needed),

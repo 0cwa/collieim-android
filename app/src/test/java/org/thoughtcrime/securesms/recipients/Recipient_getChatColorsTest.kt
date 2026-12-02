@@ -88,6 +88,14 @@ class Recipient_getChatColorsTest {
   }
 
   @Test
+  fun `Given recipient has System chat color set, when I getChatColors, then I expect System`() {
+    val expected = ChatColors.system()
+    val recipient = createRecipient(chatColors = expected)
+
+    assertEquals(expected, recipient.chatColors)
+  }
+
+  @Test
   fun `Given recipient has auto chat color set and wallpaper set, when I getChatColors, then I expect the wallpaper chat color`() {
     // GIVEN
     val auto = ChatColors.forColor(ChatColors.Id.Auto, Color.BLACK)
@@ -153,6 +161,15 @@ class Recipient_getChatColorsTest {
 
     // THEN
     assertEquals(globalChatColor, actual)
+  }
+
+  @Test
+  fun `Given recipient has no chat color set and there is a System global color, when I getChatColors, then I expect System`() {
+    val expected = ChatColors.system()
+    every { chatColorsValues.chatColors } answers { expected }
+    val recipient = createRecipient()
+
+    assertEquals(expected, recipient.chatColors)
   }
 
   @Test

@@ -41,6 +41,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.backup.isIdle
 import org.thoughtcrime.securesms.backup.toBackupCreationProgress
 import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.components.settings.app.collie.BackupKeyAuthentication
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
 import org.thoughtcrime.securesms.util.BackupUtil
 import org.signal.core.ui.R as CoreUiR
@@ -79,10 +80,14 @@ internal fun LocalBackupsSettingsScreen(
     }
   }
 
-  val biometrics = rememberBiometricsAuthentication(
-    promptTitle = stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key),
-    educationSheetMessage = stringResource(R.string.RemoteBackupsSettingsFragment__to_view_your_key)
-  )
+  val biometrics = if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
+    rememberBiometricsAuthentication(
+      promptTitle = stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key),
+      educationSheetMessage = stringResource(R.string.RemoteBackupsSettingsFragment__to_view_your_key)
+    )
+  } else {
+    null
+  }
 
   val proceedWithTurnOn = {
     if (BackupUtil.isUserSelectionRequired(context)) {
@@ -187,7 +192,13 @@ internal fun LocalBackupsSettingsScreen(
         item {
           Rows.TextRow(
             text = stringResource(id = R.string.UnifiedOnDeviceBackupsSettingsScreen__view_recovery_key),
-            onClick = { biometrics.withBiometricsAuthentication { callback.onViewBackupKeyClick() } }
+            onClick = {
+              if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
+                biometrics?.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
+              } else {
+                callback.onViewBackupKeyClick()
+              }
+            }
           )
         }
       }
@@ -216,7 +227,11 @@ internal fun LocalBackupsSettingsScreen(
       if (CollieFlags.barkupRemoteBackup) {
         item {
           BarkupSettingsRow(state.canTurnOn, callback::onBarkupChanged) {
-            biometrics.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
+            if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
+              biometrics?.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
+            } else {
+              callback.onViewBackupKeyClick()
+            }
           }
         }
       }

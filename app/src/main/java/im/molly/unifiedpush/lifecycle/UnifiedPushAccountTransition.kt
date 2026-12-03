@@ -84,6 +84,7 @@ object UnifiedPushAccountTransition {
     completesInvalidation: Boolean = false,
     readyAfter: () -> Boolean = ::hasCoherentRegisteredContext,
     relayCleanup: (() -> UnifiedPushValues.RelayCleanup?)? = null,
+    endpointOnly: Boolean = false,
     block: suspend () -> T,
   ): UnifiedPushLifecycle.TransitionResult<T> {
     val values = SignalStore.unifiedpush
@@ -106,6 +107,7 @@ object UnifiedPushAccountTransition {
       completesInvalidation = completesInvalidation,
       invalidationGenerationToComplete = relayCleanup?.invoke()?.invalidationGeneration,
       credentialOnly = relayCleanup != null,
+      endpointOnly = endpointOnly,
       admissionAllowed = { values.pendingRelayCleanup == null },
       afterTransitionStarted = {
         if (AppDependencies.isInitialized) {

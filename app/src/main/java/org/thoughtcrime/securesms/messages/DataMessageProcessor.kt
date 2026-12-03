@@ -38,6 +38,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.GroupRecord
 import org.thoughtcrime.securesms.database.model.Mention
 import org.thoughtcrime.securesms.database.model.MessageId
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MessageRecord
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.ParentStoryId
@@ -472,7 +473,9 @@ object DataMessageProcessor {
         body = emoji,
         groupId = groupId,
         quote = quoteModel,
-        serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary)
+        serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
+        sourceKind = MessageSourceKind.INCOMING_CIPHER,
+        sourceDeviceId = metadata.sourceDeviceId
       )
 
       val insertResult: InsertResult? = SignalDatabase.messages.insertMessageInbox(mediaMessage, -1).orNull()
@@ -762,7 +765,9 @@ object DataMessageProcessor {
         quote = quoteModel,
         mentions = getMentions(cappedBodyRanges),
         serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
-        messageRanges = bodyRanges
+        messageRanges = bodyRanges,
+        sourceKind = MessageSourceKind.INCOMING_CIPHER,
+        sourceDeviceId = metadata.sourceDeviceId
       )
 
       val insertResult: InsertResult? = SignalDatabase.messages.insertMessageInbox(mediaMessage, -1).orNull()
@@ -863,7 +868,9 @@ object DataMessageProcessor {
         linkPreviews = linkPreviews,
         mentions = mentions,
         serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
-        messageRanges = messageRanges
+        messageRanges = messageRanges,
+        sourceKind = MessageSourceKind.INCOMING_CIPHER,
+        sourceDeviceId = metadata.sourceDeviceId
       )
 
       insertResult = SignalDatabase.messages.insertMessageInbox(retrieved = mediaMessage, candidateThreadId = -1, skipThreadUpdate = batchCache.batchThreadUpdates).orNull()
@@ -949,7 +956,9 @@ object DataMessageProcessor {
       groupId = groupId,
       expiresIn = message.expireTimerDuration.inWholeMilliseconds,
       isUnidentified = metadata.sealedSender,
-      serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary)
+      serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = metadata.sourceDeviceId
     )
 
     val insertResult: InsertResult? = SignalDatabase.messages.insertMessageInbox(textMessage, skipThreadUpdate = batchCache.batchThreadUpdates).orNull()
@@ -1043,6 +1052,8 @@ object DataMessageProcessor {
       expiresIn = message.expireTimerDuration.inWholeMilliseconds,
       isUnidentified = metadata.sealedSender,
       serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = metadata.sourceDeviceId,
       poll = Poll(
         question = poll.question!!,
         allowMultipleVotes = poll.allowMultiple!!,
@@ -1109,6 +1120,8 @@ object DataMessageProcessor {
       expiresIn = message.expireTimerDuration.inWholeMilliseconds,
       isUnidentified = metadata.sealedSender,
       serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = metadata.sourceDeviceId,
       messageExtras = MessageExtras(pollTerminate = PollTerminate(poll.question, poll.messageId, targetSentTimestamp))
     )
 

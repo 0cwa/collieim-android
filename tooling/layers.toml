@@ -12,6 +12,10 @@
 
 # Features
 
+[layers.message-source-provenance]
+kind = "feature"
+about = "Persist authenticated message source devices in local history"
+
 [layers.selected-message-translation]
 kind = "feature"
 about = "Translation through a verified external provider"
@@ -40,6 +44,9 @@ about = "Finish Setup: setup, news and delivery problems under Collie"
 kind = "feature"
 about = "Settings screens and routes not owned by a narrower feature"
 
+[layers.swipe-to-reply]
+kind = "feature"
+about = "Configurable swipe-to-reply direction for conversation messages"
 [layers.conversation-list-archive-gesture]
 kind = "feature"
 about = "Optional swipe to archive in the conversation list"
@@ -67,6 +74,10 @@ about = "App security behavior not owned by a narrower feature"
 [layers.linked-device-alerts]
 kind = "feature"
 about = "Early notifications and delayed reminders for newly linked devices"
+
+[layers.linked-device-data-deletion]
+kind = "feature"
+about = "Account-bound unlink and local data deletion from linked-device settings"
 
 [layers.passphrase]
 kind = "feature"
@@ -380,3 +391,7 @@ about = "Poll voting and poll message validation"
 [layers.poll-text-limits]
 kind = "feature"
 about = "Grapheme-based validation of incoming poll text"
+
+[layers.group-hubs]
+kind = "feature"
+about = "Device-local hubs and explicitly shared group directories"

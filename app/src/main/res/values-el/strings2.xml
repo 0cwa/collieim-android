@@ -128,6 +128,4 @@
     <string name="please_wait">Περίμενε λίγο…</string>
     <string name="NotificationsSettingsFragment__notify_when">Να ειδοποιούμαι όταν…</string>
     <string name="UsernameShareBottomSheet__copy_or_share_a_username_link">Αντίγραψε ή μοιράσου έναν σύνδεσμο ονόματος χρήστη</string>
-    <!-- Collie -->
-    <string name="Megaphones_turn_on_stories">Ενεργοποίηση ιστοριών</string>
 </resources>

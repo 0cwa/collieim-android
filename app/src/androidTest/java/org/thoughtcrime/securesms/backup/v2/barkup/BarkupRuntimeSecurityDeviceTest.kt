@@ -4,6 +4,8 @@
  */
 package org.thoughtcrime.securesms.backup.v2.barkup
 
+import android.system.ErrnoException
+import android.system.OsConstants
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -34,9 +36,11 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.ServerSocket
 import java.net.SocketTimeoutException
 import java.net.Socket
 import java.security.KeyStore
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -60,8 +64,7 @@ class BarkupRuntimeSecurityDeviceTest {
   @Before fun setUp() {
     oldEnabled = Networking.isEnabled
     oldProxy = Networking.socksProxy
-    Networking.isEnabled = true
-    Networking.socksProxy = null
+    BarkupNetworkPolicy.transition { Networking.isEnabled = true; Networking.socksProxy = null }
     val password = "test-loopback".toCharArray()
     val store = KeyStore.getInstance("PKCS12")
     InstrumentationRegistry.getInstrumentation().context.assets.open("barkup-loopback-test.p12").use { store.load(it, password) }
@@ -77,10 +80,12 @@ class BarkupRuntimeSecurityDeviceTest {
   }
 
   @After fun tearDown() {
-    SignalStore.collieBarkup.disable()
-    CollieRemoteArchiveJob.disconnect()
-    Networking.socksProxy = oldProxy
-    Networking.isEnabled = oldEnabled
+    try {
+      SignalStore.collieBarkup.disable()
+      CollieRemoteArchiveJob.disconnect()
+    } finally {
+      BarkupNetworkPolicy.transition { Networking.socksProxy = oldProxy; Networking.isEnabled = oldEnabled }
+    }
   }
 
   private fun http(): OkHttpClient {
@@ -144,6 +149,299 @@ class BarkupRuntimeSecurityDeviceTest {
       runCatching { accepted?.close() }
       worker.join(5000)
       assertTrue("Server worker did not stop", !worker.isAlive)
+    }
+  }
+
+  private abstract class LoopbackFixture : Closeable {
+    protected val lock = Any()
+    private var closing = false
+    private val sockets = mutableListOf<Socket>()
+    private val workers = mutableListOf<Thread>()
+    private val failure = AtomicReference<Throwable>()
+    private val barriers = mutableMapOf<Int, CountDownLatch>()
+
+    protected fun register(socket: Socket): Boolean = synchronized(lock) {
+      if (closing) { socket.close(); false } else { sockets.add(socket); true }
+    }
+
+    // Never discard worker failures based on later socket state: teardown may race a real error.
+    private fun record(t: Throwable) { failure.compareAndSet(null, t) }
+
+    protected fun start(block: () -> Unit): Boolean = synchronized(lock) {
+      if (closing) return@synchronized false
+      val worker = thread(start = false) { try { block() } catch (t: Throwable) { record(t) } }
+      workers.add(worker)
+      worker.start()
+      true
+    }
+
+    // A marker accepted after completed client calls drains earlier loopback connections from the accept queue.
+    fun awaitAcceptor(port: Int) {
+      Socket().use { marker ->
+        marker.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0))
+        val ack = CountDownLatch(1)
+        synchronized(lock) { check(!closing); barriers[marker.localPort] = ack }
+        try {
+          marker.connect(InetSocketAddress("127.0.0.1", port), 5000)
+          assertTrue("acceptor barrier timed out", ack.await(5, TimeUnit.SECONDS))
+        } finally { synchronized(lock) { barriers.remove(marker.localPort) } }
+      }
+    }
+
+    protected fun acknowledgeBarrier(socket: Socket): Boolean {
+      val ack = synchronized(lock) { barriers.remove(socket.port) } ?: return false
+      socket.close()
+      ack.countDown()
+      return true
+    }
+
+    protected fun acceptor(listener: ServerSocket, handler: (Socket) -> Unit): Thread = thread {
+      try {
+        listener.soTimeout = 250
+        while (true) {
+          val socket = try {
+            listener.accept()
+          } catch (_: SocketTimeoutException) {
+            if (synchronized(lock) { closing }) break else continue
+          }
+          handler(socket)
+        }
+      } catch (t: Throwable) { record(t) }
+    }
+
+    protected fun shutdown(listener: ServerSocket, acceptor: Thread) {
+      val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+      val cleanupFailures = mutableListOf<Throwable>()
+      synchronized(lock) {
+        closing = true
+        sockets.forEach { socket ->
+          runCatching { socket.close() }.onFailure { cleanupFailures.add(it) }
+        }
+      }
+      // Workers cannot be added once closing is set; attempt every join even after a timeout.
+      val pending = synchronized(lock) { listOf(acceptor) + workers.toList() }
+      var interrupted: InterruptedException? = null
+      pending.forEach { worker ->
+        val remaining = deadline - System.nanoTime()
+        if (remaining > 0) {
+          try { TimeUnit.NANOSECONDS.timedJoin(worker, remaining) } catch (e: InterruptedException) { interrupted = e }
+        }
+      }
+      runCatching { listener.close() }.onFailure { cleanupFailures.add(it) }
+      if (interrupted != null) Thread.currentThread().interrupt()
+      val alive = pending.count { it.isAlive }
+      interrupted?.let { cleanupFailures.add(it) }
+      if (alive != 0) cleanupFailures.add(AssertionError("$alive loopback threads did not stop"))
+
+      val primary = failure.get() ?: cleanupFailures.firstOrNull() ?: return
+      cleanupFailures.filter { it !== primary }.forEach(primary::addSuppressed)
+      throw AssertionError("loopback fixture failed", primary)
+    }
+  }
+
+  private class Connection(val peerPort: Int) {
+    val requests = AtomicInteger()
+    val closed = CountDownLatch(1)
+  }
+
+  private inner class KeepAliveServer : LoopbackFixture() {
+    private val listener = serverContext.serverSocketFactory.createServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+    val connections = Collections.synchronizedList(mutableListOf<Connection>())
+    val port get() = listener.localPort
+    val url get() = "https://127.0.0.1:$port"
+    private val acceptor = acceptor(listener) { socket ->
+      if (!acknowledgeBarrier(socket) && register(socket)) {
+        val connection = Connection(socket.port)
+        connections.add(connection)
+        start {
+          try {
+            socket.use {
+              val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+              while (input.readLine() != null) {
+                while (true) { if (input.readLine().isNullOrEmpty()) break }
+                connection.requests.incrementAndGet()
+                socket.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]".toByteArray()); flush() }
+              }
+            }
+          } finally {
+            connection.closed.countDown()
+          }
+        }
+      }
+    }
+    override fun close() = shutdown(listener, acceptor)
+  }
+
+  private class LoopbackSocks(private val destinationPort: Int) : LoopbackFixture() {
+    private val listener = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+    val attempts = AtomicInteger()
+    val tunnels = AtomicInteger()
+    val completed = CountDownLatch(1)
+    val upstreamPorts = Collections.synchronizedList(mutableListOf<Int>())
+    val port get() = listener.localPort
+    private val acceptor = acceptor(listener) { client ->
+      if (!acknowledgeBarrier(client)) {
+        attempts.incrementAndGet()
+        if (register(client)) start worker@ {
+          val reverseFinished = CountDownLatch(1)
+          try {
+            client.use {
+              client.soTimeout = 10000
+              val input = java.io.DataInputStream(client.getInputStream())
+              val output = client.getOutputStream()
+              if (input.readUnsignedByte() != 5) throw IOException("Invalid SOCKS version")
+              val methods = ByteArray(input.readUnsignedByte()); input.readFully(methods)
+              if (!methods.contains(0.toByte())) throw IOException("No no-auth method")
+              output.write(byteArrayOf(5, 0)); output.flush()
+              if (input.readUnsignedByte() != 5 || input.readUnsignedByte() != 1 || input.readUnsignedByte() != 0) throw IOException("Invalid SOCKS request")
+              val address = when (input.readUnsignedByte()) {
+                1 -> ByteArray(4).also { input.readFully(it) }.joinToString(".") { (it.toInt() and 255).toString() }
+                3 -> ByteArray(input.readUnsignedByte()).also { input.readFully(it) }.toString(Charsets.US_ASCII)
+                else -> throw IOException("Unexpected address type")
+              }
+              val port = input.readUnsignedShort()
+              if (address != "127.0.0.1" || port != destinationPort) throw IOException("Unexpected destination")
+              val target = Socket()
+              if (!register(target)) return@worker
+              target.use {
+                target.connect(InetSocketAddress("127.0.0.1", destinationPort), 5000)
+                upstreamPorts.add(target.localPort)
+                output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, 0, 0)); output.flush()
+                tunnels.incrementAndGet()
+                client.soTimeout = 0
+                if (!start {
+                    try {
+                      target.getInputStream().copyTo(output)
+                      try {
+                        client.shutdownOutput()
+                      } catch (e: IOException) {
+                        // Eviction can disconnect the client before the relay forwards upstream EOF.
+                        if ((e.cause as? ErrnoException)?.errno != OsConstants.ENOTCONN) throw e
+                      }
+                    } finally {
+                      reverseFinished.countDown()
+                    }
+                  }) return@worker
+                input.copyTo(target.getOutputStream())
+                target.shutdownOutput()
+                if (!reverseFinished.await(5, TimeUnit.SECONDS)) throw IOException("SOCKS relay did not finish")
+              }
+            }
+          } finally {
+            completed.countDown()
+          }
+        }
+      }
+    }
+    override fun close() = shutdown(listener, acceptor)
+  }
+
+  @Test fun fixturePreservesTlsFailureDuringShutdown() {
+    val entered = CountDownLatch(1)
+    val closed = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val expected = javax.net.ssl.SSLHandshakeException("fixture failure before close")
+    val workerCloseFailure = IOException("worker socket close failure")
+    val shutdownCloseFailure = IOException("shutdown socket close failure")
+    val fixture = object : LoopbackFixture() {
+      private val listener = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+      private val acceptor = acceptor(listener) { it.close() }
+      init {
+        register(object : Socket() {
+          override fun close() {
+            super.close()
+            closed.countDown()
+            throw shutdownCloseFailure
+          }
+        })
+        start {
+          val workerSocket = object : Socket() {
+            override fun close() {
+              super.close()
+              throw workerCloseFailure
+            }
+          }
+          workerSocket.use {
+            try {
+              throw expected
+            } finally {
+              entered.countDown()
+              if (!release.await(5, TimeUnit.SECONDS)) throw AssertionError("failure release timed out")
+            }
+          }
+        }
+      }
+      override fun close() = shutdown(listener, acceptor)
+    }
+    val failureStarted = entered.await(5, TimeUnit.SECONDS)
+    val reported = AtomicReference<Throwable>()
+    val closer = thread { try { fixture.close() } catch (t: Throwable) { reported.set(t) } }
+    try {
+      assertTrue("worker did not reach its failure", failureStarted)
+      assertTrue(closed.await(5, TimeUnit.SECONDS))
+    } finally { release.countDown(); closer.join(5000) }
+    assertTrue("fixture close did not finish", !closer.isAlive)
+    assertTrue("original TLS failure was lost", reported.get()?.cause === expected)
+    assertTrue("close failures were not suppressed", expected.suppressed.contentEquals(arrayOf(workerCloseFailure, shutdownCloseFailure)))
+  }
+
+  @Test fun proxyCutoversEvictPooledTlsConnections() {
+    KeepAliveServer().use { server ->
+      LoopbackSocks(server.port).use { proxyA ->
+        LoopbackSocks(server.port).use { proxyB ->
+          fun client(): Pair<BarkupClient, OkHttpClient> {
+            val http = BarkupClient.newHttpClient().newBuilder().sslSocketFactory(clientContext.socketFactory, trust)
+              .callTimeout(10, TimeUnit.SECONDS).build()
+            return BarkupClient(barkupApi(server.url), http = http) to http
+          }
+          fun switchTo(proxy: LoopbackSocks) {
+            BarkupNetworkPolicy.transition { Networking.socksProxy = org.thoughtcrime.securesms.net.SocksProxy("127.0.0.1", proxy.port) }
+          }
+          val (direct, directHttp) = client()
+          repeat(2) { assertTrue(direct.snapshots().isEmpty()) }
+          server.awaitAcceptor(server.port)
+          assertEquals(1, server.connections.size)
+          val directConnection = server.connections[0]
+          assertEquals(2, directConnection.requests.get())
+          assertEquals(1, directHttp.connectionPool.idleConnectionCount())
+          switchTo(proxyA)
+          assertEquals(0, directHttp.connectionPool.idleConnectionCount())
+          assertTrue(directConnection.closed.await(5, TimeUnit.SECONDS))
+          assertThrows(IOException::class.java) { direct.snapshots() }
+          server.awaitAcceptor(server.port)
+          assertEquals(1, server.connections.size)
+          assertEquals(2, directConnection.requests.get())
+          val (a, aHttp) = client()
+          repeat(2) { assertTrue(a.snapshots().isEmpty()) }
+          proxyA.awaitAcceptor(proxyA.port)
+          server.awaitAcceptor(server.port)
+          assertEquals(1, proxyA.attempts.get()); assertEquals(1, proxyA.tunnels.get())
+          assertEquals(2, server.connections.size)
+          val aConnection = server.connections[1]
+          assertEquals(proxyA.upstreamPorts.single(), aConnection.peerPort)
+          assertEquals(2, aConnection.requests.get())
+          assertEquals(1, aHttp.connectionPool.idleConnectionCount())
+          switchTo(proxyB)
+          assertEquals(0, aHttp.connectionPool.idleConnectionCount())
+          assertTrue(aConnection.closed.await(5, TimeUnit.SECONDS))
+          assertTrue(proxyA.completed.await(5, TimeUnit.SECONDS))
+          assertThrows(IOException::class.java) { a.snapshots() }
+          val (b, bHttp) = client()
+          assertTrue(b.snapshots().isEmpty())
+          server.awaitAcceptor(server.port)
+          proxyA.awaitAcceptor(proxyA.port)
+          proxyB.awaitAcceptor(proxyB.port)
+          assertEquals(1, proxyB.attempts.get()); assertEquals(1, proxyB.tunnels.get())
+          assertEquals(1, proxyA.attempts.get()); assertEquals(1, proxyA.tunnels.get())
+          assertEquals(3, server.connections.size)
+          assertEquals(proxyB.upstreamPorts.single(), server.connections[2].peerPort)
+          assertEquals(1, server.connections[2].requests.get())
+          assertEquals(2, aConnection.requests.get()); assertEquals(2, directConnection.requests.get())
+          bHttp.connectionPool.evictAll()
+          assertTrue(server.connections[2].closed.await(5, TimeUnit.SECONDS))
+          assertTrue(proxyB.completed.await(5, TimeUnit.SECONDS))
+        }
+      }
     }
   }
 

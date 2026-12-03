@@ -15,6 +15,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -263,6 +264,21 @@ fun SignalTheme(
   // composable in a light Activity uses the palette's dark roles. An explicit useDynamicColors keeps its old meaning.
   val userPalette = if (dynamicColors || useDynamicColors != null) null else UserPalettes.byId(themePaletteId(context))
 
+  val customScheme = remember(context, isDarkMode, dynamicColors, useDynamicColors) {
+    val marker = TypedValue()
+    val hasCustomPalette = context.theme.resolveAttribute(R.attr.collie_custom_palette, marker, true) && marker.data != 0
+    if (dynamicColors || useDynamicColors != null || !hasCustomPalette) {
+      null
+    } else {
+      val hostIsDark = context.theme.resolveAttribute(com.google.android.material.R.attr.isLightTheme, marker, true) && marker.data == 0
+      if (hostIsDark == isDarkMode) {
+        CustomThemeColor.schemeFromTheme(context, isDarkMode)
+      } else {
+        CoreUiDependencies.customThemeSeed(context)?.let { CustomThemeColor.scheme(context, it, isDarkMode) }
+      }
+    }
+  }
+
   // MOLLY: Apply dynamic color if supported and enabled:
   // - API 34+: Use Compose's built-in dynamic scheme (matches system Material You).
   // - API 31–33: Use mapped color resources to approximate system dynamic palette, avoiding Compose's more saturated fallback.
@@ -277,6 +293,7 @@ fun SignalTheme(
         else systemAlignedLightColorScheme()
       }
     }
+    customScheme != null -> customScheme
     userPalette != null -> userPalette.colorScheme(isDarkMode)
     isDarkMode -> darkColorScheme
     else -> lightColorScheme
@@ -285,7 +302,7 @@ fun SignalTheme(
   // forced-dark composable in a light Activity, or a forced-light one in a dark Activity, keeps its usual surfaces.
   val colorScheme = if (isDarkMode && isThemeUsingPureBlack(context)) paletteScheme.withPureBlack() else paletteScheme
 
-  val derivedRoles = dynamicColors || userPalette != null
+  val derivedRoles = dynamicColors || userPalette != null || customScheme != null
   val extendedColors = extendedColors(colorScheme, isDarkMode = isDarkMode, isDynamic = derivedRoles)
   val snackbarColors = snackbarColors(colorScheme, isDarkMode = isDarkMode, isDynamic = derivedRoles)
 
@@ -308,10 +325,14 @@ fun SignalTheme(
 @Composable
 fun paletteSwatch(paletteId: String, isDarkMode: Boolean): List<Color> {
   UserPalettes.byId(paletteId)?.let { return it.swatch(isDarkMode) }
+  val context = LocalContext.current
+  val customScheme = remember(context, paletteId, isDarkMode) {
+    CustomThemeColor.fromSelection(paletteId)?.let { CustomThemeColor.scheme(context, it, isDarkMode) }
+  }
+  customScheme?.let { return listOf(it.primary, it.secondaryContainer, it.tertiary, it.surface) }
 
   val scheme = when {
     paletteId == UserPalettes.SYSTEM_ID && Build.VERSION.SDK_INT >= 34 -> {
-      val context = LocalContext.current
       if (isDarkMode) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     }
     paletteId == UserPalettes.SYSTEM_ID && Build.VERSION.SDK_INT >= 31 -> {

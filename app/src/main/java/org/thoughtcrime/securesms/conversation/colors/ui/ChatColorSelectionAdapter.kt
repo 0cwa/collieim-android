@@ -63,7 +63,8 @@ class ChatColorSelectionAdapter(
     override fun bind(model: ChatColorMappingModel) {
       itemView.isSelected = model.isSelected
 
-      auto.visibility = if (model.isAuto) View.VISIBLE else View.GONE
+      auto.visibility = if (model.isAuto || model.isSystem) View.VISIBLE else View.GONE
+      auto.setText(if (model.isSystem) R.string.ChatColorSelectionFragment__system else R.string.ChatColorSelectionFragment__auto)
       edit.visibility = if (model.isCustom && model.isSelected) View.VISIBLE else View.GONE
 
       preview.setOnClickListener {

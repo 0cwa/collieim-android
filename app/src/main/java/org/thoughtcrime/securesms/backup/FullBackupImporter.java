@@ -10,6 +10,7 @@ import kotlin.Pair;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
 
@@ -130,7 +131,8 @@ public class FullBackupImporter extends FullBackupBase {
     // The restore writes key-values directly through KeyValueDatabase, so finish any queued SignalStore writes first.
     SignalStore.blockUntilAllWritesFinished();
 
-    SQLiteDatabase keyValueDatabase = KeyValueDatabase.getInstance(AppDependencies.getApplication()).getSqlCipherDatabase();
+    KeyValueDatabase keyValueStorage = KeyValueDatabase.getInstance(AppDependencies.getApplication());
+    SQLiteDatabase keyValueDatabase = keyValueStorage.getSqlCipherDatabase();
 
     db.setForeignKeyConstraintsEnabled(false);
     db.beginTransaction();
@@ -146,6 +148,9 @@ public class FullBackupImporter extends FullBackupBase {
       keyValueTransactionStarted = true;
 
       dropAllTables(db, excludeKeyTables);
+
+      // Older backups have no custom retention value to replace an existing one.
+      keyValueStorage.writeDataSet(new KeyValueDataSet(), Collections.singletonList(SettingsValues.KEEP_MESSAGES_CUSTOM_DAYS));
 
       BackupFrame frame;
 
@@ -163,6 +168,7 @@ public class FullBackupImporter extends FullBackupBase {
         else                            count--;
       }
 
+      clearImportedMessageProvenance(db);
       deleteOrphanedCalls(db);
       db.setTransactionSuccessful();
       keyValueDatabase.setTransactionSuccessful();
@@ -184,6 +190,24 @@ public class FullBackupImporter extends FullBackupBase {
     }
 
     EventBus.getDefault().post(new BackupEvent(BackupEvent.Type.FINISHED, count, 0));
+  }
+
+  @VisibleForTesting
+  static void clearImportedMessageProvenance(@NonNull SupportSQLiteDatabase db) {
+    ContentValues values = new ContentValues();
+    List<String> predicates = new ArrayList<>();
+
+    if (SqlUtil.columnExists(db, MessageTable.TABLE_NAME, MessageTable.SOURCE_KIND)) {
+      values.put(MessageTable.SOURCE_KIND, 0);
+      predicates.add(MessageTable.SOURCE_KIND + " IS NOT 0");
+    }
+    if (SqlUtil.columnExists(db, MessageTable.TABLE_NAME, MessageTable.SOURCE_DEVICE_ID)) {
+      values.putNull(MessageTable.SOURCE_DEVICE_ID);
+      predicates.add(MessageTable.SOURCE_DEVICE_ID + " IS NOT NULL");
+    }
+    if (values.size() > 0) {
+      db.update(MessageTable.TABLE_NAME, SQLiteDatabase.CONFLICT_NONE, values, String.join(" OR ", predicates), null);
+    }
   }
 
   /**
@@ -219,7 +243,8 @@ public class FullBackupImporter extends FullBackupBase {
     db.setVersion(version.version);
   }
 
-  private static void processStatement(@NonNull SQLiteDatabase db, SqlStatement statement, boolean excludeKeyTables) {
+  @VisibleForTesting
+  static void processStatement(@NonNull SupportSQLiteDatabase db, SqlStatement statement, boolean excludeKeyTables) {
     if (statement.statement == null) {
       Log.w(TAG, "Null statement!");
       return;

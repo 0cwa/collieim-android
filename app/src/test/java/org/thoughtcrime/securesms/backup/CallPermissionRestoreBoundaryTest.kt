@@ -31,6 +31,7 @@ import org.thoughtcrime.securesms.calls.permissions.CallContext
 import org.thoughtcrime.securesms.calls.permissions.CallPermission
 import org.thoughtcrime.securesms.calls.permissions.CallPermissions
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
 import org.thoughtcrime.securesms.testutil.SystemOutLogger
@@ -72,6 +73,10 @@ class CallPermissionRestoreBoundaryTest {
       keyValueWriterHeld = true
     }
     every { rawKeyValueDatabase.endTransaction() } answers { keyValueWriterHeld = false }
+    every { keyValueDatabase.writeDataSet(any(), listOf(SettingsValues.KEEP_MESSAGES_CUSTOM_DAYS)) } answers {
+      assertTrue(recipientWriterHeld && keyValueWriterHeld)
+      assertReset()
+    }
     every { SqlUtil.getAllTriggers(recipientDatabase) } answers {
       assertTrue(recipientWriterHeld && keyValueWriterHeld)
       assertReset()

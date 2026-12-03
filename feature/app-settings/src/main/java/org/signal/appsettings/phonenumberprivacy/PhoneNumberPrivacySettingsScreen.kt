@@ -7,14 +7,17 @@ package org.signal.appsettings.phonenumberprivacy
 
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.PreviewWrapper
 import androidx.compose.ui.unit.dp
 import org.signal.appsettings.AppSettingsLazyColumn
@@ -73,7 +76,9 @@ fun PhoneNumberPrivacySettingsScreen(
           selected = state.phoneNumberSharing,
           text = stringResource(R.string.PhoneNumberPrivacy_everyone),
           modifier = Modifier
-            .clickable { onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanSeeMyNumberClicked) }
+            .selectable(selected = state.phoneNumberSharing, role = Role.RadioButton) {
+              onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanSeeMyNumberClicked)
+            }
             .testTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE)
         )
       }
@@ -83,7 +88,9 @@ fun PhoneNumberPrivacySettingsScreen(
           selected = !state.phoneNumberSharing,
           text = stringResource(R.string.PhoneNumberPrivacy_nobody),
           modifier = Modifier
-            .clickable { onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanSeeMyNumberClicked) }
+            .selectable(selected = !state.phoneNumberSharing, role = Role.RadioButton) {
+              onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanSeeMyNumberClicked)
+            }
             .testTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_SEE)
         )
       }
@@ -105,7 +112,9 @@ fun PhoneNumberPrivacySettingsScreen(
           selected = state.discoverableByPhoneNumber,
           text = stringResource(R.string.PhoneNumberPrivacy_everyone),
           modifier = Modifier
-            .clickable { onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked) }
+            .selectable(selected = state.discoverableByPhoneNumber, role = Role.RadioButton) {
+              onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked)
+            }
             .testTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND)
         )
       }
@@ -116,7 +125,9 @@ fun PhoneNumberPrivacySettingsScreen(
           selected = !state.discoverableByPhoneNumber,
           text = stringResource(R.string.PhoneNumberPrivacy_nobody),
           modifier = Modifier
-            .clickable { onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberClicked) }
+            .selectable(selected = !state.discoverableByPhoneNumber, role = Role.RadioButton) {
+              onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberClicked)
+            }
             .testTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND)
         )
       }
@@ -137,6 +148,40 @@ fun PhoneNumberPrivacySettingsScreen(
           onConfirm = { onEvent(PhoneNumberPrivacySettingsEvent.NobodyCanFindMeByNumberConfirmed) },
           onDeny = { onEvent(PhoneNumberPrivacySettingsEvent.DialogDismissed) },
           onDismissRequest = { onEvent(PhoneNumberPrivacySettingsEvent.DialogDismissed) }
+        )
+      }
+      PhoneNumberPrivacySettingsState.Dialog.ConfirmSharing,
+      PhoneNumberPrivacySettingsState.Dialog.ConfirmDiscoverable -> {
+        val isSharing = state.dialog == PhoneNumberPrivacySettingsState.Dialog.ConfirmSharing
+        val event = if (isSharing) PhoneNumberPrivacySettingsEvent.SharingConfirmed else PhoneNumberPrivacySettingsEvent.DiscoverabilityConfirmed
+        val message = if (isSharing) {
+          R.string.PhoneNumberPrivacySettingsFragment__sharing_confirmation_message
+        } else {
+          R.string.PhoneNumberPrivacySettingsFragment__discoverability_confirmation_message
+        }
+        val confirmText = if (state.confirmationSecondsRemaining > 0) {
+          stringResource(R.string.PhoneNumberPrivacySettingsFragment__confirm_after_seconds, state.confirmationSecondsRemaining)
+        } else {
+          stringResource(R.string.PhoneNumberPrivacySettingsFragment__confirm_change)
+        }
+
+        AlertDialog(
+          onDismissRequest = { onEvent(PhoneNumberPrivacySettingsEvent.DialogDismissed) },
+          title = { Text(stringResource(R.string.PhoneNumberPrivacySettingsFragment__nobody_can_find_me_warning_title)) },
+          text = { Text(stringResource(message)) },
+          confirmButton = {
+            TextButton(
+              enabled = state.confirmationSecondsRemaining == 0,
+              onClick = { onEvent(event) }
+            ) {
+              Text(confirmText)
+            }
+          },
+          dismissButton = {
+            TextButton(onClick = { onEvent(PhoneNumberPrivacySettingsEvent.DialogDismissed) }) {
+              Text(stringResource(R.string.PhoneNumberPrivacySettingsFragment__cancel))
+            }
+          }
         )
       }
     }

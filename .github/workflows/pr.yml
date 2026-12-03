@@ -65,6 +65,68 @@ jobs:
           BASE="refs/remotes/origin/$GITHUB_BASE_REF"
           git show "$BASE:tooling/git-hooks/collie_check_layer_trailers.py" > "$RUNNER_TEMP/collie_check_layer_trailers.py"
           python3 "$RUNNER_TEMP/collie_check_layer_trailers.py" range "$BASE" HEAD
+      - name: Compare checkout history and trailer diagnostics
+        shell: bash
+        run: &layer-checkout-bench |
+          BASE="refs/remotes/origin/$GITHUB_BASE_REF"
+          MAIN=refs/remotes/origin/main
+          HISTORICAL=2a381f5e95f23a498d4699c414ab215eba39e4d3
+          CHECKER="$RUNNER_TEMP/collie_check_layer_trailers.py"
+          graph="$RUNNER_TEMP/checkout-parent-graph"
+
+          shallow=$(git rev-parse --is-shallow-repository)
+          printf 'BENCH git=%s\nBENCH shallow=%s\n' "$(git --version)" "$shallow"
+          test "$shallow" = false
+          git count-objects -v | sed -n 's/^size-pack: /BENCH pack_kib=/p'
+          merge_base=$(git merge-base --all "$BASE" HEAD | LC_ALL=C sort | paste -sd,)
+          printf 'BENCH base=%s head=%s origin/main=%s merge_base=%s\n' \
+            "$(git rev-parse "$BASE")" "$(git rev-parse HEAD)" "$(git rev-parse "$MAIN")" "$merge_base"
+          git rev-list --parents "$BASE" HEAD "$MAIN" | LC_ALL=C sort > "$graph"
+          printf 'BENCH graph_commits=%s graph_sha256=%s\n' \
+            "$(wc -l < "$graph")" "$(sha256sum < "$graph" | cut -d ' ' -f1)"
+
+          catalog_sha() { git show "$1:tooling/layers.toml" | sha256sum | cut -d ' ' -f1; }
+          base_catalog=$(catalog_sha "$BASE")
+          head_catalog=$(catalog_sha HEAD)
+          historical_catalog=$(catalog_sha "$HISTORICAL")
+          printf 'BENCH checker_sha256=%s catalog_base_sha256=%s catalog_head_sha256=%s\n' \
+            "$(sha256sum < "$CHECKER" | cut -d ' ' -f1)" "$base_catalog" "$head_catalog"
+          printf 'BENCH historical_commit=%s catalog_historical_sha256=%s\n' "$HISTORICAL" "$historical_catalog"
+
+          synthetic_date=$(git show -s --format=%cI HEAD)
+          synthetic=$(printf '%s\n\n%s\n%s\n' 'Duplicate trailer probe' 'Layer: ci' 'Layer: ci' |
+            GIT_AUTHOR_DATE="$synthetic_date" GIT_COMMITTER_DATE="$synthetic_date" \
+            git -c user.name='Layer checkout benchmark' -c user.email='layer-checkout-benchmark@example.invalid' \
+              -c commit.gpgsign=false commit-tree 'HEAD^{tree}' -p HEAD)
+          status=0
+          output=$(python3 "$CHECKER" range HEAD "$synthetic" 2>&1) || status=$?
+          printf 'BENCH duplicate_exit=%s diagnostic=%s\n' "$status" "$output"
+          test "$status" -eq 1
+          grep -Fq "allows at most one 'Layer: <name>' trailer" <<< "$output"
+      - name: Check commit and push hooks against real Git repositories
+        if: ${{ hashFiles('tooling/git-hooks/test_*.py') != '' }}
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling/git-hooks -p 'test_*.py'
+
+  layer-trailers-full-checkout:
+    name: Layer trailers (full checkout benchmark)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Every non-merge commit names its feature layer
+        env:
+          COLLIE_PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          BASE="refs/remotes/origin/$GITHUB_BASE_REF"
+          git show "$BASE:tooling/git-hooks/collie_check_layer_trailers.py" > "$RUNNER_TEMP/collie_check_layer_trailers.py"
+          python3 "$RUNNER_TEMP/collie_check_layer_trailers.py" range "$BASE" HEAD
+      - name: Compare checkout history and trailer diagnostics
+        shell: bash
+        run: *layer-checkout-bench
       - name: Check commit and push hooks against real Git repositories
         if: ${{ hashFiles('tooling/git-hooks/test_*.py') != '' }}
         run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tooling/git-hooks -p 'test_*.py'

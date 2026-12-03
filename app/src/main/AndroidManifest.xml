@@ -433,6 +433,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".grouphub.GroupHubActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Signal.DayNight.NoActionBar" />
+
+        <activity
             android:name=".calls.new.NewCallActivity"
             android:exported="false"
             android:theme="@style/Theme.Signal.DayNight.NoActionBar" />
@@ -1510,6 +1515,14 @@
 
         <receiver
             android:name=".service.ArchiveCredentialRefreshListener"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".service.UnifiedPushHealthAlarmListener"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -40,9 +40,19 @@ object PhoneNumberPrivacySettingsRepository {
   suspend fun setDiscoverableByPhoneNumber(discoverable: Boolean) {
     withContext(Dispatchers.Default) {
       SignalStore.phoneNumberPrivacy.phoneNumberDiscoverabilityMode = if (discoverable) PhoneNumberDiscoverabilityMode.DISCOVERABLE else PhoneNumberDiscoverabilityMode.NOT_DISCOVERABLE
-      markSelfNeedsSync()
-      AppDependencies.jobManager.startChain(RefreshAttributesJob()).then(RefreshOwnProfileJob()).enqueue()
+      scheduleDiscoverabilityUpdate()
     }
+  }
+
+  suspend fun tryDisableDiscoverability(): Boolean = withContext(Dispatchers.Default) {
+    if (!SignalStore.phoneNumberPrivacy.tryDisableDiscoverability()) return@withContext false
+    scheduleDiscoverabilityUpdate()
+    true
+  }
+
+  private fun scheduleDiscoverabilityUpdate() {
+    markSelfNeedsSync()
+    AppDependencies.jobManager.startChain(RefreshAttributesJob()).then(RefreshOwnProfileJob()).enqueue()
   }
 
   private fun markSelfNeedsSync() {

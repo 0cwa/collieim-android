@@ -39,6 +39,7 @@ class EditProfileActivityTest {
   fun getIntentForAvatarEdit_opensAvatarPicker_andBackReturnsToEditProfile() {
     launch(EditProfileActivity.getIntentForAvatarEdit(harness.context)).use { scenario ->
       composeTestRule.onNodeWithTag(AvatarPickerTestTags.AVATAR_GRID).assertIsDisplayed()
+      composeTestRule.onNodeWithTag(AvatarPickerTestTags.FILE_BUTTON).assertIsDisplayed()
 
       scenario.pressBack()
 

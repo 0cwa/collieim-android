@@ -1,0 +1,165 @@
+name: Hosted API 35 UI test (opt-in)
+on:
+  workflow_dispatch:
+    inputs:
+      producer_run_id:
+        description: Successful debug-apk workflow run that produced the app and Stable test APKs
+        required: true
+        type: string
+      test_class:
+        description: Fully qualified instrumentation class, optionally followed by #method
+        required: true
+        type: string
+      retain_screenshots:
+        description: Keep PNGs found in the emulator Download directory (maximum 20 MiB)
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hosted-ui-smoke-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  api35:
+    name: ${{ inputs.test_class }} on API 35 using existing APKs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Check out workflow tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.14'
+      - name: Validate producer run and resolve artifact IDs
+        id: producer
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PRODUCER_RUN_ID: ${{ inputs.producer_run_id }}
+          PRODUCER_DIR: ${{ runner.temp }}/producer
+        run: |
+          set -euo pipefail
+          mkdir -p "$PRODUCER_DIR"
+          python3 tooling/ci/hosted_ui_smoke.py resolve --repository "$REPOSITORY" --run-id "$PRODUCER_RUN_ID" --output "$PRODUCER_DIR/resolved.json"
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          from pathlib import Path
+          result = json.loads((Path(os.environ['PRODUCER_DIR']) / 'resolved.json').read_text())
+          for key in ('app_artifact_id', 'test_artifact_id', 'evidence_artifact_id'):
+              print(f'{key}={result[key]}')
+          PY
+      - name: Download the app APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.producer_run_id }}
+          artifact-ids: ${{ steps.producer.outputs.app_artifact_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/producer/app
+      - name: Download the Stable test APK artifact and provenance sidecars
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.producer_run_id }}
+          artifact-ids: ${{ steps.producer.outputs.test_artifact_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/producer/test
+      - name: Download legacy API 35 provenance evidence when available
+        if: steps.producer.outputs.evidence_artifact_id != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ inputs.producer_run_id }}
+          artifact-ids: ${{ steps.producer.outputs.evidence_artifact_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/producer/evidence
+      - name: Verify artifact source identity
+        id: identity
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          producer_dir="$RUNNER_TEMP/producer"
+          app_apk="$producer_dir/app/app-prod-website-debug.apk"
+          test_apk="$producer_dir/test/app-prod-website-debug-androidTest.apk"
+          test -s "$app_apk" && test -s "$test_apk"
+          if [[ -e "$producer_dir/test/source.txt" || -e "$producer_dir/test/apk-before.txt" || -e "$producer_dir/test/attempt.json" ]]; then
+            python3 tooling/ci/hosted_ui_smoke.py verify-sidecars --resolved "$producer_dir/resolved.json" \
+              --attempt "$producer_dir/test/attempt.json" --source "$producer_dir/test/source.txt" \
+              --hashes "$producer_dir/test/apk-before.txt" --app-apk "$app_apk" --test-apk "$test_apk" \
+              --output "$producer_dir/checkout-sha.txt"
+          else
+            python3 tooling/ci/hosted_ui_smoke.py verify --resolved "$producer_dir/resolved.json" \
+              --evidence-source "$producer_dir/evidence/source.txt" \
+              --evidence-before "$producer_dir/evidence/apk-before.txt" \
+              --evidence-after "$producer_dir/evidence/apk-after.txt" \
+              --manifest tooling/ci/ui_smoke_manifest.json --app-apk "$app_apk" --test-apk "$test_apk" \
+              --output "$producer_dir/checkout-sha.txt"
+          fi
+          checkout_sha=$(head -n 1 "$producer_dir/checkout-sha.txt")
+          echo "checkout_sha=$checkout_sha" >> "$GITHUB_OUTPUT"
+      - name: Validate class and place exact APK pair
+        env:
+          TEST_CLASS: ${{ inputs.test_class }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          edition = json.loads(Path('tooling/ci/ui_smoke_manifest.json').read_text())['editions']['stable']
+          selector = os.environ['TEST_CLASS'].split('#')
+          if (len(selector) not in (1, 2)
+                  or not re.fullmatch(r'[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+', selector[0])
+                  or (len(selector) == 2 and not re.fullmatch(r'[A-Za-z_$][\w$]*', selector[1]))):
+              raise SystemExit('TEST_CLASS must be a fully qualified class or class#method')
+          for source, target in (
+              (os.environ['RUNNER_TEMP'] + '/producer/app/' + Path(edition['app_apk']).name, edition['app_apk']),
+              (os.environ['RUNNER_TEMP'] + '/producer/test/' + Path(edition['test_apk']).name, edition['test_apk']),
+          ):
+              Path(target).parent.mkdir(parents=True, exist_ok=True)
+              Path(target).write_bytes(Path(source).read_bytes())
+          PY
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run selected Stable class on API 35
+        id: device
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          TEST_CLASS: ${{ inputs.test_class }}
+          RETAIN_SCREENSHOTS: ${{ inputs.retain_screenshots }}
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          ram-size: 2048M
+          cores: 2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -feature -HardwareDecoder -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: python3 tooling/ci/run_ui_smoke.py --edition stable --output-dir build/ui-smoke --recover-pixel-launcher-anr --selector "$TEST_CLASS" --allow-unlisted-classes --source-identity-file "$RUNNER_TEMP/producer/checkout-sha.txt"
+      - name: Require passing selected class and matching producer source
+        if: always() && !cancelled()
+        env:
+          EXPECTED_SHA: ${{ steps.identity.outputs.checkout_sha }}
+          DEVICE_OUTCOME: ${{ steps.device.outcome }}
+          BUILD_OUTCOME: success
+          TEST_CLASS: ${{ inputs.test_class }}
+        run: python3 .github/scripts/check-ui-smoke-results.py --edition stable --selector "$TEST_CLASS" --allow-unlisted-methods
+      - name: Retain selected class results and optional screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hosted-ui-smoke-api35-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/ui-smoke
+          retention-days: 14
+          if-no-files-found: error

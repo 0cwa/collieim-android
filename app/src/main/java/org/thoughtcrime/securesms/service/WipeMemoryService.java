@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat;
 import org.signal.core.util.ForegroundServiceUtil;
 import org.signal.core.util.PendingIntentFlags;
 import org.signal.core.util.ServiceUtil;
+import org.signal.core.util.UnableToStartException;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.MainActivity;
 import org.thoughtcrime.securesms.R;
@@ -35,10 +36,6 @@ public class WipeMemoryService extends IntentService {
   private static final float LOW_MEMORY_THRESHOLD_ADJ = 2.00f;
 
   private static final long WAKE_LOCK_TIMEOUT = TimeUnit.SECONDS.toMillis(60);
-
-  static {
-    System.loadLibrary("native-utils");
-  }
 
   private static native long allocPages(int count);
   private static native void freePages(long p);
@@ -62,9 +59,32 @@ public class WipeMemoryService extends IntentService {
   private long lastProgressNotification;
 
   public static void run(Context context, boolean restartApp) {
+    run(context, restartApp, WipeMemoryService::killProcess);
+  }
+
+  static void run(Context context, boolean restartApp, Runnable exitProcess) {
     restart = restartApp;
     Intent intent = new Intent(context, WipeMemoryService.class);
-    ForegroundServiceUtil.startWhenCapableOrThrow(context, intent);
+    if (!restartApp) {
+      ForegroundServiceUtil.startWhenCapableOrThrow(context, intent);
+      return;
+    }
+
+    try {
+      ForegroundServiceUtil.start(context, intent);
+    } catch (UnableToStartException e) {
+      // The lock caller already cleared the key. Exit now rather than waiting on the main thread.
+      Log.w(TAG, "Foreground start denied while locking. Exiting the app process.", e);
+      stopKeyCacheAndExit(context, exitProcess);
+    }
+  }
+
+  private static void stopKeyCacheAndExit(Context context, Runnable exitProcess) {
+    try {
+      context.stopService(new Intent(context, KeyCachingService.class));
+    } finally {
+      exitProcess.run();
+    }
   }
 
   public WipeMemoryService() {
@@ -74,8 +94,7 @@ public class WipeMemoryService extends IntentService {
   @Override
   public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
     if (restart) {
-      stopService(new Intent(this, KeyCachingService.class));
-      killProcess();
+      stopKeyCacheAndExit(this, WipeMemoryService::killProcess);
     }
     return super.onStartCommand(intent, flags, startId);
   }
@@ -87,6 +106,7 @@ public class WipeMemoryService extends IntentService {
   }
 
   private long doWipe() {
+    System.loadLibrary("native-utils");
     int pageSize = getPageSize();
     int chunkPageLimit = 4096 * 1024 / pageSize;
 

@@ -135,6 +135,7 @@ import org.thoughtcrime.securesms.conversationlist.RestoreCompleteBottomSheetDia
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.devicetransfer.olddevice.OldDeviceExitActivity
+import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.ui.creategroup.CreateGroupActivity
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.lock.v2.CreateSvrPinActivity
@@ -1110,6 +1111,10 @@ class MainActivity :
   }
 
   inner class ToolbarCallback : MainToolbarCallback {
+
+    override fun onGroupHubsClick() {
+      startActivity(Intent(this@MainActivity, GroupHubActivity::class.java))
+    }
 
     override fun onNewGroupClick() {
       startActivity(CreateGroupActivity.createIntent(this@MainActivity))

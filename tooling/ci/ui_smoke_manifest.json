@@ -14,6 +14,7 @@
         "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest",
         "org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest",
         "org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest",
+        "org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest",
         "org.thoughtcrime.securesms.components.settings.app.DonationLinksTest",
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest",
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneTest",
@@ -28,6 +29,7 @@
         "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest": ["photoColorReachesThePickerPreviewAndReadableOutgoingBubbles"],
         "org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest": ["androidVerifiesThePinnedRepositorySigner", "updateSettingsShowTheReleaseAndOpenOnlyTheOfficialPage"],
         "org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest": ["storiesFollowsChatsAndOpensFromSettingsHome"],
+        "org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest": ["settingsHomeOpensAppearanceAndBackMatchesLayout", "navigationOpensNotificationsStorageAndLinkedDevices"],
         "org.thoughtcrime.securesms.components.settings.app.DonationLinksTest": ["colliePrecedesMollyAndEachLinkOpensItsOwnRecipient"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest": ["nonDonor_suppressesStandardDonateMegaphone", "signalDonorBadge_suppressesStandardDonateMegaphone", "youngInstallation_suppressesStandardDonateMegaphone"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneTest": ["localPromptOpensCollieAndCompletesOnlyOnSuccess", "dismissalKeepsTheExistingEventKey", "displayWindowEndsSevenDaysAfterFirstVisibility"],
@@ -37,11 +39,10 @@
         "org.thoughtcrime.securesms.conversation.v2.MessageOverlayThemeTest": ["lightMessageOverlayUsesTheSelectedPalette", "darkMessageOverlayUsesTheSelectedPalette"],
         "org.thoughtcrime.securesms.mediapreview.MediaThemeRuntimeTest": ["composeImageUpdatesItsLightPaletteWithoutRestarting", "composeVideoUpdatesItsDarkPaletteWithoutRestarting"]
       },
+      "method_filtered_classes": [
+        "org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest"
+      ],
       "excluded_candidates": [
-        {
-          "class": "org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest",
-          "reason": "splitPaneHomeSelectionFollowsSectionChange timed out after 10 seconds at AppSettingsNavigationDeviceTest.kt:95 on the API 35 Pixel 7 Pro profile; the other 4 of 5 methods passed."
-        },
         {
           "class": "im.molly.unifiedpush.enrollment.RelayDisclosureUiTest",
           "reason": "The class was flaky across API 35 runs (2/5 then 1/5 methods passed). Relay trust guidance and Server parameters rows were not bound within 5 seconds; two remaining tests lost window focus for 10 seconds."
@@ -65,7 +66,9 @@
       "gradle_property": "-PcollieBetaInstrumentation=true",
       "classes": [
         "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest",
+        "org.thoughtcrime.securesms.conversation.colors.SystemChatColorDeviceTest",
         "org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest",
+        "org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest",
         "org.thoughtcrime.securesms.components.settings.app.DonationLinksTest",
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest",
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneTest",
@@ -77,7 +80,9 @@
       ],
       "methods": {
         "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest": ["photoColorReachesThePickerPreviewAndReadableOutgoingBubbles"],
+        "org.thoughtcrime.securesms.conversation.colors.SystemChatColorDeviceTest": ["systemColorRendersAnOutgoingQuoteLinkAndReaction"],
         "org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest": ["storiesFollowsChatsAndOpensFromSettingsHome"],
+        "org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest": ["settingsHomeOpensAppearanceAndBackMatchesLayout", "navigationOpensNotificationsStorageAndLinkedDevices"],
         "org.thoughtcrime.securesms.components.settings.app.DonationLinksTest": ["colliePrecedesMollyAndEachLinkOpensItsOwnRecipient"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest": ["nonDonor_suppressesStandardDonateMegaphone", "signalDonorBadge_suppressesStandardDonateMegaphone", "youngInstallation_suppressesStandardDonateMegaphone"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneTest": ["localPromptOpensCollieAndCompletesOnlyOnSuccess", "dismissalKeepsTheExistingEventKey", "displayWindowEndsSevenDaysAfterFirstVisibility"],
@@ -87,6 +92,9 @@
         "org.thoughtcrime.securesms.conversation.v2.MessageOverlayThemeTest": ["lightMessageOverlayUsesTheSelectedPalette", "darkMessageOverlayUsesTheSelectedPalette"],
         "org.thoughtcrime.securesms.mediapreview.MediaThemeRuntimeTest": ["composeImageUpdatesItsLightPaletteWithoutRestarting", "composeVideoUpdatesItsDarkPaletteWithoutRestarting"]
       },
+      "method_filtered_classes": [
+        "org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest"
+      ],
       "excluded_candidates": [
         {
           "class": "im.molly.unifiedpush.enrollment.RelayDisclosureUiTest",

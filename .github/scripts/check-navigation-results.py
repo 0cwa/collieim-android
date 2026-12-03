@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Require the navigation and release notes test cases and screenshots."""
+import argparse
 import os
 from pathlib import Path
 import re
@@ -118,9 +119,20 @@ def check(root, host_outcome, build_outcome, device_outcome, expected_sha):
     print(f'Passed {len(HOST_METHODS)} host navigation cases, {len(DEVICE_METHODS)} API 35 navigation cases, and {len(RELEASE_NOTES_METHODS)} Stable release-notes cases with matching APKs and decoded screenshots')
 
 
-if __name__ == '__main__':
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--navigation-selector', action='store_true',
+                        help='print the instrumentation selector for the tablet navigation cases')
+    if parser.parse_args(argv).navigation_selector:
+        print(','.join(f'{DEVICE_CLASS}#{method}' for method in sorted(DEVICE_METHODS)))
+        return 0
     try:
         check(Path.cwd(), os.environ.get('HOST_OUTCOME'), os.environ.get('BUILD_OUTCOME'), os.environ.get('DEVICE_OUTCOME'), os.environ.get('EXPECTED_SHA'))
     except (OSError, ValueError, ET.ParseError) as error:
         print(f'Navigation validation failed: {error}', file=sys.stderr)
-        sys.exit(1)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

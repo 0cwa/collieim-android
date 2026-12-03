@@ -36,7 +36,9 @@ object CollieSettingsTestTags {
   const val ROW_APP_UPDATES = "collie-app-updates"
   const val ROW_SWIPE_TO_ARCHIVE = "collie-swipe-to-archive"
   const val ROW_GROUP_PRIVACY = "collie-group-privacy"
+  const val ROW_CALLS = "collie-calls"
   const val SECTION_GROUP_PRIVACY = "collie-group-privacy-section"
+  const val ROW_USB_LOCK = "collie-usb-lock"
   const val SECTION_HARDENING = "collie-hardening-section"
   const val SECTION_LABS = "collie-labs-section"
   const val ROW_RECOVERY_PIN_GUARD = "collie-recovery-pin-guard"
@@ -44,6 +46,7 @@ object CollieSettingsTestTags {
   const val ROW_STORY_ARCHIVE = "collie-story-archive"
   const val ROW_BETTER_SEARCH = "collie-better-search"
   const val ROW_STARRED_MESSAGES = "collie-starred-messages"
+  const val ROW_VOICE_NOTE_AUDIO_FOCUS = "collie-voice-note-audio-focus"
 }
 
 /** Collie settings, beginning with the selected experimental features offered to all users. */
@@ -56,15 +59,20 @@ fun CollieSettingsScreen(
   onSwipeToReplyDirectionChanged: (Boolean) -> Unit = {},
   showAppUpdates: Boolean = false,
   showGroupPrivacy: Boolean = false,
+  showCalls: Boolean = true,
   showHardening: Boolean = false,
   onAppUpdatesClick: () -> Unit = {},
   onGroupPrivacyClicked: () -> Unit = {},
+  onCallsClicked: () -> Unit = {},
   recoveryPinGuardEnabled: Boolean = false,
   onRecoveryPinGuardChanged: (Boolean) -> Unit = {},
   protectBackupKey: Boolean = false,
   onProtectBackupKeyChanged: (Boolean) -> Unit = {},
+  keepMusicPlayingWhileRecording: Boolean = false,
+  onKeepMusicPlayingWhileRecordingChanged: (Boolean) -> Unit = {},
   swipeToArchive: Boolean = true,
-  onSwipeToArchiveChanged: (Boolean) -> Unit = {}
+  onSwipeToArchiveChanged: (Boolean) -> Unit = {},
+  onUsbLockClicked: () -> Unit = {}
 ) {
   Scaffolds.Settings(
     title = stringResource(R.string.CollieSettings__title),
@@ -136,11 +144,31 @@ fun CollieSettingsScreen(
         }
       }
 
+      if (showCalls) {
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.CollieCalls__title),
+            label = stringResource(R.string.CollieCalls__summary),
+            onClick = onCallsClicked,
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_CALLS)
+          )
+        }
+      }
+
       if (showHardening) {
         item {
           Texts.SectionHeader(
             text = stringResource(R.string.CollieSettings__hardening),
             modifier = Modifier.testTag(CollieSettingsTestTags.SECTION_HARDENING)
+          )
+        }
+
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.UsbLockSettings__title),
+            label = stringResource(R.string.UsbLockSettings__summary),
+            onClick = onUsbLockClicked,
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_USB_LOCK)
           )
         }
 
@@ -205,6 +233,16 @@ fun CollieSettingsScreen(
           label = stringResource(R.string.CollieSettings__starred_messages_description),
           onCheckChanged = { onEvent(LabsSettingsEvent.StarredMessagesToggled(it)) },
           modifier = Modifier.testTag(CollieSettingsTestTags.ROW_STARRED_MESSAGES)
+        )
+      }
+
+      item {
+        Rows.ToggleRow(
+          checked = keepMusicPlayingWhileRecording,
+          text = stringResource(R.string.CollieSettings__keep_music_playing_while_recording),
+          label = stringResource(R.string.CollieSettings__keep_music_playing_while_recording_description),
+          onCheckChanged = onKeepMusicPlayingWhileRecordingChanged,
+          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
         )
       }
     }

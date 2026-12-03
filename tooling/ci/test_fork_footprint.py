@@ -142,14 +142,20 @@ class ForkFootprintTests(unittest.TestCase):
         self.assertNotIn("git fetch", privileged)
         self.assertNotIn("refs/pull/", privileged)
         self.assertIn("ref: ${{ github.event.repository.default_branch }}", privileged)
-        self.assertIn("group: fork-footprint-pr-${{ github.event.pull_request.number }}", workflow)
+        self.assertIn(
+            """  group: >-
+    fork-footprint-report-pr-${{ github.event.pull_request.number }}${{
+      (github.run_attempt != '1' || (github.event.action == 'edited' && github.event.changes.base == null))
+      && format('-isolated-{0}', github.run_id) || '' }}
+  cancel-in-progress: true""",
+            workflow,
+        )
         self.assertIn("group: fork-footprint-comment-pr-${{ needs.validate.outputs.pr_number }}", consumer)
         self.assertNotIn("concurrency:", consumer.split("jobs:", 1)[0])
         self.assertIn('post-report --repository "$REPORTED_REPOSITORY" --pr "$PR_NUMBER" --base "$BASE_SHA" --head "$HEAD_SHA"', consumer)
         self.assertNotIn('--report-b64', consumer)
         self.assertEqual(consumer.count("group: fork-footprint-comment-pr-"), 1)
-        self.assertIn("cancel-in-progress: false", workflow)
-        self.assertIn("cancel-in-progress: false", consumer)
+        self.assertIn("queue: max", consumer)
 
     def test_conflict_paths_preserve_spaces_and_remove_status_suffix(self):
         section = "- app/src/main/java/My Lock Manager.kt (both modified)\n- app/src/main/java/Name (legacy).kt\n- file  (both modified)\n"
@@ -254,6 +260,7 @@ class ForkFootprintTests(unittest.TestCase):
             requests.append(req)
             return responses.pop(0)
         with patch.object(fp, "REPO", Path(".")), patch.object(fp, "urlopen", side_effect=open_request), \
+                patch.object(fp, "git", return_value=b"true\n"), \
                 patch.object(fp.subprocess, "run") as fetch, \
                 patch.object(fp.subprocess, "check_output", side_effect=[merge + "\n", base + " " + sha]):
             result = fp.validate_workflow_run({"workflow_run": run, "pull_requests": []}, meta, "owner/repo", "token")
@@ -261,6 +268,13 @@ class ForkFootprintTests(unittest.TestCase):
         self.assertIn("head=fork-owner%3Afeature%2Fa+b", requests[0].full_url)
         self.assertEqual(len(requests), 2)
         fetch.assert_called_once()
+        self.assertIn("--unshallow", fetch.call_args.args[0])
+
+        with patch.object(fp, "urlopen", return_value=self.Response([pr])), \
+                patch.object(fp.subprocess, "run") as fetch:
+            stale = dict(meta, base_sha="d" * 40)
+            self.assertIsNone(fp.validate_workflow_run({"workflow_run": run}, stale, "owner/repo", "token"))
+            fetch.assert_not_called()
 
     def test_workflow_run_outputs_bounded_base64_report_after_validation(self):
         base, head = "b" * 40, "a" * 40

@@ -16,7 +16,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -37,6 +40,8 @@ import org.junit.runner.RunWith
 import org.signal.appsettings.account.AccountSettingsTestTags
 import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.collie.CollieSettingsTestTags
+import org.signal.appsettings.collie.UsbLockMode
+import org.signal.appsettings.collie.UsbLockSettingsTestTags
 import org.signal.appsettings.help.HelpSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
 import org.signal.appsettings.privacy.PrivacySettingsTestTags
@@ -73,6 +78,14 @@ import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.mediapreview.MediaIntentFactory
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import androidx.compose.ui.test.assertIsSelected
+import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestTags
+import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35, maxSdkVersion = 35)
@@ -242,6 +255,69 @@ class AppSettingsNavigationDeviceTest {
   }
 
   @Test
+  fun usbLockInHardeningShowsDefaultsAndPersistsIndependentSelections() {
+    val context = harness.context
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val molly = SignalStore.molly
+    val originalPassphrase = PlainTextKeyValueStore.passphraseLockEnabled
+    val originalTrigger = molly.passphraseLockTrigger
+    val originalSelection = molly.usbLockModes
+    val selectedModes = setOf(UsbLockMode.MTP, UsbLockMode.PTP)
+
+    fun openUsbLock() {
+      awaitNode(AppSettingsTestTags.SCROLLER)
+      compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_COLLIE))
+      compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
+      awaitNode(CollieSettingsTestTags.SCROLLER)
+      compose.onNodeWithTag(CollieSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(CollieSettingsTestTags.ROW_USB_LOCK))
+      compose.onNodeWithTag(CollieSettingsTestTags.ROW_USB_LOCK).performClick()
+      awaitNode(UsbLockSettingsTestTags.SCROLLER)
+    }
+
+    fun option(mode: UsbLockMode): SemanticsNodeInteraction {
+      val tag = UsbLockSettingsTestTags.option(mode)
+      compose.onNodeWithTag(UsbLockSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(tag))
+      return compose.onNodeWithTag(tag)
+    }
+
+    try {
+      instrumentation.runOnMainSync {
+        PlainTextKeyValueStore.passphraseLockEnabled = true
+        molly.passphraseLockTrigger = originalTrigger.withScreenOffTimeoutEnabled(false)
+        molly.usbLockModes = 0
+      }
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        openUsbLock()
+        UsbLockMode.entries.forEach { option(it).assertIsOff() }
+        option(UsbLockMode.POWER)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "usb-lock-defaults")
+        }
+        selectedModes.forEach { option(it).performClick().assertIsOn() }
+        assertEquals(UsbLockMode.MTP.mask or UsbLockMode.PTP.mask, molly.usbLockModes)
+      }
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        openUsbLock()
+        UsbLockMode.entries.forEach { mode ->
+          if (mode in selectedModes) option(mode).assertIsOn() else option(mode).assertIsOff()
+        }
+        option(UsbLockMode.MTP)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "usb-lock-selected")
+        }
+      }
+    } finally {
+      instrumentation.runOnMainSync {
+        molly.usbLockModes = originalSelection
+        molly.passphraseLockTrigger = originalTrigger
+        PlainTextKeyValueStore.passphraseLockEnabled = originalPassphrase
+      }
+    }
+  }
+
+  @Test
   fun stableCollieSettingsAndProjectLogAreVisibleWithoutBetaFeatures() {
     val context = harness.context
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
@@ -353,6 +429,115 @@ class AppSettingsNavigationDeviceTest {
         reveal.performClick()
         compose.onNodeWithText(number, useUnmergedTree = true).assertDoesNotExist()
       }
+    }
+  }
+
+  @Test
+  fun phoneNumberExposureChangesRequireConfirmationAndCaptureApi35Evidence() {
+    var sharing = false
+    var discoverable = false
+    mockkObject(PhoneNumberPrivacySettingsRepository)
+    every { PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled() } answers { sharing }
+    every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } answers { discoverable }
+    coEvery { PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(any()) } coAnswers { sharing = firstArg() }
+    coEvery { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) } coAnswers { discoverable = firstArg() }
+    coEvery { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() } answers {
+      if (!sharing) discoverable = false
+      !sharing
+    }
+
+    try {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_PRIVACY)
+        compose.onNodeWithTag(AppSettingsTestTags.ROW_PRIVACY).performClick()
+        awaitNode(PrivacySettingsTestTags.ROW_PHONE_NUMBER)
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_PHONE_NUMBER).performClick()
+        awaitNode(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "phone-exposure-settings-before")
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).performClick()
+          compose.onNodeWithText("Cancel").assertIsDisplayed()
+          captureScreenshot(scenario, "phone-exposure-sharing-confirmation")
+          compose.onNodeWithText("Cancel").performClick()
+          assertEquals(false, sharing)
+          assertEquals(false, discoverable)
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_SEE).assertIsSelected()
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).performClick()
+          awaitConfirmationCountdown()
+          compose.onNodeWithText("Continue").performClick()
+          compose.waitUntil(10_000) { sharing && discoverable }
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_SEE).assertIsSelected()
+          captureScreenshot(scenario, "phone-exposure-sharing-after-accept")
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_SEE).performClick()
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND).performClick()
+          compose.onNodeWithText("Are you sure?").assertIsDisplayed()
+          compose.onNodeWithText("OK").performClick()
+          compose.waitUntil(10_000) { !sharing && !discoverable }
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).performClick()
+          compose.onNodeWithText("Cancel").assertIsDisplayed()
+          captureScreenshot(scenario, "phone-exposure-discoverability-confirmation")
+          compose.onNodeWithText("Cancel").performClick()
+          assertEquals(false, sharing)
+          assertEquals(false, discoverable)
+
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).performClick()
+          awaitConfirmationCountdown()
+          compose.onNodeWithText("Continue").performClick()
+          compose.waitUntil(10_000) { !sharing && discoverable }
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_EVERYONE_CAN_FIND).assertIsSelected()
+          captureScreenshot(scenario, "phone-exposure-discoverability-after-accept")
+        }
+      }
+    } finally {
+      unmockkObject(PhoneNumberPrivacySettingsRepository)
+    }
+  }
+
+  private fun awaitConfirmationCountdown() {
+    compose.waitUntil(7_000) {
+      compose.onAllNodesWithText("Continue").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    }
+  }
+
+  @Test
+  fun linkedSharingChangeBlocksPendingDiscoverabilityConfirmation() {
+    val sharing = AtomicBoolean(false)
+    mockkObject(PhoneNumberPrivacySettingsRepository)
+    every { PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled() } answers { sharing.get() }
+    every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } returns true
+    coEvery { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() } answers { !sharing.get() }
+    try {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_PRIVACY)
+        compose.onNodeWithTag(AppSettingsTestTags.ROW_PRIVACY).performClick()
+        awaitNode(PrivacySettingsTestTags.ROW_PHONE_NUMBER)
+        compose.onNodeWithTag(PrivacySettingsTestTags.ROW_PHONE_NUMBER).performClick()
+        awaitNode(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND))
+          compose.onNodeWithTag(PhoneNumberPrivacySettingsTestTags.ROW_NOBODY_CAN_FIND).performClick()
+          compose.onNodeWithText("Are you sure?").assertIsDisplayed()
+
+          sharing.set(true)
+          compose.onNodeWithText("OK").performClick()
+          compose.onNodeWithText("To change this setting", substring = true).assertIsDisplayed()
+          coVerify(exactly = 1) { PhoneNumberPrivacySettingsRepository.tryDisableDiscoverability() }
+          captureScreenshot(scenario, "phone-discoverability-sharing-changed")
+        }
+      }
+    } finally {
+      unmockkObject(PhoneNumberPrivacySettingsRepository)
     }
   }
 

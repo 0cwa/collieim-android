@@ -35,6 +35,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   var swipeToArchive by remember { mutableStateOf(SignalStore.settings.swipeToArchive) }
   var recoveryPinGuardEnabled by remember { mutableStateOf(SignalStore.pin.recoveryPinGuardEnabled) }
   var protectBackupKey by remember { mutableStateOf(BackupKeyAuthentication.isEnabled(context)) }
+  var keepMusicPlayingWhileRecording by remember { mutableStateOf(SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording) }
   val authenticate = rememberBackupKeyPhoneAuthentication(stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key))
 
   CollieSettingsScreen(
@@ -55,6 +56,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
       swipeToArchive = desired
     },
     onGroupPrivacyClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.GroupPrivacy) },
+    onCallsClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieCalls) },
     recoveryPinGuardEnabled = recoveryPinGuardEnabled,
     onRecoveryPinGuardChanged = { desired ->
       RecoveryPinGuard.verify(context) {
@@ -62,12 +64,18 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
         recoveryPinGuardEnabled = desired
       }
     },
+    onUsbLockClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.UsbLock) },
     protectBackupKey = protectBackupKey,
     onProtectBackupKeyChanged = { desired ->
       authenticate {
         BackupKeyAuthentication.setEnabled(context, desired)
         protectBackupKey = desired
       }
+    },
+    keepMusicPlayingWhileRecording = keepMusicPlayingWhileRecording,
+    onKeepMusicPlayingWhileRecordingChanged = { enabled ->
+      SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording = enabled
+      keepMusicPlayingWhileRecording = enabled
     }
   )
 }

@@ -65,6 +65,7 @@ import org.thoughtcrime.securesms.database.model.MessageRecord;
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord;
 import org.thoughtcrime.securesms.database.model.Quote;
 import org.thoughtcrime.securesms.linkpreview.LinkPreview;
+import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.linkpreview.LinkPreviewRepository;
 import org.thoughtcrime.securesms.mms.QuoteModel;
 import org.thoughtcrime.securesms.mms.Slide;
@@ -103,6 +104,7 @@ public class InputPanel extends ConstraintLayout
   private View                  recordingContainer;
   private final int[]           recordingContainerLocation = new int[2];
   private View                  recordLockCancel;
+  private ImageButton           recordPauseResume;
   private View                  composeContainer;
   private View                  editMessageCancel;
   private ImageView             editMessageThumbnail;
@@ -164,6 +166,7 @@ public class InputPanel extends ConstraintLayout
     this.linkPreviewStub        = new Stub<>(findViewById(R.id.link_preview));
     this.mediaKeyboard          = findViewById(R.id.emoji_toggle);
     this.composeText            = findViewById(R.id.embedded_text_editor);
+    this.composeText.setTextSize(SignalStore.settings().getMessageFontSize());
     this.composeTextContainer   = findViewById(R.id.embedded_text_editor_container);
     this.quickCameraToggle      = findViewById(R.id.quick_camera_toggle);
     this.quickAudioToggle       = findViewById(R.id.quick_audio_toggle);
@@ -171,6 +174,7 @@ public class InputPanel extends ConstraintLayout
     this.sendButton             = findViewById(R.id.send_button);
     this.recordingContainer     = findViewById(R.id.recording_container);
     this.recordLockCancel       = findViewById(R.id.record_cancel);
+    this.recordPauseResume      = findViewById(R.id.record_pause_resume);
     this.voiceNoteDraftViewStub = new Stub<>(findViewById(R.id.voice_note_draft_view_stub));
     this.slideToCancel          = new SlideToCancel(findViewById(R.id.slide_to_cancel));
     this.microphoneRecorderView = findViewById(R.id.recorder_view);
@@ -184,6 +188,13 @@ public class InputPanel extends ConstraintLayout
     this.editMessageThumbnail   = findViewById(R.id.edit_message_thumbnail);
 
     this.recordLockCancel.setOnClickListener(v -> microphoneRecorderView.cancelAction(true));
+    this.recordPauseResume.setOnClickListener(v -> {
+      if (microphoneRecorderView.isRecordingPaused()) {
+        microphoneRecorderView.resumeAction();
+      } else {
+        microphoneRecorderView.pauseAction();
+      }
+    });
 
     mediaKeyboard.setVisibility(View.VISIBLE);
     emojiVisible = true;
@@ -775,8 +786,25 @@ public class InputPanel extends ConstraintLayout
   public void onRecordLocked() {
     slideToCancel.hide();
     recordLockCancel.setVisibility(View.VISIBLE);
+    recordPauseResume.setVisibility(View.VISIBLE);
+    updateRecordPauseResumeButton();
     fadeIn(buttonToggle);
     if (listener != null) listener.onRecorderLocked();
+  }
+
+  @Override
+  public void onRecordPaused() {
+    recordTime.pause();
+    if (!microphoneRecorderView.isRecordingPaused()) return;
+    updateRecordPauseResumeButton();
+    if (listener != null) listener.onRecorderPaused();
+  }
+
+  @Override
+  public void onRecordResumed() {
+    recordTime.resume();
+    updateRecordPauseResumeButton();
+    if (listener != null) listener.onRecorderResumed();
   }
 
   @Override
@@ -788,6 +816,11 @@ public class InputPanel extends ConstraintLayout
 
   public void onPause() {
     this.microphoneRecorderView.cancelAction(false);
+  }
+
+  @Override
+  public void onRecordingInterrupted() {
+    microphoneRecorderView.cancelAction(false);
   }
 
   public void onSaveRecordDraft() {
@@ -807,6 +840,7 @@ public class InputPanel extends ConstraintLayout
 
   private long onRecordHideEvent() {
     recordLockCancel.setVisibility(View.GONE);
+    recordPauseResume.setVisibility(View.GONE);
 
     ListenableFuture<Void> future      = slideToCancel.hide();
     long                   elapsedTime = recordTime.hide();
@@ -821,6 +855,15 @@ public class InputPanel extends ConstraintLayout
     });
 
     return elapsedTime;
+  }
+
+  private void updateRecordPauseResumeButton() {
+    boolean paused = microphoneRecorderView.isRecordingPaused();
+    recordPauseResume.setContentDescription(getContext().getString(paused
+        ? R.string.CollieVoiceNoteRecording__resume
+        : R.string.CollieVoiceNoteRecording__pause));
+    recordPauseResume.setImageResource(paused ? org.signal.core.ui.R.drawable.symbol_play_24
+                                              : org.signal.core.ui.R.drawable.symbol_pause_24);
   }
 
   @Override
@@ -973,6 +1016,8 @@ public class InputPanel extends ConstraintLayout
   public interface Listener extends VoiceNoteDraftView.Listener {
     void onRecorderStarted();
     void onRecorderLocked();
+    void onRecorderPaused();
+    void onRecorderResumed();
     void onRecorderSaveDraft();
     void onRecorderFinished();
     void onRecorderCanceled(boolean byUser);
@@ -1042,6 +1087,7 @@ public class InputPanel extends ConstraintLayout
     private final @NonNull View     microphone;
     private final @NonNull Runnable onLimitHit;
     private final          long     limitSeconds;
+    private                long     elapsedBeforePauseMs;
     private                long     startTime;
 
     private RecordTime(@NonNull TextView recordTimeView, @NonNull View microphone, long limitSeconds, @NonNull Runnable onLimitHit) {
@@ -1053,6 +1099,7 @@ public class InputPanel extends ConstraintLayout
 
     @MainThread
     public void display() {
+      this.elapsedBeforePauseMs = 0;
       this.startTime = System.currentTimeMillis();
       this.recordTimeView.setText(DateUtils.formatElapsedTime(0));
       ViewUtil.fadeIn(this.recordTimeView, FADE_TIME);
@@ -1063,12 +1110,38 @@ public class InputPanel extends ConstraintLayout
 
     @MainThread
     public long hide() {
-      long elapsedTime = System.currentTimeMillis() - startTime;
+      long elapsedTime = elapsedBeforePauseMs + (startTime > 0 ? System.currentTimeMillis() - startTime : 0);
       this.startTime = 0;
+      this.elapsedBeforePauseMs = 0;
+      ThreadUtil.cancelRunnableOnMain(this);
       ViewUtil.fadeOut(this.recordTimeView, FADE_TIME, View.INVISIBLE);
       microphone.clearAnimation();
       ViewUtil.fadeOut(this.microphone, FADE_TIME, View.INVISIBLE);
       return elapsedTime;
+    }
+
+    @MainThread
+    public void pause() {
+      if (startTime > 0) {
+        elapsedBeforePauseMs += System.currentTimeMillis() - startTime;
+        startTime = 0;
+        ThreadUtil.cancelRunnableOnMain(this);
+        microphone.clearAnimation();
+        long elapsedSeconds = TimeUnit.MILLISECONDS.toSeconds(elapsedBeforePauseMs);
+        recordTimeView.setText(DateUtils.formatElapsedTime(elapsedSeconds));
+        if (elapsedSeconds >= limitSeconds) {
+          onLimitHit.run();
+        }
+      }
+    }
+
+    @MainThread
+    public void resume() {
+      if (startTime == 0) {
+        startTime = System.currentTimeMillis();
+        ThreadUtil.runOnMainDelayed(this, TimeUnit.SECONDS.toMillis(1));
+        microphone.startAnimation(pulseAnimation());
+      }
     }
 
     @Override
@@ -1076,7 +1149,7 @@ public class InputPanel extends ConstraintLayout
     public void run() {
       long localStartTime = startTime;
       if (localStartTime > 0) {
-        long elapsedTime = System.currentTimeMillis() - localStartTime;
+        long elapsedTime = elapsedBeforePauseMs + System.currentTimeMillis() - localStartTime;
         long elapsedSeconds = TimeUnit.MILLISECONDS.toSeconds(elapsedTime);
         if (elapsedSeconds >= limitSeconds) {
           onLimitHit.run();

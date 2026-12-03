@@ -164,8 +164,9 @@ class KeyValueStore @VisibleForTesting constructor(
     loadedDataSet()
   }
 
-  private fun write(newDataSet: KeyValueDataSet, removes: Collection<String>) {
+  private fun write(newDataSet: KeyValueDataSet, removes: Collection<String>, condition: () -> Boolean = { true }): Boolean {
     val changes: List<Change> = synchronized(this) {
+      if (!condition()) return false
       val current = loadedDataSet()
       val changes = findChanges(current, newDataSet, removes)
 
@@ -180,6 +181,7 @@ class KeyValueStore @VisibleForTesting constructor(
     for (change in changes) {
       change.keyedListener.notify(change.value)
     }
+    return true
   }
 
   private fun findChanges(current: KeyValueDataSet, newDataSet: KeyValueDataSet, removes: Collection<String>): List<Change> {
@@ -343,6 +345,17 @@ class KeyValueStore @VisibleForTesting constructor(
     fun commit() {
       apply()
       blockUntilAllWritesFinished()
+    }
+
+    /** Checks the guard and updates the cache under the same lock as other writes. */
+    @WorkerThread
+    internal fun commitIf(condition: () -> Boolean): Boolean {
+      for (key in removes) {
+        check(!dataSet.containsKey(key)) { "Tried to remove a key while also setting it!" }
+      }
+      if (!write(dataSet, removes, condition)) return false
+      blockUntilAllWritesFinished()
+      return true
     }
 
     /** Waits for this batch's actual storage result and throws if persistence fails or the wait is interrupted. */

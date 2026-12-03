@@ -27,7 +27,8 @@ class V2FooterPositionDelegate private constructor(
   private val bodyContainer: View,
   private val body: EmojiTextView,
   private val footerSpacer: Space?,
-  private val thumbnailView: Stub<V2ConversationItemThumbnail>?
+  private val thumbnailView: Stub<V2ConversationItemThumbnail>?,
+  private val translation: TextView? = null
 ) : V2ConversationItemLayout.OnMeasureListener {
 
   constructor(binding: V2ConversationItemTextOnlyBindingBridge) : this(
@@ -43,7 +44,8 @@ class V2FooterPositionDelegate private constructor(
     binding.bodyWrapper,
     binding.body,
     binding.footerSpace,
-    null
+    null,
+    binding.translation
   )
 
   constructor(binding: V2ConversationItemMediaBindingBridge) : this(
@@ -106,7 +108,7 @@ class V2FooterPositionDelegate private constructor(
       return false
     }
 
-    if (body.isJumbomoji || BidiUtil.hasMixedTextDirection(body.text)) {
+    if (translation?.visible == true || body.isJumbomoji || BidiUtil.hasMixedTextDirection(body.text)) {
       displayUnderneathBody()
       return true
     }
@@ -138,7 +140,14 @@ class V2FooterPositionDelegate private constructor(
       horizontalPadding to 0
     }
 
-    body.padding(right = right, left = left, bottom = footerViews.first().measuredHeight)
+    val footerHeight = footerViews.first().measuredHeight
+    val visibleTranslation = translation?.takeIf { it.visible }
+    if (visibleTranslation == null) {
+      body.padding(right = right, left = left, bottom = footerHeight)
+    } else {
+      body.padding(right = right, left = left, bottom = 0)
+      visibleTranslation.padding(bottom = footerHeight)
+    }
     displayState = DisplayState.UNDERNEATH
   }
 
@@ -163,6 +172,7 @@ class V2FooterPositionDelegate private constructor(
     }
 
     body.padding(right = 0, left = 0, bottom = 0)
+    translation?.padding(bottom = 0)
     displayState = DisplayState.TUCKED
   }
 
@@ -178,7 +188,7 @@ class V2FooterPositionDelegate private constructor(
         signature = signature * 31 + view.text.hashCode()
       }
     }
-    return signature
+    return signature * 31 + if (translation?.visible == true) 1 else 0
   }
 
   private fun getFooterWidth(): Int {

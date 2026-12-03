@@ -5,8 +5,10 @@ import io
 import json
 from pathlib import Path
 import tempfile
+import struct
 import unittest
 from unittest import mock
+import zlib
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
@@ -37,10 +39,37 @@ def good_class_log(classname, methods):
     return log + 'INSTRUMENTATION_CODE: -1\n'
 
 
+def tiny_png():
+    def chunk(kind, data):
+        return (struct.pack('>I', len(data)) + kind + data
+                + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff))
+    header = struct.pack('>IIBBBBB', 1, 1, 8, 2, 0, 0, 0)
+    pixels = zlib.compress(b'\x00\x00\x00\x00')
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', pixels) + chunk(b'IEND', b'')
+
+
 class RunnerTests(unittest.TestCase):
     def test_one_pass_is_required_and_counted(self):
         name = 'sample.Test'
         self.assertEqual(runner.parse_instrumentation(good_log(name), name), ['case'])
+
+    def test_unlisted_fully_qualified_class_still_requires_exact_reporter_pairing(self):
+        name = 'org.example.FeatureInstrumentationTest'
+        self.assertEqual(runner.parse_instrumentation(good_class_log(name, ['doesTheFeatureWork']), name),
+                         ['doesTheFeatureWork'])
+        mismatched = good_class_log(name, ['doesTheFeatureWork']).replace(
+            'INSTRUMENTATION_STATUS: test=doesTheFeatureWork',
+            'INSTRUMENTATION_STATUS: test=other', 1)
+        with self.assertRaisesRegex(ValueError, 'terminal event'):
+            runner.parse_instrumentation(mismatched, name)
+
+    def test_selector_accepts_class_or_exact_method(self):
+        self.assertEqual(runner.parse_selector('org.example.FeatureTest'), ('org.example.FeatureTest', None))
+        self.assertEqual(runner.parse_selector('org.example.FeatureTest#featureWorks'),
+                         ('org.example.FeatureTest', 'featureWorks'))
+        for invalid in ('FeatureTest#method', 'org.example.FeatureTest#', 'org.example.FeatureTest#one#two'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                runner.parse_selector(invalid)
 
     def test_zero_tests_fails(self):
         with self.assertRaises(ValueError):
@@ -51,7 +80,14 @@ class RunnerTests(unittest.TestCase):
         for raw in (
             good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: -2'),
             good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: -3'),
+            good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: -1'),
+            good_log(name).replace('STATUS_CODE: 0', 'STATUS_CODE: 8'),
             good_log(name).replace('INSTRUMENTATION_CODE: -1', 'INSTRUMENTATION_FAILED: crashed'),
+            good_log(name) + 'INSTRUMENTATION_CODE: -1\n',
+            good_log(name) + 'INSTRUMENTATION_STATUS: class=sample.Test\nINSTRUMENTATION_STATUS: test=extra\nINSTRUMENTATION_STATUS_CODE: 1\n',
+            good_log(name) + 'INSTRUMENTATION_STATUS: class=sample.Test\nINSTRUMENTATION_STATUS: test=extra\nINSTRUMENTATION_STATUS_CODE: 0\n',
+            good_log(name).replace('INSTRUMENTATION_STATUS_CODE: 0\n', ''),
+            good_log(name) + 'INSTRUMENTATION_STATUS: class=sample.Test\nINSTRUMENTATION_STATUS: test=incomplete\n',
             good_log(name).replace('class=sample.Test', 'class=sample.Other'),
         ):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
@@ -62,15 +98,61 @@ class RunnerTests(unittest.TestCase):
         runner.run(['adb', 'shell', 'getprop'], serial='emulator-5560')
         self.assertEqual(subprocess_run.call_args.args[0], ['adb', '-s', 'emulator-5560', 'shell', 'getprop'])
 
+    def test_retains_only_bounded_download_screenshots(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            screenshot = '/sdcard/Download/collie-release-notes/release.png'
+
+            def fake_run(argv, **kwargs):
+                if 'find' in argv:
+                    return runner.subprocess.CompletedProcess(argv, 0, screenshot + '\n')
+                if argv[:2] == ['adb', 'shell'] and argv[2].startswith("stat -c '%s' -- "):
+                    self.assertIn('/sdcard/Download/', argv[2])
+                    return runner.subprocess.CompletedProcess(argv, 0, str(len(tiny_png())) + '\n')
+                if 'pull' in argv:
+                    Path(argv[-1]).write_bytes(tiny_png())
+                    return runner.subprocess.CompletedProcess(argv, 0, '')
+                self.fail(f'unexpected adb command: {argv}')
+
+            with mock.patch.object(runner, 'run', side_effect=fake_run):
+                runner.retain_download_screenshots(output)
+            self.assertEqual((output / 'screenshots/collie-release-notes/release.png').read_bytes(), tiny_png())
+
+    def test_bad_or_oversized_download_screenshot_is_removed(self):
+        for remote_size, content in ((6 * 1024 * 1024, b''), (len(b'not png'), b'not png')):
+            with self.subTest(remote_size=remote_size), tempfile.TemporaryDirectory() as temporary:
+                output = Path(temporary)
+                screenshot = '/sdcard/Download/bad.png'
+
+                def fake_run(argv, **kwargs):
+                    if 'find' in argv:
+                        return runner.subprocess.CompletedProcess(argv, 0, screenshot + '\n')
+                    if argv[:2] == ['adb', 'shell'] and argv[2].startswith("stat -c '%s' -- "):
+                        return runner.subprocess.CompletedProcess(argv, 0, str(remote_size) + '\n')
+                    if 'pull' in argv:
+                        Path(argv[-1]).write_bytes(content)
+                        return runner.subprocess.CompletedProcess(argv, 0, '')
+                    self.fail(f'unexpected adb command: {argv}')
+
+                with mock.patch.object(runner, 'run', side_effect=fake_run):
+                    with self.assertRaises(ValueError):
+                        runner.retain_download_screenshots(output)
+                self.assertFalse((output / 'screenshots').exists())
+
     def test_execute_reads_both_manifests_and_records_clean_subsets(self):
         manifest = json.loads(runner.MANIFEST.read_text())
         selections = (
-            ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest'),
-            ('beta', 'org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest'),
+            ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest',
+             'methodAddedAfterProducerBuild', True),
+            ('beta', 'org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest', None, False),
+            ('stable', 'org.example.FeatureInstrumentationTest', 'featureWorks', True),
+            ('stable', 'org.example.Outer$InnerInstrumentationTest', 'featureWorks', True),
+            ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest', None, True),
         )
-        for edition, classname in selections:
+        for edition, classname, method, allow_unlisted in selections:
             config = manifest['editions'][edition]
-            methods = config['methods'][classname]
+            methods = config['methods'].get(classname, ['featureWorks'])
+            reported_methods = [method] if method else (['newMethodOne', 'newMethodTwo'] if allow_unlisted else methods)
             with tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 app_apk = root / 'app.apk'
@@ -90,7 +172,7 @@ class RunnerTests(unittest.TestCase):
                     if argv[:4] == ['adb', 'shell', 'getprop', 'ro.build.fingerprint']:
                         return runner.subprocess.CompletedProcess(argv, 0, 'google/sdk_gphone64_x86_64\n')
                     if 'am' in argv and 'instrument' in argv:
-                        return runner.subprocess.CompletedProcess(argv, 0, good_class_log(classname, methods))
+                        return runner.subprocess.CompletedProcess(argv, 0, good_class_log(classname, reported_methods))
                     return runner.subprocess.CompletedProcess(argv, 0, '')
 
                 def fake_manifest(apk, destination):
@@ -99,6 +181,7 @@ class RunnerTests(unittest.TestCase):
                 args = runner.argparse.Namespace(
                     edition=edition, expected_api_level=None, classes=[classname], output_dir=output,
                     app_apk=app_apk, test_apk=test_apk, serial='emulator-5560', skip_install=False,
+                    allow_unlisted_classes=allow_unlisted or classname not in config['classes'], method=method,
                     recover_pixel_launcher_anr=True)
                 with mock.patch.object(runner, 'run', side_effect=fake_run), \
                         mock.patch.object(runner, 'manifest_xml', side_effect=fake_manifest):
@@ -111,13 +194,17 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(calls.index(guard) + 1, calls.index(instrumentation))
                 expected_runner = f'{config["test_application_id"]}/{config["runner"]}'
                 self.assertIn(expected_runner, instrumentation)
-                if edition == 'stable':
+                if method:
+                    self.assertIn(runner.shlex.quote(classname + '#' + method), instrumentation)
+                elif allow_unlisted:
+                    self.assertIn(runner.shlex.quote(classname), instrumentation)
+                if classname in config.get('instrumentation_args', {}):
                     self.assertIn('collieTestStopLauncher', instrumentation)
-                else:
+                elif edition == 'stable':
                     self.assertNotIn('collieTestStopLauncher', instrumentation)
                 self.assertEqual(json.loads((output / 'classes.json').read_text()), [classname])
                 summary = json.loads((output / 'summary.json').read_text())
-                self.assertEqual(summary[0]['passed'], len(methods))
+                self.assertEqual(summary[0]['passed'], len(reported_methods))
                 self.assertEqual((output / 'exit-code.txt').read_text(), '0\n')
 
     def test_execute_records_data_clear_failure_as_nonzero_evidence(self):
@@ -211,6 +298,54 @@ class ValidatorTests(unittest.TestCase):
             (self.root / (name.replace('.', '_') + '.log')).write_text(good_class_log(name, beta['methods'][name]))
         validator.check(self.root, 'beta', self.expected_sha)
 
+    def test_selected_class_is_accepted_as_exact_manifest_subset(self):
+        classname = self.config['classes'][0]
+        for item in self.root.iterdir():
+            if item.is_file() and item.name.endswith('.log') and item.name != classname.replace('.', '_') + '.log':
+                item.unlink()
+        (self.root / 'classes.json').write_text(json.dumps([classname]))
+        methods = self.config['methods'][classname]
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': len(methods), 'tests': methods, 'seconds': 0.1}
+        ]))
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
+        with self.assertRaisesRegex(ValueError, 'selected edition manifest classes'):
+            validator.check(self.root, 'stable', self.expected_sha, selected_class='sample.Unknown')
+
+    def test_unlisted_fully_qualified_class_uses_exact_reporter_results(self):
+        classname = 'org.example.FeatureInstrumentationTest'
+        methods = ['doesTheFeatureWork']
+        (self.root / 'classes.json').write_text(json.dumps([classname]))
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': len(methods), 'tests': methods, 'seconds': 0.1}
+        ]))
+        (self.root / (classname.replace('.', '_') + '.log')).write_text(good_class_log(classname, methods))
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                        selected_method=methods[0])
+        with self.assertRaises(ValueError):
+            validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                            selected_method='differentMethod')
+
+    def test_hosted_opt_in_accepts_method_drift_but_requires_exact_selected_method(self):
+        classname = self.config['classes'][0]
+        updated = ['methodAddedAfterProducerBuild']
+        (self.root / 'classes.json').write_text(json.dumps([classname]))
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': 1, 'tests': updated, 'seconds': 0.1}
+        ]))
+        (self.root / (classname.replace('.', '_') + '.log')).write_text(good_class_log(classname, updated))
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                        selected_method=updated[0])
+        extra_methods = ['methodAddedAfterProducerBuild', 'secondNewProducerMethod']
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': 2, 'tests': extra_methods, 'seconds': 0.1}
+        ]))
+        (self.root / (classname.replace('.', '_') + '.log')).write_text(good_class_log(classname, extra_methods))
+        with self.assertRaisesRegex(ValueError, 'failed, skipped'):
+            validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
+        validator.check(self.root, 'stable', self.expected_sha, selected_class=classname,
+                        allow_unlisted_methods=True)
+
     def test_rejects_missing_class_skipped_failed_zero_tests_and_crash(self):
         original = json.loads((self.root / 'summary.json').read_text())
         cases = [original[:-1], [dict(original[0], passed=0)], [dict(original[0], passed=1, error='skip')],
@@ -223,6 +358,7 @@ class ValidatorTests(unittest.TestCase):
         good = log.read_text()
         for bad in (good.replace('STATUS_CODE: 0', 'STATUS_CODE: -3'),
                     good.replace('STATUS_CODE: 0', 'STATUS_CODE: -2'),
+                    good.replace('STATUS_CODE: 0', 'STATUS_CODE: -1'),
                     good + 'INSTRUMENTATION_RESULT: shortMsg=crash\n'):
             log.write_text(bad)
             (self.root / 'summary.json').write_text(json.dumps(original))

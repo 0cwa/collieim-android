@@ -25,6 +25,7 @@ object UnifiedPushLifecycle {
   private var initialized = false
   private var ready = false
   private var generation = 0L
+  private var accountGeneration = 0L
   private var lastNonCredentialGeneration = 0L
   private var transitionGeneration: Long? = null
   private var pendingInvalidationGeneration: Long? = null
@@ -109,6 +110,7 @@ object UnifiedPushLifecycle {
       initialized = true
       generation = nextGeneration(generation)
       lastNonCredentialGeneration = generation
+      accountGeneration = generation
       pendingInvalidationGeneration = null
       pendingCredentialInvalidation = false
       ready = !incompleteTransition && legacyContextIsCoherent
@@ -282,6 +284,8 @@ object UnifiedPushLifecycle {
 
   fun currentGeneration(): Long = synchronized(monitor) { generation }
 
+  fun currentAccountGeneration(): Long = synchronized(monitor) { accountGeneration }
+
   fun processInstanceId(): String = processInstanceId
 
   /**
@@ -328,6 +332,7 @@ object UnifiedPushLifecycle {
     afterTransitionStarted: () -> Unit = {},
     invalidationGenerationToComplete: Long? = null,
     credentialOnly: Boolean = false,
+    endpointOnly: Boolean = false,
     admissionAllowed: () -> Boolean = { true },
     block: suspend () -> T,
   ): TransitionResult<T> {
@@ -340,7 +345,7 @@ object UnifiedPushLifecycle {
       // Store ownership before leaving NonCancellable. withContext has a prompt cancellation guarantee when
       // dispatching back to the caller; cancellation there must still reach cleanup with the acquired token.
       withContext(NonCancellable + Dispatchers.IO) {
-        ownership = beginTransition(hasIncompleteMarker, persistIncompleteMarker, expectedGeneration, credentialOnly, afterTransitionStarted)
+        ownership = beginTransition(hasIncompleteMarker, persistIncompleteMarker, expectedGeneration, credentialOnly, endpointOnly, afterTransitionStarted)
       }
       val token = checkNotNull(ownership)
       val result = block()
@@ -373,6 +378,7 @@ object UnifiedPushLifecycle {
     persistIncompleteMarker: (Boolean) -> Unit,
     expectedGeneration: Long?,
     credentialOnly: Boolean,
+    endpointOnly: Boolean,
     afterTransitionStarted: () -> Unit,
   ): TransitionOwnership {
     transitionWriter.acquire()
@@ -385,6 +391,7 @@ object UnifiedPushLifecycle {
         }
         val next = nextGeneration(generation)
         generation = next
+        if (!credentialOnly && !endpointOnly) accountGeneration = next
         if (!credentialOnly) lastNonCredentialGeneration = next
         initialized = true
         ready = false
@@ -474,6 +481,7 @@ object UnifiedPushLifecycle {
       ready = initiallyReady
       generation = 1
       lastNonCredentialGeneration = generation
+      accountGeneration = generation
       pendingInvalidationGeneration = null
       pendingCredentialInvalidation = false
       drainSignal = null

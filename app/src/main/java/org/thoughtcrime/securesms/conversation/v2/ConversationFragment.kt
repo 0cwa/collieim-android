@@ -173,7 +173,7 @@ import org.signal.mediakeyboard.MediaKeyboardAction
 import org.signal.mediakeyboard.MediaKeyboardTab
 import org.signal.mediakeyboard.data.KeyboardSticker
 import org.signal.remoteconfig.RemoteConfig
-import org.signal.ringrtc.CallLinkRootKey
+import org.thoughtcrime.securesms.calls.permissions.ManagedCallLinkRootKey
 import org.thoughtcrime.securesms.BlockUnblockDialog
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.MuteDialog
@@ -267,6 +267,8 @@ import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryChanged
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryReplacement
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryResultsControllerV2
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryViewModelV2
+import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationRows
 import org.thoughtcrime.securesms.conversation.v2.computed.ConversationMessageComputeWorkers
 import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationMessageElement
@@ -601,6 +603,7 @@ class ConversationFragment :
   private lateinit var addToContactsLauncher: ActivityResultLauncher<Intent>
   private lateinit var conversationActivityResultContracts: ConversationActivityResultContracts
   private lateinit var scrollToPositionDelegate: ScrollToPositionDelegate
+  private lateinit var conversationHistoryScrubber: ConversationHistoryScrubber
   private lateinit var adapter: ConversationAdapterV2
   private lateinit var typingIndicatorAdapter: ConversationTypingIndicatorAdapter
   private lateinit var recyclerViewColorizer: RecyclerViewColorizer
@@ -2791,6 +2794,12 @@ class ConversationFragment :
       displayDialogFragment = { it.show(childFragmentManager, null) }
     )
 
+    if (!args.isIncognito && CollieglotIdentity.configured) {
+      adapter.inlineTranslationRows = InlineTranslationRows(binding.conversationItemRecycler, viewLifecycleOwner, args.recipientId, args.threadId) {
+        isResumed && isDisplayedByHost() && adapter.isMessageRequestAccepted
+      }
+    }
+
     typingIndicatorAdapter = ConversationTypingIndicatorAdapter(Glide.with(this))
 
     scrollToPositionDelegate = ScrollToPositionDelegate(
@@ -2804,6 +2813,27 @@ class ConversationFragment :
     viewModel.recipientSnapshot?.chatColors?.let { recyclerViewColorizer.setChatColors(it) }
 
     binding.conversationItemRecycler.adapter = ConcatAdapter(typingIndicatorAdapter, adapter)
+    conversationHistoryScrubber = ConversationHistoryScrubber(requireContext()).apply {
+      onCommitTimestamp = { timestamp ->
+        viewModel.moveToDate(timestamp)
+          .observeOn(AndroidSchedulers.mainThread())
+          .subscribeBy(onSuccess = { position ->
+            if (position >= 0) scrollToPositionDelegate.requestScrollPosition(position, smooth = false)
+          })
+          .addTo(disposables)
+      }
+      onCancelScrub = { updateFromScroll() }
+    }
+    binding.conversationItemRecyclerFrame.addView(
+      conversationHistoryScrubber,
+      FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    )
+    viewModel.observeHistoryTimestampRange()
+      .observeOn(AndroidSchedulers.mainThread())
+      .subscribeBy(onNext = { range ->
+        conversationHistoryScrubber.attachTo(binding.conversationItemRecycler, range.orElse(null))
+      })
+      .addTo(disposables)
     multiselectItemDecoration = MultiselectItemDecoration(
       requireContext()
     ) { viewModel.wallpaperSnapshot }
@@ -3971,6 +4001,7 @@ class ConversationFragment :
     private val scrollDateHeaderHelper = ScrollDateHeaderHelper()
 
     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+      conversationHistoryScrubber.updateFromScroll()
       if (isScrolledToBottom()) {
         viewModel.setShowScrollButtonsForScrollPosition(showScrollButtons = false, willScrollToBottomOnNewMessage = true)
       } else if (isScrolledPastButtonThreshold()) {
@@ -4751,7 +4782,7 @@ class ConversationFragment :
       GroupDescriptionDialog.show(childFragmentManager, groupName, description, shouldLinkifyWebLinks)
     }
 
-    override fun onJoinCallLink(callLinkRootKey: CallLinkRootKey) {
+    override fun onJoinCallLink(callLinkRootKey: ManagedCallLinkRootKey) {
       CommunicationActions.startVideoCall(this@ConversationFragment, callLinkRootKey) {
         YouAreAlreadyInACallSnackbar.show(requireView())
       }
@@ -5621,6 +5652,14 @@ class ConversationFragment :
     override fun onRecorderLocked() {
       updateToggleButtonState()
       voiceMessageRecordingDelegate.onRecorderLocked()
+    }
+
+    override fun onRecorderPaused() {
+      voiceMessageRecordingDelegate.onRecorderPaused()
+    }
+
+    override fun onRecorderResumed() {
+      voiceMessageRecordingDelegate.onRecorderResumed()
     }
 
     override fun onRecorderFinished() {

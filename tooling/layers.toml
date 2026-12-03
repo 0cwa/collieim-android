@@ -12,6 +12,13 @@
 
 # Features
 
+[layers.external-avatar-picker]
+kind = "feature"
+about = "Selecting avatar images through the system file picker"
+[layers.message-source-provenance]
+kind = "feature"
+about = "Persist authenticated message source devices in local history"
+
 [layers.selected-message-translation]
 kind = "feature"
 about = "Translation through a verified external provider"
@@ -70,6 +77,10 @@ about = "App security behavior not owned by a narrower feature"
 [layers.linked-device-alerts]
 kind = "feature"
 about = "Early notifications and delayed reminders for newly linked devices"
+
+[layers.linked-device-data-deletion]
+kind = "feature"
+about = "Account-bound unlink and local data deletion from linked-device settings"
 
 [layers.passphrase]
 kind = "feature"
@@ -229,6 +240,9 @@ about = "Preserving conversation text drafts across external media shares"
 [layers.external-chat-gallery]
 kind = "feature"
 about = "Selecting chat media through the system document picker"
+[layers.conversation-history-scrubber]
+kind = "feature"
+about = "Fast scrubbing through long conversation histories"
 
 # Infrastructure
 
@@ -387,3 +401,10 @@ about = "Poll voting and poll message validation"
 [layers.poll-text-limits]
 kind = "feature"
 about = "Grapheme-based validation of incoming poll text"
+
+[layers.voice-note-recording-pause]
+kind = "feature"
+about = "Pause and resume voice note recordings"
+[layers.group-hubs]
+kind = "feature"
+about = "Device-local hubs and explicitly shared group directories"

@@ -857,8 +857,14 @@ def validate_workflow_run(event, meta, repository, token):
     for key in ("base_sha", "head_sha", "merge_sha"):
         if not isinstance(meta.get(key), str) or not re.fullmatch(r"[0-9a-f]{40,64}", meta[key]):
             return None
+    if pr.get("base", {}).get("sha") != meta["base_sha"]:
+        return None
+    # The workflow starts with a shallow trusted checkout. Fetch history only
+    # after the run maps to a current head and the metadata names the live base.
+    history = ["--unshallow"] if git("rev-parse", "--is-shallow-repository").strip() == b"true" else []
     subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-                    "fetch", "--no-tags", "--no-recurse-submodules", "origin", f"refs/pull/{number}/merge"],
+                    "fetch", "--no-tags", "--no-recurse-submodules", *history,
+                    "origin", f"refs/pull/{number}/merge"],
                    cwd=REPO, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     merge_sha = subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], cwd=REPO, text=True).strip()
     merge_parents = subprocess.check_output(["git", "show", "-s", "--format=%P", merge_sha], cwd=REPO, text=True).split()

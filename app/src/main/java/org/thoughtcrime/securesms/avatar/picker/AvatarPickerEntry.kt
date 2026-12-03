@@ -6,6 +6,8 @@
 package org.thoughtcrime.securesms.avatar.picker
 
 import android.app.Activity
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarHostState
@@ -20,7 +22,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.core.models.media.Media
 import org.signal.core.ui.compose.CollectActions
@@ -31,6 +35,8 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.Avatar
 import org.thoughtcrime.securesms.avatar.photo.PhotoEditorActivity
 import org.thoughtcrime.securesms.mediasend.AvatarSelectionActivity
+import org.thoughtcrime.securesms.util.UriUtil
+import java.io.IOException
 
 /** What the user chose in the avatar picker. */
 sealed interface AvatarPickerResult {
@@ -66,6 +72,7 @@ fun AvatarPickerEntry(
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
   val saveFailedMessage = stringResource(R.string.AvatarPickerRepository__failed_to_save_avatar)
+  val openFailedMessage = stringResource(R.string.AvatarPickerEntry_could_not_open_selected_image)
 
   LaunchedEffect(Unit) {
     ViewUtil.hideKeyboard(context, view)
@@ -79,6 +86,8 @@ fun AvatarPickerEntry(
     val media = result.data?.getParcelableExtraCompat(AvatarSelectionActivity.EXTRA_MEDIA, Media::class.java)
     if (result.resultCode == Activity.RESULT_OK && media != null) {
       viewModel.onEvent(AvatarPickerEvents.PhotoSelected(media))
+    } else if (result.resultCode == AvatarSelectionActivity.RESULT_EXTERNAL_IMAGE_FAILED) {
+      scope.launch { snackbarHostState.showSnackbar(openFailedMessage) }
     }
   }
 
@@ -88,12 +97,37 @@ fun AvatarPickerEntry(
     }
   }
 
+  val fileSelectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) {
+      scope.launch {
+        val readable = withContext(Dispatchers.IO) {
+          if (uri.scheme != ContentResolver.SCHEME_CONTENT || !UriUtil.isValidExternalUri(context, uri)) {
+            return@withContext false
+          }
+          try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+          } catch (_: IOException) {
+            false
+          } catch (_: RuntimeException) {
+            false
+          }
+        }
+        if (readable) {
+          photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForExternalImage(context, externalImage(uri)))
+        } else {
+          snackbarHostState.showSnackbar(openFailedMessage)
+        }
+      }
+    }
+  }
+
   CollectActions(viewModel.actions) { action ->
     when (action) {
       AvatarPickerActions.Close -> parentEventEmitter(AppSettingsNavigationEvent.NavigateBack())
       AvatarPickerActions.ShowSaveFailed -> scope.launch { snackbarHostState.showSnackbar(saveFailedMessage) }
       AvatarPickerActions.LaunchCameraCapture -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForCameraCapture(context))
       AvatarPickerActions.LaunchPhotoSelection -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForGallery(context))
+      AvatarPickerActions.LaunchFileSelection -> fileSelectionLauncher.launch(arrayOf("image/*"))
       AvatarPickerActions.LaunchTextAvatarCreation -> parentEventEmitter(AppSettingsNavigationEvent.NavigateToScreen(textAvatarEditorRoute(null)))
       is AvatarPickerActions.LaunchAvatarEditor -> when (val avatar = action.avatar) {
         is Avatar.Photo -> photoEditorLauncher.launch(avatar)
@@ -116,5 +150,23 @@ fun AvatarPickerEntry(
     state = state,
     onEvent = viewModel::onEvent,
     snackbarHostState = snackbarHostState
+  )
+}
+
+private fun externalImage(uri: Uri): Media {
+  return Media(
+    uri = uri,
+    contentType = "image/*",
+    date = System.currentTimeMillis(),
+    width = 0,
+    height = 0,
+    size = 0,
+    duration = 0,
+    isBorderless = false,
+    isVideoGif = false,
+    bucketId = null,
+    caption = null,
+    transformProperties = null,
+    fileName = null
   )
 }

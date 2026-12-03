@@ -5,6 +5,7 @@ Run from the repository root. Every locale is size-checked; en-US must be comple
 have a changelog for gradle.properties' releaseVersionCode, because clients show the changelog
 from the same commit the release is tagged on.
 """
+import argparse
 import re
 import struct
 import sys
@@ -57,11 +58,14 @@ def check_locale(locale):
                 errors.append(f"{shot}: long edge must be at most twice the short edge")
 
 
-def main():
-    for locale in sorted(p for p in ROOT.iterdir() if p.is_dir()):
+def main(source_root=Path(".")):
+    metadata_root = source_root / ROOT
+    for locale in sorted(p for p in metadata_root.iterdir() if p.is_dir()):
         check_locale(locale)
-    english = ROOT / "en-US"
-    code = re.search(r"^releaseVersionCode=(\d+)$", Path("gradle.properties").read_text(), re.M)
+    english = metadata_root / "en-US"
+    code = re.search(
+        r"^releaseVersionCode=(\d+)$", (source_root / "gradle.properties").read_text(), re.M
+    )
     required = ["title.txt", "short_description.txt", "full_description.txt", "images/icon.png"]
     if code:
         required.append(f"changelogs/{code[1]}.txt")
@@ -74,4 +78,6 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-root", type=Path, default=Path("."))
+    sys.exit(main(parser.parse_args().source_root))

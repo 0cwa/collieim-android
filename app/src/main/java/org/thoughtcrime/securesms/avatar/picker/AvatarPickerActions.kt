@@ -27,6 +27,9 @@ sealed interface AvatarPickerActions {
   /** Open the gallery to choose an avatar photo. */
   data object LaunchPhotoSelection : AvatarPickerActions
 
+  /** Open the system image picker. */
+  data object LaunchFileSelection : AvatarPickerActions
+
   /** Open the text avatar creator without a starting avatar. */
   data object LaunchTextAvatarCreation : AvatarPickerActions
 

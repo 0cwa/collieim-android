@@ -31,17 +31,15 @@ class ModulesBundleTests(unittest.TestCase):
                 archive.addfile(root)
                 for name, data in payloads.items():
                     member = tarfile.TarInfo(f"modules-bundle/{name}")
-                    member.size = len(data)
-                    archive.addfile(member, io.BytesIO(data))
-                if extra:
-                    member = tarfile.TarInfo(extra)
-                    member.size = 0
-                    archive.addfile(member, io.BytesIO(b""))
-                if symlink:
-                    member = tarfile.TarInfo("modules-bundle/tests.tar")
-                    member.type = tarfile.SYMTYPE
-                    member.linkname = "../../outside"
-                    archive.addfile(member)
+                    if extra and name == "tests.tar":
+                        member.name = extra
+                    if symlink and name == "tests.tar":
+                        member.type = tarfile.SYMTYPE
+                        member.linkname = "../../outside"
+                        archive.addfile(member)
+                    else:
+                        member.size = len(data)
+                        archive.addfile(member, io.BytesIO(data))
             yield path
 
     def test_reads_fixed_payload_without_extracting_nested_archive(self):
@@ -50,9 +48,10 @@ class ModulesBundleTests(unittest.TestCase):
             self.assertEqual(result["tests.tar"], b"nested archive is opaque here")
 
     def test_rejects_unexpected_path_and_nonregular_payload(self):
-        for kwargs in ({"extra": "../../escape"}, {"symlink": True}):
+        for kwargs, error in (({"extra": "../../escape"}, "unexpected bundle path"),
+                              ({"symlink": True}, "bounded regular file")):
             with self.bundle(**kwargs) as path:
-                with self.assertRaises(InvalidBundle):
+                with self.assertRaisesRegex(InvalidBundle, error):
                     read_bundle(path)
 
     def nested(self, members):

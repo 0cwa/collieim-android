@@ -319,7 +319,7 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    uses: 0cwa/collieim-android/.github/workflows/modules-producer.yml@1140945597d9257d27d4642447aa65c0841271bf
+    uses: 0cwa/collieim-android/.github/workflows/modules-producer.yml@31519f301dc1377e7815d130c415e91ca373444a
 
   unit-tests:
     name: Unit tests
@@ -338,7 +338,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == '0cwa/collieim-android' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
         with:
-          name: modules-result-${{ github.run_id }}-${{ github.run_attempt }}
+          name: modules-result-${{ github.run_id }}
           path: build/module-bundle
       - name: Read bounded modules bundle
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == '0cwa/collieim-android' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
@@ -359,9 +359,10 @@ jobs:
           CI_TEST_POLICY: .github/ci-required-tests.json
         run: |
           for shard in app-0 app-1 modules; do
-            if [ "$shard" = modules ] && [ "$MODULES_SHADOW" = true ]; then continue; fi
-            mkdir -p "build/shards/$shard"
-            tar -xf "build/shard-artifacts/unit-test-shard-$shard-${{ github.run_id }}/results.tar" -C "build/shards/$shard"
+            if [ "$shard" != modules ] || [ "$MODULES_SHADOW" != true ]; then
+              mkdir -p "build/shards/$shard"
+              tar -xf "build/shard-artifacts/unit-test-shard-$shard-${{ github.run_id }}/results.tar" -C "build/shards/$shard"
+            fi
             mkdir -p "build/shards/$shard"/{app,core,feature,lib,tooling}
             (cd "build/shards/$shard" && find app core feature lib tooling -path '*/build/test-results/*/TEST-*.xml' -type f -exec cp --parents -t "$GITHUB_WORKSPACE" {} +)
           done
@@ -388,6 +389,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unit-test-reports-${{ github.run_id }}
+          overwrite: true
           path: |
             build/shards
             build/ci

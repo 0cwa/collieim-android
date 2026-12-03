@@ -64,8 +64,8 @@ class LinkDeviceApi(
   /**
    * Remove and unlink a linked device.
    */
-  suspend fun removeDevice(deviceId: Int): RequestResult<Unit, Nothing> {
-    return authWebSocket.runCatchingWithChatConnection { connection ->
+  suspend fun removeDevice(deviceId: Int, beforeSend: (() -> Unit)? = null): RequestResult<Unit, Nothing> {
+    return authWebSocket.runCatchingWithChatConnection(beforeSend = beforeSend) { connection ->
       AuthDevicesService(connection).removeDevice(deviceId)
     }
   }

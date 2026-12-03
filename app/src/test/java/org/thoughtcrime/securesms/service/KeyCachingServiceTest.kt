@@ -4,7 +4,9 @@ import android.app.AlarmManager
 import android.app.Application
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.KeyguardManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.BatteryManager
 import android.os.Looper
@@ -79,6 +81,35 @@ class KeyCachingServiceTest {
     KeyCachingService.clearMasterSecret()
     unmockkObject(SignalStore)
     unmockkStatic(NotificationChannels::class, DynamicTheme::class, ApplicationMigrations::class)
+  }
+
+  @Test
+  fun `denied wipe service start stops the key cache and exits after clearing the key`() {
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    val events = mutableListOf<String>()
+    val context = object : ContextWrapper(application) {
+      override fun startForegroundService(service: Intent): ComponentName {
+        assertEquals(WipeMemoryService::class.java.name, service.component?.className)
+        events += "start wipe"
+        throw ForegroundServiceStartNotAllowedException("background start denied")
+      }
+
+      override fun stopService(service: Intent): Boolean {
+        assertEquals(KeyCachingService::class.java.name, service.component?.className)
+        assertTrue(KeyCachingService.isLocked())
+        events += "stop cache"
+        return true
+      }
+    }
+
+    // ApplicationContext clears the master secret before requesting the restart.
+    KeyCachingService.clearMasterSecret()
+    WipeMemoryService.run(context, true) {
+      assertTrue(KeyCachingService.isLocked())
+      events += "exit"
+    }
+
+    assertEquals(listOf("start wipe", "stop cache", "exit"), events)
   }
 
   @Test

@@ -37,10 +37,6 @@ public class WipeMemoryService extends IntentService {
 
   private static final long WAKE_LOCK_TIMEOUT = TimeUnit.SECONDS.toMillis(60);
 
-  static {
-    System.loadLibrary("native-utils");
-  }
-
   private static native long allocPages(int count);
   private static native void freePages(long p);
   private static native void wipePage(long p, int index);
@@ -63,6 +59,10 @@ public class WipeMemoryService extends IntentService {
   private long lastProgressNotification;
 
   public static void run(Context context, boolean restartApp) {
+    run(context, restartApp, WipeMemoryService::killProcess);
+  }
+
+  static void run(Context context, boolean restartApp, Runnable exitProcess) {
     restart = restartApp;
     Intent intent = new Intent(context, WipeMemoryService.class);
     if (!restartApp) {
@@ -75,15 +75,15 @@ public class WipeMemoryService extends IntentService {
     } catch (UnableToStartException e) {
       // The lock caller already cleared the key. Exit now rather than waiting on the main thread.
       Log.w(TAG, "Foreground start denied while locking. Exiting the app process.", e);
-      stopKeyCacheAndExit(context);
+      stopKeyCacheAndExit(context, exitProcess);
     }
   }
 
-  private static void stopKeyCacheAndExit(Context context) {
+  private static void stopKeyCacheAndExit(Context context, Runnable exitProcess) {
     try {
       context.stopService(new Intent(context, KeyCachingService.class));
     } finally {
-      killProcess();
+      exitProcess.run();
     }
   }
 
@@ -94,7 +94,7 @@ public class WipeMemoryService extends IntentService {
   @Override
   public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
     if (restart) {
-      stopKeyCacheAndExit(this);
+      stopKeyCacheAndExit(this, WipeMemoryService::killProcess);
     }
     return super.onStartCommand(intent, flags, startId);
   }
@@ -106,6 +106,7 @@ public class WipeMemoryService extends IntentService {
   }
 
   private long doWipe() {
+    System.loadLibrary("native-utils");
     int pageSize = getPageSize();
     int chunkPageLimit = 4096 * 1024 / pageSize;
 

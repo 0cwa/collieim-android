@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isFalse
 import assertk.assertions.isLessThanOrEqualTo
 import assertk.assertions.isTrue
 import org.junit.Rule
@@ -234,6 +235,44 @@ class CollieSettingsScreenTest {
       .assertIsDisplayed()
       .performSemanticsAction(SemanticsActions.OnClick)
     composeTestRule.runOnIdle { assertThat(opened).isTrue() }
+  }
+
+  @Test
+  fun `keep music playing while recording is off by default and can be enabled`() {
+    var enabled = false
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        keepMusicPlayingWhileRecording = false,
+        onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
+      )
+    }
+
+    val tag = CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS
+    scrollTo(tag)
+    switchIn(tag).assertIsOff()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(enabled).isTrue()
+  }
+
+  @Test
+  fun `enabled keep music playing setting can be disabled`() {
+    var enabled = true
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        keepMusicPlayingWhileRecording = true,
+        onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
+      )
+    }
+
+    val tag = CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS
+    scrollTo(tag)
+    switchIn(tag).assertIsOn()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(enabled).isFalse()
   }
 
   @Test

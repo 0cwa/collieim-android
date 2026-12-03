@@ -45,6 +45,7 @@ object CollieSettingsTestTags {
   const val ROW_STORY_ARCHIVE = "collie-story-archive"
   const val ROW_BETTER_SEARCH = "collie-better-search"
   const val ROW_STARRED_MESSAGES = "collie-starred-messages"
+  const val ROW_VOICE_NOTE_AUDIO_FOCUS = "collie-voice-note-audio-focus"
 }
 
 /** Collie settings, beginning with the selected experimental features offered to all users. */
@@ -66,6 +67,8 @@ fun CollieSettingsScreen(
   onRecoveryPinGuardChanged: (Boolean) -> Unit = {},
   protectBackupKey: Boolean = false,
   onProtectBackupKeyChanged: (Boolean) -> Unit = {},
+  keepMusicPlayingWhileRecording: Boolean = false,
+  onKeepMusicPlayingWhileRecordingChanged: (Boolean) -> Unit = {},
   swipeToArchive: Boolean = true,
   onSwipeToArchiveChanged: (Boolean) -> Unit = {}
 ) {
@@ -219,6 +222,16 @@ fun CollieSettingsScreen(
           label = stringResource(R.string.CollieSettings__starred_messages_description),
           onCheckChanged = { onEvent(LabsSettingsEvent.StarredMessagesToggled(it)) },
           modifier = Modifier.testTag(CollieSettingsTestTags.ROW_STARRED_MESSAGES)
+        )
+      }
+
+      item {
+        Rows.ToggleRow(
+          checked = keepMusicPlayingWhileRecording,
+          text = stringResource(R.string.CollieSettings__keep_music_playing_while_recording),
+          label = stringResource(R.string.CollieSettings__keep_music_playing_while_recording_description),
+          onCheckChanged = onKeepMusicPlayingWhileRecordingChanged,
+          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
         )
       }
     }

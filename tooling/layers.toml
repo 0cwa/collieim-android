@@ -62,6 +62,10 @@ about = "Accessibility actions for conversation list rows"
 kind = "feature"
 about = "The Collie settings screen and its opt-in Labs features"
 
+[layers.voice-note-recording-focus]
+kind = "feature"
+about = "Optional audio focus behavior while recording voice notes"
+
 [layers.hardening-settings]
 kind = "feature"
 about = "The Hardening section of Collie settings"

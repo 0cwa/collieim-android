@@ -16,4 +16,6 @@
     <string name="CollieSettings__better_search_description">Filter search results by date and sender using the filter button in the search toolbar.</string>
     <string name="CollieSettings__starred_messages">Starred Messages</string>
     <string name="CollieSettings__starred_messages_description">Star messages from the long-press menu to find them later in conversation settings or the main menu.</string>
+    <string name="CollieSettings__keep_music_playing_while_recording">Keep music playing while recording</string>
+    <string name="CollieSettings__keep_music_playing_while_recording_description">Let music and other audio continue while you record a voice note.</string>
 </resources>

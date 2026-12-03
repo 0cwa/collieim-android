@@ -43,12 +43,11 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
-import org.greenrobot.eventbus.EventBus
-import org.thoughtcrime.securesms.events.WebRtcViewModel
-import org.thoughtcrime.securesms.service.webrtc.state.WebRtcServiceState
-import org.junit.Test
+import org.signal.core.util.eventbus.EventBus
 import org.signal.ringrtc.CallManager.RingUpdate
 import org.thoughtcrime.securesms.calls.permissions.proto.OpaqueCallMessage
+import org.thoughtcrime.securesms.events.WebRtcViewModel
+import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.appsettings.collie.CallsSettingsTestTags
 import org.signal.appsettings.routes.AppSettingsRoute
@@ -75,6 +74,7 @@ import org.thoughtcrime.securesms.messages.MessageHelper
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.service.webrtc.SignalCallManager
 import org.thoughtcrime.securesms.service.webrtc.links.CallLinkCredentials
+import org.thoughtcrime.securesms.service.webrtc.state.WebRtcServiceState
 import org.thoughtcrime.securesms.storage.CallLinkRecordProcessor
 import org.thoughtcrime.securesms.testing.MessageContentFuzzer
 import org.thoughtcrime.securesms.testing.SignalActivityRule

@@ -79,6 +79,10 @@ about = "Early notifications and delayed reminders for newly linked devices"
 kind = "feature"
 about = "Account-bound unlink and local data deletion from linked-device settings"
 
+[layers.usb-lock]
+kind = "feature"
+about = "User-selected USB connection triggers for the app passphrase lock"
+
 [layers.passphrase]
 kind = "feature"
 about = "Passphrase lock and timeout behavior"

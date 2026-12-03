@@ -135,6 +135,7 @@ import org.thoughtcrime.securesms.service.AnalyzeDatabaseAlarmListener;
 import org.thoughtcrime.securesms.service.ArchiveCredentialRefreshListener;
 import org.thoughtcrime.securesms.service.DirectoryRefreshListener;
 import org.thoughtcrime.securesms.service.KeyCachingService;
+import org.thoughtcrime.securesms.service.UsbLockReceiver;
 import org.thoughtcrime.securesms.service.LocalBackupListener;
 import org.thoughtcrime.securesms.service.MessageBackupListener;
 import org.thoughtcrime.securesms.service.RotateSenderCertificateListener;
@@ -211,6 +212,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     AppDependencies.installDependencyProviders();
 
     initializePassphraseLock();
+    UsbLockReceiver.register(this);
     cleanCacheDir();
     EnrollmentExporter.deleteStale(this);
   }

@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat;
 import org.signal.core.util.ForegroundServiceUtil;
 import org.signal.core.util.PendingIntentFlags;
 import org.signal.core.util.ServiceUtil;
+import org.signal.core.util.UnableToStartException;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.MainActivity;
 import org.thoughtcrime.securesms.R;
@@ -64,7 +65,26 @@ public class WipeMemoryService extends IntentService {
   public static void run(Context context, boolean restartApp) {
     restart = restartApp;
     Intent intent = new Intent(context, WipeMemoryService.class);
-    ForegroundServiceUtil.startWhenCapableOrThrow(context, intent);
+    if (!restartApp) {
+      ForegroundServiceUtil.startWhenCapableOrThrow(context, intent);
+      return;
+    }
+
+    try {
+      ForegroundServiceUtil.start(context, intent);
+    } catch (UnableToStartException e) {
+      // The lock caller already cleared the key. Exit now rather than waiting on the main thread.
+      Log.w(TAG, "Foreground start denied while locking. Exiting the app process.", e);
+      stopKeyCacheAndExit(context);
+    }
+  }
+
+  private static void stopKeyCacheAndExit(Context context) {
+    try {
+      context.stopService(new Intent(context, KeyCachingService.class));
+    } finally {
+      killProcess();
+    }
   }
 
   public WipeMemoryService() {
@@ -74,8 +94,7 @@ public class WipeMemoryService extends IntentService {
   @Override
   public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
     if (restart) {
-      stopService(new Intent(this, KeyCachingService.class));
-      killProcess();
+      stopKeyCacheAndExit(this);
     }
     return super.onStartCommand(intent, flags, startId);
   }

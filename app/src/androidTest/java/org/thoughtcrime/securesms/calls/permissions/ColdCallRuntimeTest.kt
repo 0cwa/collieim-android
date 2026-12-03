@@ -44,6 +44,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.signal.ringrtc.CallManager.RingUpdate
+import org.thoughtcrime.securesms.calls.permissions.proto.OpaqueCallMessage
 import org.junit.runner.RunWith
 import org.signal.appsettings.collie.CallsSettingsTestTags
 import org.signal.appsettings.routes.AppSettingsRoute
@@ -355,11 +357,14 @@ class ColdCallRuntimeTest {
         serverDeliveredTimestamp = timestamp + 10
       )
       assertTrue(SignalDatabase.callLinks.callLinkExists(rootKey.roomId))
-      val remote = SignalCallLinkRecord(StorageId.forCallLink(ByteArray(16) { 7 }), CallLinkRecord(rootKey = bytes.toByteString(), adminPasskey = ByteArray(16) { 8 }.toByteString()))
+      val storageBytes = ByteArray(16) { (it + 17).toByte() }
+      val storageRoom = requireNotNull(ManagedCallLinkRootKey.fromBytes(storageBytes)).roomId
+      assertFalse(SignalDatabase.callLinks.callLinkExists(storageRoom))
+      val remote = SignalCallLinkRecord(StorageId.forCallLink(ByteArray(16) { 7 }), CallLinkRecord(rootKey = storageBytes.toByteString(), adminPasskey = ByteArray(16) { 8 }.toByteString()))
       val processor = CallLinkRecordProcessor()
       assertFalse(processor.isInvalid(remote))
       processor.insertLocal(remote)
-      assertEquals(rootKey.roomId, requireNotNull(SignalDatabase.callLinks.getCallLinkByRoomId(rootKey.roomId)).roomId)
+      assertTrue(SignalDatabase.callLinks.callLinkExists(storageRoom))
       assertCold("link-metadata-sync-and-storage")
 
       val previousPreviews = SignalStore.settings.isLinkPreviewsEnabled
@@ -370,9 +375,14 @@ class ColdCallRuntimeTest {
         SignalStore.settings.isLinkPreviewsEnabled = previousPreviews
       }
       assertTrue(RefreshCallLinkDetailsJob(update).run().isSuccess)
-      manager.peekGroupCall(requireNotNull(harness.group).recipientId)
+      val groupRecipient = requireNotNull(harness.group).recipientId
+      val ringId = 53L
+      SignalDatabase.calls.insertOrUpdateGroupCallFromRingState(ringId, groupRecipient, helper.alice, timestamp - 120_000, RingUpdate.REQUESTED)
+      assertEquals(CallTable.Event.RINGING, SignalDatabase.calls.getCallById(ringId, groupRecipient)?.event)
+      manager.peekGroupCall(groupRecipient)
       assertTrue(GroupRingCleanupJob.Factory().create(Job.Parameters.Builder().build(), null).run().isSuccess)
       awaitRuntimeQueue()
+      assertEquals(CallTable.Event.MISSED, SignalDatabase.calls.getCallById(ringId, groupRecipient)?.event)
       assertCold("link-preview-refresh-group-peek-and-cleanup")
     } finally {
       helper.tearDown()
@@ -432,6 +442,10 @@ class ColdCallRuntimeTest {
   private fun exerciseDeniedTraffic() {
     val contact = Recipient.resolved(harness.others.first())
     CallPermissions.setOverride(contact, CallPermission.BLOCK)
+    val group = requireNotNull(harness.group)
+    CallPermissions.setOverride(Recipient.resolved(group.recipientId), CallPermission.BLOCK)
+    val groupRing = OpaqueCallMessage.RingIntention(group.groupId.decodedId.toByteString(), OpaqueCallMessage.RingIntention.Type.RING, 17L)
+    val opaque = OpaqueCallMessage(ringIntention = groupRing).encode().toByteString()
     val wasMultiDevice = SignalStore.account.isMultiDevice
     try {
       // A linked-device policy denial is transport-silent; no synthetic identity reaches a server.
@@ -445,7 +459,7 @@ class ColdCallRuntimeTest {
         CallMessage(iceUpdate = listOf(CallMessage.IceUpdate(id = 41, opaque = ByteString.EMPTY))),
         CallMessage(hangup = CallMessage.Hangup(id = 41)),
         CallMessage(busy = CallMessage.Busy(id = 41)),
-        CallMessage(opaque = CallMessage.Opaque(data_ = ByteString.EMPTY))
+        CallMessage(opaque = CallMessage.Opaque(data_ = opaque))
       ).forEach { CallMessageProcessor.process(contact, envelope, Content(callMessage = it), metadata, timestamp + 10) }
       awaitRuntimeQueue()
       assertCold("six-denied-signaling-categories")

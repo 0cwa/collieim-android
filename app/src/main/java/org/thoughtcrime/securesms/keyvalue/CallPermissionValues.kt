@@ -42,13 +42,19 @@ class CallPermissionValues(store: KeyValueStore, noBackupDirectory: File) : Sign
 
   /** A startup preference, not a call grant. Reading it never acquires the calling engine. */
   @Synchronized
-  fun isOnDemandCallingEnabled(): Boolean = isOnDemandCallingAvailable() && getBoolean(ON_DEMAND, false)
+  fun isOnDemandCallingEnabled(): Boolean = isOnDemandCallingAvailable() && readOnDemandChoice() == true
+
+  private fun readOnDemandChoice(): Boolean? = try {
+    getBoolean(ON_DEMAND, false)
+  } catch (_: IllegalArgumentException) {
+    null
+  }
 
   /** Publish only a durable choice, without changing the policy generation or active sessions. */
   @Synchronized
   fun setOnDemandCallingEnabled(enabled: Boolean) {
     check(isOnDemandCallingAvailable()) { "On-demand calling is available in TrailBlazer Beta" }
-    if (isOnDemandCallingEnabled() == enabled) return
+    if (readOnDemandChoice() == enabled) return
     store.beginWrite().putBoolean(ON_DEMAND, enabled).commitAndWaitForPersistence()
     startupChanged.update { it + 1 }
   }

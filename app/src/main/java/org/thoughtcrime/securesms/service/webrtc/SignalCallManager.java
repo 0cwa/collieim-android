@@ -318,6 +318,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         dispatched.set(true);
         serviceState = action.process(previous, previous.getActionProcessor());
 
+        if (serviceState.getCallInfoState().getCallState() == WebRtcViewModel.State.IDLE) dispatchedLocalAttempt = 0;
         if (previous != serviceState) {
           // Retain the original dispatch epoch for native objects. A callback
           // arriving after revoke/re-enable must never acquire the new epoch.
@@ -487,6 +488,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
   private void processLocalStart(@NonNull Recipient recipient, boolean preJoin, @NonNull ProcessAction action) {
     long generation = CallPermissions.generation();
     CallStartEvent pending;
+    CallStartEvent superseded;
     LocalStart origin;
     synchronized (localStartLock) {
       pending = new CallStartEvent(localAttempt.incrementAndGet(), recipient.getId(), preJoin);
@@ -497,12 +499,15 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
                           current.getCallInfoState().getCallRecipient().getId().equals(recipient.getId()) &&
                           predecessor.event.getRecipientId().equals(recipient.getId());
       origin = new LocalStart(pending, ownsLobby ? predecessor : null);
+      superseded = pendingLocalStart == null ? null : pendingLocalStart.completed(CallRuntime.Result.CANCELLED);
       lastLocalStart = origin;
       pendingLocalStart = pending;
     }
     // Never invoke subscribers under localStartLock: a UI subscriber may resolve a recipient
     // while a database mutation is synchronously invalidating this local start.
+    if (superseded != null) EventBus.getDefault().post(superseded);
     EventBus.getDefault().post(pending);
+    AtomicBoolean handedOff = new AtomicBoolean();
     BooleanSupplier authorized = () -> !origin.cancelled.get() && localAttempt.get() == pending.getAttemptId() &&
                                        !GroupAdmission.isHeld(recipient) && CallPermissions.canStartCall(recipient);
     process(null, generation, true, authorized, (s, p) -> {
@@ -513,10 +518,11 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
       }
       if (!authorized.getAsBoolean()) return s;
       Recipient target = Recipient.resolved(recipient.getId());
-      if (GroupAdmission.isHeld(target) || !CallPermissions.beginOutgoing(target.getId())) return s;
-      origin.session = CallPermissions.currentOutgoingSession(target.getId());
+      if (GroupAdmission.isHeld(target)) return s;
+      origin.session = CallPermissions.beginOutgoingSession(target.getId());
+      if (origin.session == null) return s;
       localSessionOrigin = origin;
-      if (origin.session == null || !authorized.getAsBoolean() || !CallPermissions.isCurrent(generation)) {
+      if (!authorized.getAsBoolean() || !CallPermissions.isCurrent(generation)) {
         endLocalSession(origin);
         return s;
       }
@@ -526,7 +532,10 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         return s;
       }
       WebRtcServiceState next = action.process(s, s.getActionProcessor());
-      if (next != s) dispatchedLocalAttempt = pending.getAttemptId();
+      if (next != s) {
+        handedOff.set(true);
+        dispatchedLocalAttempt = pending.getAttemptId();
+      }
       if (origin.cancelled.get()) next = cleanupLocalStart(next, origin);
       return next;
     }, result -> {
@@ -542,7 +551,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
       // Do not leave a starting screen alive for an operation that produced no call.
       boolean hasCallState = serviceState.getCallInfoState().getCallState() != WebRtcViewModel.State.IDLE &&
                              serviceState.getCallInfoState().getCallRecipient().getId().equals(pending.getRecipientId());
-      completeLocalStart(pending, (result == CallRuntime.Result.DISPATCHED && !hasCallState) || !stillAuthorized ? CallRuntime.Result.DENIED : result);
+      completeLocalStart(pending, (result == CallRuntime.Result.DISPATCHED && (!handedOff.get() || !hasCallState)) || !stillAuthorized ? CallRuntime.Result.DENIED : result);
     });
   }
 
@@ -557,6 +566,10 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
   }
 
   private void invalidateLocalStart(@NonNull CallRuntime.Result result) {
+    invalidateLocalStart(result, () -> {});
+  }
+
+  private void invalidateLocalStart(@NonNull CallRuntime.Result result, @NonNull Runnable beforeNotification) {
     CallStartEvent completed = null;
     synchronized (localStartLock) {
       localAttempt.incrementAndGet();
@@ -568,6 +581,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         lastLocalStart.snapshot = completed;
       }
     }
+    beforeNotification.run();
     if (completed != null) EventBus.getDefault().post(completed);
   }
 
@@ -605,7 +619,9 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
     if (origin.predecessor != null && origin.predecessor.cancelled.get()) {
       state = cleanupLocalStart(state, origin.predecessor);
     }
-    if (dispatchedLocalAttempt == origin.event.getAttemptId() && state.getCallInfoState().getCallRecipient().getId().equals(origin.event.getRecipientId())) {
+    if (dispatchedLocalAttempt == origin.event.getAttemptId() &&
+        state.getCallInfoState().getCallRecipient().getId().equals(origin.event.getRecipientId()) &&
+        state.getCallInfoState().getCallState() != WebRtcViewModel.State.CALL_INCOMING) {
       WebRtcActionProcessor processor = state.getActionProcessor();
       state = origin.event.isPreJoin() ? processor.handleCancelPreJoinCall(state) : processor.handleLocalHangup(state);
       dispatchedLocalAttempt = 0;
@@ -635,8 +651,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
   }
 
   public void cancelPreJoin() {
-    invalidateLocalStart(CallRuntime.Result.CANCELLED);
-    cancelPreJoinAfterInvalidation();
+    invalidateLocalStart(CallRuntime.Result.CANCELLED, this::cancelPreJoinAfterInvalidation);
   }
 
   /** A stopped Activity must not revoke a newer local intent published by another instance. */

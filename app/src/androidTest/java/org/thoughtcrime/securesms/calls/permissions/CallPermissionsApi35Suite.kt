@@ -13,7 +13,6 @@ import org.junit.runners.Suite
 @Suite.SuiteClasses(
   CallPermissionsScreenshotTest::class,
   CallLinkKeyNativeParityTest::class,
-  CallEraIdNativeParityTest::class,
-  ColdCallRuntimeTest::class
+  CallEraIdNativeParityTest::class
 )
 class CallPermissionsApi35Suite

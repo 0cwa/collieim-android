@@ -125,6 +125,7 @@ class CallPermissionsScreenshotTest {
         awaitEnabled(CallsSettingsTestTags.DISABLE_ALL)
         compose.onNodeWithTag(CallsSettingsTestTags.DISABLE_ALL).performClick()
         compose.waitUntil(10_000) { CallPermissions.settings().allCallingDisabled }
+        awaitEnabled(CallsSettingsTestTags.DISABLE_ALL)
         scrollTo(CallsSettingsTestTags.INCOMING)
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag(CallsSettingsTestTags.INCOMING) and isEnabled()).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag(CallsSettingsTestTags.INCOMING).assertIsNotEnabled()

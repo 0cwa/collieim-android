@@ -1434,7 +1434,10 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
   }
 
   private fun delayedFinish(delayMillis: Long = STANDARD_DELAY_FINISH) {
-    rootView().postDelayed(this::finish, delayMillis)
+    val attemptVersion = AppDependencies.signalCallManager.localStartVersion
+    rootView().postDelayed({
+      if (AppDependencies.signalCallManager.localStartVersion == attemptVersion) finish()
+    }, delayMillis)
   }
 
   private fun displayRemovedFromCallLinkDialog() {

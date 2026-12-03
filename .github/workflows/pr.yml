@@ -187,11 +187,22 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
+          PROFILE_GRADLE: ${{ github.repository == '0cwa/collieim-android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.shard == 'app-0' || matrix.shard == 'app-1') && 'true' || 'false' }}
         run: |
           if [ "$SHARD" = modules ]; then
             ./gradlew --no-daemon --continue -PcollieHostJniDir=build/host-tests/resources \
               testDebugUnitTest :core:util-jvm:test :lib:libsignal-service:test \
               :core:network:test :lib:network:test :fast-lint:test :lintchecks:test
+          elif [ "$PROFILE_GRADLE" = true ]; then
+            started_epoch=$(date -u +%s)
+            rc=0
+            ./gradlew --no-daemon --continue --profile -PcollieHostJniDir=build/host-tests/resources \
+              -PcollieAppTestShard="${SHARD#app-}" :app:testProdWebsiteDebugUnitTest || rc=$?
+            finished_epoch=$(date -u +%s)
+            printf '{"started_epoch":%s,"finished_epoch":%s,"duration_seconds":%s,"exit_code":%s}\n' \
+              "$started_epoch" "$finished_epoch" "$((finished_epoch - started_epoch))" "$rc" \
+              > "$RUNNER_TEMP/gradle-profile-timing.json" || true
+            exit "$rc"
           else
             ./gradlew --no-daemon --continue -PcollieHostJniDir=build/host-tests/resources \
               -PcollieAppTestShard="${SHARD#app-}" :app:testProdWebsiteDebugUnitTest
@@ -204,9 +215,15 @@ jobs:
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
       - name: Package shard results
         if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           find app core feature lib tooling \( -path '*/build/test-results/*/TEST-*.xml' -o -path '*/build/reports/tests/*' \) -type f -print0 > "$RUNNER_TEMP/results-list"
           printf '%s\0' build/host-tests/receipt.json build/ci/source-commit.txt build/ci/source-tree.txt >> "$RUNNER_TEMP/results-list"
+          if [ "$SHARD" = modules ]; then
+            python3 tooling/ci/module_run_evidence.py > build/ci/modules-run-evidence.json
+            printf '%s\0' build/ci/modules-run-evidence.json >> "$RUNNER_TEMP/results-list"
+          fi
           tar --null -T "$RUNNER_TEMP/results-list" -cf "$RUNNER_TEMP/results.tar"
       - name: Keep shard results
         if: ${{ !cancelled() }}
@@ -215,6 +232,84 @@ jobs:
           name: unit-test-shard-${{ matrix.shard }}-${{ github.run_id }}
           path: ${{ runner.temp }}/results.tar
           if-no-files-found: error
+      - name: Collect Gradle profile diagnostics
+        if: ${{ !cancelled() && github.repository == '0cwa/collieim-android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.shard == 'app-0' || matrix.shard == 'app-1') }}
+        continue-on-error: true
+        env:
+          SHARD: ${{ matrix.shard }}
+          HOST_JNI_CACHE_HIT: ${{ steps.host-jni-cache.outputs.cache-hit }}
+          ROBOLECTRIC_CACHE_HIT: ${{ steps.robolectric-cache.outputs.cache-hit }}
+          ROBOLECTRIC_CACHE_MATCHED_KEY: ${{ steps.robolectric-cache.outputs.cache-matched-key }}
+          GRADLE_CACHE_READ_ONLY: ${{ matrix.shard == 'app-1' || github.ref != 'refs/heads/main' }}
+          GRADLE_CACHE_CLEANUP: ${{ matrix.shard == 'app-1' && 'on-success' || 'always' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, shutil, subprocess
+          from pathlib import Path
+
+          out = Path(os.environ["RUNNER_TEMP"]) / "gradle-profile"
+          out.mkdir(parents=True, exist_ok=True)
+          read = lambda p: p.read_text(encoding="utf-8", errors="replace").strip() if p.is_file() and not p.is_symlink() else None
+          timing_text = read(Path(os.environ["RUNNER_TEMP"]) / "gradle-profile-timing.json")
+          try:
+            timing = json.loads(timing_text) if timing_text else None
+          except ValueError:
+            timing = None
+          try:
+            java_out = subprocess.run(["java", "-version"], text=True, capture_output=True, check=False)
+            jdk = next((line.strip() for line in (java_out.stderr or java_out.stdout).splitlines() if line.strip()), None)
+          except OSError:
+            jdk = None
+          copied = []
+          profile_src = Path("build/reports/profile")
+          if profile_src.is_dir() and not profile_src.is_symlink():
+            for root, dirs, files in os.walk(profile_src, followlinks=False):
+              root_path = Path(root)
+              dirs[:] = sorted(d for d in dirs if not (root_path / d).is_symlink())
+              rel = root_path.relative_to(profile_src)
+              for name in sorted(files):
+                src = root_path / name
+                if src.is_symlink() or not src.is_file():
+                  continue
+                dst = out / "profile" / rel / name
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                copied.append((rel / name).as_posix())
+          context = {
+            "schema": 1,
+            "repository": os.environ.get("GITHUB_REPOSITORY", ""),
+            "event": os.environ.get("GITHUB_EVENT_NAME", ""),
+            "ref": os.environ.get("GITHUB_REF", ""),
+            "run_id": os.environ.get("GITHUB_RUN_ID", ""),
+            "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+            "job": os.environ.get("GITHUB_JOB", ""),
+            "shard": os.environ.get("SHARD", ""),
+            "source_commit": read(Path("build/ci/source-commit.txt")),
+            "source_tree": read(Path("build/ci/source-tree.txt")),
+            "runner_os": os.environ.get("RUNNER_OS", ""),
+            "runner_arch": os.environ.get("RUNNER_ARCH", ""),
+            "jdk": jdk,
+            "gradle_timing": timing,
+            "cache": {
+              "host_jni_cache_hit": os.environ.get("HOST_JNI_CACHE_HIT") == "true",
+              "robolectric_cache_hit": os.environ.get("ROBOLECTRIC_CACHE_HIT") == "true",
+              "robolectric_cache_matched_key": os.environ.get("ROBOLECTRIC_CACHE_MATCHED_KEY") or None,
+              "gradle_cache_read_only": os.environ.get("GRADLE_CACHE_READ_ONLY") == "true",
+              "gradle_cache_cleanup": os.environ.get("GRADLE_CACHE_CLEANUP") or None,
+            },
+            "profile_files": sorted(copied),
+          }
+          (out / "context.json").write_text(json.dumps(context, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+          PY
+      - name: Keep Gradle profile diagnostics
+        if: ${{ !cancelled() && github.repository == '0cwa/collieim-android' && github.event_name == 'push' && github.ref == 'refs/heads/main' && (matrix.shard == 'app-0' || matrix.shard == 'app-1') }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradle-profile-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gradle-profile
+          retention-days: 7
+          if-no-files-found: warn
 
   unit-tests:
     name: Unit tests

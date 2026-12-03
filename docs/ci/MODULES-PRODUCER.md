@@ -1,0 +1,7 @@
+# Modules producer bootstrap
+
+`.github/workflows/modules-producer.yml` is a `workflow_call`-only producer. It is not called by `pr.yml` yet. The caller must pin the reviewed producer commit by full SHA and must execute the modules tests once per event. Fork PRs use the existing shard path because their read-only token cannot grant attestation permissions.
+
+The Gradle job has `contents: read` only. It checks out the caller's `github.sha` with checkout credentials disabled, uses a fixed modules task list, and restores caches without saving them. The separate attestation job runs only after the test job succeeds and is the only job granted `id-token: write` and `attestations: write`. It downloads the artifact from that run, and attests the bundle digest without extracting its contents. It does not check out or execute candidate code. The consumer validates the manifest and restores the host-test receipt to the path expected by the combined test gate.
+
+The attestation establishes that GitHub observed this reusable workflow attest the exact bundle bytes. It does not prove that PR-controlled Gradle configuration, build logic, dependencies, or tests are honest or adequate. The receipt is diagnostic source/run context, not independent proof of job identity or test semantics. Do not use this bootstrap artifact to skip tests. Consumer-side verification, complete input equivalence, positive report parsing, and unambiguous source run/attempt/job binding remain required before any reuse gate is considered.

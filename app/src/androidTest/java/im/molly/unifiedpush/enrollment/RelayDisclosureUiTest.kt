@@ -17,6 +17,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -170,12 +172,12 @@ class RelayDisclosureUiTest {
         }
         val expectedTitle = "Add this device to “Collie Lab”?"
         val expectedMessage = "Push server: https://push.example.test\nDistributor: Test distributor\nSend to https://push.example.test\n\nAdds this device to your existing notification relay without linking another Signal device."
-        onView(withText(expectedTitle)).check(matches(isDisplayed()))
-        onView(withId(android.R.id.message)).check(matches(withText(expectedMessage)))
-        onView(withText(android.R.string.cancel)).check(matches(isDisplayed()))
-        onView(withText(R.string.PairingV1__add_receiver_consent_confirm)).check(matches(isDisplayed()))
+        onView(withText(expectedTitle)).inRoot(isDialog()).check(matches(isDisplayed()))
+        onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(expectedMessage)))
+        onView(withText(android.R.string.cancel)).inRoot(isDialog()).check(matches(isDisplayed()))
+        onView(withText(R.string.PairingV1__add_receiver_consent_confirm)).inRoot(isDialog()).check(matches(isDisplayed()))
         screenshot("08-add-receiver-consent")
-        cancelDialog()
+        onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
       }
     } finally {
       SignalStore.account.deviceId = previousDeviceId
@@ -395,6 +397,25 @@ class RelayDisclosureUiTest {
     onView(withText(R.string.RelayDisclosureDialog__select_title)).check(matches(isDisplayed()))
     assertTrustVisible()
     cancelDialog()
+    assertAuthorizationUnchanged()
+  }
+
+  @Test
+  fun manualLegacyLinkStillOpensRelayConsent() = withSettings {
+    val vapid = "v".repeat(87)
+    val link = "mollysocket://link?type=airgapped&vapid=$vapid"
+    clickSetting(R.string.PairingV1__notification_relay)
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__enter_link)).performClick()
+    val field = compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__manual_link_hint))
+    field.performTextInput("not a MollySocket link")
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__submit_link)).performClick()
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__invalid_manual_link)).assertExists()
+    field.performTextReplacement("  $link  ")
+    compose.onNodeWithText(context.getString(R.string.MollySocketQrScan__submit_link)).performClick()
+    onView(withText(R.string.RelayDisclosureDialog__select_title)).inRoot(isDialog()).check(matches(isDisplayed()))
+    onView(withId(android.R.id.message)).inRoot(isDialog())
+      .check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__trust_message)))))
+    onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
     assertAuthorizationUnchanged()
   }
 

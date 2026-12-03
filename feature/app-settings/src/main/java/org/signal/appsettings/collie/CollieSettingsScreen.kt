@@ -11,9 +11,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewWrapper
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.signal.appsettings.AppSettingsLazyColumn
 import org.signal.appsettings.R
@@ -30,8 +32,11 @@ import org.signal.core.ui.compose.horizontalGutters
 @VisibleForTesting
 object CollieSettingsTestTags {
   const val SCROLLER = "collie-settings-scroller"
+  const val ROW_SWIPE_TO_REPLY = "collie-swipe-to-reply"
   const val ROW_APP_UPDATES = "collie-app-updates"
+  const val ROW_SWIPE_TO_ARCHIVE = "collie-swipe-to-archive"
   const val ROW_GROUP_PRIVACY = "collie-group-privacy"
+  const val ROW_CALLS = "collie-calls"
   const val SECTION_GROUP_PRIVACY = "collie-group-privacy-section"
   const val SECTION_HARDENING = "collie-hardening-section"
   const val SECTION_LABS = "collie-labs-section"
@@ -48,15 +53,21 @@ fun CollieSettingsScreen(
   state: LabsSettingsState,
   onEvent: (LabsSettingsEvent) -> Unit,
   modifier: Modifier = Modifier,
+  swipeToReplyTowardStart: Boolean = false,
+  onSwipeToReplyDirectionChanged: (Boolean) -> Unit = {},
   showAppUpdates: Boolean = false,
   showGroupPrivacy: Boolean = false,
+  showCalls: Boolean = true,
   showHardening: Boolean = false,
   onAppUpdatesClick: () -> Unit = {},
   onGroupPrivacyClicked: () -> Unit = {},
+  onCallsClicked: () -> Unit = {},
   recoveryPinGuardEnabled: Boolean = false,
   onRecoveryPinGuardChanged: (Boolean) -> Unit = {},
   protectBackupKey: Boolean = false,
-  onProtectBackupKeyChanged: (Boolean) -> Unit = {}
+  onProtectBackupKeyChanged: (Boolean) -> Unit = {},
+  swipeToArchive: Boolean = true,
+  onSwipeToArchiveChanged: (Boolean) -> Unit = {}
 ) {
   Scaffolds.Settings(
     title = stringResource(R.string.CollieSettings__title),
@@ -70,6 +81,25 @@ fun CollieSettingsScreen(
       contentPadding = contentPadding,
       modifier = Modifier.testTag(CollieSettingsTestTags.SCROLLER)
     ) {
+      item {
+        val swipeRight = stringResource(R.string.CollieSwipeToReply__right)
+        val swipeLeft = stringResource(R.string.CollieSwipeToReply__left)
+        val labels = if (LocalLayoutDirection.current == LayoutDirection.Ltr) {
+          arrayOf(swipeRight, swipeLeft)
+        } else {
+          arrayOf(swipeLeft, swipeRight)
+        }
+
+        Rows.RadioListRow(
+          text = stringResource(R.string.CollieSwipeToReply__title),
+          labels = labels,
+          values = arrayOf("end", "start"),
+          selectedValue = if (swipeToReplyTowardStart) "start" else "end",
+          onSelected = { onSwipeToReplyDirectionChanged(it == "start") },
+          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
+        )
+      }
+
       if (showAppUpdates) {
         item {
           Rows.TextRow(
@@ -79,6 +109,16 @@ fun CollieSettingsScreen(
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_APP_UPDATES)
           )
         }
+      }
+
+      item {
+        Rows.ToggleRow(
+          checked = swipeToArchive,
+          text = stringResource(R.string.CollieSettings__swipe_to_archive),
+          label = stringResource(R.string.CollieSettings__swipe_to_archive_description),
+          onCheckChanged = onSwipeToArchiveChanged,
+          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
+        )
       }
 
       if (showGroupPrivacy) {
@@ -95,6 +135,17 @@ fun CollieSettingsScreen(
             label = stringResource(R.string.GroupPrivacySettings__summary),
             onClick = onGroupPrivacyClicked,
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
+          )
+        }
+      }
+
+      if (showCalls) {
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.CollieCalls__title),
+            label = stringResource(R.string.CollieCalls__summary),
+            onClick = onCallsClicked,
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_CALLS)
           )
         }
       }

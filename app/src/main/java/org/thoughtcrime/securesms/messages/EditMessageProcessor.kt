@@ -8,6 +8,7 @@ import org.thoughtcrime.securesms.database.MessageTable.InsertResult
 import org.thoughtcrime.securesms.database.MessageType
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageId
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.databaseprotos.BodyRangeList
 import org.thoughtcrime.securesms.database.model.toBodyRangeList
@@ -162,7 +163,9 @@ object EditMessageProcessor {
       linkPreviews = DataMessageProcessor.getLinkPreviews(message.preview, message.body ?: "", false),
       mentions = DataMessageProcessor.getMentions(cappedBodyRanges),
       serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
-      messageRanges = messageRanges
+      messageRanges = messageRanges,
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = metadata.sourceDeviceId
     )
 
     val insertResult = SignalDatabase.messages.insertEditMessageInbox(mediaMessage, targetMessage, skipThreadUpdate = batchCache.batchThreadUpdates).orNull()
@@ -197,7 +200,9 @@ object EditMessageProcessor {
       parentStoryId = targetMessage.parentStoryId,
       expiresIn = targetMessage.expiresIn,
       isUnidentified = metadata.sealedSender,
-      serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary)
+      serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary),
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = metadata.sourceDeviceId
     )
 
     return SignalDatabase.messages.insertEditMessageInbox(textMessage, targetMessage, skipThreadUpdate = batchCache.batchThreadUpdates).orNull()

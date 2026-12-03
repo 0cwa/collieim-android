@@ -195,6 +195,10 @@ class DefaultMessageNotifier(context: Application) : MessageNotifier {
       SignalDatabase.messages.markAsNotified(state.reactionsDisabledFilteredMessages.map { it.id })
     }
 
+    if (state.channelBlockedReactionIds.isNotEmpty()) {
+      SignalDatabase.messages.setNotifiedTimestamp(System.currentTimeMillis(), state.channelBlockedReactionIds.toList())
+    }
+
     if (!SignalStore.settings.isMessageNotificationsEnabled) {
       Log.i(TAG, "Marking ${state.conversations.size} conversations as notified to skip notification")
       SignalDatabase.messages.markConversationsAsNotified(state.conversations.map { it.thread }, state.notificationItems.maxOfOrNull { it.id } ?: 0L)
@@ -212,7 +216,7 @@ class DefaultMessageNotifier(context: Application) : MessageNotifier {
 
     val alertOverrides: Set<ConversationId> = threadReminders.filter { (_, reminder) -> reminder.lastNotified < System.currentTimeMillis() - REMINDER_TIMEOUT }.keys
 
-    val threadsThatAlerted: Set<ConversationId> = NotificationFactory.notify(
+    val notifications = NotificationFactory.notify(
       context = ContextThemeWrapper(context, R.style.TextSecure_LightTheme),
       state = state,
       visibleThread = visibleThread.get(),
@@ -226,9 +230,12 @@ class DefaultMessageNotifier(context: Application) : MessageNotifier {
     )
 
     previousState = state
-    lastAudibleNotification = System.currentTimeMillis()
+    val updatedAt = System.currentTimeMillis()
+    if (notifications.playedInChatSound || notifications.threadsWithNewAlerts.isNotEmpty()) {
+      lastAudibleNotification = updatedAt
+    }
 
-    updateReminderTimestamps(context, alertOverrides, threadsThatAlerted)
+    updateReminderTimestamps(context, alertOverrides, notifications.threadsWithNewAlerts, updatedAt)
     NotificationThumbnails.removeAllExcept(state.notificationItems)
 
     ServiceUtil.getNotificationManager(context).cancelOrphanedNotifications(context, state, stickyThreads.map { it.value.notificationId }.toSet())
@@ -267,7 +274,7 @@ class DefaultMessageNotifier(context: Application) : MessageNotifier {
     stickyThreads.remove(conversationId)
   }
 
-  private fun updateReminderTimestamps(context: Context, alertOverrides: Set<ConversationId>, threadsThatAlerted: Set<ConversationId>) {
+  private fun updateReminderTimestamps(context: Context, alertOverrides: Set<ConversationId>, threadsThatAlerted: Set<ConversationId>, updatedAt: Long) {
     if (SignalStore.settings.messageNotificationsRepeatAlerts == 0) {
       return
     }
@@ -281,13 +288,13 @@ class DefaultMessageNotifier(context: Application) : MessageNotifier {
         if (notifyCount >= SignalStore.settings.messageNotificationsRepeatAlerts) {
           iterator.remove()
         } else {
-          entry.setValue(Reminder(lastAudibleNotification, notifyCount))
+          entry.setValue(Reminder(updatedAt, notifyCount))
         }
       }
     }
 
     for (alertedThreadId: ConversationId in threadsThatAlerted) {
-      threadReminders[alertedThreadId] = Reminder(lastAudibleNotification)
+      threadReminders[alertedThreadId] = Reminder(updatedAt)
     }
 
     if (threadReminders.isNotEmpty()) {

@@ -41,11 +41,24 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
+      - name: Check out validators from the workflow commit
+        if: inputs.source_sha != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: validators
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tooling/ci/check_translation_aidl.py
+            /tooling/fastlane/check_metadata.py
+
       - name: Check out the reviewed source
         if: inputs.source_sha != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.source_sha }}
+          path: candidate
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -54,30 +67,40 @@ jobs:
             /docs/translation/translation-provider-ipc-v1.sha256
             /fastlane/metadata/android/
             /gradle.properties
-            /tooling/ci/check_translation_aidl.py
-            /tooling/fastlane/check_metadata.py
 
       - name: Check the source layout
+        if: inputs.source_sha == ''
+        run: git diff --check && test -f app/build.gradle.kts && test ! -d tools/patches
+
+      - name: Check the reviewed source layout
+        if: inputs.source_sha != ''
+        working-directory: validators
+        shell: bash
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
-          git diff --check
-          test -f app/build.gradle.kts
-          if [[ -n "$SOURCE_SHA" ]]; then
-            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-            # Inspect the tree because a sparse checkout omits this path.
-            if [[ "$(git cat-file -t HEAD:tools/patches 2>/dev/null)" == tree ]]; then
-              echo 'Unexpected legacy tools/patches directory.' >&2
-              exit 1
-            fi
-          else
-            test ! -d tools/patches
+          source=../candidate
+          test "$(git -C "$source" rev-parse HEAD)" = "$SOURCE_SHA"
+          test -f "$source/app/build.gradle.kts"
+          git -C "$source" diff --no-ext-diff --no-textconv --check
+          # Inspect the Git tree because the sparse checkout omits this path.
+          if [[ "$(git -C "$source" cat-file -t HEAD:tools/patches 2>/dev/null)" == tree ]]; then
+            echo 'Unexpected legacy tools/patches directory.' >&2
+            exit 1
+          fi
+          unsafe=$(find "$source" -name .git -prune -o \
+            \( -type l -o -name $'*\n*' -o -name $'*\r*' \) -print -quit)
+          if [[ -n "$unsafe" ]]; then
+            echo 'Candidate data contains a symlink or multiline path.' >&2
+            exit 1
           fi
 
-      - name: Check Fastlane metadata
+      - name: Check Fastlane metadata with the workflow validator
         if: inputs.source_sha != ''
-        run: python3 tooling/fastlane/check_metadata.py
+        working-directory: validators
+        run: python3 -I tooling/fastlane/check_metadata.py --source-root ../candidate
 
-      - name: Check translation AIDL parity
+      - name: Check translation AIDL parity with the workflow validator
         if: inputs.source_sha != ''
-        run: python3 tooling/ci/check_translation_aidl.py
+        working-directory: validators
+        run: python3 -I tooling/ci/check_translation_aidl.py --source-root ../candidate

@@ -18,7 +18,7 @@ def measure_revision(revision):
     push = revision.get("pushed_at")
     attempts = revision["attempts"]
     seen = set()
-    starts, ends = [], []
+    starts, ends, creations = [], [], []
     runner_seconds = cancelled_unassigned = incomplete_jobs = unknown_assignment = 0
     complete = bool(attempts)
     for attempt in attempts:
@@ -26,6 +26,8 @@ def measure_revision(revision):
         if run["event"] != "pull_request" or run["head_sha"] != revision["sha"]:
             raise ValueError("attempt does not belong to this PR revision")
         complete &= run["status"] == "completed" and attempt["jobs_complete"]
+        if run.get("created_at"):
+            creations.append(run["created_at"])
         end = run.get("completed_at") or run.get("updated_at")
         complete &= bool(end)
         if end:
@@ -54,6 +56,7 @@ def measure_revision(revision):
     first_runner = min(starts, default=None)
     complete = complete and not incomplete_jobs
     final_result = max(ends, default=None) if complete else None
+    created = min(creations, default=None) if len(creations) == len(attempts) else None
     return {
         "sha": revision["sha"],
         "pushed_at": push,
@@ -63,6 +66,10 @@ def measure_revision(revision):
             seconds_between(push, first_runner) if jobs_complete and not unknown_assignment else None
         ),
         "push_to_final_result_seconds": seconds_between(push, final_result),
+        "workflow_creation_to_first_runner_seconds": (
+            seconds_between(created, first_runner) if jobs_complete and not unknown_assignment else None
+        ),
+        "workflow_creation_to_final_result_seconds": seconds_between(created, final_result),
         "completed_assigned_runner_seconds": runner_seconds,
         "cancelled_without_runner": cancelled_unassigned,
         "incomplete_assigned_jobs": incomplete_jobs,

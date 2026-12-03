@@ -239,6 +239,29 @@ class CallStartLifecycleTest {
   }
 
   @Test
+  fun unscopedPreJoinCancellationQueuesTeardownBeforeSubscriberReplacement() {
+    manager.startPreJoinCall(policy.recipient(7))
+    val first = requireNotNull(manager.pendingLocalStart)
+    val subscription = EventBus.default.subscribe<CallStartEvent>(ThreadMode.POSTING) { event ->
+      if (event.attemptId == first.attemptId && event.result == CallRuntime.Result.CANCELLED) {
+        manager.startPreJoinCall(policy.recipient(8))
+      }
+    }
+    try {
+      manager.cancelPreJoin()
+      val replacement = requireNotNull(manager.pendingLocalStart)
+      queue.drain()
+
+      assertEquals(1, starts)
+      assertEquals(replacement.attemptId, manager.latestLocalStart?.attemptId)
+      assertEquals(CallRuntime.Result.DISPATCHED, manager.latestLocalStart?.result)
+      assertTrue(CallPermissions.canContinueCall(policy.recipient(8).id))
+    } finally {
+      subscription.unsubscribe()
+    }
+  }
+
+  @Test
   fun cancellingQueuedJoinReleasesItsExistingLobbyAndGrant() {
     val recipient = policy.recipient(7)
     manager.startPreJoinCall(recipient)

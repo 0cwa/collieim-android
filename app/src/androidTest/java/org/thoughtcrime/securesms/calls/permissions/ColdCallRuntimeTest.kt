@@ -243,7 +243,7 @@ class ColdCallRuntimeTest {
           it.get(manager) as WebRtcServiceState
         }
         val busy = state.builder().changeCallInfoState().callRecipient(contact).callState(WebRtcViewModel.State.CALL_BUSY).build()
-        scenario.onActivity { EventBus.getDefault().post(WebRtcViewModel(busy, superseded.attemptId)) }
+        scenario.onActivity { EventBus.default.post(WebRtcViewModel(busy, superseded.attemptId)) }
 
         // Exercise the real main-thread grace timer that previously closed a cold call screen
         // after one second. This wait is UI lifecycle evidence, never a call connection sample.

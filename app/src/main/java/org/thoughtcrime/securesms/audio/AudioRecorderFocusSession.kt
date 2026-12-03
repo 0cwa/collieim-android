@@ -10,7 +10,7 @@ import android.media.AudioManager.OnAudioFocusChangeListener
 
 /** Owns one recording's focus listener and only accepts losses while that session is active. */
 internal fun interface AudioFocusLossCallback {
-  fun onAudioFocusLoss(session: AudioRecorderFocusSession)
+  fun onAudioFocusLoss(session: AudioRecorderFocusSession, requestToken: Any)
 }
 
 internal class AudioRecorderFocusSession(
@@ -21,7 +21,7 @@ internal class AudioRecorderFocusSession(
 ) {
   @Volatile private var activeRequest: Any? = null
 
-  fun isActive(): Boolean = activeRequest != null
+  fun ownsRequest(requestToken: Any): Boolean = activeRequest === requestToken
 
   fun requestAudioFocus(): Int? {
     if (!shouldRequestAudioFocus) return null
@@ -29,7 +29,7 @@ internal class AudioRecorderFocusSession(
     activeRequest = token
     return request { focusChange ->
       if (activeRequest === token && focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-        onAudioFocusLoss.onAudioFocusLoss(this)
+        onAudioFocusLoss.onAudioFocusLoss(this, token)
       }
     }
   }

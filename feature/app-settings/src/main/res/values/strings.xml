@@ -477,6 +477,10 @@
     <string name="PhoneNumberPrivacySettingsFragment__nobody_can_find_me_warning_message">Setting \"Who can find me by number\" to \"Nobody\" will make it harder for people to find you on Signal.</string>
     <!-- Dialog button text for canceling change action -->
     <string name="PhoneNumberPrivacySettingsFragment__cancel">Cancel</string>
+    <string name="PhoneNumberPrivacySettingsFragment__sharing_confirmation_message">Your phone number will be visible to people and groups you message. Anyone who has your number can find you on Signal.</string>
+    <string name="PhoneNumberPrivacySettingsFragment__discoverability_confirmation_message">Anyone who has your phone number will see you’re on Signal and can start chats with you.</string>
+    <string name="PhoneNumberPrivacySettingsFragment__confirm_after_seconds">Continue (%1$d)</string>
+    <string name="PhoneNumberPrivacySettingsFragment__confirm_change">Continue</string>
     <string name="PhoneNumberPrivacy_everyone">Everyone</string>
     <string name="PhoneNumberPrivacy_nobody">Nobody</string>
     <string name="arrays__images">Images</string>

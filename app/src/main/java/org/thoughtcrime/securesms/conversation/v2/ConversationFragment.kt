@@ -171,7 +171,7 @@ import org.signal.mediakeyboard.MediaKeyboardAction
 import org.signal.mediakeyboard.MediaKeyboardTab
 import org.signal.mediakeyboard.data.KeyboardSticker
 import org.signal.remoteconfig.RemoteConfig
-import org.signal.ringrtc.CallLinkRootKey
+import org.thoughtcrime.securesms.calls.permissions.ManagedCallLinkRootKey
 import org.thoughtcrime.securesms.BlockUnblockDialog
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.MuteDialog
@@ -265,6 +265,8 @@ import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryChanged
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryReplacement
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryResultsControllerV2
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryViewModelV2
+import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationRows
 import org.thoughtcrime.securesms.conversation.v2.computed.ConversationMessageComputeWorkers
 import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationMessageElement
@@ -2787,6 +2789,12 @@ class ConversationFragment :
       displayDialogFragment = { it.show(childFragmentManager, null) }
     )
 
+    if (!args.isIncognito && CollieglotIdentity.configured) {
+      adapter.inlineTranslationRows = InlineTranslationRows(binding.conversationItemRecycler, viewLifecycleOwner, args.recipientId, args.threadId) {
+        isResumed && isDisplayedByHost() && adapter.isMessageRequestAccepted
+      }
+    }
+
     typingIndicatorAdapter = ConversationTypingIndicatorAdapter(Glide.with(this))
 
     scrollToPositionDelegate = ScrollToPositionDelegate(
@@ -4769,7 +4777,7 @@ class ConversationFragment :
       GroupDescriptionDialog.show(childFragmentManager, groupName, description, shouldLinkifyWebLinks)
     }
 
-    override fun onJoinCallLink(callLinkRootKey: CallLinkRootKey) {
+    override fun onJoinCallLink(callLinkRootKey: ManagedCallLinkRootKey) {
       CommunicationActions.startVideoCall(this@ConversationFragment, callLinkRootKey) {
         YouAreAlreadyInACallSnackbar.show(requireView())
       }

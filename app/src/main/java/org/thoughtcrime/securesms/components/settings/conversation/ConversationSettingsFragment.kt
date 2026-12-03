@@ -39,6 +39,7 @@ import org.thoughtcrime.securesms.PushContactSelectionActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.calls.YouAreAlreadyInACallSnackbar
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
+import org.thoughtcrime.securesms.components.settings.app.collie.CallPermissionOverrideEntry
 import org.thoughtcrime.securesms.components.settings.conversation.group.GroupSettingsEvent
 import org.thoughtcrime.securesms.components.settings.conversation.group.GroupSettingsScreen
 import org.thoughtcrime.securesms.components.settings.conversation.group.GroupSettingsViewModel
@@ -47,7 +48,10 @@ import org.thoughtcrime.securesms.components.settings.conversation.individual.In
 import org.thoughtcrime.securesms.components.settings.conversation.individual.IndividualSettingsViewModel
 import org.thoughtcrime.securesms.components.settings.conversation.individual.NoteToSelfSettingsScreen
 import org.thoughtcrime.securesms.components.settings.conversation.individual.ReleaseNotesSettingsScreen
+import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationSetting
 import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.memberlabel.MemberLabelEducationSheet
 import org.thoughtcrime.securesms.groups.ui.EndGroupDialog
@@ -200,8 +204,15 @@ class ConversationSettingsFragment : ComposeFragment() {
       state = state,
       onEvent = individualViewModel::onEvent,
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
-      onAvatarViewCreated = { avatarView = it }
+      onAvatarViewCreated = { avatarView = it },
+      inlineTranslation = translationSetting(state.recipient.id),
+      callPermissionContent = { CallPermissionOverrideEntry(state.recipient) }
     )
+  }
+
+  private fun translationSetting(recipientId: RecipientId): (@Composable () -> Unit)? {
+    if (!CollieglotIdentity.configured) return null
+    return { InlineTranslationSetting(recipientId) }
   }
 
   @Composable
@@ -245,7 +256,14 @@ class ConversationSettingsFragment : ComposeFragment() {
       state = state,
       onEvent = groupViewModel::onEvent,
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
-      onAvatarViewCreated = { avatarView = it }
+      onAvatarViewCreated = { avatarView = it },
+      onGroupHubClick = { startActivity(GroupHubActivity.forGeneral(requireContext(), state.groupId)) },
+      inlineTranslation = translationSetting(state.recipient.id),
+      callPermissionContent = if (state.recipient.isPushV2Group) {
+        { CallPermissionOverrideEntry(state.recipient) }
+      } else {
+        null
+      }
     )
   }
 

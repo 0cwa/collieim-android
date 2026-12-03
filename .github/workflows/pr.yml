@@ -215,9 +215,15 @@ jobs:
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
       - name: Package shard results
         if: ${{ !cancelled() }}
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           find app core feature lib tooling \( -path '*/build/test-results/*/TEST-*.xml' -o -path '*/build/reports/tests/*' \) -type f -print0 > "$RUNNER_TEMP/results-list"
           printf '%s\0' build/host-tests/receipt.json build/ci/source-commit.txt build/ci/source-tree.txt >> "$RUNNER_TEMP/results-list"
+          if [ "$SHARD" = modules ]; then
+            python3 tooling/ci/module_run_evidence.py > build/ci/modules-run-evidence.json
+            printf '%s\0' build/ci/modules-run-evidence.json >> "$RUNNER_TEMP/results-list"
+          fi
           tar --null -T "$RUNNER_TEMP/results-list" -cf "$RUNNER_TEMP/results.tar"
       - name: Keep shard results
         if: ${{ !cancelled() }}

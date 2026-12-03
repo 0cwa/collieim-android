@@ -1,0 +1,4494 @@
+{
+  "schema": 3,
+  "repository": "0cwa/collieim-android",
+  "report_only": true,
+  "main_only_policy": "report_only",
+  "prs": [
+    390,
+    371,
+    347,
+    389,
+    384,
+    385,
+    387,
+    365,
+    354,
+    348,
+    358
+  ],
+  "rows": [
+    {
+      "pr": 390,
+      "status": "included",
+      "head_sha": "fd3fdca2fcab559861e0ac01caeb440c64b2307e",
+      "merge_sha": "ea9a3f6d172ae154c50d3aff0096a5e5b77dc446",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46937296793,
+          "pr_job_id": 143662147628,
+          "main_jobs": [
+            {
+              "run": 46959416721,
+              "attempt": 1,
+              "job_id": 143742853999,
+              "minutes": 0.75
+            }
+          ],
+          "pr_job_minutes": 0.72,
+          "main_job_minutes": 0.75,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46937296699,
+          "pr_job_id": 143662144571,
+          "main_jobs": [
+            {
+              "run": 46959416944,
+              "attempt": 1,
+              "job_id": 143742855416,
+              "minutes": 0.18
+            }
+          ],
+          "pr_job_minutes": 0.18,
+          "main_job_minutes": 0.18,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 0.9,
+      "matched_main_candidate_job_minutes": 0.93,
+      "main_only_successful_job_minutes": 0,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 8.43,
+      "main_successful_job_minutes": 0.93,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46937296779,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46937296753,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46937258157,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46969669300,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46968385545,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46965511244,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46963344539,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46963160809,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46960344391,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46960318411,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46959416737,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46959416729,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46959416679,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46959415965,
+            "reasons": [
+              "event is 'dynamic', expected 'push'"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143662146213,
+            "run_id": 46937296795,
+            "attempt": 1,
+            "minutes": 7.533333333333333
+          }
+        ],
+        "main_jobs_unmatched": [],
+        "incomplete_jobs": []
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 371,
+      "status": "included",
+      "head_sha": "85e3a0f2a7e83324900d1655cb8c1b24ec7bae79",
+      "merge_sha": "e2080720616c841cfe29ea294bff9fe6ebc94b0e",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46931535556,
+          "pr_job_id": 143641248321,
+          "main_jobs": [
+            {
+              "run": 46949144309,
+              "attempt": 1,
+              "job_id": 143705365465,
+              "minutes": 0.93
+            }
+          ],
+          "pr_job_minutes": 0.9,
+          "main_job_minutes": 0.93,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46931535053,
+          "pr_job_id": 143641237219,
+          "main_jobs": [
+            {
+              "run": 46949144217,
+              "attempt": 1,
+              "job_id": 143705365218,
+              "minutes": 0.17
+            }
+          ],
+          "pr_job_minutes": 0.13,
+          "main_job_minutes": 0.17,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 1.03,
+      "matched_main_candidate_job_minutes": 1.1,
+      "main_only_successful_job_minutes": 0,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 85.03,
+      "main_successful_job_minutes": 1.1,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46936835908,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931535408,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46930469785,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46928551930,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46958030945,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46958025720,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46957407414,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46957405688,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46956881090,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46956877796,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46954005186,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46953500329,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46953450749,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46953249483,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46953153996,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46950568858,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46950513906,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46950070751,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46949237394,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46949218995,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46949144706,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46949144525,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46949144231,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948954478,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948689006,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948359783,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948276887,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46947882962,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46947642176,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46947639344,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46947296098,
+            "reasons": [
+              "event is 'dynamic', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143660628253,
+            "run_id": 46936835771,
+            "attempt": 1,
+            "minutes": 8.133333333333333
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143660629386,
+            "run_id": 46936835771,
+            "attempt": 1,
+            "minutes": 1.9333333333333333
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143641239054,
+            "run_id": 46931535503,
+            "attempt": 1,
+            "minutes": 2.783333333333333
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Debug APK",
+            "job_id": 143641422340,
+            "run_id": 46931536147,
+            "attempt": 1,
+            "minutes": 27.583333333333332
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Stable UI smoke on API 35",
+            "job_id": 143654716508,
+            "run_id": 46931536147,
+            "attempt": 1,
+            "minutes": 9.283333333333333
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "UnifiedPush linked-device UI on API 35",
+            "job_id": 143654716513,
+            "run_id": 46931536147,
+            "attempt": 1,
+            "minutes": 3.35
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Build TrailBlazer Beta UI smoke APKs",
+            "job_id": 143654716528,
+            "run_id": 46931536147,
+            "attempt": 1,
+            "minutes": 18.133333333333333
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "TrailBlazer Beta UI smoke on API 35",
+            "job_id": 143666017210,
+            "run_id": 46931536147,
+            "attempt": 1,
+            "minutes": 8.766666666666667
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143637399192,
+            "run_id": 46930469449,
+            "attempt": 1,
+            "minutes": 1.9333333333333333
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143637399389,
+            "run_id": 46930469449,
+            "attempt": 1,
+            "minutes": 2.1
+          }
+        ],
+        "main_jobs_unmatched": [],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46936835771,
+            "job_id": 143660647315,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46936835771,
+            "job_id": 143660650316,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46936835771,
+            "job_id": 143660677421,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46936835771,
+            "job_id": 143660677913,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46936835771,
+            "job_id": 143660678301,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46936835771,
+            "job_id": 143660694571,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46936835771,
+            "job_id": 143660712855,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46931536147,
+            "job_id": 143641425179,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46931536147,
+            "job_id": 143641492705,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46931536147,
+            "job_id": 143641500427,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930469449,
+            "job_id": 143637400804,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930469449,
+            "job_id": 143637401479,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930469449,
+            "job_id": 143637401804,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930469449,
+            "job_id": 143637401961,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930469449,
+            "job_id": 143637402333,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930469449,
+            "job_id": 143637402466,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930469449,
+            "job_id": 143637402739,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 347,
+      "status": "included",
+      "head_sha": "abc59324a300a8cfa3c4d07b9bf865eb2826593c",
+      "merge_sha": "3df1acfe98562c97993b29ecdafc1c4148287b27",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46930584822,
+          "pr_job_id": 143637777666,
+          "main_jobs": [
+            {
+              "run": 46948912601,
+              "attempt": 1,
+              "job_id": 143704585280,
+              "minutes": 1.08
+            }
+          ],
+          "pr_job_minutes": 0.88,
+          "main_job_minutes": 1.08,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46930584783,
+          "pr_job_id": 143637777933,
+          "main_jobs": [
+            {
+              "run": 46948913345,
+              "attempt": 1,
+              "job_id": 143704587242,
+              "minutes": 0.17
+            }
+          ],
+          "pr_job_minutes": 0.13,
+          "main_job_minutes": 0.17,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 1.02,
+      "matched_main_candidate_job_minutes": 1.25,
+      "main_only_successful_job_minutes": 0,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 67.28,
+      "main_successful_job_minutes": 1.25,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46930584719,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46929276892,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46928318493,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46948913280,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948912550,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948912675,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46947270035,
+            "reasons": [
+              "event is 'dynamic', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143637778630,
+            "run_id": 46930584876,
+            "attempt": 1,
+            "minutes": 3.4833333333333334
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Debug APK",
+            "job_id": 143637778991,
+            "run_id": 46930584854,
+            "attempt": 1,
+            "minutes": 14.9
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Build TrailBlazer Beta UI smoke APKs",
+            "job_id": 143650586262,
+            "run_id": 46930584854,
+            "attempt": 1,
+            "minutes": 26.65
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Stable UI smoke on API 35",
+            "job_id": 143650586281,
+            "run_id": 46930584854,
+            "attempt": 1,
+            "minutes": 6.716666666666667
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "TrailBlazer Beta UI smoke on API 35",
+            "job_id": 143660099525,
+            "run_id": 46930584854,
+            "attempt": 1,
+            "minutes": 8.833333333333334
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143632966371,
+            "run_id": 46929276307,
+            "attempt": 1,
+            "minutes": 4.2
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143632967062,
+            "run_id": 46929276307,
+            "attempt": 1,
+            "minutes": 1.4833333333333334
+          }
+        ],
+        "main_jobs_unmatched": [],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46930584854,
+            "job_id": 143637781323,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930584854,
+            "job_id": 143637781492,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930584854,
+            "job_id": 143637781498,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46930584854,
+            "job_id": 143650587377,
+            "job": "UnifiedPush linked-device UI on API 35",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929276307,
+            "job_id": 143632969474,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929276307,
+            "job_id": 143632969679,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929276307,
+            "job_id": 143632969727,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929276307,
+            "job_id": 143632970266,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929276307,
+            "job_id": 143632970330,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929276307,
+            "job_id": 143632971162,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929276307,
+            "job_id": 143632974019,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 389,
+      "status": "included",
+      "head_sha": "bd8e4a1fcd397440500db44b64653add2a371270",
+      "merge_sha": "609b91436d79165fcf6ff982334a5959647f992b",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46925311340,
+          "pr_job_id": 143618282703,
+          "main_jobs": [
+            {
+              "run": 46948499207,
+              "attempt": 1,
+              "job_id": 143703183337,
+              "minutes": 0.98
+            }
+          ],
+          "pr_job_minutes": 0.92,
+          "main_job_minutes": 0.98,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46925310915,
+          "pr_job_id": 143618281755,
+          "main_jobs": [
+            {
+              "run": 46948499177,
+              "attempt": 1,
+              "job_id": 143703184012,
+              "minutes": 0.18
+            }
+          ],
+          "pr_job_minutes": 0.15,
+          "main_job_minutes": 0.18,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 1.07,
+      "matched_main_candidate_job_minutes": 1.17,
+      "main_only_successful_job_minutes": 0,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 14.17,
+      "main_successful_job_minutes": 1.17,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46937936345,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46937935705,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46937936263,
+            "reasons": [
+              "workflow attempt is not completed successfully",
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46937810471,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46937072737,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46937073155,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46936179610,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46936179620,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46925311098,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46924376314,
+            "reasons": [
+              "event is 'workflow_dispatch', expected 'pull_request'"
+            ]
+          },
+          {
+            "run_id": 46924351626,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46948499167,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948499683,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46948499099,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46946359744,
+            "reasons": [
+              "event is 'dynamic', expected 'push'"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143663951708,
+            "run_id": 46937810556,
+            "attempt": 1,
+            "minutes": 2.5166666666666666
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143663953069,
+            "run_id": 46937810556,
+            "attempt": 1,
+            "minutes": 1.7833333333333334
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143618282514,
+            "run_id": 46925311194,
+            "attempt": 1,
+            "minutes": 3.6166666666666667
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143618280879,
+            "run_id": 46925310875,
+            "attempt": 1,
+            "minutes": 2.9
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143618281214,
+            "run_id": 46925310875,
+            "attempt": 1,
+            "minutes": 2.1333333333333333
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fastlane metadata",
+            "job_id": 143618281841,
+            "run_id": 46925310875,
+            "attempt": 1,
+            "minutes": 0.15
+          }
+        ],
+        "main_jobs_unmatched": [],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46937810556,
+            "job_id": 143664043767,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46937810556,
+            "job_id": 143664044441,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46937810556,
+            "job_id": 143664046900,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46937810556,
+            "job_id": 143664056682,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46937810556,
+            "job_id": 143664060973,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46937810556,
+            "job_id": 143664112330,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46937810556,
+            "job_id": 143664578353,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46925310875,
+            "job_id": 143618283902,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46925310875,
+            "job_id": 143618284049,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46925310875,
+            "job_id": 143618284116,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46925310875,
+            "job_id": 143618284209,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46925310875,
+            "job_id": 143618284299,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46925310875,
+            "job_id": 143618285854,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 384,
+      "status": "included",
+      "head_sha": "eb73ce821e3cf5422647a581000b67f85bed8e56",
+      "merge_sha": "45fc5cbf927e1dcd312d6166e1e50de989cdb0e0",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Debug APK",
+          "pr_run": 46922692390,
+          "pr_job_id": 143608443444,
+          "main_jobs": [
+            {
+              "run": 46935802205,
+              "attempt": 1,
+              "job_id": 143657049871,
+              "minutes": 19.98
+            }
+          ],
+          "pr_job_minutes": 14.87,
+          "main_job_minutes": 19.98,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Build TrailBlazer Beta UI smoke APKs",
+          "pr_run": 46922692390,
+          "pr_job_id": 143627743944,
+          "main_jobs": [
+            {
+              "run": 46935802205,
+              "attempt": 1,
+              "job_id": 143682098587,
+              "minutes": 15.17
+            }
+          ],
+          "pr_job_minutes": 18.68,
+          "main_job_minutes": 15.17,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Stable UI smoke on API 35",
+          "pr_run": 46922692390,
+          "pr_job_id": 143627743955,
+          "main_jobs": [
+            {
+              "run": 46935802205,
+              "attempt": 1,
+              "job_id": 143682098843,
+              "minutes": 7.93
+            }
+          ],
+          "pr_job_minutes": 8.2,
+          "main_job_minutes": 7.93,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "TrailBlazer Beta UI smoke on API 35",
+          "pr_run": 46922692390,
+          "pr_job_id": 143647432215,
+          "main_jobs": [
+            {
+              "run": 46935802205,
+              "attempt": 1,
+              "job_id": 143746073926,
+              "minutes": 7.6
+            }
+          ],
+          "pr_job_minutes": 8.48,
+          "main_job_minutes": 7.6,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46922692310,
+          "pr_job_id": 143608441999,
+          "main_jobs": [
+            {
+              "run": 46935802174,
+              "attempt": 1,
+              "job_id": 143657049575,
+              "minutes": 0.18
+            }
+          ],
+          "pr_job_minutes": 0.13,
+          "main_job_minutes": 0.18,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46922692347,
+          "pr_job_id": 143608442090,
+          "main_jobs": [
+            {
+              "run": 46935802102,
+              "attempt": 1,
+              "job_id": 143657049129,
+              "minutes": 0.88
+            }
+          ],
+          "pr_job_minutes": 0.73,
+          "main_job_minutes": 0.88,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 51.1,
+      "matched_main_candidate_job_minutes": 51.75,
+      "main_only_successful_job_minutes": 28.47,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 61.38,
+      "main_successful_job_minutes": 80.22,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46929030647,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46922692313,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46922146499,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46942681998,
+            "reasons": [
+              "event is 'issue_comment', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46941016025,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46940813469,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46940407671,
+            "reasons": [
+              "event is 'issue_comment', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46939655790,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46939536536,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46939448093,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46938131538,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46938067258,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46937317762,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46936559679,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46935801971,
+            "reasons": [
+              "event is 'dynamic', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46935802082,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143632082205,
+            "run_id": 46929030842,
+            "attempt": 1,
+            "minutes": 1.95
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143632082514,
+            "run_id": 46929030842,
+            "attempt": 1,
+            "minutes": 2.1166666666666667
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143608442453,
+            "run_id": 46922692319,
+            "attempt": 1,
+            "minutes": 2.3666666666666667
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "UnifiedPush linked-device UI on API 35",
+            "job_id": 143627743835,
+            "run_id": 46922692390,
+            "attempt": 1,
+            "minutes": 3.85
+          }
+        ],
+        "main_jobs_unmatched": [
+          {
+            "workflow_id": 424422998,
+            "workflow": "Java and Kotlin CodeQL coverage",
+            "job": "analyze / analyze",
+            "job_id": 143657049774,
+            "run_id": 46935802135,
+            "attempt": 1,
+            "minutes": 28.466666666666665,
+            "classification": "main_only_unmatched"
+          }
+        ],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46929030842,
+            "job_id": 143632085058,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929030842,
+            "job_id": 143632085492,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929030842,
+            "job_id": 143632085532,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929030842,
+            "job_id": 143632085841,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929030842,
+            "job_id": 143632087705,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929030842,
+            "job_id": 143632087789,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46929030842,
+            "job_id": 143632088735,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46922692390,
+            "job_id": 143608445232,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46922692390,
+            "job_id": 143608493139,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46922692390,
+            "job_id": 143608496499,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46935802205,
+            "job_id": 143657051528,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46935802205,
+            "job_id": 143657051666,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46935802205,
+            "job_id": 143657106550,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46935802205,
+            "job_id": 143682102326,
+            "job": "UnifiedPush linked-device UI on API 35",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 385,
+      "status": "included",
+      "head_sha": "2eec85f1b601d547dfca9f7f9c9ee41adee19cf0",
+      "merge_sha": "2ba512139e7f36997e5ed3810a55b2cfb7c8731e",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Fast lint",
+          "pr_run": 46873942005,
+          "pr_job_id": 143435092773,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143655204103,
+              "minutes": 1.92
+            }
+          ],
+          "pr_job_minutes": 2.67,
+          "main_job_minutes": 1.92,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Debug APK",
+          "pr_run": 46873918889,
+          "pr_job_id": 143550354225,
+          "main_jobs": [
+            {
+              "run": 46922077179,
+              "attempt": 1,
+              "job_id": 143610097599,
+              "minutes": 23.93
+            }
+          ],
+          "pr_job_minutes": 44.75,
+          "main_job_minutes": 23.93,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Build TrailBlazer Beta UI smoke APKs",
+          "pr_run": 46873918889,
+          "pr_job_id": 143550355658,
+          "main_jobs": [
+            {
+              "run": 46922077179,
+              "attempt": 1,
+              "job_id": 143629699961,
+              "minutes": 15.42
+            }
+          ],
+          "pr_job_minutes": 23.25,
+          "main_job_minutes": 15.42,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "TrailBlazer Beta UI smoke on API 35",
+          "pr_run": 46873918889,
+          "pr_job_id": 143550358589,
+          "main_jobs": [
+            {
+              "run": 46922077179,
+              "attempt": 1,
+              "job_id": 143644751153,
+              "minutes": 7.23
+            }
+          ],
+          "pr_job_minutes": 7.65,
+          "main_job_minutes": 7.23,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Stable UI smoke on API 35",
+          "pr_run": 46873918889,
+          "pr_job_id": 143550420002,
+          "main_jobs": [
+            {
+              "run": 46922077179,
+              "attempt": 1,
+              "job_id": 143629699958,
+              "minutes": 7.08
+            }
+          ],
+          "pr_job_minutes": 10.42,
+          "main_job_minutes": 7.08,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46873918701,
+          "pr_job_id": 143435011002,
+          "main_jobs": [
+            {
+              "run": 46922077311,
+              "attempt": 1,
+              "job_id": 143606205910,
+              "minutes": 0.15
+            }
+          ],
+          "pr_job_minutes": 0.13,
+          "main_job_minutes": 0.15,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46873918881,
+          "pr_job_id": 143435010713,
+          "main_jobs": [
+            {
+              "run": 46922077248,
+              "attempt": 1,
+              "job_id": 143606205099,
+              "minutes": 0.75
+            }
+          ],
+          "pr_job_minutes": 0.9,
+          "main_job_minutes": 0.75,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Detect build input changes",
+          "pr_run": 46873918866,
+          "pr_job_id": 143435022799,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143655204146,
+              "minutes": 0.15
+            }
+          ],
+          "pr_job_minutes": 0.15,
+          "main_job_minutes": 0.15,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Fastlane metadata",
+          "pr_run": 46873918866,
+          "pr_job_id": 143435022870,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143655203868,
+              "minutes": 0.28
+            }
+          ],
+          "pr_job_minutes": 0.22,
+          "main_job_minutes": 0.28,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Fast lint",
+          "pr_run": 46873918866,
+          "pr_job_id": 143435023053,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143655204103,
+              "minutes": 1.92
+            }
+          ],
+          "pr_job_minutes": 2.52,
+          "main_job_minutes": 1.92,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Unit tests (app-0)",
+          "pr_run": 46873918866,
+          "pr_job_id": 143482757988,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143667798770,
+              "minutes": 45.03
+            }
+          ],
+          "pr_job_minutes": 43.2,
+          "main_job_minutes": 45.03,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Unit tests (app-1)",
+          "pr_run": 46873918866,
+          "pr_job_id": 143482758066,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143667799006,
+              "minutes": 39.55
+            }
+          ],
+          "pr_job_minutes": 40.83,
+          "main_job_minutes": 39.55,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Unit tests (modules)",
+          "pr_run": 46873918866,
+          "pr_job_id": 143482758182,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143667799095,
+              "minutes": 17.77
+            }
+          ],
+          "pr_job_minutes": 19.28,
+          "main_job_minutes": 17.77,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Unit tests",
+          "pr_run": 46873918866,
+          "pr_job_id": 143526746254,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143730768894,
+              "minutes": 0.37
+            }
+          ],
+          "pr_job_minutes": 0.57,
+          "main_job_minutes": 0.37,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670842,
+          "workflow": "PR checks",
+          "job": "Security readiness",
+          "pr_run": 46873918866,
+          "pr_job_id": 143537373521,
+          "main_jobs": [
+            {
+              "run": 46922077171,
+              "attempt": 1,
+              "job_id": 143757433196,
+              "minutes": 0.07
+            }
+          ],
+          "pr_job_minutes": 0.05,
+          "main_job_minutes": 0.07,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 196.58,
+      "matched_main_candidate_job_minutes": 159.7,
+      "main_only_successful_job_minutes": 70.65,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 208.9,
+      "main_successful_job_minutes": 230.35,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46873942163,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46873909009,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46932899202,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46932617118,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931953297,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931931471,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931885305,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931849876,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931663984,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931343815,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931080830,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46931063636,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46930869378,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46930326901,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46929518789,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46929304450,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46929055085,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46928918019,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46928290518,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46927924457,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46926885765,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46926673893,
+            "reasons": [
+              "event is 'issue_comment', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46923748005,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46922060873,
+            "reasons": [
+              "event is 'dynamic', expected 'push'"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143435093125,
+            "run_id": 46873942005,
+            "attempt": 1,
+            "minutes": 2.066666666666667
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "UnifiedPush linked-device UI on API 35",
+            "job_id": 143550353372,
+            "run_id": 46873918889,
+            "attempt": 2,
+            "minutes": 4.35
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143435009450,
+            "run_id": 46873918523,
+            "attempt": 1,
+            "minutes": 3.55
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143435022989,
+            "run_id": 46873918866,
+            "attempt": 1,
+            "minutes": 2.35
+          }
+        ],
+        "main_jobs_unmatched": [
+          {
+            "workflow_id": 424422998,
+            "workflow": "Java and Kotlin CodeQL coverage",
+            "job": "analyze / analyze",
+            "job_id": 143606213103,
+            "run_id": 46922077450,
+            "attempt": 1,
+            "minutes": 33.7,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unsigned production build",
+            "job_id": 143667798979,
+            "run_id": 46922077171,
+            "attempt": 1,
+            "minutes": 36.95,
+            "classification": "main_only_unmatched"
+          }
+        ],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46873942005,
+            "job_id": 143435094650,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873942005,
+            "job_id": 143435094944,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873942005,
+            "job_id": 143435094981,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873942005,
+            "job_id": 143435095062,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873942005,
+            "job_id": 143435095319,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873942005,
+            "job_id": 143435095855,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873942005,
+            "job_id": 143435096262,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873918889,
+            "job_id": 143550354750,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873918889,
+            "job_id": 143550423215,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873918889,
+            "job_id": 143550462850,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873918866,
+            "job_id": 143482760393,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46873918866,
+            "job_id": 143482760722,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46922077179,
+            "job_id": 143610099332,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46922077179,
+            "job_id": 143610099432,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46922077179,
+            "job_id": 143610099437,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46922077179,
+            "job_id": 143629701867,
+            "job": "UnifiedPush linked-device UI on API 35",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46922077171,
+            "job_id": 143655204679,
+            "job": "Layer trailers",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46922077171,
+            "job_id": 143667967544,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 387,
+      "status": "included",
+      "head_sha": "ce2ac6e58fed864865de93560e814b418b7a221b",
+      "merge_sha": "2270b7786f5493ce6f2850e925340d98b9ac6515",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46892866824,
+          "pr_job_id": 143501348353,
+          "main_jobs": [
+            {
+              "run": 46906850190,
+              "attempt": 1,
+              "job_id": 143551263016,
+              "minutes": 0.15
+            }
+          ],
+          "pr_job_minutes": 0.23,
+          "main_job_minutes": 0.15,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46892866626,
+          "pr_job_id": 143501346634,
+          "main_jobs": [
+            {
+              "run": 46906850528,
+              "attempt": 1,
+              "job_id": 143551265268,
+              "minutes": 0.93
+            }
+          ],
+          "pr_job_minutes": 0.97,
+          "main_job_minutes": 0.93,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 1.2,
+      "matched_main_candidate_job_minutes": 1.08,
+      "main_only_successful_job_minutes": 164.93,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 3.88,
+      "main_successful_job_minutes": 166.02,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46892867088,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46892866731,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46892853733,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46920618329,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46919559891,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46919548126,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46919197701,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46918184577,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46913605210,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46913496272,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46911204134,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46907865925,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46906850079,
+            "reasons": [
+              "event is 'dynamic', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46906850351,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143508556593,
+            "run_id": 46892866679,
+            "attempt": 1,
+            "minutes": 2.683333333333333
+          }
+        ],
+        "main_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fastlane metadata",
+            "job_id": 143604819627,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 0.15,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Detect build input changes",
+            "job_id": 143604819796,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 0.08333333333333333,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143604819850,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 1.8,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-1)",
+            "job_id": 143607004961,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 46.1,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unsigned production build",
+            "job_id": 143607004962,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 34.36666666666667,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-0)",
+            "job_id": 143607005016,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 25.883333333333333,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (modules)",
+            "job_id": 143607005142,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 16.85,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests",
+            "job_id": 143646744937,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 0.23333333333333334,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Security readiness",
+            "job_id": 143653358377,
+            "run_id": 46906850415,
+            "attempt": 1,
+            "minutes": 0.05,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 424422998,
+            "workflow": "Java and Kotlin CodeQL coverage",
+            "job": "analyze / analyze",
+            "job_id": 143551267901,
+            "run_id": 46906850580,
+            "attempt": 1,
+            "minutes": 39.416666666666664,
+            "classification": "main_only_unmatched"
+          }
+        ],
+        "incomplete_jobs": [
+          {
+            "role": "main",
+            "run_id": 46906850415,
+            "job_id": 143604822417,
+            "job": "Layer trailers",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46906850415,
+            "job_id": 143607007084,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 365,
+      "status": "included",
+      "head_sha": "454b1091aba5e20116199f61d414dcf02e3756d1",
+      "merge_sha": "31b2c5ba0853e09f83d9f6f6b72eeb4d3384fc05",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46844361521,
+          "pr_job_id": 143332722302,
+          "main_jobs": [
+            {
+              "run": 46891430831,
+              "attempt": 1,
+              "job_id": 143496282413,
+              "minutes": 0.9
+            }
+          ],
+          "pr_job_minutes": 0.8,
+          "main_job_minutes": 0.9,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46844361519,
+          "pr_job_id": 143332722599,
+          "main_jobs": [
+            {
+              "run": 46891430874,
+              "attempt": 1,
+              "job_id": 143496281526,
+              "minutes": 0.17
+            }
+          ],
+          "pr_job_minutes": 0.13,
+          "main_job_minutes": 0.17,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Debug APK",
+          "pr_run": 46844361508,
+          "pr_job_id": 143332737709,
+          "main_jobs": [
+            {
+              "run": 46891430836,
+              "attempt": 1,
+              "job_id": 143519576082,
+              "minutes": 22.68
+            }
+          ],
+          "pr_job_minutes": 14.98,
+          "main_job_minutes": 22.68,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Stable UI smoke on API 35",
+          "pr_run": 46844361508,
+          "pr_job_id": 143371250611,
+          "main_jobs": [
+            {
+              "run": 46891430836,
+              "attempt": 1,
+              "job_id": 143550487840,
+              "minutes": 8.15
+            }
+          ],
+          "pr_job_minutes": 8.7,
+          "main_job_minutes": 8.15,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "Build TrailBlazer Beta UI smoke APKs",
+          "pr_run": 46844361508,
+          "pr_job_id": 143371250814,
+          "main_jobs": [
+            {
+              "run": 46891430836,
+              "attempt": 1,
+              "job_id": 143550487970,
+              "minutes": 32.48
+            }
+          ],
+          "pr_job_minutes": 14.47,
+          "main_job_minutes": 32.48,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 413670846,
+          "workflow": "Debug APK (optional)",
+          "job": "TrailBlazer Beta UI smoke on API 35",
+          "pr_run": 46844361508,
+          "pr_job_id": 143411759199,
+          "main_jobs": [
+            {
+              "run": 46891430836,
+              "attempt": 1,
+              "job_id": 143604068069,
+              "minutes": 8.9
+            }
+          ],
+          "pr_job_minutes": 7.8,
+          "main_job_minutes": 8.9,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 46.88,
+      "matched_main_candidate_job_minutes": 73.28,
+      "main_only_successful_job_minutes": 171.33,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 63.85,
+      "main_successful_job_minutes": 244.62,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46844361489,
+            "reasons": [
+              "PR run did not complete before merge"
+            ]
+          },
+          {
+            "run_id": 46844354852,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46904109292,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46903140528,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46901897364,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46901349299,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46901349387,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46901018632,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46900694163,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46900248927,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46900248028,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46899971351,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46897363939,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46894922927,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46894429976,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46894106348,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46893198166,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46892883936,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46892751808,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46892041374,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46892038505,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46891430784,
+            "reasons": [
+              "event is 'dynamic', expected 'push'"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 416926487,
+            "workflow": "Encrypted push JVM fuzzing",
+            "job": "regression",
+            "job_id": 143332721612,
+            "run_id": 46844361427,
+            "attempt": 1,
+            "minutes": 4.666666666666667
+          },
+          {
+            "workflow_id": 416926487,
+            "workflow": "Encrypted push JVM fuzzing",
+            "job": "discovery",
+            "job_id": 143332722098,
+            "run_id": 46844361427,
+            "attempt": 1,
+            "minutes": 5.85
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143332722644,
+            "run_id": 46844361476,
+            "attempt": 1,
+            "minutes": 2.6166666666666667
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "UnifiedPush linked-device UI on API 35",
+            "job_id": 143371250540,
+            "run_id": 46844361508,
+            "attempt": 1,
+            "minutes": 3.8333333333333335
+          }
+        ],
+        "main_jobs_unmatched": [
+          {
+            "workflow_id": 424422998,
+            "workflow": "Java and Kotlin CodeQL coverage",
+            "job": "analyze / analyze",
+            "job_id": 143496292204,
+            "run_id": 46891430900,
+            "attempt": 1,
+            "minutes": 38.96666666666667,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143498581315,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 2.433333333333333,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fastlane metadata",
+            "job_id": 143498581732,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 0.18333333333333332,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Detect build input changes",
+            "job_id": 143498581974,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 0.06666666666666667,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unsigned production build",
+            "job_id": 143533044584,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 38.45,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-0)",
+            "job_id": 143533044618,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 34.666666666666664,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-1)",
+            "job_id": 143533044671,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 30.016666666666666,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (modules)",
+            "job_id": 143533044955,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 26.216666666666665,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests",
+            "job_id": 143600010939,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 0.26666666666666666,
+            "classification": "main_only_unmatched"
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Security readiness",
+            "job_id": 143601089545,
+            "run_id": 46891430863,
+            "attempt": 1,
+            "minutes": 0.06666666666666667,
+            "classification": "main_only_unmatched"
+          }
+        ],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46844361508,
+            "job_id": 143332739760,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46844361508,
+            "job_id": 143332739842,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46844361508,
+            "job_id": 143332739932,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46891430836,
+            "job_id": 143519578418,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46891430836,
+            "job_id": 143519578525,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46891430836,
+            "job_id": 143519642336,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46891430836,
+            "job_id": 143550490749,
+            "job": "UnifiedPush linked-device UI on API 35",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46891430863,
+            "job_id": 143498583297,
+            "job": "Layer trailers",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "main",
+            "run_id": 46891430863,
+            "job_id": 143533046992,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 354,
+      "status": "included",
+      "head_sha": "f23b1a6c9bbedd3d15541374b386ed30426b33dd",
+      "merge_sha": "89f1fb1995e4ab166c2c08345b3591c3a0909d68",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46827229293,
+          "pr_job_id": 143275171163,
+          "main_jobs": [
+            {
+              "run": 46888616573,
+              "attempt": 1,
+              "job_id": 143486323746,
+              "minutes": 0.13
+            }
+          ],
+          "pr_job_minutes": 0.12,
+          "main_job_minutes": 0.13,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46827229284,
+          "pr_job_id": 143275171143,
+          "main_jobs": [
+            {
+              "run": 46888616358,
+              "attempt": 1,
+              "job_id": 143486322780,
+              "minutes": 0.95
+            }
+          ],
+          "pr_job_minutes": 0.87,
+          "main_job_minutes": 0.95,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 0.98,
+      "matched_main_candidate_job_minutes": 1.08,
+      "main_only_successful_job_minutes": 0,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 168.1,
+      "main_successful_job_minutes": 1.08,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46882961858,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46827223352,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46890417316,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46888617172,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46888616593,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46888616407,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46888613743,
+            "reasons": [
+              "event is 'dynamic', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143466567285,
+            "run_id": 46882961449,
+            "attempt": 1,
+            "minutes": 1.95
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143466567671,
+            "run_id": 46882961449,
+            "attempt": 1,
+            "minutes": 2.283333333333333
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143275171837,
+            "run_id": 46827229349,
+            "attempt": 1,
+            "minutes": 2.7333333333333334
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Debug APK",
+            "job_id": 143275175426,
+            "run_id": 46827229308,
+            "attempt": 1,
+            "minutes": 13.983333333333333
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Stable UI smoke on API 35",
+            "job_id": 143332489140,
+            "run_id": 46827229308,
+            "attempt": 1,
+            "minutes": 7.9
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Build TrailBlazer Beta UI smoke APKs",
+            "job_id": 143332489142,
+            "run_id": 46827229308,
+            "attempt": 1,
+            "minutes": 13.8
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "TrailBlazer Beta UI smoke on API 35",
+            "job_id": 143397541013,
+            "run_id": 46827229308,
+            "attempt": 1,
+            "minutes": 7.266666666666667
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143275177057,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 2.0
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143275177381,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 2.5833333333333335
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Detect build input changes",
+            "job_id": 143275177443,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 0.13333333333333333
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fastlane metadata",
+            "job_id": 143275177858,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 0.21666666666666667
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-1)",
+            "job_id": 143324103757,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 58.916666666666664
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (modules)",
+            "job_id": 143324103764,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 25.016666666666666
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-0)",
+            "job_id": 143324103806,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 27.85
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests",
+            "job_id": 143388935885,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 0.4
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Security readiness",
+            "job_id": 143414521984,
+            "run_id": 46827229297,
+            "attempt": 1,
+            "minutes": 0.08333333333333333
+          }
+        ],
+        "main_jobs_unmatched": [],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46882961449,
+            "job_id": 143466570511,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46882961449,
+            "job_id": 143466570519,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46882961449,
+            "job_id": 143466570524,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46882961449,
+            "job_id": 143466570671,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46882961449,
+            "job_id": 143466570879,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46882961449,
+            "job_id": 143466571726,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46882961449,
+            "job_id": 143466572215,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46827229308,
+            "job_id": 143275177114,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46827229308,
+            "job_id": 143275177252,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46827229308,
+            "job_id": 143275177395,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46827229308,
+            "job_id": 143332492400,
+            "job": "UnifiedPush linked-device UI on API 35",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46827229297,
+            "job_id": 143324106025,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46827229297,
+            "job_id": 143324106556,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 348,
+      "status": "included",
+      "head_sha": "d0ba215bf0e6ad5c75d5dc04d0a2da01d4c70e79",
+      "merge_sha": "96d317e14b2f1a030f7d290987f6c19db866ed7d",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46754385727,
+          "pr_job_id": 143025837253,
+          "main_jobs": [
+            {
+              "run": 46884362232,
+              "attempt": 1,
+              "job_id": 143471457387,
+              "minutes": 0.13
+            }
+          ],
+          "pr_job_minutes": 0.13,
+          "main_job_minutes": 0.13,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46754385767,
+          "pr_job_id": 143025837021,
+          "main_jobs": [
+            {
+              "run": 46884362069,
+              "attempt": 1,
+              "job_id": 143471455828,
+              "minutes": 0.7
+            }
+          ],
+          "pr_job_minutes": 0.88,
+          "main_job_minutes": 0.7,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 1.02,
+      "matched_main_candidate_job_minutes": 0.83,
+      "main_only_successful_job_minutes": 0,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 149.78,
+      "main_successful_job_minutes": 0.83,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46872866253,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46754498171,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46754379941,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46886128648,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46885343058,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46884955441,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46884847825,
+            "reasons": [
+              "event is 'issue_comment', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46884497891,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46884362137,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46884362138,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46884361159,
+            "reasons": [
+              "event is 'dynamic', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46884362140,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143431327288,
+            "run_id": 46872866181,
+            "attempt": 1,
+            "minutes": 2.283333333333333
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143431327839,
+            "run_id": 46872866181,
+            "attempt": 1,
+            "minutes": 1.85
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143026259505,
+            "run_id": 46754498217,
+            "attempt": 1,
+            "minutes": 2.1333333333333333
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143026260265,
+            "run_id": 46754498217,
+            "attempt": 1,
+            "minutes": 5.75
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143025836389,
+            "run_id": 46754385415,
+            "attempt": 1,
+            "minutes": 2.966666666666667
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143025844249,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 1.9833333333333334
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143025844739,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 2.2
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Detect build input changes",
+            "job_id": 143025844770,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 0.15
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fastlane metadata",
+            "job_id": 143025844872,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 0.18333333333333332
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-0)",
+            "job_id": 143057264081,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 25.533333333333335
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-1)",
+            "job_id": 143057264128,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 29.75
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (modules)",
+            "job_id": 143057264150,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 19.616666666666667
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests",
+            "job_id": 143120989020,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 0.23333333333333334
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Security readiness",
+            "job_id": 143168730598,
+            "run_id": 46754385540,
+            "attempt": 1,
+            "minutes": 0.05
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Stable UI smoke on API 35",
+            "job_id": 143231832730,
+            "run_id": 46754385463,
+            "attempt": 2,
+            "minutes": 6.466666666666667
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Debug APK",
+            "job_id": 143231833583,
+            "run_id": 46754385463,
+            "attempt": 2,
+            "minutes": 15.066666666666666
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Build TrailBlazer Beta UI smoke APKs",
+            "job_id": 143231834692,
+            "run_id": 46754385463,
+            "attempt": 2,
+            "minutes": 25.266666666666666
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "TrailBlazer Beta UI smoke on API 35",
+            "job_id": 143231835697,
+            "run_id": 46754385463,
+            "attempt": 2,
+            "minutes": 7.283333333333333
+          }
+        ],
+        "main_jobs_unmatched": [],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46872866181,
+            "job_id": 143431329699,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46872866181,
+            "job_id": 143431330062,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46872866181,
+            "job_id": 143431330070,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46872866181,
+            "job_id": 143431330176,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46872866181,
+            "job_id": 143431330404,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46872866181,
+            "job_id": 143431330552,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46872866181,
+            "job_id": 143431330767,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754498217,
+            "job_id": 143026262294,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754498217,
+            "job_id": 143026262475,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754498217,
+            "job_id": 143026262897,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754498217,
+            "job_id": 143026264162,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754498217,
+            "job_id": 143026264989,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754498217,
+            "job_id": 143026265204,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754498217,
+            "job_id": 143026358221,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754385540,
+            "job_id": 143057266340,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754385540,
+            "job_id": 143057267434,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754385463,
+            "job_id": 143231834200,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754385463,
+            "job_id": 143231834331,
+            "job": "UnifiedPush linked-device UI on API 35",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754385463,
+            "job_id": 143231834396,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46754385463,
+            "job_id": 143231876755,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    },
+    {
+      "pr": 358,
+      "status": "included",
+      "head_sha": "8d01a17d4a85c71d0c9ffc7c82d01d0ea73d6c8c",
+      "merge_sha": "56dfdde41a8c2ee0b110020e6452c29165f2050b",
+      "pr_event": "pull_request",
+      "main_event": "push",
+      "main_only_policy": "report_only",
+      "candidates": [
+        {
+          "workflow_id": 410062944,
+          "workflow": "Direct source checks",
+          "job": "source",
+          "pr_run": 46758587544,
+          "pr_job_id": 143040825802,
+          "main_jobs": [
+            {
+              "run": 46872935539,
+              "attempt": 1,
+              "job_id": 143431573581,
+              "minutes": 0.15
+            }
+          ],
+          "pr_job_minutes": 0.17,
+          "main_job_minutes": 0.15,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        },
+        {
+          "workflow_id": 410065670,
+          "workflow": "Published workflow CodeQL",
+          "job": "Analyze GitHub Actions only",
+          "pr_run": 46758587746,
+          "pr_job_id": 143040826530,
+          "main_jobs": [
+            {
+              "run": 46872935659,
+              "attempt": 1,
+              "job_id": 143431574172,
+              "minutes": 0.85
+            }
+          ],
+          "pr_job_minutes": 0.8,
+          "main_job_minutes": 0.85,
+          "equivalence": "workflow ID and job name match; source/config equivalence unproven"
+        }
+      ],
+      "matched_pr_job_minutes": 0.97,
+      "matched_main_candidate_job_minutes": 1.0,
+      "main_only_successful_job_minutes": 0,
+      "main_only_policy_treatment": "observed separately; excluded from reuse eligibility",
+      "pr_successful_job_minutes": 141.73,
+      "main_successful_job_minutes": 1.0,
+      "proven_savings_minutes": 0,
+      "unmatched_evidence": {
+        "pr_runs_rejected": [
+          {
+            "run_id": 46772667296,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46758633159,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46758575622,
+            "reasons": [
+              "event is 'dynamic', expected 'pull_request'"
+            ]
+          }
+        ],
+        "main_runs_rejected": [
+          {
+            "run_id": 46884103896,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46883906331,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46882999921,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46880985108,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46880984146,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46880472909,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46880470828,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46880026769,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46879861433,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46879484744,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46879144849,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'",
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46878609180,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46875763611,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46875023187,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46874526100,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46873141695,
+            "reasons": [
+              "event is 'workflow_run', expected 'push'"
+            ]
+          },
+          {
+            "run_id": 46872935739,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46872935839,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46872935817,
+            "reasons": [
+              "workflow attempt is not completed successfully"
+            ]
+          },
+          {
+            "run_id": 46872923947,
+            "reasons": [
+              "event is 'dynamic', expected 'push'"
+            ]
+          }
+        ],
+        "pr_jobs_unmatched": [
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143089964962,
+            "run_id": 46772667320,
+            "attempt": 1,
+            "minutes": 2.216666666666667
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143089965431,
+            "run_id": 46772667320,
+            "attempt": 1,
+            "minutes": 2.35
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143040979574,
+            "run_id": 46758632434,
+            "attempt": 1,
+            "minutes": 2.3333333333333335
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143040979761,
+            "run_id": 46758632434,
+            "attempt": 1,
+            "minutes": 2.933333333333333
+          },
+          {
+            "workflow_id": 433561610,
+            "workflow": "Fork footprint (advisory)",
+            "job": "Generate trusted advisory and record pull request revision",
+            "job_id": 143040827323,
+            "run_id": 46758587626,
+            "attempt": 1,
+            "minutes": 3.0
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Detect build input changes",
+            "job_id": 143040837270,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 0.13333333333333333
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fastlane metadata",
+            "job_id": 143040837624,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 0.16666666666666666
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Fast lint",
+            "job_id": 143040837666,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 2.15
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Layer trailers",
+            "job_id": 143040838034,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 2.5166666666666666
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (modules)",
+            "job_id": 143079232602,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 18.15
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-1)",
+            "job_id": 143079232728,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 25.766666666666666
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests (app-0)",
+            "job_id": 143079232763,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 29.416666666666668
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Unit tests",
+            "job_id": 143158123302,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 0.35
+          },
+          {
+            "workflow_id": 413670842,
+            "workflow": "PR checks",
+            "job": "Security readiness",
+            "job_id": 143187962101,
+            "run_id": 46758587820,
+            "attempt": 1,
+            "minutes": 0.05
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Stable UI smoke on API 35",
+            "job_id": 143231855732,
+            "run_id": 46758587664,
+            "attempt": 2,
+            "minutes": 8.6
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Build TrailBlazer Beta UI smoke APKs",
+            "job_id": 143231857765,
+            "run_id": 46758587664,
+            "attempt": 2,
+            "minutes": 16.35
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "TrailBlazer Beta UI smoke on API 35",
+            "job_id": 143231858643,
+            "run_id": 46758587664,
+            "attempt": 2,
+            "minutes": 7.016666666666667
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "UnifiedPush linked-device UI on API 35",
+            "job_id": 143231859102,
+            "run_id": 46758587664,
+            "attempt": 2,
+            "minutes": 3.4
+          },
+          {
+            "workflow_id": 413670846,
+            "workflow": "Debug APK (optional)",
+            "job": "Debug APK",
+            "job_id": 143231922617,
+            "run_id": 46758587664,
+            "attempt": 2,
+            "minutes": 13.866666666666667
+          }
+        ],
+        "main_jobs_unmatched": [],
+        "incomplete_jobs": [
+          {
+            "role": "pr",
+            "run_id": 46772667320,
+            "job_id": 143089967181,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46772667320,
+            "job_id": 143089967962,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46772667320,
+            "job_id": 143089968000,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46772667320,
+            "job_id": 143089969205,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46772667320,
+            "job_id": 143089969771,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46772667320,
+            "job_id": 143089969999,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46772667320,
+            "job_id": 143090025070,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758632434,
+            "job_id": 143040981534,
+            "job": "Detect build input changes",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758632434,
+            "job_id": 143040982040,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758632434,
+            "job_id": 143040982085,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758632434,
+            "job_id": 143040982409,
+            "job": "Fastlane metadata",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758632434,
+            "job_id": 143040983312,
+            "job": "Unit tests",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758632434,
+            "job_id": 143040983472,
+            "job": "Unit tests (${{ matrix.shard }})",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758632434,
+            "job_id": 143040984461,
+            "job": "Security readiness",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758587820,
+            "job_id": 143079234562,
+            "job": "TrailBlazer Beta compile",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758587820,
+            "job_id": 143079235926,
+            "job": "Unsigned production build",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758587664,
+            "job_id": 143231856878,
+            "job": "${{ matrix.suite }} diagnostic on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758587664,
+            "job_id": 143231893308,
+            "job": "Offline WebView acceptance on Android 15",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          },
+          {
+            "role": "pr",
+            "run_id": 46758587664,
+            "job_id": 143231917734,
+            "job": "Navigation host and API 35 validation",
+            "conclusion": "skipped",
+            "reason": "job is not successful or lacks valid timestamps"
+          }
+        ]
+      },
+      "limitations": [
+        "job duration estimates are not billed runner time",
+        "matching workflow IDs and job names do not prove equivalent inputs",
+        "no reuse or savings measured"
+      ]
+    }
+  ],
+  "matched_main_candidate_job_minutes": 293.15,
+  "matched_main_candidate_unique_jobs": 42,
+  "baseline_source": "Recent first-parent PR merges on origin/main, observed 2026-12-02",
+  "manifest": "tooling/ci/ci_reuse_baseline.json",
+  "observed_at": "2026-12-02T22:23:59+01:00"
+}

@@ -14,6 +14,7 @@ import org.signal.ringrtc.CallException;
 import org.signal.ringrtc.GroupCall;
 import org.signal.ringrtc.PeekInfo;
 import org.signal.core.models.recipients.RecipientId;
+import org.thoughtcrime.securesms.calls.permissions.CallPermissions;
 import org.thoughtcrime.securesms.components.webrtc.BroadcastVideoSink;
 import org.thoughtcrime.securesms.components.webrtc.CallParticipantsState;
 import org.thoughtcrime.securesms.components.webrtc.EglBaseWrapper;
@@ -59,10 +60,12 @@ public class GroupPreJoinActionProcessor extends GroupActionProcessor {
   @Override
   protected @NonNull WebRtcServiceState handlePreJoinCall(@NonNull WebRtcServiceState currentState, @NonNull RemotePeer remotePeer) {
     Log.i(tag, "handlePreJoinCall():");
-
     if (GroupAdmission.isHeld(remotePeer.getRecipient())) {
       return groupCallFailure(currentState, "Group requires local approval before calling.", null);
     }
+
+    long generation = CallPermissions.generation();
+    if (!CallPermissions.canContinueCall(remotePeer.getId()) || !CallPermissions.isCurrent(generation)) return currentState;
 
     if (currentState.getCallInfoState().getGroupCall() != null) {
       Log.w(tag, "handlePreJoinCall(): Group call already exists, ignoring duplicate pre-join request");
@@ -71,6 +74,7 @@ public class GroupPreJoinActionProcessor extends GroupActionProcessor {
 
     byte      dredDuration = (byte) RemoteConfig.dredDuration();
     byte[]    groupId      = currentState.getCallInfoState().getCallRecipient().requireGroupId().getDecodedId();
+    if (!CallPermissions.canContinueCall(remotePeer.getId()) || !CallPermissions.isCurrent(generation)) return currentState;
     GroupCall groupCall    = webRtcInteractor.getCallManager().createGroupCall(groupId,
                                                                                SignalStore.internal().getGroupCallingServer(),
                                                                                WebRtcUtil.getProxyInfo(),
@@ -85,11 +89,19 @@ public class GroupPreJoinActionProcessor extends GroupActionProcessor {
     }
 
     try {
+      if (!CallPermissions.canContinueCall(remotePeer.getId()) || !CallPermissions.isCurrent(generation)) {
+        groupCall.disconnect();
+        return terminateGroupCall(currentState);
+      }
       groupCall.setOutgoingAudioMuted(true);
       groupCall.setOutgoingVideoMuted(true, false);
       groupCall.setDataMode(NetworkUtil.getCallingDataMode(context, groupCall.getLocalDeviceState().getNetworkRoute().getLocalAdapterType()));
 
       Log.i(tag, "Connecting to group call: " + currentState.getCallInfoState().getCallRecipient().getId());
+      if (!CallPermissions.canContinueCall(remotePeer.getId()) || !CallPermissions.isCurrent(generation)) {
+        groupCall.disconnect();
+        return terminateGroupCall(currentState);
+      }
       groupCall.connect();
     } catch (CallException e) {
       return groupCallFailure(currentState, "Unable to connect to group call", e);
@@ -193,6 +205,8 @@ public class GroupPreJoinActionProcessor extends GroupActionProcessor {
                                                            @NonNull OfferMessage.Type offerType)
   {
     Log.i(tag, "handleOutgoingCall():");
+    long generation = CallPermissions.generation();
+    if (!CallPermissions.canContinueCall(remotePeer.getId()) || !CallPermissions.isCurrent(generation)) return currentState;
 
     RecipientId lobbyRecipientId = currentState.getCallInfoState().getCallRecipient().getId();
     if (!remotePeer.getId().equals(lobbyRecipientId)) {
@@ -208,6 +222,7 @@ public class GroupPreJoinActionProcessor extends GroupActionProcessor {
 
     currentState = WebRtcVideoUtil.reinitializeCamera(context, webRtcInteractor.getCameraEventListener(), currentState);
 
+    if (!CallPermissions.canContinueCall(remotePeer.getId()) || !CallPermissions.isCurrent(generation)) return currentState;
     webRtcInteractor.setCallInProgressNotification(TYPE_OUTGOING_RINGING, currentState.getCallInfoState().getCallRecipient(), true);
     webRtcInteractor.updatePhoneState(WebRtcUtil.getInCallPhoneState(context));
     webRtcInteractor.initializeAudioForCall(false);
@@ -218,6 +233,9 @@ public class GroupPreJoinActionProcessor extends GroupActionProcessor {
       groupCall.setOutgoingAudioMuted(!currentState.getLocalDeviceState().isMicrophoneEnabled());
       groupCall.setDataMode(NetworkUtil.getCallingDataMode(context, groupCall.getLocalDeviceState().getNetworkRoute().getLocalAdapterType()));
 
+      if (!CallPermissions.canContinueCall(remotePeer.getId()) || !CallPermissions.isCurrent(generation)) {
+        return groupCallFailure(currentState, "Calling authorization changed before joining", null);
+      }
       groupCall.join();
     } catch (CallException e) {
       return groupCallFailure(currentState, "Unable to join group call", e);

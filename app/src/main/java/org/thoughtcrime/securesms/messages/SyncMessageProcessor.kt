@@ -24,9 +24,8 @@ import org.signal.libsignal.protocol.ServiceId.Pni
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.state.KyberPreKeyRecord
 import org.signal.libsignal.protocol.state.SignedPreKeyRecord
-import org.signal.ringrtc.CallException
 import org.signal.ringrtc.CallId
-import org.signal.ringrtc.CallLinkRootKey
+import org.thoughtcrime.securesms.calls.permissions.ManagedCallLinkRootKey
 import org.thoughtcrime.securesms.attachments.Attachment
 import org.thoughtcrime.securesms.attachments.DatabaseAttachment
 import org.thoughtcrime.securesms.attachments.TombstoneAttachment
@@ -47,6 +46,7 @@ import org.thoughtcrime.securesms.database.model.DistributionListId
 import org.thoughtcrime.securesms.database.model.KeyTransparencyStore
 import org.thoughtcrime.securesms.database.model.Mention
 import org.thoughtcrime.securesms.database.model.MessageRecord
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.ParentStoryId
 import org.thoughtcrime.securesms.database.model.ParentStoryId.DirectReply
@@ -210,18 +210,20 @@ object SyncMessageProcessor {
     batchCache: BatchCache
   ) {
     log(envelope.clientTimestamp!!, "Processing sent transcript for message with ID ${sent.timestamp!!}")
+    val sourceKind = if (senderRecipient.isSelf) MessageSourceKind.SYNCED_SENT_TRANSCRIPT else MessageSourceKind.UNKNOWN
+    val sourceDeviceId = if (sourceKind == MessageSourceKind.SYNCED_SENT_TRANSCRIPT) metadata.sourceDeviceId else null
 
     try {
       handlePniIdentityKeys(envelope, sent)
 
       if (sent.storyMessage != null || sent.storyMessageRecipients.isNotEmpty()) {
-        handleSynchronizeSentStoryMessage(envelope, sent)
+        handleSynchronizeSentStoryMessage(envelope, sent, sourceKind, sourceDeviceId)
         SignalStore.misc.lastSyncMessageSeenTimeMs = System.currentTimeMillis()
         return
       }
 
       if (sent.editMessage != null) {
-        handleSynchronizeSentEditMessage(context, envelope, sent, senderRecipient, earlyMessageCacheEntry, batchCache)
+        handleSynchronizeSentEditMessage(context, envelope, sent, senderRecipient, earlyMessageCacheEntry, batchCache, sourceKind, sourceDeviceId)
         SignalStore.misc.lastSyncMessageSeenTimeMs = System.currentTimeMillis()
         return
       }
@@ -262,14 +264,14 @@ object SyncMessageProcessor {
         }
         dataMessage.hasRemoteDelete -> DataMessageProcessor.handleRemoteDelete(context, envelope, dataMessage, senderRecipient.id, earlyMessageCacheEntry, batchCache)
         dataMessage.payment != null -> log(envelope.clientTimestamp!!, "Ignoring payment notification/activation from sync transcript; payment row arrives via SyncMessage.OutgoingPayment.")
-        dataMessage.isMediaMessage || dataMessage.giftBadge != null -> threadId = handleSynchronizeSentMediaMessage(context, sent, envelope.clientTimestamp!!, senderRecipient)
-        dataMessage.pollCreate != null -> threadId = handleSynchronizedPollCreate(envelope, dataMessage, sent, senderRecipient)
+        dataMessage.isMediaMessage || dataMessage.giftBadge != null -> threadId = handleSynchronizeSentMediaMessage(context, sent, envelope.clientTimestamp!!, senderRecipient, sourceKind, sourceDeviceId)
+        dataMessage.pollCreate != null -> threadId = handleSynchronizedPollCreate(envelope, dataMessage, sent, senderRecipient, sourceKind, sourceDeviceId)
         dataMessage.pollVote != null -> {
           val destination = getSyncMessageDestination(sent)
           DataMessageProcessor.handlePollVote(context, envelope, dataMessage, senderRecipient, destination, earlyMessageCacheEntry, batchCache)
           threadId = SignalDatabase.threads.getOrCreateThreadIdFor(getSyncMessageDestination(sent))
         }
-        dataMessage.pollTerminate != null -> threadId = handleSynchronizedPollEnd(envelope, dataMessage, sent, senderRecipient, earlyMessageCacheEntry, batchCache)
+        dataMessage.pollTerminate != null -> threadId = handleSynchronizedPollEnd(envelope, dataMessage, sent, senderRecipient, earlyMessageCacheEntry, batchCache, sourceKind, sourceDeviceId)
         dataMessage.pinMessage != null -> threadId = handleSynchronizedPinMessage(envelope, dataMessage, sent, senderRecipient, earlyMessageCacheEntry, batchCache)
         dataMessage.unpinMessage != null -> {
           val destination = getSyncMessageDestination(sent)
@@ -281,7 +283,7 @@ object SyncMessageProcessor {
           threadId = SignalDatabase.threads.getOrCreateThreadIdFor(getSyncMessageDestination(sent))
         }
         dataMessage.isProfileKeyUpdate -> log(envelope.clientTimestamp!!, "Sent transcript for a profile key update. Nothing to insert.")
-        !dataMessage.body.isNullOrEmpty() -> threadId = handleSynchronizeSentTextMessage(sent, envelope.clientTimestamp!!)
+        !dataMessage.body.isNullOrEmpty() -> threadId = handleSynchronizeSentTextMessage(sent, envelope.clientTimestamp!!, sourceKind, sourceDeviceId)
         else -> warn(envelope.clientTimestamp!!, "Sent transcript has no content we know how to handle. Ignoring. Flags: ${dataMessage.flags}")
       }
 
@@ -355,7 +357,9 @@ object SyncMessageProcessor {
     sent: Sent,
     senderRecipient: Recipient,
     earlyMessageCacheEntry: EarlyMessageCacheEntry?,
-    batchCache: BatchCache
+    batchCache: BatchCache,
+    sourceKind: MessageSourceKind,
+    sourceDeviceId: Int?
   ) {
     val editMessage: EditMessage = sent.editMessage!!
     val targetSentTimestamp: Long = editMessage.targetSentTimestamp!!
@@ -382,9 +386,9 @@ object SyncMessageProcessor {
       }
 
       if (message.isMediaMessage) {
-        handleSynchronizeSentEditMediaMessage(targetMessage, toRecipient, sent, message, envelope.clientTimestamp!!)
+        handleSynchronizeSentEditMediaMessage(targetMessage, toRecipient, sent, message, envelope.clientTimestamp!!, sourceKind, sourceDeviceId)
       } else {
-        handleSynchronizeSentEditTextMessage(targetMessage, toRecipient, sent, message, envelope.clientTimestamp!!)
+        handleSynchronizeSentEditTextMessage(targetMessage, toRecipient, sent, message, envelope.clientTimestamp!!, sourceKind, sourceDeviceId)
       }
     } else {
       warn(envelope.clientTimestamp!!, "[handleSynchronizeSentEditMessage] Invalid message edit! editTime: ${envelope.serverTimestamp}, targetTime: ${targetMessage.serverTimestamp}, sendAuthor: $senderRecipientId, targetAuthor: ${targetMessage.fromRecipient.id}, targetViewOnce: ${targetMessage.isViewOnce}")
@@ -396,7 +400,9 @@ object SyncMessageProcessor {
     toRecipient: Recipient,
     sent: Sent,
     message: DataMessage,
-    envelopeTimestamp: Long
+    envelopeTimestamp: Long,
+    sourceKind: MessageSourceKind,
+    sourceDeviceId: Int?
   ) {
     log(envelopeTimestamp, "Synchronize sent edit text message for message: ${targetMessage.id}")
 
@@ -417,7 +423,7 @@ object SyncMessageProcessor {
         isSecure = true,
         bodyRanges = bodyRanges,
         messageToEdit = targetMessage.id
-      )
+      ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
 
       messageId = SignalDatabase.messages.insertMessageOutbox(outgoingMessage, threadId, false, GroupReceiptTable.STATUS_UNKNOWN, null).messageId
       updateGroupReceiptStatus(sent, messageId, toRecipient.requireGroupId())
@@ -431,7 +437,9 @@ object SyncMessageProcessor {
         isUrgent = true,
         isSecure = true,
         bodyRanges = bodyRanges,
-        messageToEdit = targetMessage.id
+        messageToEdit = targetMessage.id,
+        sourceKind = sourceKind,
+        sourceDeviceId = sourceDeviceId
       )
       messageId = SignalDatabase.messages.insertMessageOutbox(outgoingTextMessage, threadId, false, null).messageId
       SignalDatabase.messages.markUnidentified(messageId, sent.isUnidentified(toRecipient.serviceId.orNull()))
@@ -454,7 +462,9 @@ object SyncMessageProcessor {
     toRecipient: Recipient,
     sent: Sent,
     message: DataMessage,
-    envelopeTimestamp: Long
+    envelopeTimestamp: Long,
+    sourceKind: MessageSourceKind,
+    sourceDeviceId: Int?
   ) {
     log(envelopeTimestamp, "Synchronize sent edit media message for: ${targetMessage.id}")
 
@@ -498,7 +508,7 @@ object SyncMessageProcessor {
       bodyRanges = bodyRanges,
       isSecure = true,
       messageToEdit = targetMessage.id
-    )
+    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
 
     val messageId: Long = SignalDatabase.messages.insertMessageOutbox(mediaMessage, threadId, false, GroupReceiptTable.STATUS_UNKNOWN, null).messageId
 
@@ -531,7 +541,7 @@ object SyncMessageProcessor {
   }
 
   @Throws(MmsException::class)
-  private fun handleSynchronizeSentStoryMessage(envelope: Envelope, sent: Sent) {
+  private fun handleSynchronizeSentStoryMessage(envelope: Envelope, sent: Sent, sourceKind: MessageSourceKind, sourceDeviceId: Int?) {
     log(envelope.clientTimestamp!!, "Synchronize sent story message for " + sent.timestamp)
 
     val manifest = SentStorySyncManifest.fromRecipientsSet(sent.storyMessageRecipients)
@@ -566,11 +576,11 @@ object SyncMessageProcessor {
     for (distributionId in distributionIds) {
       val distributionRecipientId = SignalDatabase.distributionLists.getOrCreateByDistributionId(distributionId, manifest)
       val distributionListRecipient = Recipient.resolved(distributionRecipientId)
-      insertSentStoryMessage(sent, distributionListRecipient, null, textStoryBody, attachments, sent.timestamp!!, storyType, linkPreviews, bodyRanges)
+      insertSentStoryMessage(sent, distributionListRecipient, null, textStoryBody, attachments, sent.timestamp!!, storyType, linkPreviews, bodyRanges, sourceKind, sourceDeviceId)
     }
 
     if (groupRecipient != null) {
-      insertSentStoryMessage(sent, groupRecipient, groupId, textStoryBody, attachments, sent.timestamp!!, storyType, linkPreviews, bodyRanges)
+      insertSentStoryMessage(sent, groupRecipient, groupId, textStoryBody, attachments, sent.timestamp!!, storyType, linkPreviews, bodyRanges, sourceKind, sourceDeviceId)
     }
 
     SignalDatabase.storySends.applySentStoryManifest(manifest, sent.timestamp!!)
@@ -586,7 +596,9 @@ object SyncMessageProcessor {
     sentAtTimestamp: Long,
     storyType: StoryType,
     linkPreviews: List<LinkPreview>,
-    bodyRanges: BodyRangeList?
+    bodyRanges: BodyRangeList?,
+    sourceKind: MessageSourceKind,
+    sourceDeviceId: Int?
   ) {
     if (SignalDatabase.messages.isOutgoingStoryAlreadyInDatabase(recipient.id, sentAtTimestamp)) {
       warn(sentAtTimestamp, "Already inserted this story.")
@@ -602,7 +614,7 @@ object SyncMessageProcessor {
       previews = linkPreviews,
       bodyRanges = bodyRanges,
       isSecure = true
-    )
+    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
 
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(recipient)
     val messageId: Long = SignalDatabase.messages.insertMessageOutbox(mediaMessage, threadId, false, GroupReceiptTable.STATUS_UNDELIVERED, null).messageId
@@ -838,7 +850,7 @@ object SyncMessageProcessor {
   }
 
   @Throws(MmsException::class, BadGroupIdException::class)
-  private fun handleSynchronizeSentMediaMessage(context: Context, sent: Sent, envelopeTimestamp: Long, senderRecipient: Recipient): Long {
+  private fun handleSynchronizeSentMediaMessage(context: Context, sent: Sent, envelopeTimestamp: Long, senderRecipient: Recipient, sourceKind: MessageSourceKind, sourceDeviceId: Int?): Long {
     log(envelopeTimestamp, "Synchronize sent media message for " + sent.timestamp!!)
 
     val syncDestinationRecipient: Recipient = getSyncMessageDestination(sent)
@@ -867,7 +879,7 @@ object SyncMessageProcessor {
       giftBadge = giftBadge,
       bodyRanges = bodyRanges,
       isSecure = true
-    )
+    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
 
     if (syncDestinationRecipient.expiresInSeconds != dataMessage.expireTimerDuration.inWholeSeconds.toInt() || ((dataMessage.expireTimerVersion ?: -1) > syncDestinationRecipient.expireTimerVersion)) {
       handleSynchronizeSentExpirationUpdate(sent, sideEffect = true)
@@ -922,7 +934,7 @@ object SyncMessageProcessor {
   }
 
   @Throws(MmsException::class, BadGroupIdException::class)
-  private fun handleSynchronizeSentTextMessage(sent: Sent, envelopeTimestamp: Long): Long {
+  private fun handleSynchronizeSentTextMessage(sent: Sent, envelopeTimestamp: Long, sourceKind: MessageSourceKind, sourceDeviceId: Int?): Long {
     log(envelopeTimestamp, "Synchronize sent text message for " + sent.timestamp!!)
 
     val recipient = getSyncMessageDestination(sent)
@@ -947,12 +959,12 @@ object SyncMessageProcessor {
         expiresIn = expiresInMillis,
         isSecure = true,
         bodyRanges = bodyRanges
-      )
+      ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
 
       messageId = SignalDatabase.messages.insertMessageOutbox(outgoingMessage, threadId, false, GroupReceiptTable.STATUS_UNKNOWN, null).messageId
       updateGroupReceiptStatus(sent, messageId, recipient.requireGroupId())
     } else {
-      val outgoingTextMessage = OutgoingMessage.text(threadRecipient = recipient, body = body, expiresIn = expiresInMillis, sentTimeMillis = sent.timestamp!!, bodyRanges = bodyRanges)
+      val outgoingTextMessage = OutgoingMessage.text(threadRecipient = recipient, body = body, expiresIn = expiresInMillis, sentTimeMillis = sent.timestamp!!, bodyRanges = bodyRanges).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
       messageId = SignalDatabase.messages.insertMessageOutbox(outgoingTextMessage, threadId, false, null).messageId
       SignalDatabase.messages.markUnidentified(messageId, sent.isUnidentified(recipient.serviceId.orNull()))
     }
@@ -1387,14 +1399,13 @@ object SyncMessageProcessor {
       return
     }
 
-    val callLinkRootKey = try {
-      CallLinkRootKey(callLinkUpdate.rootKey!!.toByteArray())
-    } catch (e: CallException) {
+    val callLinkRootKey = ManagedCallLinkRootKey.fromBytes(callLinkUpdate.rootKey!!.toByteArray())
+    if (callLinkRootKey == null) {
       log(envelopeTimestamp, "Synchronize call link has invalid root key, ignoring.")
       return
     }
 
-    val roomId = CallLinkRoomId.fromCallLinkRootKey(callLinkRootKey)
+    val roomId = callLinkRootKey.roomId
 
     if (SignalDatabase.callLinks.callLinkExists(roomId)) {
       log(envelopeTimestamp, "Synchronize call link for a link we already know about. Updating credentials.")
@@ -1976,7 +1987,9 @@ object SyncMessageProcessor {
     envelope: Envelope,
     message: DataMessage,
     sent: Sent,
-    senderRecipient: Recipient
+    senderRecipient: Recipient,
+    sourceKind: MessageSourceKind,
+    sourceDeviceId: Int?
   ): Long {
     log(envelope.clientTimestamp!!, "Synchronize sent poll creation message.")
 
@@ -2000,7 +2013,7 @@ object SyncMessageProcessor {
         authorId = senderRecipient.id.toLong()
       ),
       question = poll.question!!
-    )
+    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
 
     val receiptStatus = if (recipient.isGroup) GroupReceiptTable.STATUS_UNKNOWN else GroupReceiptTable.STATUS_UNDELIVERED
     val messageId = SignalDatabase.messages.insertMessageOutbox(outgoingMessage, threadId, false, receiptStatus, null).messageId
@@ -2027,7 +2040,9 @@ object SyncMessageProcessor {
     sent: Sent,
     senderRecipient: Recipient,
     earlyMessageCacheEntry: EarlyMessageCacheEntry?,
-    batchCache: BatchCache
+    batchCache: BatchCache,
+    sourceKind: MessageSourceKind,
+    sourceDeviceId: Int?
   ): Long {
     log(envelope.clientTimestamp!!, "Synchronize sent poll terminate message")
 
@@ -2073,7 +2088,7 @@ object SyncMessageProcessor {
           targetTimestamp = pollTerminate.targetSentTimestamp!!
         )
       )
-    )
+    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
 
     val receiptStatus = if (recipient.isGroup) GroupReceiptTable.STATUS_UNKNOWN else GroupReceiptTable.STATUS_UNDELIVERED
     val messageId = SignalDatabase.messages.insertMessageOutbox(outgoingMessage, threadId, false, receiptStatus, null).messageId

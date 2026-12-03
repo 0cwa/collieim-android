@@ -35,6 +35,28 @@ class KeyValueStoreChangeListenerTest {
   }
 
   @Test
+  fun `linked sharing update blocks a pending discoverability decrease`() {
+    val privacy = PhoneNumberPrivacyValues(store) { false }
+    val discoverable = PhoneNumberPrivacyValues.PhoneNumberDiscoverabilityMode.DISCOVERABLE
+    val everyone = PhoneNumberPrivacyValues.PhoneNumberSharingMode.EVERYBODY
+    val nobody = PhoneNumberPrivacyValues.PhoneNumberSharingMode.NOBODY
+    assertThat(privacy.isPhoneNumberSharingEnabled).isEqualTo(false)
+
+    privacy.applySyncedModes(discoverable, everyone)
+    val syncedTimestamp = privacy.phoneNumberDiscoverabilityModeTimestamp
+    store.addChangeListener(PhoneNumberPrivacyValues.DISCOVERABILITY_MODE, discoverable.serialize(), listener)
+
+    assertThat(privacy.tryDisableDiscoverability()).isEqualTo(false)
+    assertThat(privacy.phoneNumberDiscoverabilityMode).isEqualTo(discoverable)
+    assertThat(privacy.phoneNumberDiscoverabilityModeTimestamp).isEqualTo(syncedTimestamp)
+    assertThat(changes).isEmpty()
+
+    privacy.applySyncedModes(discoverable, nobody)
+    assertThat(privacy.tryDisableDiscoverability()).isEqualTo(true)
+    assertThat(privacy.phoneNumberDiscoverabilityMode).isEqualTo(PhoneNumberPrivacyValues.PhoneNumberDiscoverabilityMode.NOT_DISCOVERABLE)
+  }
+
+  @Test
   fun `notifies with the new value when a watched key changes`() {
     store.addChangeListener("a", false, listener)
 

@@ -30,6 +30,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.AllDevicePreviews
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dialogs
@@ -80,7 +81,10 @@ fun GroupSettingsScreen(
   onEvent: (GroupSettingsEvent) -> Unit,
   onNavigationClick: () -> Unit,
   onAvatarViewCreated: (View) -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onGroupHubClick: (() -> Unit)? = null,
+  inlineTranslation: (@Composable () -> Unit)? = null,
+  callPermissionContent: (@Composable () -> Unit)? = null
 ) {
   ConversationSettingsScaffold(
     title = state.title,
@@ -143,6 +147,16 @@ fun GroupSettingsScreen(
       }
     }
 
+    if (onGroupHubClick != null && state.groupId.isV2 && state.isActive && state.threadId > 0) {
+      item {
+        Rows.TextRow(
+          text = stringResource(R.string.GroupHub__for_general).asCollieSettingTitle(),
+          icon = painterResource(R.drawable.symbol_group_24),
+          onClick = onGroupHubClick
+        )
+      }
+    }
+
     if (state.displayInternalRecipientDetails) {
       item {
         InternalDetailsButton(onClick = { onEvent(GroupSettingsEvent.InternalDetailsClicked) })
@@ -170,6 +184,10 @@ fun GroupSettingsScreen(
 
     callLogSection(state.calls)
 
+    if (inlineTranslation != null && !state.recipient.isBlocked && !state.isDeprecatedOrUnregistered) {
+      item { inlineTranslation() }
+    }
+
     if (!state.recipient.isBlocked) {
       item {
         DisappearingMessagesRow(
@@ -194,6 +212,8 @@ fun GroupSettingsScreen(
         onClick = { onEvent(GroupSettingsEvent.SoundsAndNotificationsClicked) }
       )
     }
+
+    callPermissionContent?.let { content -> item { content() } }
 
     if (state.starredMessagesEnabled) {
       item {

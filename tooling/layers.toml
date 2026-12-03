@@ -237,6 +237,10 @@ about = "Older catch-all name; new commits should name the specific feature"
 kind = "feature"
 about = "Preserving conversation text drafts across external media shares"
 
+[layers.conversation-history-scrubber]
+kind = "feature"
+about = "Fast scrubbing through long conversation histories"
+
 # Infrastructure
 
 [layers.ci]

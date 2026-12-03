@@ -601,6 +601,7 @@ class ConversationFragment :
   private lateinit var addToContactsLauncher: ActivityResultLauncher<Intent>
   private lateinit var conversationActivityResultContracts: ConversationActivityResultContracts
   private lateinit var scrollToPositionDelegate: ScrollToPositionDelegate
+  private lateinit var conversationHistoryScrubber: ConversationHistoryScrubber
   private lateinit var adapter: ConversationAdapterV2
   private lateinit var typingIndicatorAdapter: ConversationTypingIndicatorAdapter
   private lateinit var recyclerViewColorizer: RecyclerViewColorizer
@@ -2807,6 +2808,27 @@ class ConversationFragment :
     viewModel.recipientSnapshot?.chatColors?.let { recyclerViewColorizer.setChatColors(it) }
 
     binding.conversationItemRecycler.adapter = ConcatAdapter(typingIndicatorAdapter, adapter)
+    conversationHistoryScrubber = ConversationHistoryScrubber(requireContext()).apply {
+      onCommitTimestamp = { timestamp ->
+        viewModel.moveToDate(timestamp)
+          .observeOn(AndroidSchedulers.mainThread())
+          .subscribeBy(onSuccess = { position ->
+            if (position >= 0) scrollToPositionDelegate.requestScrollPosition(position, smooth = false)
+          })
+          .addTo(disposables)
+      }
+      onCancelScrub = { updateFromScroll() }
+    }
+    binding.conversationItemRecyclerFrame.addView(
+      conversationHistoryScrubber,
+      FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    )
+    viewModel.observeHistoryTimestampRange()
+      .observeOn(AndroidSchedulers.mainThread())
+      .subscribeBy(onNext = { range ->
+        conversationHistoryScrubber.attachTo(binding.conversationItemRecycler, range.orElse(null))
+      })
+      .addTo(disposables)
     multiselectItemDecoration = MultiselectItemDecoration(
       requireContext()
     ) { viewModel.wallpaperSnapshot }
@@ -3974,6 +3996,7 @@ class ConversationFragment :
     private val scrollDateHeaderHelper = ScrollDateHeaderHelper()
 
     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+      conversationHistoryScrubber.updateFromScroll()
       if (isScrolledToBottom()) {
         viewModel.setShowScrollButtonsForScrollPosition(showScrollButtons = false, willScrollToBottomOnNewMessage = true)
       } else if (isScrolledPastButtonThreshold()) {

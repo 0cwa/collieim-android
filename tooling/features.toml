@@ -19,6 +19,7 @@ paths = [
   "app/build.gradle.kts",
   "app/src/main/AndroidManifest.xml",
   "app/src/main/java/org/thoughtcrime/securesms/ApplicationContext.java",
+  "app/src/main/java/org/thoughtcrime/securesms/service/PersistentAlarmManagerListener.java",
   "app/src/main/java/org/thoughtcrime/securesms/flags/CollieFlags.kt",
   "app/src/main/protowire/JobData.proto",
 ]
@@ -27,6 +28,7 @@ paths = [
 about = "Distributor selection, registration, delivery, and push health"
 paths = [
   "app/src/*/java/im/molly/unifiedpush/health/**",
+  "app/src/main/java/org/thoughtcrime/securesms/service/UnifiedPushHealthAlarmListener.kt",
   "app/src/main/java/im/molly/unifiedpush/UnifiedPushDistributor.kt",
   "app/src/main/java/im/molly/unifiedpush/UnifiedPushNotificationBuilder.kt",
   "app/src/*/java/org/thoughtcrime/securesms/jobs/UnifiedPushHealthJob*.kt",
@@ -35,6 +37,7 @@ paths = [
 ]
 shared_paths = [
   "app/src/main/java/org/thoughtcrime/securesms/ApplicationContext.java",
+  "app/src/main/java/org/thoughtcrime/securesms/service/PersistentAlarmManagerListener.java",
   "app/src/main/java/org/thoughtcrime/securesms/components/settings/app/notifications/NotificationsSettings*.kt",
   "app/src/main/java/org/thoughtcrime/securesms/jobs/UnifiedPushRefreshJob.kt",
   "app/src/main/java/org/thoughtcrime/securesms/keyvalue/UnifiedPushValues.kt",

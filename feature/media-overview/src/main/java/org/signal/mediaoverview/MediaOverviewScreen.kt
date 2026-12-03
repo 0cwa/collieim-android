@@ -82,6 +82,7 @@ object MediaOverviewTestTags {
   const val LAYOUT_TOGGLE = "layout-toggle"
   const val EMPTY = "empty"
   const val BOTTOM_BAR_SAVE = "bottom-bar-save"
+  const val BOTTOM_BAR_SHARE = "bottom-bar-share"
   const val BOTTOM_BAR_SELECT_ALL = "bottom-bar-select-all"
   const val BOTTOM_BAR_DELETE = "bottom-bar-delete"
   const val CONTEXT_MENU_FORWARD = "context-menu-forward"
@@ -341,6 +342,12 @@ private fun bottomBarItems(
       label = pluralStringResource(R.plurals.MediaOverviewScreen__save_plural, count),
       testTag = MediaOverviewTestTags.BOTTOM_BAR_SAVE,
       onClick = { onEvent(MediaOverviewEvent.SaveSelectedClicked) }
+    ),
+    BottomBarItem(
+      icon = SignalIcons.Share.imageVector,
+      label = stringResource(R.string.MediaOverviewScreen__share),
+      testTag = MediaOverviewTestTags.BOTTOM_BAR_SHARE,
+      onClick = { onEvent(MediaOverviewEvent.ShareSelectedClicked) }
     ),
     BottomBarItem(
       icon = SignalIcons.CheckCircle.imageVector,

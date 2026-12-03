@@ -137,6 +137,9 @@ sealed interface AppSettingsRoute : Parcelable, DetailNavKey {
   @Parcelize
   sealed interface CollieRoute : AppSettingsRoute {
     @Serializable
+    data object UsbLock : CollieRoute
+
+    @Serializable
     data object GroupPrivacy : CollieRoute
 
     @Serializable

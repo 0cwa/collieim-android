@@ -30,6 +30,9 @@ sealed interface AvatarPickerEvents {
   /** User wants to select a photo */
   data object SelectPhoto : AvatarPickerEvents
 
+  /** User wants to select an image from the system file picker. */
+  data object SelectFile : AvatarPickerEvents
+
   /** User wants to select text */
   data object SelectText : AvatarPickerEvents
 

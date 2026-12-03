@@ -102,11 +102,13 @@ object MediaSendLauncher {
   }
 
   @JvmStatic
+  @JvmOverloads
   fun editor(
     context: Context,
     media: List<Media>,
     recipientId: RecipientId,
-    message: CharSequence?
+    message: CharSequence?,
+    isReply: Boolean = false
   ): Intent {
     return v3Intent(
       context,
@@ -114,7 +116,8 @@ object MediaSendLauncher {
         mode = MediaSendFlowActivityContract.Mode.SingleRecipient,
         recipientId = recipientId.toMediaRecipientId(),
         initialMedia = media,
-        initialMessage = message
+        initialMessage = message,
+        isReply = isReply
       )
     )
   }

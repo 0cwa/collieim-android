@@ -96,6 +96,7 @@ import org.thoughtcrime.securesms.backup.ArchiveUploadProgress
 import org.thoughtcrime.securesms.backup.DeletionState
 import org.thoughtcrime.securesms.backup.v2.BackupRepository.exportForDebugging
 import org.thoughtcrime.securesms.backup.v2.importer.ChatItemArchiveImporter
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.backup.v2.processor.AccountDataArchiveProcessor
 import org.thoughtcrime.securesms.backup.v2.processor.AdHocCallArchiveProcessor
 import org.thoughtcrime.securesms.backup.v2.processor.ChatArchiveProcessor
@@ -749,6 +750,7 @@ object BackupRepository {
     localBackupProgressEmitter: ExportProgressListener?,
     cancellationSignal: () -> Boolean = { false },
     recordSizeEstimate: Boolean = true,
+    mediaSelection: BackupMediaSelection = BackupMediaSelection.ALL,
     archiveAttachment: (AttachmentTable.LocalArchivableAttachment, () -> InputStream?) -> Unit
   ) {
     val writer = EncryptedBackupWriter.createForLocalOrLinking(
@@ -767,11 +769,12 @@ object BackupRepository {
       cancellationSignal = cancellationSignal,
       backupMode = BackupMode.LOCAL,
       extraFrameOperation = null,
-      messageInclusionCutoffTime = 0
+      messageInclusionCutoffTime = 0,
+      mediaSelection = mediaSelection
     ) { dbSnapshot ->
       val localArchivableAttachments = dbSnapshot
         .attachmentTable
-        .getLocalArchivableAttachments()
+        .getLocalArchivableAttachments(excludeRemoved = mediaSelection != BackupMediaSelection.ALL)
         .associateBy { MediaName.forLocalBackupFilename(it.plaintextHash, it.localBackupKey.key) }
 
       localBackupProgressEmitter?.onAttachment(0, localArchivableAttachments.size.toLong())
@@ -951,6 +954,7 @@ object BackupRepository {
     progressEmitter: ExportProgressListener?,
     cancellationSignal: () -> Boolean,
     extraFrameOperation: ((Frame) -> Unit)?,
+    mediaSelection: BackupMediaSelection = BackupMediaSelection.ALL,
     endingExportOperation: ((SignalDatabase) -> Unit)?
   ) {
     val eventTimer = EventTimer()
@@ -967,6 +971,11 @@ object BackupRepository {
 
     try {
       val dbSnapshot: SignalDatabase = createSignalDatabaseSnapshot(mainDbName)
+      if (mediaSelection != BackupMediaSelection.ALL) {
+        dbSnapshot.attachmentTable.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
+        dbSnapshot.attachmentMetadataTable.insertNewKeysForExistingAttachments()
+        dbSnapshot.attachmentTable.omitMediaFromBackupSnapshot(mediaSelection)
+      }
       eventTimer.emit("main-db-snapshot")
 
       val signalStoreSnapshot: SignalStore = createSignalStoreSnapshot(keyValueDbName)
@@ -2313,7 +2322,12 @@ object BackupRepository {
 }
 
 internal suspend fun drainBackupQueues(cancel: suspend (Set<String>) -> Unit, isEmpty: (Set<String>) -> Boolean, wait: suspend () -> Unit) {
-  val queues = setOf(LocalBackupJob.QUEUE, CollieRemoteArchiveJob.PREPARATION_QUEUE, CollieRemoteArchiveJob.TRANSFER_QUEUE)
+  val queues = setOf(
+    LocalBackupJob.QUEUE,
+    CollieRemoteArchiveJob.PREPARATION_QUEUE,
+    CollieRemoteArchiveJob.TRANSFER_QUEUE,
+    CollieRemoteArchiveJob.MANUAL_QUEUE
+  )
   cancel(queues)
   while (!isEmpty(queues)) {
     wait()

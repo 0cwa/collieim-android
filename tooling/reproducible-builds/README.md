@@ -59,7 +59,7 @@ For a change under `tooling/reproducible-builds/`, the existing pull-request wor
 
 ## Candidate builds
 
-The `build-release.yml` pull-request workflow builds Stable and TrailBlazer Beta twice, then
+The `check-release-reproducibility.yml` pull-request workflow builds Stable and TrailBlazer Beta twice, then
 compares each edition's unsigned APK pair. A manual candidate build does not publish a release:
 run the workflow on `main`, select the full commit SHA as `ref`, and choose `stable` or `beta`.
 Beta dispatches are accepted only from the owning repository's `main` workflow run when the

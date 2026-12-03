@@ -10,6 +10,7 @@ import org.signal.archive.local.proto.FilesFrame
 import org.signal.core.models.backup.MediaName
 import org.signal.core.util.StreamUtil
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver.cipherLength
 import org.thoughtcrime.securesms.backup.v2.local.SnapshotFileSystem
@@ -37,6 +38,29 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
 
   private val pending = File(root, "pending")
   private val preparing = File(root, "preparing")
+  private val completed = File(root, "completed")
+
+  /**
+   * The manual queue advances only after successful jobs leave persistent storage. Retain
+   * the last receipt through that boundary, even after deleting its larger staged files.
+   */
+  fun completedAt(scope: String): Long? {
+    val receipt = File(completed, "receipt")
+    if (!receipt.isFile) return null
+    val record = AtomicFile(receipt).readFully().toString(Charsets.US_ASCII)
+    return record.substringAfter(' ', "").toLongOrNull().takeIf { record.substringBefore(' ') == scope }
+  }
+
+  fun markCompleted(scope: String, enrollmentId: String, completedAt: Long) {
+    atomicText(File(completed, "owner"), enrollmentId)
+    atomicText(File(completed, "receipt"), "$scope $completedAt")
+  }
+
+  fun clearStaging() {
+    for (directory in listOf(preparing, pending)) {
+      if (!directory.deleteRecursively()) throw IOException("Unable to remove staged Barkup files")
+    }
+  }
 
   fun hasPending(scope: String): Boolean {
     return File(pending, "scope").takeIf(File::isFile)?.readText() == scope
@@ -47,24 +71,27 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
   }
 
   fun discardEnrollment(enrollmentId: String) {
-    for (directory in listOf(preparing, pending)) {
+    for (directory in listOf(preparing, pending, completed)) {
       val owner = File(directory, "owner").takeIf(File::isFile)?.readText()
       if (owner == enrollmentId && !directory.deleteRecursively()) throw IOException("Unable to discard the Barkup archive")
     }
   }
 
-  fun prepare(scope: String, enrollmentId: String, remote: Map<String, Long>, checkActive: () -> Unit) {
+  fun prepare(scope: String, enrollmentId: String, remote: Map<String, Long>, selection: BackupMediaSelection = BackupMediaSelection.ALL, checkActive: () -> Unit) {
     if (hasPending(scope)) return
 
-    SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
-    SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
+    if (selection == BackupMediaSelection.ALL) {
+      SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
+      SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
+    }
 
     prepare(scope, enrollmentId, remote, checkActive, LocalArchiver.encodeMetadata()) { main, sink ->
       BackupRepository.exportForLocalBackup(
         main,
         localBackupProgressEmitter = null,
         cancellationSignal = { Thread.currentThread().isInterrupted || runCatching(checkActive).isFailure },
-        recordSizeEstimate = false
+        recordSizeEstimate = false,
+        mediaSelection = selection
       ) { attachment, source ->
         sink.add(
           remote,

@@ -62,10 +62,14 @@ object LinkDeviceRepository {
   private const val MAX_LINKING_CODE_LENGTH = 4096
   private val PUBLIC_KEY_PATTERN = Regex("[A-Za-z0-9+/_-]+={0,2}")
 
-  suspend fun removeDevice(deviceId: Int): Boolean {
-    return when (val result = AppDependencies.linkDeviceApi.removeDevice(deviceId)) {
+  suspend fun removeDevice(deviceId: Int): Boolean = removeDevice(deviceId, beforeSend = null)
+
+  suspend fun removeSelfDevice(deviceId: Int, beforeSend: () -> Unit): Boolean = removeDevice(deviceId, beforeSend)
+
+  private suspend fun removeDevice(deviceId: Int, beforeSend: (() -> Unit)?): Boolean {
+    return when (val result = AppDependencies.linkDeviceApi.removeDevice(deviceId, beforeSend)) {
       is RequestResult.Success -> {
-        LinkedDeviceInactiveCheckJob.enqueue()
+        if (beforeSend == null) LinkedDeviceInactiveCheckJob.enqueue()
         true
       }
       is RequestResult.RetryableNetworkError -> {

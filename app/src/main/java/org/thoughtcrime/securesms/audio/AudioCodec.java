@@ -12,7 +12,6 @@ import android.os.Process;
 
 import org.signal.core.util.StreamUtil;
 import org.signal.core.util.logging.Log;
-import org.signal.core.util.Util;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -30,10 +29,12 @@ public class AudioCodec implements Recorder {
   private final int         bufferSize;
   private final MediaCodec  mediaCodec;
   private final AudioRecord audioRecord;
+  private final Object      lifecycleLock = new Object();
 
-  private boolean running  = true;
-  private boolean failed   = false;
-  private boolean finished = false;
+  private boolean running           = true;
+  private boolean paused            = false;
+  private boolean pauseAcknowledged = false;
+  private boolean finished          = false;
 
   public AudioCodec() throws IOException {
     this.bufferSize  = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -58,9 +59,62 @@ public class AudioCodec implements Recorder {
   }
 
   @Override
-  public synchronized void stop() {
-    running = false;
-    while (!finished) Util.wait(this, 0);
+  public void pause() {
+    synchronized (lifecycleLock) {
+      if (!running || paused) {
+        return;
+      }
+
+      paused            = true;
+      pauseAcknowledged = false;
+    }
+
+    try {
+      audioRecord.stop();
+    } catch (IllegalStateException e) {
+      Log.w(TAG, "AudioRecord was already stopped while pausing.", e);
+    }
+
+    synchronized (lifecycleLock) {
+      while (running && !pauseAcknowledged && !finished) {
+        waitOnLifecycleLock();
+      }
+    }
+  }
+
+  @Override
+  public void resume() {
+    synchronized (lifecycleLock) {
+      if (!running || !paused) {
+        return;
+      }
+
+      audioRecord.startRecording();
+      paused            = false;
+      pauseAcknowledged = false;
+      lifecycleLock.notifyAll();
+    }
+  }
+
+  @Override
+  public void stop() {
+    synchronized (lifecycleLock) {
+      running = false;
+      paused  = false;
+      lifecycleLock.notifyAll();
+    }
+
+    try {
+      audioRecord.stop();
+    } catch (IllegalStateException e) {
+      Log.w(TAG, "AudioRecord was already stopped while stopping.", e);
+    }
+
+    synchronized (lifecycleLock) {
+      while (!finished) {
+        waitOnLifecycleLock();
+      }
+    }
   }
 
   private void start(final OutputStream outputStream) {
@@ -68,19 +122,61 @@ public class AudioCodec implements Recorder {
       @Override
       public void run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
-        MediaCodec.BufferInfo bufferInfo         = new MediaCodec.BufferInfo();
-        byte[]                audioRecordData    = new byte[bufferSize];
-        ByteBuffer[]          codecInputBuffers  = mediaCodec.getInputBuffers();
-        ByteBuffer[]          codecOutputBuffers = mediaCodec.getOutputBuffers();
+        MediaCodec.BufferInfo bufferInfo            = new MediaCodec.BufferInfo();
+        byte[]                audioRecordData       = new byte[bufferSize];
+        ByteBuffer[]          codecInputBuffers     = mediaCodec.getInputBuffers();
+        ByteBuffer[][]        codecOutputBuffers    = { mediaCodec.getOutputBuffers() };
+        PresentationTimestamp presentationTimestamp = new PresentationTimestamp();
+        boolean               endOfStreamQueued     = false;
+        boolean               endOfStreamWritten    = false;
 
         try {
-          while (true) {
-            boolean running = isRunning();
+          while (!endOfStreamWritten) {
+            boolean shouldRead;
 
-            handleCodecInput(audioRecord, audioRecordData, mediaCodec, codecInputBuffers, running);
-            handleCodecOutput(mediaCodec, codecOutputBuffers, bufferInfo, outputStream);
+            synchronized (lifecycleLock) {
+              while (running && paused) {
+                pauseAcknowledged = true;
+                lifecycleLock.notifyAll();
+                waitOnLifecycleLock();
+              }
 
-            if (!running) break;
+              shouldRead = running;
+            }
+
+            if (shouldRead) {
+              int length = audioRecord.read(audioRecordData, 0, audioRecordData.length);
+              boolean stopRequested;
+              boolean pauseRequested;
+
+              synchronized (lifecycleLock) {
+                stopRequested = !running;
+                pauseRequested = running && paused;
+              }
+
+              if (length > 0) {
+                // AudioRecord.stop() can unblock a read with valid PCM captured before the pause.
+                // Keep those samples in the encoded stream, then acknowledge that capture stopped.
+                queueCodecInput(mediaCodec, codecInputBuffers, audioRecordData, length, presentationTimestamp, 0);
+              } else if (!pauseRequested && length < 0 && !stopRequested) {
+                Log.w(TAG, "AudioRecord.read failed with code " + length);
+              }
+
+              if (pauseRequested) {
+                synchronized (lifecycleLock) {
+                  pauseAcknowledged = true;
+                  lifecycleLock.notifyAll();
+                }
+              }
+
+              if (stopRequested) {
+                endOfStreamQueued = queueEndOfStream(mediaCodec, codecInputBuffers, presentationTimestamp);
+              }
+            } else if (!endOfStreamQueued) {
+              endOfStreamQueued = queueEndOfStream(mediaCodec, codecInputBuffers, presentationTimestamp);
+            }
+
+            endOfStreamWritten = handleCodecOutput(mediaCodec, codecOutputBuffers, bufferInfo, outputStream);
           }
         } catch (IOException e) {
           Log.w(TAG, e);
@@ -113,47 +209,73 @@ public class AudioCodec implements Recorder {
     }, "signal-AudioCodec").start();
   }
 
-  private synchronized boolean isRunning() {
-    return running;
+  private void waitOnLifecycleLock() {
+    try {
+      lifecycleLock.wait();
+    } catch (InterruptedException e) {
+      Log.w(TAG, "Interrupted while waiting for the audio codec lifecycle.", e);
+    }
   }
 
-  private synchronized void setFinished() {
-    finished = true;
-    notifyAll();
+  private void setFinished() {
+    synchronized (lifecycleLock) {
+      running  = false;
+      paused   = false;
+      finished = true;
+      lifecycleLock.notifyAll();
+    }
   }
 
-  private void handleCodecInput(AudioRecord audioRecord, byte[] audioRecordData,
-                                MediaCodec mediaCodec, ByteBuffer[] codecInputBuffers,
-                                boolean running)
-  {
-    int length                = audioRecord.read(audioRecordData, 0, audioRecordData.length);
+  private static void queueCodecInput(MediaCodec mediaCodec,
+                                      ByteBuffer[] codecInputBuffers,
+                                      byte[] audioRecordData,
+                                      int length,
+                                      PresentationTimestamp presentationTimestamp,
+                                      int flags) {
     int codecInputBufferIndex = mediaCodec.dequeueInputBuffer(10 * 1000);
 
     if (codecInputBufferIndex >= 0) {
       ByteBuffer codecBuffer = codecInputBuffers[codecInputBufferIndex];
       codecBuffer.clear();
-      codecBuffer.put(audioRecordData);
-      mediaCodec.queueInputBuffer(codecInputBufferIndex, 0, length, 0, running ? 0 : MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+      if (length > 0) {
+        codecBuffer.put(audioRecordData, 0, length);
+      }
+      mediaCodec.queueInputBuffer(codecInputBufferIndex, 0, length, presentationTimestamp.nextTimestampUs(length), flags);
     }
   }
 
-  private void handleCodecOutput(MediaCodec mediaCodec,
-                                 ByteBuffer[] codecOutputBuffers,
-                                 MediaCodec.BufferInfo bufferInfo,
-                                 OutputStream outputStream)
+  private static boolean queueEndOfStream(MediaCodec mediaCodec,
+                                          ByteBuffer[] codecInputBuffers,
+                                          PresentationTimestamp presentationTimestamp) {
+    int codecInputBufferIndex = mediaCodec.dequeueInputBuffer(10 * 1000);
+    if (codecInputBufferIndex < 0) {
+      return false;
+    }
+
+    ByteBuffer codecBuffer = codecInputBuffers[codecInputBufferIndex];
+    codecBuffer.clear();
+    mediaCodec.queueInputBuffer(codecInputBufferIndex, 0, 0, presentationTimestamp.currentTimestampUs(), MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+    return true;
+  }
+
+  private boolean handleCodecOutput(MediaCodec mediaCodec,
+                                    ByteBuffer[][] codecOutputBuffers,
+                                    MediaCodec.BufferInfo bufferInfo,
+                                    OutputStream outputStream)
       throws IOException
   {
     int codecOutputBufferIndex = mediaCodec.dequeueOutputBuffer(bufferInfo, 0);
+    boolean endOfStream = false;
 
     while (codecOutputBufferIndex != MediaCodec.INFO_TRY_AGAIN_LATER) {
       if (codecOutputBufferIndex >= 0) {
-        ByteBuffer encoderOutputBuffer = codecOutputBuffers[codecOutputBufferIndex];
+        ByteBuffer encoderOutputBuffer = codecOutputBuffers[0][codecOutputBufferIndex];
 
         encoderOutputBuffer.position(bufferInfo.offset);
         encoderOutputBuffer.limit(bufferInfo.offset + bufferInfo.size);
 
-        if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != MediaCodec.BUFFER_FLAG_CODEC_CONFIG) {
-          byte[] header = createAdtsHeader(bufferInfo.size - bufferInfo.offset);
+        if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != MediaCodec.BUFFER_FLAG_CODEC_CONFIG && bufferInfo.size > 0) {
+          byte[] header = createAdtsHeader(bufferInfo.size);
 
 
           outputStream.write(header);
@@ -163,16 +285,36 @@ public class AudioCodec implements Recorder {
           outputStream.write(data);
         }
 
+        endOfStream = (bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0;
+
         encoderOutputBuffer.clear();
 
         mediaCodec.releaseOutputBuffer(codecOutputBufferIndex, false);
+        if (endOfStream) {
+          break;
+        }
       }  else if (codecOutputBufferIndex== MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED) {
-        codecOutputBuffers = mediaCodec.getOutputBuffers();
+        codecOutputBuffers[0] = mediaCodec.getOutputBuffers();
       }
 
       codecOutputBufferIndex = mediaCodec.dequeueOutputBuffer(bufferInfo, 0);
     }
 
+    return endOfStream;
+  }
+
+  static final class PresentationTimestamp {
+    private long inputSampleCount;
+
+    long nextTimestampUs(int pcmByteCount) {
+      long timestampUs = currentTimestampUs();
+      inputSampleCount += pcmByteCount / (CHANNELS * Short.BYTES);
+      return timestampUs;
+    }
+
+    long currentTimestampUs() {
+      return inputSampleCount * 1_000_000L / SAMPLE_RATE;
+    }
   }
 
   private byte[] createAdtsHeader(int length) {

@@ -9,5 +9,7 @@ import java.io.IOException;
  */
 public interface Recorder {
   void start(ParcelFileDescriptor fileDescriptor) throws IOException;
+  void pause();
+  void resume();
   void stop();
 }

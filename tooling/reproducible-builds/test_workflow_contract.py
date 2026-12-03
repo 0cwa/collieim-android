@@ -21,6 +21,32 @@ class WorkflowContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.workflow = read_workflow("build-release.yml")
 
+    def test_pr_concurrency_is_confined_to_the_pr_entry_point(self):
+        pr = read_workflow("check-release-reproducibility.yml")
+        self.assertEqual(set(pr["on"]), {"pull_request"})
+        self.assertEqual(set(self.workflow["on"]), {"workflow_dispatch", "workflow_call"})
+        self.assertNotIn("concurrency", self.workflow)
+        self.assertTrue(all("concurrency" not in job for job in self.workflow["jobs"].values()))
+        self.assertEqual(pr["jobs"]["reproducibility"], {
+            "uses": "./.github/workflows/build-release.yml",
+            "with": {"ref": "${{ github.event.pull_request.head.sha }}"},
+        })
+        cancel = "github.event.pull_request.number && github.run_attempt == 1"
+        self.assertEqual(pr["concurrency"]["cancel-in-progress"], "${{ " + cancel + " }}")
+        self.assertEqual(pr["concurrency"]["group"],
+                         "${{ " + cancel + " && format('release-reproducibility-pr-{0}', "
+                         "github.event.pull_request.number) || format('release-reproducibility-run-{0}-{1}', "
+                         "github.run_id, github.run_attempt) }}")
+
+    def test_footprint_only_queues_validated_comment_jobs(self):
+        workflow = read_workflow("fork-footprint-comment.yml")
+        self.assertNotIn("concurrency", workflow)
+        self.assertNotIn("concurrency", workflow["jobs"]["validate"])
+        self.assertEqual(workflow["jobs"]["comment"]["concurrency"], {
+            "group": "fork-footprint-comment-pr-${{ needs.validate.outputs.pr_number }}",
+            "queue": "max",
+        })
+
     def test_workflow_permissions_are_read_only(self):
         self.assertEqual(self.workflow["permissions"]["contents"], "read")
         for name, scope in [("workflow", self.workflow), *self.workflow["jobs"].items()]:

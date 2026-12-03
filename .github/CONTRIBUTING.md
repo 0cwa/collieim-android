@@ -71,7 +71,7 @@ Other workflows cover debug APKs, CodeQL scans, and encrypted push regression
 tests when their triggers apply.
 
 Signing, publishing, and promotion use separate release workflows. The
-[reproducible-build workflow](workflows/build-release.yml) compares independent
+[reproducible-build workflow](workflows/check-release-reproducibility.yml) compares independent
 unsigned builds when a PR changes the build recipe. See the
 [build guide](../docs/BUILD.md) and [release guide](../docs/RELEASING.md) for
 release builds and the [source verification guide](../docs/security/VERIFY.md)

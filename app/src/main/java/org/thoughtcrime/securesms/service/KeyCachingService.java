@@ -40,6 +40,7 @@ import org.signal.core.util.logging.Log;
 import org.signal.devicetransfer.TransferStatus;
 import org.signal.locale.AppLocale;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
+import org.thoughtcrime.securesms.glide.isolated.IsolatedThumbnailDecoder;
 import org.thoughtcrime.securesms.BuildConfig;
 import org.thoughtcrime.securesms.DummyActivity;
 import org.thoughtcrime.securesms.MainActivity;
@@ -91,6 +92,11 @@ public class KeyCachingService extends Service {
   private static MasterSecret masterSecret;
 
   private static volatile boolean locking;
+  private static volatile long lockGeneration;
+
+  public static long getLockGeneration() {
+    return lockGeneration;
+  }
 
   public KeyCachingService() {}
 
@@ -224,6 +230,10 @@ public class KeyCachingService extends Service {
   private void broadcastLock(boolean keyExpired) {
     inactivityHandler.removeCallbacks(inactivityExpiration);
     KeyCachingService.locking = true;
+    lockGeneration++;
+    if (BuildConfig.TRAILBLAZER_BETA) {
+      IsolatedThumbnailDecoder.closeActiveTransfer();
+    }
 
     Log.i(TAG, "Broadcasting " + CLEAR_KEY_EVENT);
 

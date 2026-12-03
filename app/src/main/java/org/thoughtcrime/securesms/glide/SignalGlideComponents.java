@@ -47,6 +47,8 @@ import org.thoughtcrime.securesms.glide.cache.StreamFactoryGifDecoder;
 import org.thoughtcrime.securesms.glide.cache.WebpSanByteBufferDecoder;
 import org.thoughtcrime.securesms.glide.cache.WebpSanDecoder;
 import org.thoughtcrime.securesms.glide.cache.WebpSanStreamFactoryDecoder;
+import org.thoughtcrime.securesms.glide.isolated.IsolatedThumbnailModel;
+import org.thoughtcrime.securesms.glide.isolated.IsolatedThumbnailModelLoader;
 import org.thoughtcrime.securesms.mms.RegisterGlideComponents;
 import org.thoughtcrime.securesms.mms.SignalGlideModule;
 import org.thoughtcrime.securesms.stickers.StickerRemoteUri;
@@ -109,6 +111,9 @@ public class SignalGlideComponents implements RegisterGlideComponents {
     registry.append(ContactPhoto.class, InputStream.class, new ContactPhotoLoader.Factory(context));
     registry.append(InputStreamFactory.class, InputStreamFactory.class, UnitModelLoader.Factory.getInstance());
     registry.append(DecryptableUri.class, InputStreamFactory.class, new DecryptableUriStreamLoader.Factory(context));
+    if (org.thoughtcrime.securesms.BuildConfig.TRAILBLAZER_BETA) {
+      registry.append(IsolatedThumbnailModel.class, Bitmap.class, new IsolatedThumbnailModelLoader.Factory(context));
+    }
     registry.append(InputStreamFactory.class, Bitmap.class, new InputStreamFactoryBitmapDecoder(context, glide, registry));
     registry.append(ChunkedImageUrl.class, InputStream.class, new ChunkedImageUrlLoader.Factory());
     registry.append(StickerRemoteUri.class, InputStream.class, new StickerRemoteUriLoader.Factory());

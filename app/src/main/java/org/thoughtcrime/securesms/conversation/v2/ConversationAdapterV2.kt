@@ -33,6 +33,7 @@ import org.thoughtcrime.securesms.conversation.colors.Colorizable
 import org.thoughtcrime.securesms.conversation.colors.Colorizer
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
 import org.thoughtcrime.securesms.conversation.mutiselect.Multiselectable
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationRows
 import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationElementKey
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationMessageElement
@@ -80,6 +81,8 @@ class ConversationAdapterV2(
     private val TAG = Log.tag(ConversationAdapterV2::class.java)
     private const val MIN_GROUPS_THRESHOLD = 2
   }
+
+  internal var inlineTranslationRows: InlineTranslationRows? = null
 
   private val _selected = hashSetOf<MultiselectPart>()
   private var adapterPosition = RecyclerView.NO_POSITION
@@ -138,7 +141,9 @@ class ConversationAdapterV2(
 
     registerFactory(IncomingTextOnly::class.java) { parent ->
       val view = CachedInflater.from(parent.context).inflate<View>(R.layout.v2_conversation_item_text_only_incoming, parent, false)
-      V2ConversationItemTextOnlyViewHolder(V2ConversationItemTextOnlyIncomingBinding.bind(view).bridge(), this)
+      V2ConversationItemTextOnlyViewHolder<IncomingTextOnly>(V2ConversationItemTextOnlyIncomingBinding.bind(view).bridge(), this).also {
+        it.inlineTranslationRows = inlineTranslationRows
+      }
     }
   }
 
@@ -166,6 +171,7 @@ class ConversationAdapterV2(
   }
 
   override fun onViewRecycled(holder: MappingViewHolder<*>) {
+    inlineTranslationRows?.unbind(holder.itemView)
     if (holder is ConversationViewHolder) {
       holder.bindable.unbind()
     }

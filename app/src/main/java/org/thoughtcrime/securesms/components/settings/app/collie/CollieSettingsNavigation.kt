@@ -26,4 +26,8 @@ fun EntryProviderScope<NavKey>.registerCollieRoutes(parentEventEmitter: (AppSett
       ChooseGroupPeopleEntry(parentEventEmitter = parentEventEmitter)
     }
   }
+
+  detailEntry<AppSettingsRoute.CollieCalls> {
+    CallsSettingsEntry(parentEventEmitter = parentEventEmitter)
+  }
 }

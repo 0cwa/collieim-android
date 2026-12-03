@@ -25,6 +25,9 @@ object BackupKeyAuthentication {
 
   fun isEnabled(context: Context): Boolean = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
 
+  /** Source rows keep their existing prompt only when the destination does not provide one. */
+  fun shouldAuthenticateAtSource(context: Context): Boolean = !isEnabled(context)
+
   fun setEnabled(context: Context, enabled: Boolean) {
     context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).apply()
   }

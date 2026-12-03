@@ -55,6 +55,11 @@ object ChatStyleConverter {
           chatStyleBuilder.autoBubbleColor = ChatStyle.AutomaticBubbleColor()
         }
 
+        ChatColors.Id.System -> {
+          // V2 archives have no system-palette option, so retain a known readable preset.
+          chatStyleBuilder.bubbleColorPreset = requireNotNull(ChatColorsPalette.Bubbles.default.toRemote())
+        }
+
         ChatColors.Id.BuiltIn -> {
           chatStyleBuilder.bubbleColorPreset = chatColors.toRemote()
         }

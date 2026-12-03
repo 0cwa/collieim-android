@@ -5312,6 +5312,21 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     return getMessagePositionInConversation(threadId, 0, receivedTimestamp)
   }
 
+  /** Timestamp bounds if the thread has at least [minimumMessages] visible conversation rows. */
+  fun getConversationTimestampRange(threadId: Long, minimumMessages: Int): LongRange? {
+    val eligible = "$THREAD_ID = $threadId AND $STORY_TYPE = 0 AND $PARENT_STORY_ID <= 0 AND $SCHEDULED_DATE = -1 AND $LATEST_REVISION_ID IS NULL AND $COLLAPSED_STATE != ${CollapsedState.COLLAPSED.id}"
+    val rows = "SELECT $DATE_RECEIVED FROM $TABLE_NAME WHERE $eligible"
+    // The ordered subqueries can stop after the requested number of rows using the thread-date index.
+    val query = """
+      SELECT ($rows ORDER BY $DATE_RECEIVED ASC LIMIT 1) AS oldest,
+             ($rows ORDER BY $DATE_RECEIVED DESC LIMIT 1) AS newest
+      WHERE EXISTS ($rows ORDER BY $DATE_RECEIVED DESC LIMIT 1 OFFSET ${minimumMessages - 1})
+    """.trimIndent()
+    return readableDatabase.rawQuery(query, null).readToSingleObject { cursor ->
+      cursor.requireLong("oldest")..cursor.requireLong("newest")
+    }
+  }
+
   /**
    * Every local calendar day the thread has a message on, as epoch day numbers.
    *

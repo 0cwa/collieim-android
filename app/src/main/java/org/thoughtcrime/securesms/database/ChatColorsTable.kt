@@ -43,6 +43,7 @@ class ChatColorsTable(context: Context, databaseHelper: SignalDatabase) : Databa
   fun saveChatColors(chatColors: ChatColors): ChatColors {
     return when (chatColors.id) {
       is ChatColors.Id.Auto -> throw AssertionError("Saving 'auto' does not make sense")
+      is ChatColors.Id.System -> chatColors
       is ChatColors.Id.BuiltIn -> chatColors
       is ChatColors.Id.NotSet -> insertChatColors(chatColors)
       is ChatColors.Id.Custom -> updateChatColors(chatColors)

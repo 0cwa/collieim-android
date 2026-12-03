@@ -81,7 +81,9 @@ fun GroupSettingsScreen(
   onNavigationClick: () -> Unit,
   onAvatarViewCreated: (View) -> Unit,
   modifier: Modifier = Modifier,
-  onGroupHubClick: (() -> Unit)? = null
+  onGroupHubClick: (() -> Unit)? = null,
+  inlineTranslation: (@Composable () -> Unit)? = null,
+  callPermissionContent: (@Composable () -> Unit)? = null
 ) {
   ConversationSettingsScaffold(
     title = state.title,
@@ -181,6 +183,10 @@ fun GroupSettingsScreen(
 
     callLogSection(state.calls)
 
+    if (inlineTranslation != null && !state.recipient.isBlocked && !state.isDeprecatedOrUnregistered) {
+      item { inlineTranslation() }
+    }
+
     if (!state.recipient.isBlocked) {
       item {
         DisappearingMessagesRow(
@@ -201,6 +207,8 @@ fun GroupSettingsScreen(
         onClick = { onEvent(GroupSettingsEvent.SoundsAndNotificationsClicked) }
       )
     }
+
+    callPermissionContent?.let { content -> item { content() } }
 
     if (state.starredMessagesEnabled) {
       item {

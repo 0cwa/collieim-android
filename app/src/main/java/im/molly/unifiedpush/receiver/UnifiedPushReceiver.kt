@@ -237,6 +237,7 @@ class UnifiedPushReceiver : MessagingReceiver() {
           UnifiedPushAccountTransition.withTransitionAndGeneration(
             expectedGeneration = expectedGeneration,
             completesInvalidation = true,
+            endpointOnly = true,
             readyAfter = { UnifiedPushAccountTransition.hasCoherentRegisteredContext() && !KeyCachingService.isLocked() },
           ) {
             synchronized(UnifiedPushLifecycle.monitor) {

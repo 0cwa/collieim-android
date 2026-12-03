@@ -1,6 +1,7 @@
 package org.thoughtcrime.securesms.audio
 
 import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.AudioRouting
 import io.mockk.every
 import io.mockk.mockk
@@ -83,6 +84,26 @@ class VoiceNoteAudioInputTest {
     assertFalse(VoiceNoteAudioInput.applyPreferredDevice(routing, bluetoothInput))
 
     verify(exactly = 1) { routing.setPreferredDevice(null) }
+  }
+
+  @Test
+  fun `resume rechecks a disconnected preference when the first clear is rejected`() {
+    val routing = mockk<AudioRouting>(relaxed = true)
+    val audioManager = mockk<AudioManager>()
+    val headset = audioDevice(type = AudioDeviceInfo.TYPE_BLUETOOTH_SCO, id = 8)
+    val phone = audioDevice(type = AudioDeviceInfo.TYPE_BUILTIN_MIC, id = 9)
+    var inputs = arrayOf(headset, phone)
+    every { audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS) } answers { inputs }
+    every { routing.setPreferredDevice(headset) } returns true
+    every { routing.setPreferredDevice(null) } returnsMany listOf(false, true, true)
+
+    requireNotNull(VoiceNoteAudioInput.preferBluetoothInput(routing, audioManager)).use { input ->
+      inputs = arrayOf(phone)
+      input.refreshPreferredInput()
+      input.refreshPreferredInput()
+      input.refreshPreferredInput()
+      verify(exactly = 2) { routing.setPreferredDevice(null) }
+    }
   }
 
   private fun audioDevice(type: Int, id: Int): AudioDeviceInfo {

@@ -98,8 +98,7 @@ final class VoiceNoteAudioInput implements AutoCloseable {
     if (isConnected(preferredDevice, inputs)) {
       return false;
     }
-    clearPreferredDevice(routing);
-    return true;
+    return clearPreferredDevice(routing);
   }
 
   private void onRoutingChanged(AudioRouting ignored) {
@@ -125,11 +124,12 @@ final class VoiceNoteAudioInput implements AutoCloseable {
     clearPreferredDevice(routing);
   }
 
-  private static void clearPreferredDevice(AudioRouting routing) {
+  private static boolean clearPreferredDevice(AudioRouting routing) {
     try {
-      routing.setPreferredDevice(null);
+      return routing.setPreferredDevice(null);
     } catch (RuntimeException e) {
       Log.w(TAG, "Could not clear the recorder's preferred audio input.", e);
+      return false;
     }
   }
 

@@ -56,6 +56,8 @@ sealed interface MediaOverviewEvent {
   /** The user tapped save on the multi-select bar. */
   data object SaveSelectedClicked : MediaOverviewEvent
 
+  data object ShareSelectedClicked : MediaOverviewEvent
+
   /** The user tapped select all on the multi-select bar. */
   data object SelectAllClicked : MediaOverviewEvent
 

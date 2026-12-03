@@ -42,6 +42,7 @@ import org.thoughtcrime.securesms.database.MediaTable
 import org.thoughtcrime.securesms.mediapreview.MediaPreviewCache
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.PartAuthority
+import org.thoughtcrime.securesms.mediaoverview.MediaActions
 import org.thoughtcrime.securesms.sharing.v2.ShareActivity
 import org.thoughtcrime.securesms.util.CommunicationActions
 import org.thoughtcrime.securesms.util.SaveAttachmentUtil
@@ -136,6 +137,9 @@ class MediaOverviewActivity : PassphraseRequiredActivity() {
           .createChooserIntent()
           .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         startShareChooser(shareIntent)
+      }
+      is MediaOverviewAction.ShareSelectedMedia -> {
+        MediaActions.launchShareSelectedMedia(this, action.media, action.selectedCount)
       }
       is MediaOverviewAction.ShareLink -> {
         val shareIntent = ShareCompat.IntentBuilder(this)

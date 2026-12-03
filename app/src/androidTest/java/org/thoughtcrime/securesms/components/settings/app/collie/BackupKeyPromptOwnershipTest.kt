@@ -6,8 +6,13 @@ package org.thoughtcrime.securesms.components.settings.app.collie
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.ContentValues
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.WindowManager
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -18,6 +23,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import arrow.core.right
 import io.mockk.clearMocks
 import io.mockk.coEvery
@@ -101,6 +108,7 @@ class BackupKeyPromptOwnershipTest {
           compose.onAllNodesWithText(unlock).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
+        captureGuardedScreen()
       }
     }
   }
@@ -145,6 +153,45 @@ class BackupKeyPromptOwnershipTest {
       unmockkConstructor(BiometricDeviceAuthentication::class, BiometricDeviceLockContract::class)
       clearMocks(archiveService)
       unmockkStatic(BackupUtil::class)
+    }
+  }
+
+  private fun captureGuardedScreen() {
+    val secureFlag = WindowManager.LayoutParams.FLAG_SECURE
+    lateinit var activity: AppSettingsNavigationActivity
+    var wasSecure = false
+    instrumentation.runOnMainSync {
+      activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+        .filterIsInstance<AppSettingsNavigationActivity>()
+        .single()
+      wasSecure = activity.window.attributes.flags and secureFlag != 0
+      activity.window.clearFlags(secureFlag)
+      activity.window.decorView.postInvalidateOnAnimation()
+    }
+    try {
+      compose.waitForIdle()
+      compose.onNodeWithText(unlock).assertExists()
+      compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
+      val automation = instrumentation.uiAutomation
+      automation.waitForIdle(500, 5_000)
+      val bitmap = checkNotNull(automation.takeScreenshot(activity.window))
+      try {
+        val resolver = harness.context.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+          put(MediaStore.MediaColumns.DISPLAY_NAME, "backup-recovery-key-guarded.png")
+          put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+          put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }))
+        checkNotNull(resolver.openOutputStream(uri)).use {
+          assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+      } finally {
+        bitmap.recycle()
+      }
+    } finally {
+      instrumentation.runOnMainSync {
+        if (wasSecure) activity.window.addFlags(secureFlag)
+      }
     }
   }
 

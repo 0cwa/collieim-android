@@ -38,6 +38,7 @@ object CollieSettingsTestTags {
   const val ROW_GROUP_PRIVACY = "collie-group-privacy"
   const val ROW_CALLS = "collie-calls"
   const val SECTION_GROUP_PRIVACY = "collie-group-privacy-section"
+  const val ROW_USB_LOCK = "collie-usb-lock"
   const val SECTION_HARDENING = "collie-hardening-section"
   const val SECTION_LABS = "collie-labs-section"
   const val ROW_RECOVERY_PIN_GUARD = "collie-recovery-pin-guard"
@@ -70,7 +71,8 @@ fun CollieSettingsScreen(
   keepMusicPlayingWhileRecording: Boolean = false,
   onKeepMusicPlayingWhileRecordingChanged: (Boolean) -> Unit = {},
   swipeToArchive: Boolean = true,
-  onSwipeToArchiveChanged: (Boolean) -> Unit = {}
+  onSwipeToArchiveChanged: (Boolean) -> Unit = {},
+  onUsbLockClicked: () -> Unit = {}
 ) {
   Scaffolds.Settings(
     title = stringResource(R.string.CollieSettings__title),
@@ -158,6 +160,15 @@ fun CollieSettingsScreen(
           Texts.SectionHeader(
             text = stringResource(R.string.CollieSettings__hardening),
             modifier = Modifier.testTag(CollieSettingsTestTags.SECTION_HARDENING)
+          )
+        }
+
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.UsbLockSettings__title),
+            label = stringResource(R.string.UsbLockSettings__summary),
+            onClick = onUsbLockClicked,
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_USB_LOCK)
           )
         }
 

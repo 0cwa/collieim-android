@@ -143,16 +143,18 @@ class MediaOverviewScreenTest {
   }
 
   @Test
-  fun `the multi-select bar emits save, select all, and delete`() {
+  fun `the multi-select bar emits save, share, select all, and delete`() {
     val state = MediaOverviewPreviewFixtures.state()
     val item = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first()
     setContent(state.copy(selection = mapOf(item.key to item.size)))
 
     composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SAVE).performClick()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SHARE).performClick()
     composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SELECT_ALL).performClick()
     composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_DELETE).performClick()
 
     assertThat(events).contains(MediaOverviewEvent.SaveSelectedClicked)
+    assertThat(events).contains(MediaOverviewEvent.ShareSelectedClicked)
     assertThat(events).contains(MediaOverviewEvent.SelectAllClicked)
     assertThat(events).contains(MediaOverviewEvent.DeleteSelectedClicked)
   }

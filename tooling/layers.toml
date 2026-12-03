@@ -240,6 +240,9 @@ about = "Preserving conversation text drafts across external media shares"
 [layers.external-chat-gallery]
 kind = "feature"
 about = "Selecting chat media through the system document picker"
+[layers.share-selected-storage-media]
+kind = "feature"
+about = "Sharing multiple selected attachments from storage media selection"
 [layers.conversation-history-scrubber]
 kind = "feature"
 about = "Fast scrubbing through long conversation histories"

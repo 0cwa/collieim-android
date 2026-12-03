@@ -62,7 +62,8 @@ fun IndividualSettingsScreen(
   onNavigationClick: () -> Unit,
   onAvatarViewCreated: (View) -> Unit,
   modifier: Modifier = Modifier,
-  inlineTranslation: (@Composable () -> Unit)? = null
+  inlineTranslation: (@Composable () -> Unit)? = null,
+  callPermissionContent: (@Composable () -> Unit)? = null
 ) {
   val context = LocalContext.current
 
@@ -156,6 +157,8 @@ fun IndividualSettingsScreen(
         onClick = { onEvent(IndividualSettingsEvent.SoundsAndNotificationsClicked) }
       )
     }
+
+    callPermissionContent?.let { content -> item { content() } }
 
     if (state.starredMessagesEnabled) {
       item {

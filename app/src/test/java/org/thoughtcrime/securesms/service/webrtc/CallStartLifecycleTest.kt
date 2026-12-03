@@ -93,11 +93,17 @@ class CallStartLifecycleTest {
 
   @After
   fun tearDown() {
-    subscription.unsubscribe()
-    EventBus.default.removeStickyEvent<CallStartEvent>()
-    EventBus.default.removeStickyEvent<WebRtcViewModel>()
-    queue.shutdownNow()
-    policy.tearDown()
+    try {
+      if (::subscription.isInitialized) subscription.unsubscribe()
+      EventBus.default.removeStickyEvent<CallStartEvent>()
+      EventBus.default.removeStickyEvent<WebRtcViewModel>()
+    } finally {
+      try {
+        if (::queue.isInitialized) queue.shutdownNow()
+      } finally {
+        policy.tearDown()
+      }
+    }
   }
 
   @Test

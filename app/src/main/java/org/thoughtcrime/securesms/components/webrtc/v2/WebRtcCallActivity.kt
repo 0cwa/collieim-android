@@ -501,6 +501,15 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
     RecaptchaProofBottomSheetFragment.show(supportFragmentManager)
   }
 
+  private val activeCallStates = setOf(
+    WebRtcViewModel.State.CALL_PRE_JOIN,
+    WebRtcViewModel.State.CALL_INCOMING,
+    WebRtcViewModel.State.CALL_OUTGOING,
+    WebRtcViewModel.State.CALL_RINGING,
+    WebRtcViewModel.State.CALL_CONNECTED,
+    WebRtcViewModel.State.CALL_RECONNECTING
+  )
+
   private fun refreshCallStartState() {
     if (isFinishing) return
     // A notification may arrive after newer pending, native and terminal events. The durable
@@ -510,7 +519,10 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
     // A fresh incoming screen may receive a delayed notification for an older local attempt.
     // Only a screen still displaying local startup owns its terminal outcome.
     if (!event.isPending && pendingCallStart == null) return
-    if (event.isPending && previousEvent?.state == WebRtcViewModel.State.CALL_INCOMING) return
+    val displayed = previousEvent
+    if (event.isPending && displayed != null && displayed.state in activeCallStates &&
+      (displayed.state != WebRtcViewModel.State.CALL_PRE_JOIN || event.recipientId != displayed.recipient.id)
+    ) return
     observedLocalStartVersion = event.attemptId
     if (event.isPending) {
       pendingCallStart = event
@@ -522,7 +534,15 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
       pendingCallStart = null
       callScreen.setCallStarting(false)
       when (event.result) {
-        CallRuntime.Result.CANCELLED, CallRuntime.Result.DENIED, CallRuntime.Result.DEFERRED -> finish()
+        CallRuntime.Result.CANCELLED, CallRuntime.Result.DENIED, CallRuntime.Result.DEFERRED -> {
+          val owner = AppDependencies.signalCallManager.dispatchedLocalAttempt
+          if (displayed != null && displayed.state in activeCallStates && owner != 0L && owner != event.attemptId) {
+            viewModel.setRecipient(displayed.recipient)
+            callScreen.setRecipient(displayed.recipient)
+          } else {
+            finish()
+          }
+        }
         // The manager posts the ordinary call/error state before the terminal progress event.
         else -> Unit
       }
@@ -530,8 +550,12 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
   }
 
   private fun onEventMainThread(event: WebRtcViewModel) {
-    val latestAttempt = AppDependencies.signalCallManager.latestLocalStart?.attemptId ?: 0L
-    if (event.localAttemptId != 0L && event.localAttemptId < latestAttempt && event.state != WebRtcViewModel.State.CALL_INCOMING) return
+    val manager = AppDependencies.signalCallManager
+    val owner = manager.dispatchedLocalAttempt
+    val pending = manager.pendingLocalStart?.attemptId ?: 0L
+    if (event.localAttemptId != 0L && event.state != WebRtcViewModel.State.CALL_INCOMING &&
+      (event.localAttemptId < owner || (owner == 0L && event.localAttemptId < pending))
+    ) return
     Log.i(TAG, "Got message from service: ${event.describeDifference(previousEvent)}")
     if (!isFinishing) observedLocalStartVersion = AppDependencies.signalCallManager.localStartVersion
 
@@ -1439,9 +1463,11 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
     val manager = AppDependencies.signalCallManager
     val attemptVersion = manager.localStartVersion
     val originatingAttempt = previousEvent?.localAttemptId ?: 0L
+    val pendingAttempt = manager.pendingLocalStart?.attemptId ?: 0L
     rootView().postDelayed({
-      val latestAttempt = manager.latestLocalStart?.attemptId ?: 0L
-      if (manager.localStartVersion == attemptVersion && (originatingAttempt == 0L || originatingAttempt >= latestAttempt)) finish()
+      if (manager.localStartVersion == attemptVersion &&
+        (originatingAttempt == 0L || originatingAttempt >= maxOf(manager.dispatchedLocalAttempt, pendingAttempt))
+      ) finish()
     }, delayMillis)
   }
 

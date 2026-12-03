@@ -40,7 +40,11 @@ internal object LocalCallPermissionsSettingsAccess : CallPermissionsSettingsAcce
       available = settings.available,
       allCallingDisabled = settings.allCallingDisabled,
       onDemandAvailable = CallPermissionValues.isOnDemandCallingAvailable(),
-      onDemandCalling = SignalStore.callPermissions.isOnDemandCallingEnabled(),
+      onDemandCalling = try {
+        SignalStore.callPermissions.isOnDemandCallingEnabled()
+      } catch (_: IllegalArgumentException) {
+        true
+      },
       allowIncoming = settings.directDefault == CallPermission.ALLOW,
       allowGroups = settings.groupDefault == CallPermission.ALLOW
     )

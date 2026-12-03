@@ -480,6 +480,10 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
     }
   }
 
+  public long getDispatchedLocalAttempt() {
+    return dispatchedLocalAttempt;
+  }
+
   /** Lets an Activity bind later lifecycle cleanup to the local intent it originally observed. */
   public long getLocalStartVersion() {
     return localAttempt.get();
@@ -521,14 +525,17 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
       if (GroupAdmission.isHeld(target)) return s;
       origin.session = CallPermissions.beginOutgoingSession(target.getId());
       if (origin.session == null) return s;
-      localSessionOrigin = origin;
+      LocalStart previousOrigin = localSessionOrigin;
+      boolean ownsNewGrant = previousOrigin == null || !origin.session.equals(previousOrigin.session);
       if (!authorized.getAsBoolean() || !CallPermissions.isCurrent(generation)) {
-        endLocalSession(origin);
+        if (ownsNewGrant) endLocalSession(origin);
+        origin.session = null;
         return s;
       }
       // Pressing Join remains fresh local consent, using the existing Part 1 session contract.
       if (!preJoin && (target.isGroup() || target.isCallLink()) && !CallPermissions.activateGroup(target.getId())) {
-        endLocalSession(origin);
+        if (ownsNewGrant) endLocalSession(origin);
+        origin.session = null;
         return s;
       }
       long previousAttempt = dispatchedLocalAttempt;
@@ -538,7 +545,13 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         next = action.process(s, s.getActionProcessor());
         handedOff.set(next != s);
       } finally {
-        if (!handedOff.get()) dispatchedLocalAttempt = previousAttempt;
+        if (handedOff.get()) {
+          localSessionOrigin = origin;
+        } else {
+          dispatchedLocalAttempt = previousAttempt;
+          if (ownsNewGrant) endLocalSession(origin);
+          origin.session = null;
+        }
       }
       if (origin.cancelled.get()) next = cleanupLocalStart(next, origin);
       return next;
@@ -674,7 +687,10 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
       // Incoming/non-local screens have no outgoing token. Preserve their ordinary queued
       // teardown only while both the local-intent version and native state still match.
       process((s, p) -> {
-        if (localAttempt.get() != observedLocalStartVersion || s != observedState) return s;
+        if (localAttempt.get() != observedLocalStartVersion ||
+            s.getActionProcessor() != observedState.getActionProcessor() ||
+            s.getCallInfoState().getCallState() != WebRtcViewModel.State.CALL_PRE_JOIN ||
+            !s.getCallInfoState().getCallRecipient().getId().equals(observedState.getCallInfoState().getCallRecipient().getId())) return s;
         CallPermissions.endAllSessions();
         return p.handleCancelPreJoinCall(s);
       });

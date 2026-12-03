@@ -273,8 +273,10 @@ object StorageSyncHelper {
     SignalStore.settings.isTypingIndicatorsEnabled = update.new.proto.typingIndicators
     SignalStore.settings.isShowUnidentifiedDeliveryIndicatorsEnabled = update.new.proto.sealedSenderIndicators
     SignalStore.settings.isLinkPreviewsEnabled = update.new.proto.linkPreviews
-    SignalStore.phoneNumberPrivacy.phoneNumberDiscoverabilityMode = if (update.new.proto.unlistedPhoneNumber) PhoneNumberDiscoverabilityMode.NOT_DISCOVERABLE else PhoneNumberDiscoverabilityMode.DISCOVERABLE
-    SignalStore.phoneNumberPrivacy.phoneNumberSharingMode = StorageSyncModels.remoteToLocalPhoneNumberSharingMode(update.new.proto.phoneNumberSharingMode)
+    SignalStore.phoneNumberPrivacy.applySyncedModes(
+      if (update.new.proto.unlistedPhoneNumber) PhoneNumberDiscoverabilityMode.NOT_DISCOVERABLE else PhoneNumberDiscoverabilityMode.DISCOVERABLE,
+      StorageSyncModels.remoteToLocalPhoneNumberSharingMode(update.new.proto.phoneNumberSharingMode)
+    )
     SignalStore.settings.isPreferSystemContactPhotos = update.new.proto.preferContactAvatars
     SignalStore.payments.setEnabledAndEntropy(update.new.proto.payments?.enabled == true, Entropy.fromBytes(update.new.proto.payments?.entropy?.toByteArray()))
     SignalStore.settings.universalExpireTimer = update.new.proto.universalExpireTimer

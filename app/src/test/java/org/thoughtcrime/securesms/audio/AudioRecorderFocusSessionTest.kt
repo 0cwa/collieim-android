@@ -81,4 +81,27 @@ class AudioRecorderFocusSessionTest {
     listeners[1].onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
     assertEquals(listOf(current), deliveredLosses)
   }
+
+  @Test
+  fun `resume accepts focus loss only from the renewed request`() {
+    val listeners = mutableListOf<OnAudioFocusChangeListener>()
+    var losses = 0
+    var releases = 0
+    val session = AudioRecorderFocusSession(
+      shouldRequestAudioFocus = true,
+      request = { listeners += it; AudioManager.AUDIOFOCUS_REQUEST_GRANTED },
+      abandon = { releases++; AudioManager.AUDIOFOCUS_REQUEST_GRANTED },
+      onAudioFocusLoss = { losses++ }
+    )
+
+    session.requestAudioFocus()
+    session.abandonAudioFocus()
+    session.requestAudioFocus()
+    listeners.first().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+    assertEquals(0, losses)
+    listeners.last().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+    assertEquals(1, losses)
+    session.abandonAudioFocus()
+    assertEquals(2, releases)
+  }
 }

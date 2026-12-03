@@ -19,26 +19,24 @@ internal class AudioRecorderFocusSession(
   private val abandon: () -> Int,
   private val onAudioFocusLoss: AudioFocusLossCallback
 ) {
-  @Volatile private var active = false
-  private var requestAttempted = false
+  @Volatile private var activeRequest: Any? = null
 
-  private val focusChangeListener = OnAudioFocusChangeListener { focusChange ->
-    if (active && focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-      onAudioFocusLoss.onAudioFocusLoss(this)
-    }
-  }
+  fun isActive(): Boolean = activeRequest != null
 
   fun requestAudioFocus(): Int? {
     if (!shouldRequestAudioFocus) return null
-    active = true
-    requestAttempted = true
-    return request(focusChangeListener)
+    val token = Any()
+    activeRequest = token
+    return request { focusChange ->
+      if (activeRequest === token && focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+        onAudioFocusLoss.onAudioFocusLoss(this)
+      }
+    }
   }
 
   fun abandonAudioFocus() {
-    active = false
-    if (requestAttempted) {
-      requestAttempted = false
+    if (activeRequest != null) {
+      activeRequest = null
       abandon()
     }
   }

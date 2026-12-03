@@ -12,6 +12,7 @@ data class PhoneNumberPrivacySettingsState(
   val phoneNumberSharing: Boolean = false,
   val discoverableByPhoneNumber: Boolean = true,
   val dialog: Dialog = Dialog.None,
+  val confirmationSecondsRemaining: Int = 0,
   val snackbar: Snackbar = Snackbar.None
 ) {
 
@@ -21,6 +22,12 @@ data class PhoneNumberPrivacySettingsState(
 
     /** Warns that turning off discovery by phone number makes the user harder to find. */
     data object ConfirmNotDiscoverable : Dialog
+
+    /** Confirms making the phone number visible to people and groups the user messages. */
+    data object ConfirmSharing : Dialog
+
+    /** Confirms making the account discoverable by phone number. */
+    data object ConfirmDiscoverable : Dialog
   }
 
   /** Whichever snackbar the screen is showing, if any. Cleared once it's dismissed. */

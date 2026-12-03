@@ -71,6 +71,21 @@ class PhoneNumberPrivacyValues(store: KeyValueStore, private val isPhoneNumberle
         .commit()
     }
 
+  fun tryDisableDiscoverability(): Boolean {
+    return store.beginWrite()
+      .putInteger(DISCOVERABILITY_MODE, PhoneNumberDiscoverabilityMode.NOT_DISCOVERABLE.serialize())
+      .putLong(DISCOVERABILITY_TIMESTAMP, System.currentTimeMillis())
+      .commitIf { getInteger(SHARING_MODE, PhoneNumberSharingMode.DEFAULT.serialize()) != PhoneNumberSharingMode.EVERYBODY.serialize() }
+  }
+
+  fun applySyncedModes(discoverability: PhoneNumberDiscoverabilityMode, sharing: PhoneNumberSharingMode) {
+    store.beginWrite()
+      .putInteger(DISCOVERABILITY_MODE, discoverability.serialize())
+      .putLong(DISCOVERABILITY_TIMESTAMP, System.currentTimeMillis())
+      .putInteger(SHARING_MODE, sharing.serialize())
+      .commit()
+  }
+
   val phoneNumberDiscoverabilityModeTimestamp: Long by longValue(DISCOVERABILITY_TIMESTAMP, 0)
 
   /**

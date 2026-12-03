@@ -81,7 +81,8 @@ fun GroupSettingsScreen(
   onNavigationClick: () -> Unit,
   onAvatarViewCreated: (View) -> Unit,
   modifier: Modifier = Modifier,
-  onGroupHubClick: (() -> Unit)? = null
+  onGroupHubClick: (() -> Unit)? = null,
+  inlineTranslation: (@Composable () -> Unit)? = null
 ) {
   ConversationSettingsScaffold(
     title = state.title,
@@ -180,6 +181,10 @@ fun GroupSettingsScreen(
     item { Dividers.Default() }
 
     callLogSection(state.calls)
+
+    if (inlineTranslation != null && !state.recipient.isBlocked && !state.isDeprecatedOrUnregistered) {
+      item { inlineTranslation() }
+    }
 
     if (!state.recipient.isBlocked) {
       item {

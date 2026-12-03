@@ -4,14 +4,73 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Reviewed commit SHA for the combined source checks
+        type: string
+      runner_label:
+        description: One-time local runner label
+        type: string
 permissions:
   contents: read
 jobs:
   source:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner_label || 'ubuntu-latest' }}
+    timeout-minutes: 10
     steps:
+      - name: Validate the requested commit
+        if: inputs.runner_label != '' || inputs.source_sha != ''
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          if [[ ! "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'Supply the full SHA of the reviewed source commit.' >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: inputs.source_sha == ''
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - run: git diff --check && test -f app/build.gradle.kts && test ! -d tools/patches
+
+      - name: Check out the reviewed source
+        if: inputs.source_sha != ''
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /app/build.gradle.kts
+            /app/src/main/aidl/org/collie/translation/ipc/v1/
+            /docs/translation/translation-provider-ipc-v1.sha256
+            /fastlane/metadata/android/
+            /gradle.properties
+            /tooling/ci/check_translation_aidl.py
+            /tooling/fastlane/check_metadata.py
+
+      - name: Check the source layout
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          git diff --check
+          test -f app/build.gradle.kts
+          if [[ -n "$SOURCE_SHA" ]]; then
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            # Inspect the tree because a sparse checkout omits this path.
+            if [[ "$(git cat-file -t HEAD:tools/patches 2>/dev/null)" == tree ]]; then
+              echo 'Unexpected legacy tools/patches directory.' >&2
+              exit 1
+            fi
+          else
+            test ! -d tools/patches
+          fi
+
+      - name: Check Fastlane metadata
+        if: inputs.source_sha != ''
+        run: python3 tooling/fastlane/check_metadata.py
+
+      - name: Check translation AIDL parity
+        if: inputs.source_sha != ''
+        run: python3 tooling/ci/check_translation_aidl.py

@@ -56,8 +56,18 @@ class LocalEventArchiveTest {
     val item = requireNotNull(exportNotice(deadline, dateReceived = deadline + 60_000L, mode = BackupMode.LINK_SYNC))
 
     assertThat(item.updateMessage?.expirationTimerChange?.expiresInMs).isEqualTo(0L)
-    assertThat(item.expireStartDate).isEqualTo(deadline - 1L)
-    assertThat(item.expiresInMs).isEqualTo(1L)
+    assertThat(item.expireStartDate).isEqualTo(2_000L)
+    assertThat(item.expiresInMs).isEqualTo(deadline - 2_000L)
+  }
+
+  @Test
+  fun `remote backup keeps a skewed notice with more than a day remaining`() {
+    val deadline = 172_801_001L
+    val item = requireNotNull(exportNotice(deadline, dateReceived = deadline + 60_000L, mode = BackupMode.REMOTE))
+
+    assertThat(item.updateMessage?.expirationTimerChange?.expiresInMs).isEqualTo(0L)
+    assertThat(item.expireStartDate).isEqualTo(2_000L)
+    assertThat(item.expiresInMs).isEqualTo(deadline - 2_000L)
   }
 
   private fun exportNotice(deadline: Long, dateReceived: Long = 1_001L, mode: BackupMode = BackupMode.LOCAL): ChatItem? {

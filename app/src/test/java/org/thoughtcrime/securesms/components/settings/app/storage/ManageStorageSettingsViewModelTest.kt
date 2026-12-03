@@ -73,6 +73,7 @@ class ManageStorageSettingsViewModelTest {
     every { signalStore.settings.keepMessagesDuration } returns KeepMessagesDuration.FOREVER
     every { repository.getLengthLimit() } returns ChatLengthLimitSettingsState.NO_LIMIT
     every { signalStore.settings.syncThreadTrimDeletes } returns false
+    every { signalStore.settings.expireTimerNotices } returns false
     every { signalStore.account.isPrimaryDevice } returns true
     every { signalStore.account.isMultiDevice } returns false
     every { signalStore.backup.newLocalBackupsEnabled } returns false

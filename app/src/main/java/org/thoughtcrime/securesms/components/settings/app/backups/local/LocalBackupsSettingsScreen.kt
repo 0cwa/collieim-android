@@ -54,6 +54,7 @@ internal fun LocalBackupsSettingsScreen(
   snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
   val context = LocalContext.current
+  var showMediaSelection by rememberSaveable { mutableStateOf(false) }
   var showChooseLocationDialog by rememberSaveable { mutableStateOf(false) }
   var showTurnOffAndDeleteDialog by rememberSaveable { mutableStateOf(false) }
   var showOptimizeStorageWarningDialog by rememberSaveable { mutableStateOf(false) }
@@ -166,7 +167,7 @@ internal fun LocalBackupsSettingsScreen(
                   }
                 }
               },
-              onClick = callback::onCreateBackupClick
+              onClick = { showMediaSelection = true }
             )
           }
         }
@@ -251,6 +252,16 @@ internal fun LocalBackupsSettingsScreen(
         )
       }
     }
+  }
+
+  if (showMediaSelection) {
+    BackupMediaSelectionDialog(
+      onDismiss = { showMediaSelection = false },
+      onConfirm = {
+        showMediaSelection = false
+        callback.onCreateBackupClick(it)
+      }
+    )
   }
 
   if (showChooseLocationDialog) {

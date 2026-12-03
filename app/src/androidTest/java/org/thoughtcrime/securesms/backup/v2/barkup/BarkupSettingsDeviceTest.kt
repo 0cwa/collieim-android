@@ -6,7 +6,11 @@ package org.thoughtcrime.securesms.backup.v2.barkup
 
 import android.graphics.Bitmap
 import android.view.WindowManager
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +19,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.documentfile.provider.DocumentFile
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,12 +41,98 @@ import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.RawFlag
 import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import org.thoughtcrime.securesms.util.BackupUtil
 import java.io.File
 
 @RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "true")])
 class BarkupSettingsDeviceTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
   @get:Rule val compose = createComposeRule()
+
+  @Test
+  fun onDeviceBackupShowsMediaChoicesAndCanBeCanceled() {
+    val context = harness.context
+    val enabled = SignalStore.backup.newLocalBackupsEnabled
+    mockkStatic(BackupUtil::class)
+    try {
+      every { BackupUtil.canUserAccessUnifiedBackupDirectory(any()) } returns true
+      SignalStore.backup.newLocalBackupsEnabled = true
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(context)).use { scenario ->
+        val create = context.getString(R.string.BackupsPreferenceFragment__create_backup)
+        val picker = context.getString(R.string.BackupMediaSelection__title)
+        await(create)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          capture("on-device-backup-before-media-selection")
+          compose.onNodeWithText(create).performClick()
+          await(picker)
+          capture("on-device-backup-all-media")
+          compose.onNodeWithText(context.getString(R.string.BackupMediaSelection__videos)).performClick()
+          capture("on-device-backup-videos-excluded")
+          for (category in listOf(R.string.BackupMediaSelection__photos, R.string.BackupMediaSelection__audio, R.string.BackupMediaSelection__files)) {
+            compose.onNodeWithText(context.getString(category)).performClick()
+          }
+          await(context.getString(R.string.BackupMediaSelection__none_selected))
+          capture("on-device-backup-all-listed-categories-excluded")
+          compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
+          compose.onNodeWithText(picker).assertDoesNotExist()
+        }
+      }
+    } finally {
+      SignalStore.backup.newLocalBackupsEnabled = enabled
+      unmockkStatic(BackupUtil::class)
+    }
+  }
+
+  @Test
+  fun unavailableEnrollmentReportsWhyTheSelectedBackupDidNotStart() {
+    if (!BuildConfig.TRAILBLAZER_BETA) return
+    val context = harness.context
+    val account = checkNotNull(CollieRemoteArchiveJob.account())
+    val attempt = SignalStore.collieBarkup.beginPairing(account)
+    assertTrue(SignalStore.collieBarkup.enable(attempt, barkupApi("https://backup.example"), BarkupCredentials("0123456789Ab", "test-device-token")) { account })
+    try {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(context)).use { scenario ->
+        val title = context.getString(R.string.BarkupSettings__title)
+        await(title)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithText(title).performClick()
+          compose.onNodeWithText(context.getString(R.string.BarkupSettings__backup_now)).performClick()
+          val picker = context.getString(R.string.BackupMediaSelection__title)
+          val create = context.getString(R.string.BackupsPreferenceFragment__create_backup)
+          val videos = compose.onNodeWithText(context.getString(R.string.BackupMediaSelection__videos))
+          await(picker)
+          videos.performClick()
+
+          val barrier = CollieRemoteArchiveJob.beginKeyRotationBarrier()
+          try {
+            compose.onNodeWithText(create).performClick()
+            await(context.getString(R.string.BackupMediaSelection__rotation_in_progress))
+            compose.onNodeWithText(picker).assertIsDisplayed()
+            videos.assertIsOff()
+            capture("trailblazer-barkup-rotation-in-progress")
+          } finally {
+            CollieRemoteArchiveJob.endKeyRotationBarrier(barrier)
+          }
+
+          SignalStore.collieBarkup.disable()
+          assertNull(SignalStore.collieBarkup.enrollment(account))
+          compose.onNodeWithText(create).assertIsEnabled().performClick()
+          try {
+            await(context.getString(R.string.BackupMediaSelection__connection_changed))
+          } catch (failure: ComposeTimeoutException) {
+            capture("trailblazer-barkup-connection-error")
+            throw failure
+          }
+          compose.onNodeWithText(create).assertIsNotEnabled()
+          capture("trailblazer-barkup-connection-changed")
+          compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
+          await(context.getString(R.string.BarkupSettings__not_connected))
+        }
+      }
+    } finally {
+      CollieRemoteArchiveJob.disconnect()
+    }
+  }
 
   @Test
   fun backupEntryAndQueuedJobRespectEdition() {
@@ -95,6 +188,12 @@ class BarkupSettingsDeviceTest {
           await(context.getString(R.string.BarkupSettings__connected_to, "backup.example"))
           compose.onNodeWithText(context.getString(R.string.BarkupSettings__backup_now)).assertIsDisplayed()
           capture("trailblazer-barkup-connected")
+          compose.onNodeWithText(context.getString(R.string.BarkupSettings__backup_now)).performClick()
+          await(context.getString(R.string.BackupMediaSelection__title))
+          capture("trailblazer-barkup-media-selection")
+          compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
+          compose.onNodeWithText(title).performClick()
+          await(context.getString(R.string.BarkupSettings__connected_to, "backup.example"))
           compose.onNodeWithText(context.getString(R.string.BarkupSettings__disconnect)).performClick()
           await(context.getString(R.string.BarkupSettings__not_connected))
           assertNull(SignalStore.collieBarkup.enrollment(account))

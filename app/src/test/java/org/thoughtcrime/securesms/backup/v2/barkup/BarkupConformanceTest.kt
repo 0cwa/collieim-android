@@ -51,6 +51,9 @@ import java.io.File
 import java.io.IOException
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
@@ -64,6 +67,24 @@ import javax.net.ssl.X509TrustManager
 class BarkupConformanceTest {
   @get:Rule val temp = TemporaryFolder()
   @get:Rule val dependencies = MockAppDependenciesRule()
+
+  @Test
+  fun `completed manual backup survives staging cleanup and archive recreation`() {
+    val directory = temp.newFolder()
+    val archive = BarkupArchive(directory)
+    archive.prepare("first-request", "enrollment", emptyMap(), {}, byteArrayOf(1)) { main, _ -> main.write(2) }
+    archive.markCompleted("first-request", "enrollment", 42)
+    archive.clearStaging()
+
+    val reopened = BarkupArchive(directory)
+    assertFalse(reopened.hasPending("first-request"))
+    assertEquals(42L, reopened.completedAt("first-request"))
+    assertEquals(null, reopened.completedAt("another-request"))
+    reopened.discardEnrollment("replacement")
+    assertEquals(42L, reopened.completedAt("first-request"))
+    reopened.discardEnrollment("enrollment")
+    assertEquals(null, reopened.completedAt("first-request"))
+  }
 
   @Test
   fun `deferred cleanup cannot remove a replacement enrollment archive`() {
@@ -121,6 +142,23 @@ class BarkupConformanceTest {
       assertEquals(403, assertThrows(BarkupHttpException::class.java) { pairer.redeem(offer) }.status)
       val client = BarkupClient(offer.api, credentials.token, http)
       assertTrue(client.snapshots().isEmpty())
+      System.getenv("COLLIE_BARKUP_SELECTIVE_FIXTURE")?.let { fixture ->
+        val directory = temp.newFolder()
+        assertTrue(File(fixture).copyRecursively(directory))
+        var droppedFinalizeResponse = false
+        val interrupted = http.newBuilder().addInterceptor { chain ->
+          val response = chain.proceed(chain.request())
+          if (!droppedFinalizeResponse && response.code == 201 && chain.request().url.encodedPath.endsWith("/finalize")) {
+            droppedFinalizeResponse = true
+            response.close()
+            throw IOException("Lost finalize response after the daemon published the device archive")
+          }
+          response
+        }.build()
+        verifySelectiveDeviceArchiveOnServer(directory, client, BarkupClient(offer.api, credentials.token, interrupted), control)
+        assertTrue(droppedFinalizeResponse)
+        return
+      }
 
       val key = MessageBackupKey(Util.getSecretBytes(32))
       val backupId = BackupId(Util.getSecretBytes(16))
@@ -217,6 +255,37 @@ class BarkupConformanceTest {
     } finally {
       Networking.isEnabled = previousNetwork
       Networking.socksProxy = previousProxy
+    }
+  }
+
+  // The Android test has already imported this exact ciphertext and hydrated its included photo and sent sticker.
+  private fun verifySelectiveDeviceArchiveOnServer(directory: File, client: BarkupClient, interrupted: BarkupClient, control: File) {
+    val scope = "selective-device-proof"
+    val clock = Clock.fixed(Instant.now().plusSeconds(5), ZoneOffset.UTC)
+    val archive = BarkupArchive(directory, clock)
+    assertTrue(archive.hasPending(scope))
+    val pending = File(directory, "pending")
+    val expectedMedia = checkNotNull(File(pending, "media").listFiles()).toList()
+    assertEquals(2, expectedMedia.size)
+    val previousSnapshots = client.snapshots().toSet()
+
+    assertThrows(IOException::class.java) { archive.publish(scope, interrupted) {} }
+    val finalizedBeforeRetry = (client.snapshots().toSet() - previousSnapshots).single()
+    BarkupArchive(directory, clock).publish(scope, client) {}
+    val timestamp = (client.snapshots().toSet() - previousSnapshots).single()
+    assertEquals(finalizedBeforeRetry, timestamp)
+    val stored = File(control, "storage/SignalBackups")
+    val snapshot = File(stored, "signal-backup-$timestamp")
+    for (name in listOf("metadata", "main", "files")) {
+      assertArrayEquals(File(pending, name).readBytes(), File(snapshot, name).readBytes())
+    }
+    val mediaNames = File(snapshot, "files").inputStream().let { input ->
+      ArchivedFilesReader(input).use { it.asSequence().map { frame -> frame.mediaName }.toList() }
+    }
+    assertEquals(expectedMedia.map { it.name }.toSet(), mediaNames.toSet())
+    assertEquals(expectedMedia.size, mediaNames.size)
+    for (media in expectedMedia) {
+      assertArrayEquals(media.readBytes(), File(stored, "files/${media.name.take(2)}/${media.name}").readBytes())
     }
   }
 

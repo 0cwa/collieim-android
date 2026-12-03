@@ -34,6 +34,7 @@ import org.thoughtcrime.securesms.gcm.FcmFetchManager
 import org.thoughtcrime.securesms.gcm.PushFetchHandler
 import org.thoughtcrime.securesms.jobs.UnifiedPushControlJob
 import org.thoughtcrime.securesms.jobs.UnifiedPushRefreshJob
+import org.thoughtcrime.securesms.service.UnifiedPushHealthAlarmListener
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.keyvalue.SettingsValues.NotificationDeliveryMethod
 import org.thoughtcrime.securesms.keyvalue.SignalStore
@@ -1432,6 +1433,9 @@ class UnifiedPushReceiver : MessagingReceiver() {
           PushHealthActions.onPing(PushHealth.Hop.NONE)
         } else if (outcome.event?.code != EncryptedPush.CODE_SUBSCRIPTION_UPDATED && outcome.event?.code != EncryptedPush.CODE_ENROLLMENT_IMPORTED) {
           UnifiedPushLifecycle.withCurrentLease(lease) { values.statusCode = outcome.event?.code }
+        }
+        if (effect == EndpointUpdates.Effect.PROMOTED || effect == EndpointUpdates.Effect.CONFIRMED) {
+          UnifiedPushHealthAlarmListener.schedule(context)
         }
         false
       }

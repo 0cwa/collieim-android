@@ -530,6 +530,8 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
   }
 
   private fun onEventMainThread(event: WebRtcViewModel) {
+    val latestAttempt = AppDependencies.signalCallManager.latestLocalStart?.attemptId ?: 0L
+    if (event.localAttemptId != 0L && event.localAttemptId < latestAttempt && event.state != WebRtcViewModel.State.CALL_INCOMING) return
     Log.i(TAG, "Got message from service: ${event.describeDifference(previousEvent)}")
     if (!isFinishing) observedLocalStartVersion = AppDependencies.signalCallManager.localStartVersion
 
@@ -1434,9 +1436,12 @@ class WebRtcCallActivity : PassphraseRequiredActivity(), SafetyNumberChangeDialo
   }
 
   private fun delayedFinish(delayMillis: Long = STANDARD_DELAY_FINISH) {
-    val attemptVersion = AppDependencies.signalCallManager.localStartVersion
+    val manager = AppDependencies.signalCallManager
+    val attemptVersion = manager.localStartVersion
+    val originatingAttempt = previousEvent?.localAttemptId ?: 0L
     rootView().postDelayed({
-      if (AppDependencies.signalCallManager.localStartVersion == attemptVersion) finish()
+      val latestAttempt = manager.latestLocalStart?.attemptId ?: 0L
+      if (manager.localStartVersion == attemptVersion && (originatingAttempt == 0L || originatingAttempt >= latestAttempt)) finish()
     }, delayMillis)
   }
 

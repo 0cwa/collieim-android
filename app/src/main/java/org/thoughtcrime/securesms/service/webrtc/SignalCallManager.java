@@ -531,10 +531,14 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         endLocalSession(origin);
         return s;
       }
-      WebRtcServiceState next = action.process(s, s.getActionProcessor());
-      if (next != s) {
-        handedOff.set(true);
-        dispatchedLocalAttempt = pending.getAttemptId();
+      long previousAttempt = dispatchedLocalAttempt;
+      dispatchedLocalAttempt = pending.getAttemptId();
+      WebRtcServiceState next;
+      try {
+        next = action.process(s, s.getActionProcessor());
+        handedOff.set(next != s);
+      } finally {
+        if (!handedOff.get()) dispatchedLocalAttempt = previousAttempt;
       }
       if (origin.cancelled.get()) next = cleanupLocalStart(next, origin);
       return next;
@@ -545,7 +549,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         // safe when creation failed. A later user attempt reports the same failure without retry.
         WebRtcServiceState failed = serviceState.builder().changeCallInfoState()
                                                .callRecipient(recipient).callState(NETWORK_FAILURE).build();
-        postStateUpdate(failed);
+        postStateUpdate(failed, pending.getAttemptId());
       }
       // A competing session may reject beginOutgoing without changing managed call state.
       // Do not leave a starting screen alive for an operation that produced no call.
@@ -791,7 +795,11 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
   }
 
   public void postStateUpdate(@NonNull WebRtcServiceState state) {
-    EventBus.getDefault().postSticky(new WebRtcViewModel(state));
+    postStateUpdate(state, dispatchedLocalAttempt);
+  }
+
+  private void postStateUpdate(@NonNull WebRtcServiceState state, long attemptId) {
+    EventBus.getDefault().postSticky(new WebRtcViewModel(state, attemptId));
   }
 
   public void receivedOffer(@NonNull CallAuthorization authorization,

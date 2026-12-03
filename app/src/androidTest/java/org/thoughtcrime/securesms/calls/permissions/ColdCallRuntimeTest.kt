@@ -43,6 +43,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.greenrobot.eventbus.EventBus
+import org.thoughtcrime.securesms.events.WebRtcViewModel
+import org.thoughtcrime.securesms.service.webrtc.state.WebRtcServiceState
 import org.junit.Test
 import org.signal.ringrtc.CallManager.RingUpdate
 import org.thoughtcrime.securesms.calls.permissions.proto.OpaqueCallMessage
@@ -222,6 +225,8 @@ class ColdCallRuntimeTest {
       }
       assertTrue("The real calling queue must be held before the attempt", entered.await(5, TimeUnit.SECONDS))
       manager.startPreJoinCall(contact)
+      val superseded = requireNotNull(manager.pendingLocalStart)
+      manager.startPreJoinCall(contact)
       val attempt = requireNotNull(manager.pendingLocalStart)
       assertTrue(attempt.isPreJoin)
       assertEquals(contact.id, attempt.recipientId)
@@ -233,11 +238,18 @@ class ColdCallRuntimeTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithText(starting).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(starting).assertIsDisplayed()
 
+        val state = SignalCallManager::class.java.getDeclaredField("serviceState").let {
+          it.isAccessible = true
+          it.get(manager) as WebRtcServiceState
+        }
+        val busy = state.builder().changeCallInfoState().callRecipient(contact).callState(WebRtcViewModel.State.CALL_BUSY).build()
+        scenario.onActivity { EventBus.getDefault().post(WebRtcViewModel(busy, superseded.attemptId)) }
+
         // Exercise the real main-thread grace timer that previously closed a cold call screen
         // after one second. This wait is UI lifecycle evidence, never a call connection sample.
         val gracePassed = CountDownLatch(1)
         val began = SystemClock.elapsedRealtime()
-        Handler(Looper.getMainLooper()).postDelayed({ gracePassed.countDown() }, 1_250)
+        Handler(Looper.getMainLooper()).postDelayed({ gracePassed.countDown() }, SignalCallManager.BUSY_TONE_LENGTH + 250L)
         assertTrue(gracePassed.await(5, TimeUnit.SECONDS))
         val waited = SystemClock.elapsedRealtime() - began
         assertTrue(waited >= 1_250)

@@ -65,6 +65,7 @@
       "gradle_property": "-PcollieBetaInstrumentation=true",
       "classes": [
         "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest",
+        "org.thoughtcrime.securesms.conversation.colors.SystemChatColorDeviceTest",
         "org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest",
         "org.thoughtcrime.securesms.components.settings.app.DonationLinksTest",
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest",
@@ -77,6 +78,7 @@
       ],
       "methods": {
         "org.thoughtcrime.securesms.wallpaper.crop.PhotoWallpaperAutomaticColorTest": ["photoColorReachesThePickerPreviewAndReadableOutgoingBubbles"],
+        "org.thoughtcrime.securesms.conversation.colors.SystemChatColorDeviceTest": ["systemColorRendersAnOutgoingQuoteLinkAndReaction"],
         "org.thoughtcrime.securesms.components.settings.app.StoriesSettingsNavigationTest": ["storiesFollowsChatsAndOpensFromSettingsHome"],
         "org.thoughtcrime.securesms.components.settings.app.DonationLinksTest": ["colliePrecedesMollyAndEachLinkOpensItsOwnRecipient"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest": ["nonDonor_suppressesStandardDonateMegaphone", "signalDonorBadge_suppressesStandardDonateMegaphone", "youngInstallation_suppressesStandardDonateMegaphone"],

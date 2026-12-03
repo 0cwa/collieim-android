@@ -8,6 +8,7 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Parcel
 import android.os.Parcelable
 import androidx.annotation.ColorInt
@@ -19,6 +20,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TileMode
 import com.google.common.base.Objects
+import im.molly.app.base.ApplicationInstance
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import org.thoughtcrime.securesms.components.RotatableGradientDrawable
@@ -90,6 +92,10 @@ class ChatColors(
 
   @ColorInt
   fun asSingleColor(): Int {
+    if (id == Id.System) {
+      return SystemChatColor.getColor()
+    }
+
     if (singleColor != null) {
       return singleColor
     }
@@ -210,6 +216,9 @@ class ChatColors(
 
     @JvmStatic
     fun forColor(id: Id, @ColorInt color: Int): ChatColors = ChatColors(id, null, color)
+
+    @JvmStatic
+    fun system(): ChatColors = ChatColors(Id.System, null, ChatColorsPalette.Bubbles.default.asSingleColor())
   }
 
   sealed class Id(val longValue: Long) : Parcelable {
@@ -217,6 +226,9 @@ class ChatColors(
      * Represents user selection of 'auto'.
      */
     object Auto : Id(-2)
+
+    /** Represents a bubble color that follows Android's system accent palette. */
+    object System : Id(-3)
 
     /**
      * Represents a built in color.
@@ -252,6 +264,7 @@ class ChatColors(
       fun forLongValue(longValue: Long): Id {
         return when (longValue) {
           -2L -> Auto
+          -3L -> System
           -1L -> BuiltIn
           0L -> NotSet
           else -> Custom(longValue)
@@ -295,6 +308,15 @@ class ChatColors(
       result = 31 * result + positions.contentHashCode()
       return result
     }
+  }
+}
+
+/** Resolves the Android wallpaper-derived accent independently of the app's selected palette. */
+internal object SystemChatColor {
+  fun getColor(): Int {
+    if (Build.VERSION.SDK_INT < 31) return ChatColorsPalette.Bubbles.default.asSingleColor()
+
+    return ApplicationInstance.get().getColor(android.R.color.system_accent1_700)
   }
 }
 

@@ -4,12 +4,13 @@
 
 package org.thoughtcrime.securesms.main.setup
 
+import android.app.UiAutomation
 import android.content.Context
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.os.Environment
-import android.provider.MediaStore
+import android.os.ParcelFileDescriptor
 import androidx.activity.ComponentActivity
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,12 +36,16 @@ import org.junit.runner.RunWith
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Renders the Stable release UI from an offline prepared-release fixture without touching app state. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35, maxSdkVersion = 35)
+@RequiresApi(35)
 class StableReleaseNotesScreenshotTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -147,27 +152,64 @@ class StableReleaseNotesScreenshotTest {
     }
     instrumentation.uiAutomation.waitForIdle(500, 5_000)
     val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) { "Could not capture $name" }
-    val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/collie-release-notes/"
     try {
-      val resolver = context.contentResolver
-      resolver.delete(
-        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-        "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
-        arrayOf("$name.png", relativePath)
-      )
-      val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
-        put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.png")
-        put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
-        put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-        put(MediaStore.MediaColumns.IS_PENDING, 1)
-      })) { "Could not create $name screenshot" }
-      resolver.openOutputStream(uri).use { stream ->
-        checkNotNull(stream) { "Could not open $name screenshot" }
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "Could not encode $name screenshot" }
+      val png = ByteArrayOutputStream()
+      check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, png)) { "Could not encode $name screenshot" }
+      val writer = ReleaseNotesScreenshotWriter(instrumentation.uiAutomation)
+      val staged = writer.stage(png.toByteArray())
+      try {
+        writer.publish(staged, name)
+      } finally {
+        writer.remove(staged)
       }
-      check(resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
     } finally {
       bitmap.recycle()
     }
   }
+}
+
+/** Publishes test evidence without a MediaStore row owned by the app whose data is cleared. */
+@RequiresApi(31)
+private class ReleaseNotesScreenshotWriter(private val automation: UiAutomation) {
+  data class Staged(val path: String, val digest: String)
+
+  private val directory = "/sdcard/${Environment.DIRECTORY_DOWNLOADS}/collie-release-notes"
+
+  fun stage(png: ByteArray): Staged {
+    val staged = Staged(
+      "$directory/.${UUID.randomUUID()}.part",
+      MessageDigest.getInstance("SHA-256").digest(png).joinToString("") { "%02x".format(it) }
+    )
+    shell("mkdir -p $directory")
+    try {
+      val (stdout, stdin) = automation.executeShellCommandRw("dd of=${staged.path}")
+      ParcelFileDescriptor.AutoCloseInputStream(stdout).use { output ->
+        ParcelFileDescriptor.AutoCloseOutputStream(stdin).use { it.write(png) }
+        output.readBytes()
+      }
+      verify(staged.path, staged.digest)
+      return staged
+    } catch (failure: Exception) {
+      remove(staged)
+      throw failure
+    }
+  }
+
+  fun publish(staged: Staged, name: String) {
+    val destination = "$directory/$name.png"
+    shell("mv -f ${staged.path} $destination")
+    verify(destination, staged.digest)
+    check(shell("ls ${staged.path}").isEmpty()) { "Screenshot staging file was not published: ${staged.path}" }
+  }
+
+  fun remove(staged: Staged) {
+    shell("rm -f ${staged.path}")
+  }
+
+  private fun verify(path: String, digest: String) {
+    check(shell("sha256sum $path").substringBefore(' ') == digest) { "Screenshot bytes did not match at $path" }
+  }
+
+  private fun shell(command: String): String =
+    ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { String(it.readBytes()).trim() }
 }

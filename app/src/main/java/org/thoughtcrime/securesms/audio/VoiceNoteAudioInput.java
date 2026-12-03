@@ -19,6 +19,7 @@ final class VoiceNoteAudioInput implements AutoCloseable {
   private final AudioRouting.OnRoutingChangedListener routingChangedListener;
 
   private boolean closed;
+  private boolean preferredCleared;
 
   private VoiceNoteAudioInput(AudioRouting routing, AudioManager audioManager, AudioDeviceInfo preferredDevice) {
     this.routing       = routing;
@@ -28,7 +29,11 @@ final class VoiceNoteAudioInput implements AutoCloseable {
   }
 
   @Nullable
-  static VoiceNoteAudioInput preferBluetoothInput(AudioRouting routing, AudioManager audioManager) {
+  static VoiceNoteAudioInput preferBluetoothInput(AudioRouting routing, @Nullable AudioManager audioManager) {
+    if (audioManager == null) {
+      return null;
+    }
+
     AudioDeviceInfo bluetoothInput;
     try {
       bluetoothInput = findBluetoothInput(audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS));
@@ -98,14 +103,17 @@ final class VoiceNoteAudioInput implements AutoCloseable {
   }
 
   private void onRoutingChanged(AudioRouting ignored) {
-    synchronized (this) {
-      if (closed) {
-        return;
-      }
+    refreshPreferredInput();
+  }
+
+  synchronized void refreshPreferredInput() {
+    if (closed || preferredCleared) {
+      return;
     }
 
     try {
       if (clearPreferredDeviceIfDisconnected(routing, preferredDevice, audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS))) {
+        preferredCleared = true;
         Log.i(TAG, "Bluetooth microphone disconnected; returning voice-note recording to the phone default.");
       }
     } catch (RuntimeException e) {

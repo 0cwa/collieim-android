@@ -265,6 +265,8 @@ import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryChanged
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryReplacement
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryResultsControllerV2
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryViewModelV2
+import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationRows
 import org.thoughtcrime.securesms.conversation.v2.computed.ConversationMessageComputeWorkers
 import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationMessageElement
@@ -2785,6 +2787,12 @@ class ConversationFragment :
       chatColorsDataProvider = viewModel::chatColorsSnapshot,
       displayDialogFragment = { it.show(childFragmentManager, null) }
     )
+
+    if (!args.isIncognito && CollieglotIdentity.configured) {
+      adapter.inlineTranslationRows = InlineTranslationRows(binding.conversationItemRecycler, viewLifecycleOwner, args.recipientId, args.threadId) {
+        isResumed && isDisplayedByHost() && adapter.isMessageRequestAccepted
+      }
+    }
 
     typingIndicatorAdapter = ConversationTypingIndicatorAdapter(Glide.with(this))
 
@@ -5560,6 +5568,14 @@ class ConversationFragment :
     override fun onRecorderLocked() {
       updateToggleButtonState()
       voiceMessageRecordingDelegate.onRecorderLocked()
+    }
+
+    override fun onRecorderPaused() {
+      voiceMessageRecordingDelegate.onRecorderPaused()
+    }
+
+    override fun onRecorderResumed() {
+      voiceMessageRecordingDelegate.onRecorderResumed()
     }
 
     override fun onRecorderFinished() {

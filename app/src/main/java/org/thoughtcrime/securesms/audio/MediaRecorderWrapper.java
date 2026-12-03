@@ -24,8 +24,12 @@ public class MediaRecorderWrapper implements Recorder {
   private MediaRecorder recorder = null;
   private final AudioManager audioManager;
   private VoiceNoteAudioInput voiceNoteAudioInput;
-  
+
   private ParcelFileDescriptor outputFileDescriptor;
+
+  public MediaRecorderWrapper() {
+    this(null);
+  }
 
   public MediaRecorderWrapper(AudioManager audioManager) {
     this.audioManager = audioManager;
@@ -80,6 +84,23 @@ public class MediaRecorderWrapper implements Recorder {
       recorder = null;
       StreamUtil.close(outputFileDescriptor);
       outputFileDescriptor = null;
+    }
+  }
+
+  @Override
+  public void pause() {
+    if (recorder != null) {
+      recorder.pause();
+    }
+  }
+
+  @Override
+  public void resume() {
+    if (recorder != null) {
+      if (voiceNoteAudioInput != null) {
+        voiceNoteAudioInput.refreshPreferredInput();
+      }
+      recorder.resume();
     }
   }
 

@@ -59,6 +59,10 @@ about = "Accessibility actions for conversation list rows"
 kind = "feature"
 about = "The Collie settings screen and its opt-in Labs features"
 
+[layers.voice-note-recording-focus]
+kind = "feature"
+about = "Optional audio focus behavior while recording voice notes"
+
 [layers.hardening-settings]
 kind = "feature"
 about = "The Hardening section of Collie settings"
@@ -391,6 +395,9 @@ about = "Grapheme-based validation of incoming poll text"
 [layers.voice-note-recording]
 kind = "feature"
 about = "Bluetooth input selection for voice note recording"
+[layers.voice-note-recording-pause]
+kind = "feature"
+about = "Pause and resume voice note recordings"
 [layers.group-hubs]
 kind = "feature"
 about = "Device-local hubs and explicitly shared group directories"

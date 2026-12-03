@@ -59,6 +59,18 @@ class VoiceMessageRecordingDelegate(
     fragment.requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
   }
 
+  fun onRecorderPaused() {
+    val recordingSession = session ?: return
+    voiceRecorderWakeLock.release()
+    audioRecorder.pauseRecording { session === recordingSession }
+  }
+
+  fun onRecorderResumed() {
+    val recordingSession = session ?: return
+    voiceRecorderWakeLock.acquire()
+    audioRecorder.resumeRecording { session === recordingSession }
+  }
+
   fun onRecorderFinished() {
     voiceRecorderWakeLock.release()
     vibrateAndResetOrientation(20)
@@ -116,7 +128,7 @@ class VoiceMessageRecordingDelegate(
   }
 
   private inner class Session(
-    observable: Single<VoiceNoteDraft>,
+    private val observable: Single<VoiceNoteDraft>,
     private val sessionCallback: SessionCallback
   ) : SingleObserver<VoiceNoteDraft>, Disposable {
 
@@ -147,21 +159,26 @@ class VoiceMessageRecordingDelegate(
         else -> sessionCallback.saveEphemeralVoiceNoteDraft(draft)
       }
 
-      session?.dispose()
-      session = null
+      finishSession()
     }
 
     override fun onError(e: Throwable) {
       Toast.makeText(fragment.requireContext(), R.string.ConversationActivity_unable_to_record_audio, Toast.LENGTH_LONG).show()
       Log.e(TAG, "Error in RecordingSession.", e)
 
-      val currentSnapshot = audioRecorder.getCurrentRecordingSnapshot()
+      val currentSnapshot = if (session === this) audioRecorder.getCurrentRecordingSnapshot(observable) else null
       if (currentSnapshot != null) {
         sessionCallback.cancelEphemeralVoiceNoteDraft(currentSnapshot)
       }
 
-      session?.dispose()
-      session = null
+      finishSession()
+    }
+
+    private fun finishSession() {
+      dispose()
+      if (session === this) {
+        session = null
+      }
     }
 
     override fun dispose() {
@@ -171,7 +188,7 @@ class VoiceMessageRecordingDelegate(
     override fun isDisposed(): Boolean = compositeDisposable.isDisposed
 
     private fun savePeriodicDraftSnapshot() {
-      val snapshot = audioRecorder.getCurrentRecordingSnapshot()
+      val snapshot = audioRecorder.getCurrentRecordingSnapshot(observable)
       if (snapshot != null) {
         sessionCallback.saveEphemeralVoiceNoteDraft(snapshot)
       }
@@ -186,15 +203,14 @@ class VoiceMessageRecordingDelegate(
       saveDraft = false
       shouldSend = false
 
-      val currentSnapshot = audioRecorder.getCurrentRecordingSnapshot()
+      val currentSnapshot = audioRecorder.getCurrentRecordingSnapshot(observable)
       audioRecorder.discardRecording()
 
       if (currentSnapshot != null) {
         sessionCallback.cancelEphemeralVoiceNoteDraft(currentSnapshot)
       }
 
-      session?.dispose()
-      session = null
+      finishSession()
     }
 
     fun saveDraft() {

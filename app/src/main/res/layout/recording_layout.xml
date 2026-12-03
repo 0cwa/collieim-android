@@ -57,7 +57,7 @@
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="@+id/frameLayout"
+        app:layout_constraintStart_toEndOf="@id/record_pause_resume"
         app:layout_constraintTop_toTopOf="parent"
         tools:visibility="visible" />
 
@@ -67,7 +67,8 @@
         android:layout_height="match_parent"
         android:clipChildren="true"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/record_time"
+        app:layout_constraintEnd_toStartOf="@id/record_pause_resume"
+        app:layout_constraintStart_toEndOf="@id/record_time"
         app:layout_constraintTop_toTopOf="parent">
 
         <TextView
@@ -85,5 +86,22 @@
             tools:visibility="visible" />
 
     </FrameLayout>
+
+    <androidx.appcompat.widget.AppCompatImageButton
+        android:id="@+id/record_pause_resume"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:background="?selectableItemBackgroundBorderless"
+        android:contentDescription="@string/CollieVoiceNoteRecording__pause"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/record_cancel"
+        app:layout_constraintStart_toEndOf="@id/frameLayout"
+        app:layout_constraintTop_toTopOf="parent"
+        app:srcCompat="@drawable/symbol_pause_24"
+        app:tint="?attr/colorOnSurfaceVariant"
+        tools:visibility="visible" />
 
 </androidx.constraintlayout.widget.ConstraintLayout>

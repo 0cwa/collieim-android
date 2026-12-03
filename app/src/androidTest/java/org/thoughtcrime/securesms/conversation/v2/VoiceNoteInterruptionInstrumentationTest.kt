@@ -1,0 +1,102 @@
+package org.thoughtcrime.securesms.conversation.v2
+
+import android.Manifest
+import android.os.SystemClock
+import android.view.View
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.assertion.ViewAssertions.matches
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withId
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.thoughtcrime.securesms.MainActivity
+import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.recipients.Recipient
+import org.thoughtcrime.securesms.testing.SignalActivityRule
+import java.util.concurrent.TimeUnit
+
+/** Verifies that a real conversation lifecycle interruption preserves a playable voice-note draft. */
+@SdkSuppress(minSdkVersion = 28)
+@RunWith(AndroidJUnit4::class)
+class VoiceNoteInterruptionInstrumentationTest {
+  @get:Rule val harness = SignalActivityRule(othersCount = 1, networkEnabled = false)
+
+  @Before
+  fun grantMicrophonePermission() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+  }
+
+  @Test
+  fun activityPauseSavesVoiceNoteDraftAndRestoresPreviewWithoutPlayback() {
+    val recipient = Recipient.resolved(harness.others.single())
+    val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(recipient)
+
+    launchChat().use { scenario ->
+      startAndLockVoiceNoteRecording { action -> scenario.onActivity { action(it) } }
+      SystemClock.sleep(1_500)
+
+      // ConversationFragment.onPause -> InputPanel.onPause -> cancelAction(false) -> saveDraft().
+      scenario.moveToState(Lifecycle.State.STARTED)
+      await("voice-note draft row") {
+        SignalDatabase.drafts.getDrafts(threadId).getDraftOfType(DraftTable.Draft.VOICE_NOTE) != null
+      }
+
+      val savedDraft = SignalDatabase.drafts.getDrafts(threadId).getDraftOfType(DraftTable.Draft.VOICE_NOTE)
+      assertNotNull("Lifecycle interruption should persist a voice-note draft", savedDraft)
+      val parsed = org.thoughtcrime.securesms.components.voice.VoiceNoteDraft.fromDraft(requireNotNull(savedDraft))
+      assertTrue("Interrupted recording should contain data", parsed.size > 0)
+
+      scenario.moveToState(Lifecycle.State.RESUMED)
+      await("visible draft play control") {
+        var ready = false
+        scenario.onActivity { activity ->
+          val play = activity.findViewById<View>(R.id.play)
+          ready = play != null && play.visibility == View.VISIBLE && play.isEnabled
+        }
+        ready
+      }
+
+      onView(withId(R.id.voice_note_audio_view)).check(matches(isDisplayed()))
+      onView(withId(R.id.play)).check { view, _ ->
+        assertTrue("Preview playback control should be available", view.isEnabled)
+        assertEquals(
+          "Preview control label",
+          view.context.getString(R.string.audio_view__play_pause_accessibility_description),
+          view.contentDescription
+        )
+      }
+      // Deliberately do not click play: the test verifies the preview control without outputting audio.
+    }
+  }
+
+  private fun launchChat(): ActivityScenario<MainActivity> {
+    val recipientId = harness.others.single()
+    val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(recipientId))
+    val conversationIntent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId).build()
+    val scenario = harness.launchActivity<MainActivity>()
+    scenario.onActivity { it.startActivity(conversationIntent) }
+    return scenario
+  }
+
+  private fun await(description: String, condition: () -> Boolean) {
+    val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(20)
+    while (!condition()) {
+      assertTrue("Did not reach $description", SystemClock.elapsedRealtime() < deadline)
+      SystemClock.sleep(100)
+    }
+  }
+}

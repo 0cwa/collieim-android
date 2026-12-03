@@ -79,6 +79,7 @@ import org.thoughtcrime.securesms.util.DynamicTheme
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import org.signal.core.ui.R as CoreUiR
 import org.signal.uicomponents.R as UiComponentsR
@@ -472,13 +473,13 @@ class MediaThemeRuntimeTest {
       }
       if (SystemClock.uptimeMillis() >= deadline) {
         try {
-          saveScreenshot(bitmap, "$name-frame-failure")
           if (sample == Sample.VIDEO) {
             videoTrace?.let { trace ->
               runCatching { probeVideoSurface(activity, name, points, trace) }
                 .onFailure { trace.record("direct-copy $name error=${it.javaClass.simpleName}") }
             }
           }
+          saveScreenshot(bitmap, "$name-frame-failure")
         } finally {
           bitmap.recycle()
         }
@@ -492,6 +493,7 @@ class MediaThemeRuntimeTest {
   @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
   private fun probeVideoSurface(activity: Activity, name: String, points: List<PatternPoint>, trace: VideoTrace) {
     val finished = CountDownLatch(1)
+    val timedOut = AtomicBoolean()
     instrumentation.runOnMainSync {
       val view = findVideoPlayer(activity)?.findViewById<PlayerView>(VideoR.id.video_view)?.videoSurfaceView as? SurfaceView
       if (view == null || !view.holder.surface.isValid || view.width == 0 || view.height == 0) {
@@ -510,7 +512,9 @@ class MediaThemeRuntimeTest {
       try {
         PixelCopy.request(view, copy, { result ->
           try {
-            val current = trace.observe(activity)
+            if (timedOut.get()) return@request
+            val surface = view.holder.surface
+            val current = "surface=${System.identityHashCode(surface)} valid=${surface.isValid}"
             val samples = if (result == PixelCopy.SUCCESS) {
               points.map { point ->
                 val x = point.x - origin[0]
@@ -525,6 +529,8 @@ class MediaThemeRuntimeTest {
               emptyList()
             }
             trace.record("direct-copy $name result=$result source={$source} current={$current} pixels=$samples")
+          } catch (error: RuntimeException) {
+            trace.record("direct-copy $name callback error=${error.javaClass.simpleName}")
           } finally {
             copy.recycle()
             finished.countDown()
@@ -536,7 +542,10 @@ class MediaThemeRuntimeTest {
         finished.countDown()
       }
     }
-    if (!finished.await(1, TimeUnit.SECONDS)) trace.record("direct-copy $name callback timeout")
+    if (!finished.await(1, TimeUnit.SECONDS)) {
+      timedOut.set(true)
+      trace.record("direct-copy $name callback timeout")
+    }
   }
 
   private fun fixturePoints(activity: Activity, sample: Sample): List<PatternPoint> {

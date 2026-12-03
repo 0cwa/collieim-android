@@ -71,6 +71,7 @@ import org.junit.Assert.assertEquals
 import org.signal.mediaviewer.MediaViewerScreenTestTags
 import org.signal.core.models.media.TransformProperties
 import org.thoughtcrime.securesms.attachments.UriAttachment
+import org.thoughtcrime.securesms.components.settings.conversation.ConversationSettingsActivity
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.MmsHelper
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -229,6 +230,31 @@ class AppSettingsNavigationDeviceTest {
         awaitNode(AccountSettingsTestTags.ROW_LINKED_DEVICES)
         compose.onNodeWithText("Manage existing Signal donations").assertDoesNotExist()
         captureScreenshot(scenario, "account-settings")
+      }
+    }
+  }
+
+  @Test
+  fun timerNoticeRetentionControlsCaptureApi35Evidence() {
+    ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.manageStorage(harness.context)).use { scenario ->
+      compose.waitUntil(15_000) {
+        compose.onAllNodesWithText("Auto-delete timer-change notices").fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithText("Auto-delete timer-change notices").assertIsDisplayed()
+      withScreenSecurityTemporarilyDisabled(scenario) {
+        captureScreenshot(scenario, "event-expiry-storage")
+      }
+    }
+
+    val intent = ConversationSettingsActivity.forRecipient(harness.context, harness.self)
+    ActivityScenario.launch<ConversationSettingsActivity>(intent).use { scenario ->
+      compose.waitUntil(15_000) {
+        compose.onAllNodesWithText("Timer-change notices").fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithText("Timer-change notices").assertIsDisplayed()
+      compose.onNodeWithText("Use device default").assertIsDisplayed()
+      withScreenSecurityTemporarilyDisabled(scenario) {
+        captureScreenshot(scenario, "event-expiry-chat")
       }
     }
   }

@@ -114,6 +114,13 @@ fun ManageStorageSettingsScreen(
         modifier = Modifier.testTag(ManageStorageSettingsTestTags.ROW_CHAT_LENGTH_LIMIT)
       )
 
+      Rows.ToggleRow(
+        text = stringResource(R.string.ManageStorageSettings__expire_timer_notices),
+        label = stringResource(R.string.ManageStorageSettings__expire_timer_notices_description),
+        checked = state.expireTimerNotices,
+        onCheckChanged = { onEvent(ManageStorageSettingsEvent.ExpireTimerNoticesToggled(it)) }
+      )
+
       if (state.isPrimaryDevice) {
         Rows.ToggleRow(
           text = stringResource(R.string.ManageStorageSettingsFragment_apply_limits_title),

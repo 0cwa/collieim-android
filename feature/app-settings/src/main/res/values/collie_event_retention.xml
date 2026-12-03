@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ManageStorageSettings__expire_timer_notices">Auto-delete timer-change notices</string>
+    <string name="ManageStorageSettings__expire_timer_notices_description">On this device, new notices expire after the timer they announce. Notices that turn the timer off use the previous timer. You can override this in each chat.</string>
+</resources>

@@ -50,6 +50,7 @@ class ManageStorageSettingsViewModel(
       keepMessagesDuration = SignalStore.settings.keepMessagesDuration,
       lengthLimit = repository.getLengthLimit(),
       syncTrimDeletes = SignalStore.settings.syncThreadTrimDeletes,
+      expireTimerNotices = SignalStore.settings.expireTimerNotices,
       isPrimaryDevice = SignalStore.account.isPrimaryDevice,
       isMultiDevice = SignalStore.account.isMultiDevice
     )
@@ -90,6 +91,10 @@ class ManageStorageSettingsViewModel(
       ManageStorageSettingsEvent.KeepMessagesClicked -> parentEventEmitter.navigateTo(AppSettingsRoute.DataAndStorageRoute.KeepMessages)
       ManageStorageSettingsEvent.ChatLengthLimitClicked -> parentEventEmitter.navigateTo(AppSettingsRoute.DataAndStorageRoute.ChatLengthLimit)
       is ManageStorageSettingsEvent.SyncTrimDeletesToggled -> setSyncTrimDeletes(event.enabled)
+      is ManageStorageSettingsEvent.ExpireTimerNoticesToggled -> {
+        SignalStore.settings.expireTimerNotices = event.enabled
+        _state.update { it.copy(expireTimerNotices = event.enabled) }
+      }
       ManageStorageSettingsEvent.DeleteChatHistoryClicked -> _state.update { it.copy(dialog = Dialog.ConfirmDeleteChatHistory) }
       ManageStorageSettingsEvent.DeleteChatHistoryConfirmed -> applyDeleteChatHistoryConfirmed()
       ManageStorageSettingsEvent.DialogDismissed -> _state.update { it.copy(dialog = Dialog.None) }

@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.WindowManager
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -30,8 +31,10 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkConstructor
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -40,10 +43,15 @@ import org.junit.Test
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.ui.biometrics.BiometricDeviceAuthentication
 import org.signal.core.ui.biometrics.BiometricDeviceLockContract
+import org.signal.core.util.billing.BillingResponseCode
+import org.signal.network.NetworkResult
 import org.signal.network.api.ArchiveApiV2
 import org.signal.remoteconfig.RemoteConfig
 import org.signal.signallogin.R as SignalLoginR
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.backup.v2.BackupRepository
+import org.thoughtcrime.securesms.backup.v2.MessageBackupTier
+import org.thoughtcrime.securesms.backup.v2.ui.subscription.MessageBackupsType
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.dependencies.AppDependencies
@@ -64,20 +72,38 @@ class BackupKeyPromptOwnershipTest {
 
   @Test
   fun onDeviceRecoveryKeyRequiresOneChallengeOnEveryEntry() = withSyntheticCredentials {
-    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use { scenario ->
-      repeat(2) {
-        respondToChallenge(Activity.RESULT_CANCELED) {
-          openRecoveryKeyRow(recoveryRow)
-          compose.onNodeWithText(unlock).assertExists()
-          compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
-        }
-        respondToChallenge(Activity.RESULT_OK) {
-          compose.onNodeWithText(unlock).performClick()
-          compose.onNodeWithTag(KEY_SCREEN).assertExists()
-        }
-        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backupsSettings(harness.context)).use { scenario ->
+      settingsRow(harness.context.getString(R.string.RemoteBackupsSettingsFragment__on_device_backups)).performClick()
+      assertProtectedRecoveryKeyEntries(scenario, recoveryRow)
+    }
+  }
+
+  @Test
+  fun signalSecureBackupsRecoveryKeyRequiresOneChallengeOnEveryEntry() = withSyntheticCredentials {
+    withFreeSecureBackups {
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backupsSettings(harness.context)).use { scenario ->
+        compose.onNodeWithText(harness.context.getString(R.string.RemoteBackupsSettingsFragment__signal_backups)).assertExists()
+        settingsRow(harness.context.getString(R.string.BackupsSettingsFragment_view_settings)).performClick()
+        compose.onNodeWithText(harness.context.getString(R.string.RemoteBackupsSettingsFragment__secure_backups)).assertExists()
+        assertProtectedRecoveryKeyEntries(scenario, harness.context.getString(R.string.RemoteBackupsSettingsFragment__view_backup_key))
       }
+    }
+  }
+
+  private fun assertProtectedRecoveryKeyEntries(scenario: ActivityScenario<AppSettingsNavigationActivity>, entry: String) {
+    repeat(2) {
+      respondToChallenge(Activity.RESULT_CANCELED) {
+        settingsRow(entry).assertExists().performClick()
+        compose.onNodeWithText(unlock).assertExists()
+        compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
+      }
+      respondToChallenge(Activity.RESULT_OK) {
+        compose.onNodeWithText(unlock).performClick()
+        compose.onNodeWithTag(KEY_SCREEN).assertExists()
+      }
+      scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+      compose.waitForIdle()
+      compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
     }
   }
 
@@ -86,12 +112,12 @@ class BackupKeyPromptOwnershipTest {
     BackupKeyAuthentication.setEnabled(harness.context, false)
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use {
       respondToChallenge(Activity.RESULT_CANCELED) {
-        openRecoveryKeyRow(recoveryRow)
+        settingsRow(recoveryRow).performClick()
         compose.onNodeWithText(recoveryRow).assertExists()
         compose.onNodeWithTag(KEY_SCREEN).assertDoesNotExist()
       }
       respondToChallenge(Activity.RESULT_OK) {
-        openRecoveryKeyRow(recoveryRow)
+        settingsRow(recoveryRow).performClick()
         compose.onNodeWithTag(KEY_SCREEN).assertExists()
       }
     }
@@ -121,9 +147,26 @@ class BackupKeyPromptOwnershipTest {
     val loginTitle = harness.context.getString(SignalLoginR.string.SignalLoginViewDetailsScreen__signal_login)
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.backups(harness.context)).use {
       respondToChallenge(Activity.RESULT_OK) {
-        openRecoveryKeyRow(recoveryRow)
+        settingsRow(recoveryRow).performClick()
         compose.onNodeWithText(loginTitle).assertExists()
       }
+    }
+  }
+
+  private fun withFreeSecureBackups(block: () -> Unit) {
+    val backup = SignalStore.backup
+    val billingApi = AppDependencies.billingApi
+    mockkObject(backup, BackupRepository)
+    try {
+      // The tier setter also changes backup history. Scope the active plan to this scenario.
+      every { backup.backupTier } returns MessageBackupTier.FREE
+      every { backup.latestBackupTier } returns MessageBackupTier.FREE
+      every { BackupRepository.getFreeType() } returns NetworkResult.Success(MessageBackupsType.Free(mediaRetentionDays = 30))
+      coEvery { billingApi.getApiAvailability() } returns BillingResponseCode.BILLING_UNAVAILABLE
+      block()
+    } finally {
+      clearMocks(billingApi)
+      unmockkObject(backup, BackupRepository)
     }
   }
 
@@ -195,11 +238,11 @@ class BackupKeyPromptOwnershipTest {
     }
   }
 
-  private fun openRecoveryKeyRow(entry: String) {
+  private fun settingsRow(entry: String): SemanticsNodeInteraction {
     if (compose.onAllNodesWithText(entry).fetchSemanticsNodes().isEmpty()) {
       compose.onNode(hasScrollAction()).performScrollToNode(hasText(entry))
     }
-    compose.onNodeWithText(entry).performClick()
+    return compose.onNodeWithText(entry)
   }
 
   private fun respondToChallenge(response: Int, block: () -> Unit) {

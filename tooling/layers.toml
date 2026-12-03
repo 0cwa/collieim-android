@@ -225,6 +225,10 @@ about = "System bar colors and insets"
 kind = "feature"
 about = "Chat bubble colors, including Automatic colors derived from chat wallpapers"
 
+[layers.composer-text-size]
+kind = "feature"
+about = "Apply the chat text size preference to the message composer"
+
 [layers.logging]
 kind = "feature"
 about = "App logging and debug log controls"

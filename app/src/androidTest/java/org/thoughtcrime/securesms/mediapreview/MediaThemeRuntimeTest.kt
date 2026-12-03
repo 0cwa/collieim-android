@@ -7,7 +7,10 @@ package org.thoughtcrime.securesms.mediapreview
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
+import android.view.PixelCopy
 import android.view.SurfaceView
 import android.view.ViewTreeObserver
 import android.content.Intent
@@ -74,6 +77,8 @@ import org.thoughtcrime.securesms.testing.DisableAnimationsRule
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.DynamicTheme
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 import org.signal.core.ui.R as CoreUiR
 import org.signal.uicomponents.R as UiComponentsR
@@ -468,6 +473,12 @@ class MediaThemeRuntimeTest {
       if (SystemClock.uptimeMillis() >= deadline) {
         try {
           saveScreenshot(bitmap, "$name-frame-failure")
+          if (sample == Sample.VIDEO) {
+            videoTrace?.let { trace ->
+              runCatching { probeVideoSurface(activity, name, points, trace) }
+                .onFailure { trace.record("direct-copy $name error=${it.javaClass.simpleName}") }
+            }
+          }
         } finally {
           bitmap.recycle()
         }
@@ -476,6 +487,56 @@ class MediaThemeRuntimeTest {
       bitmap.recycle()
       SystemClock.sleep(50)
     }
+  }
+
+  @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+  private fun probeVideoSurface(activity: Activity, name: String, points: List<PatternPoint>, trace: VideoTrace) {
+    val finished = CountDownLatch(1)
+    instrumentation.runOnMainSync {
+      val view = findVideoPlayer(activity)?.findViewById<PlayerView>(VideoR.id.video_view)?.videoSurfaceView as? SurfaceView
+      if (view == null || !view.holder.surface.isValid || view.width == 0 || view.height == 0) {
+        trace.record("direct-copy $name unavailable")
+        finished.countDown()
+        return@runOnMainSync
+      }
+
+      val origin = IntArray(2)
+      view.getLocationOnScreen(origin)
+      val width = view.width
+      val height = view.height
+      val source = trace.observe(activity)
+      val copy = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+      trace.record("direct-copy $name requested $source")
+      try {
+        PixelCopy.request(view, copy, { result ->
+          try {
+            val current = trace.observe(activity)
+            val samples = if (result == PixelCopy.SUCCESS) {
+              points.map { point ->
+                val x = point.x - origin[0]
+                val y = point.y - origin[1]
+                if (x in 0 until width && y in 0 until height) {
+                  Integer.toHexString(copy.getPixel(x * copy.width / width, y * copy.height / height))
+                } else {
+                  "outside"
+                }
+              }
+            } else {
+              emptyList()
+            }
+            trace.record("direct-copy $name result=$result source={$source} current={$current} pixels=$samples")
+          } finally {
+            copy.recycle()
+            finished.countDown()
+          }
+        }, Handler(Looper.getMainLooper()))
+      } catch (error: RuntimeException) {
+        copy.recycle()
+        trace.record("direct-copy $name request error=${error.javaClass.simpleName}")
+        finished.countDown()
+      }
+    }
+    if (!finished.await(1, TimeUnit.SECONDS)) trace.record("direct-copy $name callback timeout")
   }
 
   private fun fixturePoints(activity: Activity, sample: Sample): List<PatternPoint> {

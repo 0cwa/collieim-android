@@ -147,7 +147,7 @@ internal class InlineTranslationRows(
     old?.close()
   }
 
-  private suspend fun getSession(): InlineTranslationSession? {
+  private suspend fun getSession(mode: TranslationMode): InlineTranslationSession? {
     session?.let { return it.takeIf(InlineTranslationSession::isCurrent) }
     if (attemptedSession || !permitted) return null
     val endpoint = withContext(Dispatchers.IO) { identity.service() }
@@ -156,7 +156,7 @@ internal class InlineTranslationRows(
       return null
     }
 
-    val candidate = InlineTranslationSession(context, identity, endpoint) { invalidated, refresh ->
+    val candidate = InlineTranslationSession(context, identity, endpoint, mode) { invalidated, refresh ->
       if (session === invalidated) {
         reset()
         attemptedSession = !refresh
@@ -190,7 +190,7 @@ internal class InlineTranslationRows(
       job = scope.launch {
         requestLock.withLock {
           if (!mayRender(direction)) return@withLock
-          val remote = getSession() ?: return@withLock
+          val remote = getSession(direction.mode) ?: return@withLock
           val translated = remote.translate(
             direction,
             message.body,

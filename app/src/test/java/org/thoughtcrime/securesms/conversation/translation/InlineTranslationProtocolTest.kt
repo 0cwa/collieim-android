@@ -7,12 +7,19 @@ package org.thoughtcrime.securesms.conversation.translation
 
 import org.collie.translation.ipc.v1.CapabilitySnapshot
 import org.collie.translation.ipc.v1.RouteCapability
+import org.collie.translation.ipc.v1.SubmitAck
 import org.collie.translation.ipc.v1.TranslationContract
+import org.collie.translation.ipc.v1.TranslationRequest
 import org.collie.translation.ipc.v1.TranslationResult
+import org.collie.translation.ipc.v2.CapabilitySnapshotV2
+import org.collie.translation.ipc.v2.ITranslationProviderV2
+import org.collie.translation.ipc.v2.TranslationRequestV2
+import org.collie.translation.ipc.v2.TranslationRouteMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,6 +56,75 @@ class InlineTranslationProtocolTest {
   fun negotiatesV1WithAnAdditiveProviderButRejectsDisjointVersions() {
     assertNotNull(InlineTranslationCapabilities.parse(snapshot().apply { protocolVersion = 2 }))
     assertNull(InlineTranslationCapabilities.parse(snapshot().apply { protocolVersion = 2; minSupportedClientVersion = 2 }))
+  }
+
+  @Test
+  fun pivotRequiresTwoReadyLegsInOneV2Snapshot() {
+    val snapshot = pivotSnapshot(listOf(route("es", "en"), route("en", "de"), route("en", "es"), route("en", "zh-Hant")))
+    val pivot = TranslationDirection("es", "de", TranslationMode.VIA_ENGLISH)
+    val ready = requireNotNull(InlineTranslationCapabilities.parse(snapshot))
+    assertTrue(ready.supports(pivot))
+    assertFalse(ready.supports(pivot.copy(mode = TranslationMode.DIRECT)))
+    assertFalse(ready.supports(pivot.copy(target = "es")))
+    assertFalse(ready.supports(pivot.copy(target = "en")))
+    assertEquals(listOf("es"), ready.pivotSources())
+    assertEquals(listOf("de", "zh-Hant"), ready.pivotTargets("es"))
+    assertTrue(ready.pivotTargets("en").isEmpty())
+
+    for (routes in listOf(
+      listOf(route("en", "de")),
+      listOf(route("es", "en")),
+      listOf(route("es", "en"), route("en", "de", TranslationContract.READINESS_NEEDS_SETUP))
+    )) {
+      val removed = requireNotNull(InlineTranslationCapabilities.parse(pivotSnapshot(routes)))
+      assertFalse(removed.supports(pivot))
+      assertTrue(removed.pivotSources().isEmpty())
+    }
+
+    val directAlternative = requireNotNull(InlineTranslationCapabilities.parse(pivotSnapshot(listOf(route("es", "en"), route("es", "de")))))
+    assertTrue(directAlternative.supports(pivot.copy(mode = TranslationMode.DIRECT)))
+    assertFalse(directAlternative.supports(pivot))
+  }
+
+  @Test
+  fun pivotConnectionSendsOneExplicitV2RequestForTheOuterPair() {
+    val calls = mutableListOf<TranslationRequestV2>()
+    val remote = object : ITranslationProviderV2.Default() {
+      override fun submitTranslation(request: TranslationRequestV2): SubmitAck {
+        calls += request
+        return SubmitAck()
+      }
+    }
+    val request = TranslationRequest().apply {
+      sourceTag = "es"
+      targetTag = "de"
+      text = "Buenos días."
+    }
+    PivotConnection(remote).submitTranslation(request)
+    val sent = calls.single()
+    assertSame(request, sent.request)
+    assertEquals(TranslationRouteMode.VIA_ENGLISH, sent.routeMode)
+  }
+
+  @Test
+  fun onlyTheExplicitV2EnglishCapabilityEnablesPivot() {
+    val routes = listOf(route("es", "en"), route("en", "de"))
+    val pivot = TranslationDirection("es", "de", TranslationMode.VIA_ENGLISH)
+    val v1 = requireNotNull(InlineTranslationCapabilities.parse(snapshot().apply { this.routes = routes }))
+    assertFalse(v1.supports(pivot))
+
+    for (tag in listOf(null, "en-US", "EN", "es")) {
+      val alternative = requireNotNull(InlineTranslationCapabilities.parse(pivotSnapshot(routes).apply { pivotTag = tag }))
+      assertFalse(alternative.supports(pivot))
+      assertEquals(v1.readyDirections, alternative.readyDirections)
+    }
+    assertNull(InlineTranslationCapabilities.parse(CapabilitySnapshotV2()))
+    assertNull(InlineTranslationCapabilities.parse(pivotSnapshot(routes).apply {
+      requireNotNull(capabilities).minSupportedClientVersion = 1
+    }))
+    assertNull(InlineTranslationCapabilities.parse(pivotSnapshot(routes).apply {
+      requireNotNull(capabilities).protocolVersion = 3
+    }))
   }
 
   @Test
@@ -121,6 +197,15 @@ class InlineTranslationProtocolTest {
     maxOutputUtf8 = TranslationContract.MAX_OUTPUT_UTF8
     maxOutstandingPerCaller = 1
     routes = listOf(route("es", "en"))
+  }
+
+  private fun pivotSnapshot(routes: List<RouteCapability>) = CapabilitySnapshotV2().apply {
+    pivotTag = "en"
+    capabilities = snapshot().apply {
+      protocolVersion = 2
+      minSupportedClientVersion = 2
+      this.routes = routes
+    }
   }
 
   private fun route(source: String, target: String, ready: Int = TranslationContract.READINESS_READY) = RouteCapability().apply {

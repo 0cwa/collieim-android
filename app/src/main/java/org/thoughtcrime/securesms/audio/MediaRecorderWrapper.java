@@ -73,6 +73,20 @@ public class MediaRecorderWrapper implements Recorder {
     }
   }
 
+  @Override
+  public void pause() {
+    if (recorder != null) {
+      recorder.pause();
+    }
+  }
+
+  @Override
+  public void resume() {
+    if (recorder != null) {
+      recorder.resume();
+    }
+  }
+
   private static int getSampleRate() {
     if ("Xiaomi".equals(Build.MANUFACTURER)) {
       // Recordings sound robotic with the standard sample rate.

@@ -280,11 +280,7 @@ class MediaTable internal constructor(context: Context?, databaseHelper: SignalD
    * queries return. Ids that no longer exist are skipped.
    */
   fun getMediaRecords(attachmentIds: Collection<AttachmentId>, linkMessageIds: Collection<Long>): List<MediaRecord> {
-    val attachmentRecords = SqlUtil.buildCollectionQuery("${AttachmentTable.TABLE_NAME}.${AttachmentTable.ID}", attachmentIds.map { it.id }).flatMap { query ->
-      readableDatabase
-        .rawQuery("SELECT $MEDIA_QUERY_PROJECTION FROM $MEDIA_QUERY_TABLES WHERE ${query.where}", query.whereArgs)
-        .readToList { MediaRecord.from(it) }
-    }
+    val attachmentRecords = getAttachmentMediaRecords(attachmentIds)
 
     val linkRecords = SqlUtil.buildCollectionQuery("${MessageTable.TABLE_NAME}.${MessageTable.ID}", linkMessageIds).flatMap { query ->
       readableDatabase
@@ -293,6 +289,18 @@ class MediaTable internal constructor(context: Context?, databaseHelper: SignalD
     }
 
     return attachmentRecords + linkRecords
+  }
+
+  fun getShareableAttachmentRecords(attachmentIds: Collection<AttachmentId>): List<MediaRecord> {
+    return getAttachmentMediaRecords(attachmentIds, MEDIA_QUERY_CONDITIONS)
+  }
+
+  private fun getAttachmentMediaRecords(attachmentIds: Collection<AttachmentId>, conditions: String = "1"): List<MediaRecord> {
+    return SqlUtil.buildCollectionQuery("${AttachmentTable.TABLE_NAME}.${AttachmentTable.ID}", attachmentIds.map { it.id }).flatMap { query ->
+      readableDatabase
+        .rawQuery("SELECT $MEDIA_QUERY_PROJECTION FROM $MEDIA_QUERY_TABLES WHERE (${query.where}) AND ($conditions)", query.whereArgs)
+        .readToList { MediaRecord.from(it) }
+    }
   }
 
   fun getStorageBreakdown(): StorageBreakdown {

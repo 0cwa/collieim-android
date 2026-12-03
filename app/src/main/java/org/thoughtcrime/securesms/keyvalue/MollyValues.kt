@@ -60,6 +60,8 @@ class MollyValues internal constructor(store: KeyValueStore, private val context
   var appInactivityLockEnabled: Boolean by booleanValue("collie.passphrase.inactivity.enabled", false)
   var appInactivityLockTimeout: Long by longValue("collie.passphrase.inactivity.seconds", 300)
 
+  var usbLockModes: Int by integerValue("collie.passphrase.usb_modes", 0)
+
   var passphraseLockTimeout: Long by longValue(PASSPHRASE_LOCK_TIMEOUT, 0)
 
   var proxyType: ProxyType

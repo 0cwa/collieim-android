@@ -10,6 +10,8 @@ import im.molly.unifiedpush.model.MollySocket
 import im.molly.unifiedpush.model.MollySocketDevice
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import io.mockk.spyk
 import io.mockk.verify
 import org.junit.After
@@ -27,6 +29,7 @@ import org.signal.storage.keyvalue.KeyValueDataSet
 import org.signal.storage.keyvalue.KeyValueStore
 import org.signal.storage.keyvalue.MockKeyValuePersistentStorage
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.jobmanager.impl.NetworkConstraint
 import org.thoughtcrime.securesms.jobs.UnifiedPushHealthJob
 import org.thoughtcrime.securesms.keyvalue.SettingsValues.ForceWebsocketMode
 import org.thoughtcrime.securesms.keyvalue.SettingsValues.NotificationDeliveryMethod
@@ -312,7 +315,7 @@ class PushHealthActionsTest {
   }
 
   @Test
-  fun `a route replaced during timeout diagnosis receives no stale health verdict`() {
+  fun `scheduled timeout only records an online failure on the current route`() {
     val accountId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     val instance = "fixture-instance"
     val importId = "22222222-2222-4222-8222-222222222222"
@@ -345,36 +348,54 @@ class PushHealthActionsTest {
       receiverId = "55555555-5555-4555-8555-555555555555",
       importId = "66666666-6666-4666-8666-666666666666",
     )
-    var replacedAtDiagnosis = false
     im.molly.unifiedpush.lifecycle.UnifiedPushAccountTransition.initializeFromSignalStore()
-    UnifiedPushHealthJob.distributorActive = {
-      val live = ReceiverControlState.parse(values.v4ReceiverState)
-      if (!replacedAtDiagnosis && live?.pendingEpoch != null) {
-        replacedAtDiagnosis = true
-        values.setPairingEndpointRegistration(
-          endpoint, fixtureP256dh, fixtureAuth, binding(replacement.importId),
-        )
-        values.v4ReceiverState = replacement.serialize()
-      }
-      true
-    }
     UnifiedPushHealthJob.timeoutMs = 1
-
-    val done = java.util.concurrent.CountDownLatch(1)
-    val error = java.util.concurrent.atomic.AtomicReference<Throwable?>()
-    val job = UnifiedPushHealthJob.Factory().create(
+    fun runScheduledProbe() = UnifiedPushHealthJob.Factory().create(
       org.thoughtcrime.securesms.jobmanager.Job.Parameters.Builder().build(),
-      org.thoughtcrime.securesms.jobmanager.JsonJobData.Builder().putBoolean("manual", true).serialize(),
-    )
-    Thread {
-      try { job.onRun() } catch (failure: Throwable) { error.set(failure) } finally { done.countDown() }
-    }.start()
+      org.thoughtcrime.securesms.jobmanager.JsonJobData.Builder()
+        .putBoolean("manual", false)
+        .putBoolean("v4_only", true)
+        .serialize(),
+    ).onRun()
 
-    assertTrue("timeout diagnosis finishes", done.await(5, java.util.concurrent.TimeUnit.SECONDS))
-    assertEquals(null, error.get())
-    assertTrue("the route changed during final timeout diagnosis", replacedAtDiagnosis)
-    assertEquals("a replacement route receives no stale verdict", 0L, health.lastResultAt)
-    assertEquals(replacement.importId, ReceiverControlState.parse(values.v4ReceiverState)?.importId)
+    var online = true
+    mockkStatic(NetworkConstraint::class)
+    try {
+      every { NetworkConstraint.isMet(any()) } answers { online }
+      UnifiedPushHealthJob.distributorActive = {
+        val live = ReceiverControlState.parse(values.v4ReceiverState)
+        if (live?.pendingEpoch != null) {
+          values.v4ReceiverState = live.copy(pendingSentAt = live.pendingCreatedAt).serialize()
+          online = false
+        }
+        true
+      }
+      runScheduledProbe()
+      assertFalse("the network dropped after the probe started", online)
+      assertEquals(0L, health.lastResultAt)
+      assertEquals(0, health.failures)
+
+      online = true
+      values.v4ReceiverState = receiver.serialize()
+      UnifiedPushHealthJob.distributorActive = {
+        val live = ReceiverControlState.parse(values.v4ReceiverState)
+        if (live?.pendingEpoch != null && live.importId == importId) {
+          values.setPairingEndpointRegistration(endpoint, fixtureP256dh, fixtureAuth, binding(replacement.importId))
+          values.v4ReceiverState = replacement.serialize()
+        }
+        true
+      }
+      runScheduledProbe()
+      assertEquals(replacement.importId, ReceiverControlState.parse(values.v4ReceiverState)?.importId)
+      assertEquals("a replacement route receives no stale verdict", 0L, health.lastResultAt)
+
+      UnifiedPushHealthJob.distributorActive = { true }
+      runScheduledProbe()
+      assertEquals(PushHealth.Hop.SIGNAL_SEND.code, health.lastResult)
+      assertEquals(1, health.failures)
+    } finally {
+      unmockkStatic(NetworkConstraint::class)
+    }
   }
 
   @Test

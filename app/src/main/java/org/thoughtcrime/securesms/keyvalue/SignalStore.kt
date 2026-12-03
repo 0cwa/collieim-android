@@ -65,6 +65,7 @@ class SignalStore(context: Application, private val store: KeyValueStore) {
   val collieBarkupValues = CollieBarkupValues(store)
   val unifiedPushValues = UnifiedPushValues(store)
   val collieSetupValues = CollieSetupValues(store)
+  val voiceNoteRecordingValues = VoiceNoteRecordingValues(store)
   val groupAdmissionValues = GroupAdmissionValues(store)
   val callPermissionValues = CallPermissionValues(store, context.noBackupFilesDir)
   val labsValues = LabsValues(store) { RemoteConfig.internalUser }
@@ -128,6 +129,7 @@ class SignalStore(context: Application, private val store: KeyValueStore) {
       collieBarkup.onFirstEverAppLaunch()
       unifiedpush.onFirstEverAppLaunch()
       collieSetup.onFirstEverAppLaunch()
+      voiceNoteRecording.onFirstEverAppLaunch()
       groupAdmission.onFirstEverAppLaunch()
       labs.onFirstEverAppLaunch()
       molly.onFirstEverAppLaunch()
@@ -166,6 +168,7 @@ class SignalStore(context: Application, private val store: KeyValueStore) {
           collieBarkup.keysToIncludeInBackup +
           unifiedpush.keysToIncludeInBackup +
           collieSetup.keysToIncludeInBackup +
+          voiceNoteRecording.keysToIncludeInBackup +
           groupAdmission.keysToIncludeInBackup +
           labs.keysToIncludeInBackup +
           molly.keysToIncludeInBackup
@@ -349,6 +352,11 @@ class SignalStore(context: Application, private val store: KeyValueStore) {
     @get:JvmName("collieSetup")
     val collieSetup: CollieSetupValues
       get() = instance!!.collieSetupValues
+
+    @JvmStatic
+    @get:JvmName("voiceNoteRecording")
+    val voiceNoteRecording: VoiceNoteRecordingValues
+      get() = instance!!.voiceNoteRecordingValues
 
     @JvmStatic
     @get:JvmName("groupAdmission")

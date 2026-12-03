@@ -41,6 +41,8 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
   private static final String IMAGE_EDITOR  = "IMAGE_EDITOR";
   private static final String ARG_GALLERY   = "ARG_GALLERY";
 
+  public static final int RESULT_EXTERNAL_IMAGE_FAILED = RESULT_FIRST_USER;
+
   public static final String EXTRA_MEDIA = "avatar.media";
 
   private Media currentMedia;
@@ -55,6 +57,13 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
     intent.putExtra(ARG_GALLERY, true);
 
     return intent;
+  }
+
+  public static Intent getIntentForExternalImage(@NonNull Context context, @NonNull Media media) {
+    return getIntentForCameraCapture(context)
+        .setData(media.getUri())
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        .putExtra(EXTRA_MEDIA, media);
   }
 
   private final DynamicTheme dynamicTheme = new DynamicNoActionBarTheme();
@@ -79,7 +88,15 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
 
     setContentView(R.layout.avatar_selection_activity);
 
-    if (isGalleryFirst()) {
+    Media externalImage = getIntent().getParcelableExtra(EXTRA_MEDIA);
+    if (externalImage != null) {
+      currentMedia = externalImage;
+      if (savedInstanceState == null) {
+        getSupportFragmentManager().beginTransaction()
+                                   .replace(R.id.fragment_container, ImageEditorFragment.newInstanceForAvatarCapture(externalImage.getUri()), IMAGE_EDITOR)
+                                   .commit();
+      }
+    } else if (isGalleryFirst()) {
       onGalleryClicked();
     } else {
       onNavigateToCamera();
@@ -184,6 +201,14 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
 
   @Override
   public void onMainImageFailedToLoad() {
+    if (getIntent().getData() != null) {
+      finishWithExternalImageFailure();
+    }
+  }
+
+  private void finishWithExternalImageFailure() {
+    setResult(RESULT_EXTERNAL_IMAGE_FAILED);
+    finish();
   }
 
   @Override
@@ -228,11 +253,30 @@ public class AvatarSelectionActivity extends AppCompatActivity implements Camera
       throw new AssertionError();
     }
 
+    MediaTransform renderTransform = new ImageEditorModelRenderMediaTransform(model, AVATAR_DIMENSIONS);
+    MediaTransform transform       = renderTransform;
+    if (getIntent().getData() != null) {
+      transform = (context, media) -> {
+        try {
+          return renderTransform.transform(context, media);
+        } catch (RuntimeException e) {
+          // A document provider can become unavailable between preview and the blocking crop render.
+          return media;
+        }
+      };
+    }
+
     MediaRepository.transformMedia(this,
                                    Collections.singletonList(currentMedia),
-                                   Collections.singletonMap(currentMedia, new ImageEditorModelRenderMediaTransform(model, AVATAR_DIMENSIONS)),
+                                   Collections.singletonMap(currentMedia, transform),
                                    output -> {
                                                 Media transformed = output.get(currentMedia);
+
+                                                if (getIntent().getData() != null &&
+                                                    (transformed == null || getIntent().getData().equals(transformed.getUri()))) {
+                                                  finishWithExternalImageFailure();
+                                                  return;
+                                                }
 
                                                 Intent result = new Intent();
                                                 result.putExtra(EXTRA_MEDIA, transformed);

@@ -135,10 +135,12 @@ import org.thoughtcrime.securesms.service.AnalyzeDatabaseAlarmListener;
 import org.thoughtcrime.securesms.service.ArchiveCredentialRefreshListener;
 import org.thoughtcrime.securesms.service.DirectoryRefreshListener;
 import org.thoughtcrime.securesms.service.KeyCachingService;
+import org.thoughtcrime.securesms.service.UsbLockReceiver;
 import org.thoughtcrime.securesms.service.LocalBackupListener;
 import org.thoughtcrime.securesms.service.MessageBackupListener;
 import org.thoughtcrime.securesms.service.RotateSenderCertificateListener;
 import org.thoughtcrime.securesms.service.RotateSignedPreKeyListener;
+import org.thoughtcrime.securesms.service.UnifiedPushHealthAlarmListener;
 import org.thoughtcrime.securesms.service.WipeMemoryService;
 import org.thoughtcrime.securesms.service.webrtc.ActiveCallManager;
 import org.thoughtcrime.securesms.service.webrtc.AndroidTelecomUtil;
@@ -211,6 +213,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     AppDependencies.installDependencyProviders();
 
     initializePassphraseLock();
+    UsbLockReceiver.register(this);
     cleanCacheDir();
     EnrollmentExporter.deleteStale(this);
   }
@@ -396,6 +399,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     SignalExecutors.BOUNDED.execute(() -> {
       UnifiedPushReceiver.applyPendingEndpoint(this);
       UnifiedPushReceiver.resumeScopedRegistration(this);
+      UnifiedPushHealthAlarmListener.schedule(this);
     });
   }
 
@@ -652,6 +656,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
 
   private void updatePushNotificationServices(@Nullable UnifiedPushRefreshJob unifiedPushRefresh, boolean scheduleRelayCleanup) {
     if (!SignalStore.account().isRegistered()) {
+      UnifiedPushHealthAlarmListener.schedule(this);
       return;
     }
 
@@ -720,6 +725,8 @@ public class ApplicationContext extends Application implements AppForegroundObse
         AppDependencies.getJobManager().add(new FcmRefreshJob());
       }
     }
+
+    UnifiedPushHealthAlarmListener.schedule(this);
   }
 
   private void updateFcmStatus(boolean fcmEnabled) {
@@ -798,6 +805,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     RoutineMessageFetchReceiver.startOrUpdateAlarm(this);
     AnalyzeDatabaseAlarmListener.schedule(this);
     ArchiveCredentialRefreshListener.schedule(this);
+    UnifiedPushHealthAlarmListener.schedule(this);
 
     if (SignalStore.molly().getUpdateApkEnabled()) {
       ApkUpdateRefreshListener.scheduleIfAllowed(this);

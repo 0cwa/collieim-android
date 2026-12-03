@@ -847,7 +847,8 @@ jobs:
             timeout 30s adb pull "/sdcard/Download/$screenshot_dir/." "$evidence/screenshots/" || true
             return "$status"
           }
-          run_suite navigation org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest collie-settings-navigation
+          navigation_selector=$(python3 .github/scripts/check-navigation-results.py --navigation-selector)
+          run_suite navigation "$navigation_selector" collie-settings-navigation
           run_suite release-notes org.thoughtcrime.securesms.main.setup.StableReleaseNotesScreenshotTest collie-release-notes
           SH
       - name: Run navigation tests on API 35

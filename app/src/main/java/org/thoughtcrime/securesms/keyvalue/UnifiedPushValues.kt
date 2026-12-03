@@ -65,6 +65,7 @@ class UnifiedPushValues(store: KeyValueStore) : SignalStoreValues(store) {
     private const val UNIFIEDPUSH_HEALTH_RESULT = "up.health.result"
     private const val UNIFIEDPUSH_HEALTH_RESULT_AT = "up.health.resultAt"
     private const val UNIFIEDPUSH_HEALTH_MISS_AT = "up.health.missAt"
+    private const val UNIFIEDPUSH_HEALTH_NEXT_CHECK_AT = "up.health.nextCheckAt"
     private const val UNIFIEDPUSH_REGISTRATION_FAILED = "up.registrationFailed"
     private const val UNIFIEDPUSH_RETRY_SCHEDULED = "up.retryScheduled"
     private const val UNIFIEDPUSH_LAST_RECEIVED_TIME = "up.lastRecvTime"
@@ -505,6 +506,11 @@ class UnifiedPushValues(store: KeyValueStore) : SignalStoreValues(store) {
       get() = getLong(UNIFIEDPUSH_HEALTH_MISS_AT, 0)
       set(value) = putLong(UNIFIEDPUSH_HEALTH_MISS_AT, value)
   }
+
+  /** Next persistent v4 health alarm time; the AlarmManager listener repairs missed alarms on unlock. */
+  var healthNextCheckAt: Long
+    get() = getLong(UNIFIEDPUSH_HEALTH_NEXT_CHECK_AT, 0)
+    set(value) = putLong(UNIFIEDPUSH_HEALTH_NEXT_CHECK_AT, value)
 
   /** Forgets every control key, epoch and update: a different server, or a new enrollment lifecycle. */
   fun clearControl() {

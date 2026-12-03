@@ -8,18 +8,25 @@ on:
       source_sha:
         description: Reviewed commit SHA for the combined source checks
         type: string
+      runner:
+        description: Runner for the combined checks
+        type: choice
+        default: github-hosted
+        options:
+          - github-hosted
+          - local
       runner_label:
-        description: One-time local runner label
+        description: One-time runner label for advanced use
         type: string
 permissions:
   contents: read
 jobs:
   source:
-    runs-on: ${{ inputs.runner_label || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.runner_label || (inputs.runner == 'local' && 'collie-light-linux') || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Validate the requested commit
-        if: inputs.runner_label != '' || inputs.source_sha != ''
+        if: inputs.runner == 'local' || inputs.runner_label != '' || inputs.source_sha != ''
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
         run: |

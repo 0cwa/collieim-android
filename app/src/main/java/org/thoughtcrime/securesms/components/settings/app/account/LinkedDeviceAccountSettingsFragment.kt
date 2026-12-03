@@ -60,11 +60,11 @@ class LinkedDeviceAccountSettingsFragment : ComposeFragment() {
 
     LaunchedEffect(state.oneTimeEvent) {
       viewModel.onEvent(LinkedDeviceAccountSettingsEvent.ConsumeOneTimeEvent)
-      when (state.oneTimeEvent) {
+      when (val event = state.oneTimeEvent) {
         OneTimeEvent.OpenLearnMore -> LinkedDeviceAccountLearnMoreBottomSheet.show(childFragmentManager)
         OneTimeEvent.NavigateBack -> requireActivity().onBackPressedDispatcher.onBackPressed()
-        OneTimeEvent.WipeData -> {
-          if (!ServiceUtil.getActivityManager(AppDependencies.application).clearApplicationUserData()) {
+        is OneTimeEvent.WipeData -> {
+          if (!viewModel.wipeData(event.target) { ServiceUtil.getActivityManager(AppDependencies.application).clearApplicationUserData() }) {
             viewModel.onEvent(LinkedDeviceAccountSettingsEvent.DataWipeFailed)
           }
         }

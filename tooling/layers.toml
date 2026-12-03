@@ -75,6 +75,10 @@ about = "App security behavior not owned by a narrower feature"
 kind = "feature"
 about = "Early notifications and delayed reminders for newly linked devices"
 
+[layers.linked-device-data-deletion]
+kind = "feature"
+about = "Account-bound unlink and local data deletion from linked-device settings"
+
 [layers.passphrase]
 kind = "feature"
 about = "Passphrase lock and timeout behavior"

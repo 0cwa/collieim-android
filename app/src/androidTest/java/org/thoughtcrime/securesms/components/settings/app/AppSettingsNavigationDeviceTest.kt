@@ -80,6 +80,7 @@ import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumbe
 import io.mockk.coEvery
 import io.mockk.coVerify
 import org.signal.appsettings.usernameedit.UsernameEditTestTags
+import org.signal.core.util.Result
 import org.signal.libsignal.usernames.Username
 import org.thoughtcrime.securesms.profiles.manage.UsernameState
 import org.thoughtcrime.securesms.profiles.manage.username.UsernameEditRepository

@@ -11,6 +11,8 @@ jobs:
     name: Modules shard tests
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      artifact_attempt: ${{ steps.package.outputs.attempt }}
     permissions:
       contents: read
     steps:
@@ -100,18 +102,20 @@ jobs:
           (cd "$RUNNER_TEMP/modules-bundle" && sha256sum tests.tar source-commit.txt source-tree.txt modules-run-evidence.json host-tests-receipt.json > SHA256SUMS)
           tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/modules-result.tar" modules-bundle
           echo 'available=true' >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && steps.package.outputs.available == 'true' }}
         with:
-          name: modules-result-${{ github.run_id }}-${{ github.run_attempt }}
+          name: modules-result-${{ github.run_id }}
           path: ${{ runner.temp }}/modules-result.tar
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   attest:
     name: Attest modules bundle
     needs: modules-tests
-    if: success()
+    if: ${{ success() && needs.modules-tests.outputs.artifact_attempt == format('{0}', github.run_attempt) }}
     # Attestation is useful provenance, but must not turn passing tests into a failed shadow check.
     # modules-tests remains a required dependency and its failure is not made optional here.
     continue-on-error: true
@@ -123,8 +127,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: modules-result-${{ github.run_id }}-${{ github.run_attempt }}
+          name: modules-result-${{ github.run_id }}
           path: ${{ runner.temp }}/modules-result
-      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v3.0.0
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-path: ${{ runner.temp }}/modules-result/modules-result.tar

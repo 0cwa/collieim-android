@@ -68,7 +68,7 @@ internal class UsbLockReceiver : BroadcastReceiver() {
         addAction(USB_STATE)
       }
       // The receiver gets both initial stickies as callbacks. The registration result holds only one.
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      if (Build.VERSION.SDK_INT >= 33) {
         application.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
       } else {
         application.registerReceiver(receiver, filter)

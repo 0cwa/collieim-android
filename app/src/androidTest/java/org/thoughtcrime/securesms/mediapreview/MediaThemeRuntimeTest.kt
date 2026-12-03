@@ -162,8 +162,8 @@ class MediaThemeRuntimeTest {
         trace.close()
       }
       videoTrace = null
-      instrumentation.sendStatus(2, Bundle().apply {
-        putString("stream", "\nMedia surface trace (elapsed realtime ns)\n${trace.output()}\n")
+      instrumentation.addResults(Bundle().apply {
+        putString("mediaSurfaceTrace", "\nMedia surface trace (elapsed realtime ns)\n${trace.output()}\n")
       })
     }
   }

@@ -100,6 +100,7 @@ import org.thoughtcrime.securesms.backup.v2.ui.status.BackupStatusRow
 import org.thoughtcrime.securesms.backup.v2.ui.status.RestoreType
 import org.thoughtcrime.securesms.backup.v2.ui.subscription.MessageBackupsType
 import org.thoughtcrime.securesms.components.settings.app.appSettingsRouter
+import org.thoughtcrime.securesms.components.settings.app.collie.BackupKeyAuthentication
 import org.thoughtcrime.securesms.components.settings.app.backups.BackupState
 import org.thoughtcrime.securesms.keyvalue.protos.ArchiveUploadProgressState
 import org.thoughtcrime.securesms.payments.FiatMoneyUtil
@@ -203,13 +204,17 @@ internal fun RemoteBackupsSettingsContent(
   backupProgress: ArchiveUploadProgressState?
 ) {
   val context = LocalContext.current
-  val biometrics = rememberBiometricsAuthentication(
-    promptTitle = stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key),
-    educationSheetMessage = stringResource(R.string.RemoteBackupsSettingsFragment__to_view_your_key),
-    onAuthenticationFailed = {
-      Toast.makeText(context, R.string.RemoteBackupsSettingsFragment__authentication_required, Toast.LENGTH_SHORT).show()
-    }
-  )
+  val biometrics = if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
+    rememberBiometricsAuthentication(
+      promptTitle = stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key),
+      educationSheetMessage = stringResource(R.string.RemoteBackupsSettingsFragment__to_view_your_key),
+      onAuthenticationFailed = {
+        Toast.makeText(context, R.string.RemoteBackupsSettingsFragment__authentication_required, Toast.LENGTH_SHORT).show()
+      }
+    )
+  } else {
+    null
+  }
 
   val snackbarHostState = remember {
     SnackbarHostState()
@@ -672,7 +677,7 @@ private fun LazyListScope.appendBackupDetailsItems(
   backupRestoreState: BackupRestoreState,
   backupProgress: ArchiveUploadProgressState?,
   contentCallbacks: ContentCallbacks,
-  biometrics: BiometricsAuthentication
+  biometrics: BiometricsAuthentication?
 ) {
   item {
     Dividers.Default()
@@ -771,9 +776,16 @@ private fun LazyListScope.appendBackupDetailsItems(
   }
 
   item {
+    val context = LocalContext.current
     Rows.TextRow(
       text = stringResource(R.string.RemoteBackupsSettingsFragment__view_backup_key),
-      onClick = { biometrics.withBiometricsAuthentication { contentCallbacks.onViewBackupKeyClick() } },
+      onClick = {
+        if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
+          biometrics?.withBiometricsAuthentication { contentCallbacks.onViewBackupKeyClick() }
+        } else {
+          contentCallbacks.onViewBackupKeyClick()
+        }
+      },
       enabled = state.canViewBackupKey
     )
   }

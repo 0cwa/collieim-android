@@ -27,6 +27,7 @@ class LinkedDeviceAccountSettingsViewModelTest {
 
   companion object {
     private const val SELF_DEVICE_ID = 3
+    private val ORIGINAL_TARGET = LinkedDeviceDeletionTarget("synthetic-original", SELF_DEVICE_ID, 1)
   }
 
   private val testDispatcher = StandardTestDispatcher()
@@ -35,6 +36,8 @@ class LinkedDeviceAccountSettingsViewModelTest {
   private lateinit var stateEmitter: (LinkedDeviceAccountSettingsState) -> Unit
 
   private var removedDeviceId: Int? = null
+  private var currentTarget = ORIGINAL_TARGET
+  private var afterUnlink: () -> Unit = {}
 
   private lateinit var viewModel: LinkedDeviceAccountSettingsViewModel
 
@@ -45,11 +48,12 @@ class LinkedDeviceAccountSettingsViewModelTest {
     stateEmitter = { state -> emittedStates.add(state) }
     removedDeviceId = null
     viewModel = LinkedDeviceAccountSettingsViewModel(
-      selfDeviceId = { SELF_DEVICE_ID },
-      removeDevice = { deviceId ->
-        removedDeviceId = deviceId
-        true
-      }
+      currentTarget = { currentTarget },
+      removeDevice = { target ->
+        removedDeviceId = target.deviceId
+        afterUnlink()
+      },
+      wipeIfCurrent = { target, wipe -> target == currentTarget && wipe() }
     )
     testDispatcher.scheduler.advanceUntilIdle()
   }
@@ -69,7 +73,7 @@ class LinkedDeviceAccountSettingsViewModelTest {
 
   @Test
   fun `DeleteDismissed hides the confirmation dialog`() = runTest {
-    viewModel.applyEvent(LinkedDeviceAccountSettingsState(showDeleteConfirmationDialog = true), LinkedDeviceAccountSettingsEvent.DeleteDismissed, stateEmitter)
+    viewModel.applyEvent(LinkedDeviceAccountSettingsState(showDeleteConfirmationDialog = true, deletionTarget = ORIGINAL_TARGET), LinkedDeviceAccountSettingsEvent.DeleteDismissed, stateEmitter)
 
     assertThat(emittedStates).hasSize(1)
     assertThat(emittedStates.last().showDeleteConfirmationDialog).isFalse()
@@ -91,7 +95,7 @@ class LinkedDeviceAccountSettingsViewModelTest {
 
   @Test
   fun `DeleteConfirmed unlinks this device then requests the wipe`() = runTest {
-    viewModel.applyEvent(LinkedDeviceAccountSettingsState(showDeleteConfirmationDialog = true), LinkedDeviceAccountSettingsEvent.DeleteConfirmed, stateEmitter)
+    viewModel.applyEvent(LinkedDeviceAccountSettingsState(showDeleteConfirmationDialog = true, deletionTarget = ORIGINAL_TARGET), LinkedDeviceAccountSettingsEvent.DeleteConfirmed, stateEmitter)
 
     assertThat(emittedStates).hasSize(2)
 
@@ -102,9 +106,45 @@ class LinkedDeviceAccountSettingsViewModelTest {
 
     val wipeState = emittedStates.last()
     assertThat(wipeState.deleting).isTrue()
-    assertThat(wipeState.oneTimeEvent).isEqualTo(OneTimeEvent.WipeData)
+    assertThat(wipeState.oneTimeEvent).isEqualTo(OneTimeEvent.WipeData(ORIGINAL_TARGET))
 
     assertThat(removedDeviceId).isEqualTo(SELF_DEVICE_ID)
+  }
+
+  @Test
+  fun `A changed account cannot confirm an old delete dialog`() = runTest {
+    currentTarget = ORIGINAL_TARGET.copy(accountId = "synthetic-replacement")
+    viewModel.applyEvent(
+      LinkedDeviceAccountSettingsState(showDeleteConfirmationDialog = true, deletionTarget = ORIGINAL_TARGET),
+      LinkedDeviceAccountSettingsEvent.DeleteConfirmed,
+      stateEmitter
+    )
+    assertThat(removedDeviceId).isNull()
+    assertThat(emittedStates.last().oneTimeEvent).isEqualTo(OneTimeEvent.DeleteFailed)
+  }
+
+  @Test
+  fun `A changed account during unlink cannot queue the wipe`() = runTest {
+    afterUnlink = { currentTarget = ORIGINAL_TARGET.copy(generation = 2) }
+    viewModel.applyEvent(
+      LinkedDeviceAccountSettingsState(showDeleteConfirmationDialog = true, deletionTarget = ORIGINAL_TARGET),
+      LinkedDeviceAccountSettingsEvent.DeleteConfirmed,
+      stateEmitter
+    )
+    assertThat(removedDeviceId).isEqualTo(SELF_DEVICE_ID)
+    assertThat(emittedStates.last().oneTimeEvent).isEqualTo(OneTimeEvent.DeleteFailed)
+  }
+
+  @Test
+  fun `A deferred wipe checks the target when executed`() {
+    currentTarget = ORIGINAL_TARGET.copy(deviceId = 4)
+    var wiped = false
+    val accepted = viewModel.wipeData(ORIGINAL_TARGET) {
+      wiped = true
+      true
+    }
+    assertThat(accepted).isFalse()
+    assertThat(wiped).isFalse()
   }
 
   @Test
@@ -118,7 +158,7 @@ class LinkedDeviceAccountSettingsViewModelTest {
 
   @Test
   fun `ConsumeOneTimeEvent clears the pending event`() = runTest {
-    viewModel.applyEvent(LinkedDeviceAccountSettingsState(oneTimeEvent = OneTimeEvent.WipeData), LinkedDeviceAccountSettingsEvent.ConsumeOneTimeEvent, stateEmitter)
+    viewModel.applyEvent(LinkedDeviceAccountSettingsState(oneTimeEvent = OneTimeEvent.WipeData(ORIGINAL_TARGET)), LinkedDeviceAccountSettingsEvent.ConsumeOneTimeEvent, stateEmitter)
 
     assertThat(emittedStates).hasSize(1)
     assertThat(emittedStates.last().oneTimeEvent).isNull()

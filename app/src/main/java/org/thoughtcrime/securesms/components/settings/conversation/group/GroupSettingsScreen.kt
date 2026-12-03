@@ -83,7 +83,8 @@ fun GroupSettingsScreen(
   onAvatarViewCreated: (View) -> Unit,
   modifier: Modifier = Modifier,
   onGroupHubClick: (() -> Unit)? = null,
-  inlineTranslation: (@Composable () -> Unit)? = null
+  inlineTranslation: (@Composable () -> Unit)? = null,
+  callPermissionContent: (@Composable () -> Unit)? = null
 ) {
   ConversationSettingsScaffold(
     title = state.title,
@@ -211,6 +212,8 @@ fun GroupSettingsScreen(
         onClick = { onEvent(GroupSettingsEvent.SoundsAndNotificationsClicked) }
       )
     }
+
+    callPermissionContent?.let { content -> item { content() } }
 
     if (state.starredMessagesEnabled) {
       item {

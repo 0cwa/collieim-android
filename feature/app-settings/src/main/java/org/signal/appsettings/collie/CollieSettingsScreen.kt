@@ -36,6 +36,7 @@ object CollieSettingsTestTags {
   const val ROW_APP_UPDATES = "collie-app-updates"
   const val ROW_SWIPE_TO_ARCHIVE = "collie-swipe-to-archive"
   const val ROW_GROUP_PRIVACY = "collie-group-privacy"
+  const val ROW_CALLS = "collie-calls"
   const val SECTION_GROUP_PRIVACY = "collie-group-privacy-section"
   const val SECTION_HARDENING = "collie-hardening-section"
   const val SECTION_LABS = "collie-labs-section"
@@ -56,9 +57,11 @@ fun CollieSettingsScreen(
   onSwipeToReplyDirectionChanged: (Boolean) -> Unit = {},
   showAppUpdates: Boolean = false,
   showGroupPrivacy: Boolean = false,
+  showCalls: Boolean = true,
   showHardening: Boolean = false,
   onAppUpdatesClick: () -> Unit = {},
   onGroupPrivacyClicked: () -> Unit = {},
+  onCallsClicked: () -> Unit = {},
   recoveryPinGuardEnabled: Boolean = false,
   onRecoveryPinGuardChanged: (Boolean) -> Unit = {},
   protectBackupKey: Boolean = false,
@@ -142,6 +145,17 @@ fun CollieSettingsScreen(
             label = stringResource(R.string.GroupPrivacySettings__summary),
             onClick = onGroupPrivacyClicked,
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
+          )
+        }
+      }
+
+      if (showCalls) {
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.CollieCalls__title),
+            label = stringResource(R.string.CollieCalls__summary),
+            onClick = onCallsClicked,
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_CALLS)
           )
         }
       }

@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -42,13 +43,18 @@ import org.thoughtcrime.securesms.backup.v2.barkup.BarkupHttpException
 import org.thoughtcrime.securesms.backup.v2.barkup.BarkupOffer
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob
+import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob.ManualEnqueueResult
 import org.thoughtcrime.securesms.keyvalue.CollieBarkupValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.LocalBackupListener
 import java.io.IOException
 
 @Composable
-internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit, viewRecoveryKey: () -> Unit) {
+internal fun BarkupSettingsRow(
+  canPair: Boolean,
+  onEnrollmentChanged: () -> Unit,
+  viewRecoveryKey: () -> Unit
+) {
   if (!CollieFlags.barkupRemoteBackup) return
 
   val context = LocalContext.current
@@ -75,6 +81,44 @@ internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit
       visible = true
     }
   )
+
+  var selectionEnrollmentId by rememberSaveable { mutableStateOf<String?>(null) }
+  var selectionError by rememberSaveable { mutableStateOf<Int?>(null) }
+  var submittingBackup by remember { mutableStateOf(false) }
+  selectionEnrollmentId?.let { enrollmentId ->
+    BackupMediaSelectionDialog(
+      onDismiss = {
+        if (!submittingBackup) {
+          selectionEnrollmentId = null
+          if (selectionError == R.string.BackupMediaSelection__connection_changed) {
+            summary = currentSummary()
+            onEnrollmentChanged()
+          }
+        }
+      },
+      submitting = submittingBackup,
+      canConfirm = selectionError != R.string.BackupMediaSelection__connection_changed,
+      errorMessage = selectionError,
+      onConfirm = { selection ->
+        if (!submittingBackup) {
+          submittingBackup = true
+          selectionError = null
+          scope.launch {
+            try {
+              when (CollieRemoteArchiveJob.enqueueManual(selection, enrollmentId)) {
+                ManualEnqueueResult.ENQUEUED -> selectionEnrollmentId = null
+                ManualEnqueueResult.ROTATION_IN_PROGRESS -> selectionError = R.string.BackupMediaSelection__rotation_in_progress
+                ManualEnqueueResult.FAILED -> selectionError = R.string.BackupMediaSelection__queue_failed
+                ManualEnqueueResult.ENROLLMENT_CHANGED -> selectionError = R.string.BackupMediaSelection__connection_changed
+              }
+            } finally {
+              submittingBackup = false
+            }
+          }
+        }
+      }
+    )
+  }
 
   if (!visible) return
 
@@ -200,8 +244,9 @@ internal fun BarkupSettingsRow(canPair: Boolean, onEnrollmentChanged: () -> Unit
         TextButton(
           enabled = !busy,
           onClick = {
-            CollieRemoteArchiveJob.enqueue()
             dismiss()
+            selectionError = null
+            selectionEnrollmentId = current.enrollmentId
           }
         ) {
           Text(stringResource(R.string.BarkupSettings__backup_now))

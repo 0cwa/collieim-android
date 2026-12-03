@@ -185,14 +185,14 @@ public class AudioRecorder {
   }
 
   public void stopRecording() {
-    stopRecording(null);
+    stopRecording(null, null);
   }
 
-  private void stopRecording(@Nullable AudioRecorderFocusSession lostFocusSession) {
+  private void stopRecording(@Nullable AudioRecorderFocusSession lostFocusSession, @Nullable Object requestToken) {
     Log.i(TAG, "stopRecording()");
 
     executor.execute(() -> {
-      if (lostFocusSession != null && (recordingFocusSession != lostFocusSession || !lostFocusSession.isActive())) {
+      if (lostFocusSession != null && (recordingFocusSession != lostFocusSession || requestToken == null || !lostFocusSession.ownsRequest(requestToken))) {
         return;
       }
       if (recorder == null) {
@@ -218,8 +218,8 @@ public class AudioRecorder {
     });
   }
 
-  private void onAudioFocusLoss(@NonNull AudioRecorderFocusSession focusSession) {
-    if (recordingFocusSession != focusSession || !focusSession.isActive()) {
+  private void onAudioFocusLoss(@NonNull AudioRecorderFocusSession focusSession, @NonNull Object requestToken) {
+    if (recordingFocusSession != focusSession || !focusSession.ownsRequest(requestToken)) {
       return;
     }
 
@@ -228,7 +228,7 @@ public class AudioRecorder {
       uiHandler.onRecordingInterrupted();
     } else {
       Log.i(TAG, "Audio focus change " + AudioManager.AUDIOFOCUS_LOSS + " stopping recording.");
-      stopRecording(focusSession);
+      stopRecording(focusSession, requestToken);
     }
   }
 

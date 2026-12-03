@@ -25,7 +25,7 @@ class AudioRecorderFocusSessionTest {
       shouldRequestAudioFocus = true,
       request = { calls += "request"; 1 },
       abandon = { calls += "abandon"; 1 },
-      onAudioFocusLoss = {}
+      onAudioFocusLoss = { _, _ -> }
     )
 
     assertEquals(1, session.requestAudioFocus())
@@ -42,7 +42,7 @@ class AudioRecorderFocusSessionTest {
       shouldRequestAudioFocus = false,
       request = { calls += "request"; 1 },
       abandon = { calls += "abandon"; 1 },
-      onAudioFocusLoss = {}
+      onAudioFocusLoss = { _, _ -> }
     )
 
     assertNull(session.requestAudioFocus())
@@ -61,7 +61,7 @@ class AudioRecorderFocusSessionTest {
       shouldRequestAudioFocus = true,
       request = { listener -> listeners += listener; 1 },
       abandon = { 1 },
-      onAudioFocusLoss = { session ->
+      onAudioFocusLoss = { session, _ ->
         if (session === currentSession) deliveredLosses += session
       }
     )
@@ -85,22 +85,24 @@ class AudioRecorderFocusSessionTest {
   @Test
   fun `resume accepts focus loss only from the renewed request`() {
     val listeners = mutableListOf<OnAudioFocusChangeListener>()
-    var losses = 0
+    val pendingLosses = mutableListOf<() -> Boolean>()
     var releases = 0
     val session = AudioRecorderFocusSession(
       shouldRequestAudioFocus = true,
       request = { listeners += it; AudioManager.AUDIOFOCUS_REQUEST_GRANTED },
       abandon = { releases++; AudioManager.AUDIOFOCUS_REQUEST_GRANTED },
-      onAudioFocusLoss = { losses++ }
+      onAudioFocusLoss = { owner, token -> pendingLosses += { owner.ownsRequest(token) } }
     )
 
     session.requestAudioFocus()
+    listeners.first().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
     session.abandonAudioFocus()
     session.requestAudioFocus()
+    assertEquals(false, pendingLosses.single().invoke())
     listeners.first().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
-    assertEquals(0, losses)
+    assertEquals(1, pendingLosses.size)
     listeners.last().onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
-    assertEquals(1, losses)
+    assertEquals(true, pendingLosses[1].invoke())
     session.abandonAudioFocus()
     assertEquals(2, releases)
   }

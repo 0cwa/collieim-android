@@ -2,12 +2,16 @@ package org.thoughtcrime.securesms
 
 import android.annotation.SuppressLint
 import android.content.ComponentName
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.view.Window
 import android.view.inspector.WindowInspector
+import androidx.core.content.ContextCompat
 import org.signal.core.util.ServiceUtil
 import org.signal.core.util.concurrent.SignalExecutors
 import org.signal.core.util.logging.Log
@@ -33,6 +37,22 @@ object ScreenLockController {
 
   @JvmStatic
   var lockScreenAtStart: Boolean = false
+    set(value) {
+      field = value
+      // Direct assignments represent explicit lock or unlock requests, not a pending background lock.
+      graceTimeElapsed = 0
+    }
+
+  @JvmStatic
+  fun observeScreenOff(context: Context) {
+    ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_SCREEN_OFF && autoLock) {
+          lockScreenAtStart = true
+        }
+      }
+    }, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+  }
 
   @JvmStatic
   fun blankScreen() = setAllViewsWithContentHidden(true)

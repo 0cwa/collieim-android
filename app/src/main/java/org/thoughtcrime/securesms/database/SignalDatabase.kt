@@ -244,7 +244,7 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
       if (instance == null) {
         synchronized(SignalDatabase::class.java) {
           if (instance == null) {
-            instance = AccountStorage.getLegacyRuntime(application).database(application, databaseSecret, attachmentSecret)
+            instance = SignalDatabase(application, databaseSecret, attachmentSecret, AccountStorage.legacy(application).databaseName)
           }
         }
       }

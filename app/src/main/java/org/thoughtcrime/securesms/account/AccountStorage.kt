@@ -40,11 +40,6 @@ class AccountStorage private constructor(private val context: Context) {
     fun legacy(context: Context): AccountStorage = AccountStorage(context)
 
     private var legacyOwner: OwnedPreferences? = null
-    private var legacyRuntime: AccountRuntime? = null
-
-    @Synchronized
-    internal fun getLegacyRuntime(context: Context): AccountRuntime =
-      legacyRuntime ?: AccountRuntime(getLegacyOwner(context)).also { legacyRuntime = it }
 
     @JvmStatic
     @Synchronized

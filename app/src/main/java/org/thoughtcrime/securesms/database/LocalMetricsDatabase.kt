@@ -50,7 +50,7 @@ class LocalMetricsDatabase private constructor(
     private val MAX_AGE = TimeUnit.DAYS.toMillis(7)
 
     private const val DATABASE_VERSION = 1
-    private const val DATABASE_NAME = "signal-local-metrics.db"
+    internal const val DATABASE_NAME = "signal-local-metrics.db"
 
     private const val TABLE_NAME = "events"
     private const val ID = "_id"

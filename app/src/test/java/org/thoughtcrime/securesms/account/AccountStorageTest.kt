@@ -208,6 +208,23 @@ class AccountStorageTest {
   }
 
   @Test
+  fun protectedDatabaseCheckIncludesOtherDatabaseSecretUsers() {
+    val app = ApplicationProvider.getApplicationContext<Context>()
+    val root = temporaryFolder.newFolder()
+    val context = object : ContextWrapper(app) {
+      override fun getDatabasePath(name: String): File = File(root, name)
+    }
+    assertFalse(AccountStorage.protectedDatabaseExists(context))
+    for (name in listOf("signal-jobmanager.db", "signal-local-metrics.db", "signal-logs.db", "signal-megaphone.db")) {
+      val database = File(root, name)
+      assertTrue(database.createNewFile())
+      assertTrue(AccountStorage.protectedDatabaseExists(context))
+      assertFalse(AccountStorage.attachmentDatabaseExists(context))
+      assertTrue(database.delete())
+    }
+  }
+
+  @Test
   fun legacyLocationsMatchExistingStorage() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val storage = AccountStorage.legacy(context)

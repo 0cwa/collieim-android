@@ -13,6 +13,10 @@ import org.signal.storage.database.DatabaseSecretProvider
 import org.signal.storage.database.KeystoreDatabaseSecretSealer
 import org.signal.storage.database.PreferenceDatabaseSecretStore
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.database.JobDatabase
+import org.thoughtcrime.securesms.database.LocalMetricsDatabase
+import org.thoughtcrime.securesms.database.LogDatabase
+import org.thoughtcrime.securesms.database.MegaphoneDatabase
 import org.signal.core.util.crypto.AttachmentSecretProvider
 import org.signal.core.util.crypto.AttachmentSecretStore
 import java.io.File
@@ -72,17 +76,27 @@ class AccountStorage private constructor(private val context: Context) {
         }
       }
       return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer) {
-        SignalDatabase.databaseFileExists(context) || KeyValueDatabase.exists(context)
+        attachmentDatabaseExists(context) || attachmentDatabaseExists(context.applicationContext ?: context)
       }.also { owner ->
         DatabaseSecretProvider.bindLegacyOwner { caller ->
           owner.secretLifetime.getOrCreateDatabaseSecret {
-            SignalDatabase.databaseFileExists(context) || KeyValueDatabase.exists(context) ||
-              SignalDatabase.databaseFileExists(caller) || KeyValueDatabase.exists(caller) ||
+            protectedDatabaseExists(context) || protectedDatabaseExists(context.applicationContext ?: context) ||
+              protectedDatabaseExists(caller) || protectedDatabaseExists(caller.applicationContext ?: caller) ||
               DatabaseSecretProvider.existingDatabaseCheck(caller)
           }
         }
       }
     }
+    internal fun attachmentDatabaseExists(context: Context): Boolean =
+      SignalDatabase.databaseFileExists(context) || KeyValueDatabase.exists(context)
+
+    internal fun protectedDatabaseExists(context: Context): Boolean =
+      attachmentDatabaseExists(context) || listOf(
+        JobDatabase.DATABASE_NAME,
+        LocalMetricsDatabase.DATABASE_NAME,
+        LogDatabase.DATABASE_NAME,
+        MegaphoneDatabase.DATABASE_NAME
+      ).any { context.getDatabasePath(it).exists() }
   }
 }
 

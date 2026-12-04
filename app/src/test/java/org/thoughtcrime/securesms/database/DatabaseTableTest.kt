@@ -145,6 +145,52 @@ class DatabaseTableTest {
   }
 
   @Test
+  fun threadLookupsFollowOwnerAndTransactionState() {
+    val first = createDatabase(SignalDatabase.DATABASE_NAME)
+    val second = createDatabase(SignalDatabase.DATABASE_NAME)
+    val instanceField = SignalDatabase::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    val previous = instanceField.get(null)
+    val primary = RecipientId.from(1)
+    val secondary = RecipientId.from(2)
+    try {
+      for ((helper, threadId) in listOf(first to 20, second to 30)) {
+        helper.signalWritableDatabase.execSQL(ThreadTable.CREATE_TABLE)
+        helper.signalWritableDatabase.execSQL("INSERT INTO thread (_id, recipient_id, expires_in) VALUES ($threadId, 2, 0)")
+      }
+      SignalDatabase.setSignalDatabaseInstanceForTesting(second)
+      assertEquals(20L, first.threadTable.getThreadIdFor(secondary))
+      assertEquals(30L, second.threadTable.getThreadIdFor(secondary))
+
+      fun reassign(commit: Boolean) {
+        val db = first.signalWritableDatabase
+        db.beginTransaction()
+        try {
+          first.threadTable.merge(primary, secondary)
+          assertEquals(20L, first.threadTable.getThreadIdFor(primary))
+          assertEquals(null, first.threadTable.getThreadIdFor(secondary))
+          assertEquals(30L, second.threadTable.getThreadIdFor(secondary))
+          if (commit) db.setTransactionSuccessful()
+        } finally {
+          db.endTransaction()
+        }
+      }
+      reassign(false)
+      assertEquals(null, first.threadTable.getThreadIdFor(primary))
+      assertEquals(20L, first.threadTable.getThreadIdFor(secondary))
+      reassign(true)
+      assertEquals(20L, first.threadTable.getThreadIdFor(primary))
+      assertEquals(null, first.threadTable.getThreadIdFor(secondary))
+      assertEquals(30L, SignalDatabase.threads.getThreadIdFor(secondary))
+      first.threadTable.clearCache()
+      assertEquals(20L, first.threadTable.getThreadIdFor(primary))
+    } finally {
+      instanceField.set(null, previous)
+      first.close()
+      second.close()
+    }
+  }
+
+  @Test
   fun ownerBoundReadsAndQueuedTrimUseTheOriginatingConnection() {
     val first = createDatabase(SignalDatabase.DATABASE_NAME)
     val second = createDatabase(SignalDatabase.DATABASE_NAME)

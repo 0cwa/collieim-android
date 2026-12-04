@@ -7,10 +7,7 @@ package org.thoughtcrime.securesms.database
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,29 +19,23 @@ import org.thoughtcrime.securesms.testing.TestSignalDatabase
 @Config(manifest = Config.NONE, application = Application::class)
 class DatabaseTableTest {
 
-  @Before
-  fun setUp() {
-    DatabaseTable.clearTableReferencesForTests()
-  }
-
-  @After
-  fun tearDown() {
-    DatabaseTable.clearTableReferencesForTests()
-  }
-
   @Test
-  fun snapshotDatabasesDoNotRegisterTheirTables() {
-    createDatabase(SignalDatabase.DATABASE_NAME)
+  fun referenceTablesBelongToTheirDatabase() {
+    val first = createDatabase(SignalDatabase.DATABASE_NAME)
+    val second = createDatabase(SignalDatabase.DATABASE_NAME)
+    val snapshot = createDatabase("remote-signal-snapshot.db")
 
-    val recipientTableCount = DatabaseTable.recipientIdDatabaseTables.size
-    val threadTableCount = DatabaseTable.threadIdDatabaseTables.size
-    assertTrue(recipientTableCount > 0)
-    assertTrue(threadTableCount > 0)
-
-    createDatabase("remote-signal-snapshot.db")
-
-    assertEquals(recipientTableCount, DatabaseTable.recipientIdDatabaseTables.size)
-    assertEquals(threadTableCount, DatabaseTable.threadIdDatabaseTables.size)
+    assertTrue(first.recipientIdDatabaseTables.isNotEmpty())
+    assertTrue(first.threadIdDatabaseTables.isNotEmpty())
+    assertTrue(second.recipientIdDatabaseTables.isNotEmpty())
+    assertTrue(second.threadIdDatabaseTables.isNotEmpty())
+    assertTrue(first.recipientIdDatabaseTables.intersect(second.recipientIdDatabaseTables).isEmpty())
+    assertTrue(first.threadIdDatabaseTables.intersect(second.threadIdDatabaseTables).isEmpty())
+    assertTrue(snapshot.recipientIdDatabaseTables.isEmpty())
+    assertTrue(snapshot.threadIdDatabaseTables.isEmpty())
+    first.close()
+    second.close()
+    snapshot.close()
   }
 
   private fun createDatabase(name: String): TestSignalDatabase {

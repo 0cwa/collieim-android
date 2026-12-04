@@ -39,6 +39,9 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
 
   val isPrimaryDatabase: Boolean = name == DATABASE_NAME
 
+  @JvmField internal val recipientIdDatabaseTables = mutableSetOf<RecipientIdDatabaseReference>()
+  @JvmField internal val threadIdDatabaseTables = mutableSetOf<ThreadIdDatabaseReference>()
+
   val messageTable: MessageTable = MessageTable(context, this)
   val attachmentTable: AttachmentTable = AttachmentTable(context, this, attachmentSecret)
   val mediaTable: MediaTable = MediaTable(context, this)

@@ -14,7 +14,9 @@ import org.signal.core.util.JsonUtils;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
+import java.security.ProviderException;
 import java.util.Arrays;
+import java.util.function.Predicate;
 
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
@@ -31,6 +33,7 @@ public class PassphraseBasedKdf {
   private SecretKey    hmacKey;
   private Params       params;
   private long         elapsedMillis;
+  private Predicate<Throwable> hmacKeyUseDenied;
 
   public void setHmacKey(SecretKey hmacKey) {
     this.hmacKey = hmacKey;
@@ -38,6 +41,10 @@ public class PassphraseBasedKdf {
 
   public SecretKey getHmacKey() {
     return hmacKey;
+  }
+
+  public void setHmacKeyUseDenied(Predicate<Throwable> hmacKeyUseDenied) {
+    this.hmacKeyUseDenied = hmacKeyUseDenied;
   }
 
   public String getParameters() {
@@ -83,7 +90,22 @@ public class PassphraseBasedKdf {
                            .getHash();
 
       if (hmacKey != null) {
-        derivedKey = hmac(hash, hmacKey);
+        if (hmacKeyUseDenied != null && hmacKeyUseDenied.test(null)) {
+          throw new HmacKeyUnavailableException(null);
+        }
+        try {
+          derivedKey = hmac(hash, hmacKey);
+        } catch (GeneralSecurityException e) {
+          if (hmacKeyUseDenied != null && hmacKeyUseDenied.test(e)) {
+            throw new HmacKeyUnavailableException(e);
+          }
+          throw new AssertionError(e);
+        } catch (ProviderException e) {
+          if (hmacKeyUseDenied != null && hmacKeyUseDenied.test(e)) {
+            throw new HmacKeyUnavailableException(e);
+          }
+          throw new AssertionError(e);
+        }
         return new SecureSecretKeySpec(derivedKey, "AES");
       } else {
         return new SecureSecretKeySpec(hash, "AES");
@@ -121,13 +143,15 @@ public class PassphraseBasedKdf {
     }
   }
 
-  private static byte[] hmac(byte[] input, SecretKey key) {
-    try {
-      Mac mac = Mac.getInstance("HmacSHA256");
-      mac.init(key);
-      return mac.doFinal(input);
-    } catch (GeneralSecurityException e) {
-      throw new AssertionError(e);
+  private static byte[] hmac(byte[] input, SecretKey key) throws GeneralSecurityException {
+    Mac mac = Mac.getInstance("HmacSHA256");
+    mac.init(key);
+    return mac.doFinal(input);
+  }
+
+  static final class HmacKeyUnavailableException extends RuntimeException {
+    HmacKeyUnavailableException(Throwable cause) {
+      super(cause);
     }
   }
 

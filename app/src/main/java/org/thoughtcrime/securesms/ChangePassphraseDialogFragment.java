@@ -26,6 +26,7 @@ import org.signal.core.util.ServiceUtil;
 import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.crypto.InvalidPassphraseException;
+import org.thoughtcrime.securesms.crypto.DeviceLockedException;
 import org.thoughtcrime.securesms.crypto.MasterSecret;
 import org.thoughtcrime.securesms.crypto.MasterSecretUtil;
 import org.thoughtcrime.securesms.crypto.PassphraseValidator;
@@ -328,6 +329,8 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
     private final Context context;
     private final char[]  newPassphrase;
     private final char[]  oldPassphrase;
+    private boolean deviceLockedFailure;
+    private boolean keyUnavailableFailure;
 
     ChangeMasterSecretTask(char[] newPassphrase, char[] oldPassphrase) {
       this.context       = requireContext().getApplicationContext();
@@ -347,23 +350,31 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
 
       if (isCancelled()) {
         Log.d(TAG, "ChangeMasterSecretTask was canceled");
+        Arrays.fill(oldPassphrase, (char) 0);
+        Arrays.fill(newPassphrase, (char) 0);
         return null;
       }
 
       MasterSecret masterSecret = null;
 
-      if (!MasterSecretUtil.isPassphraseInitialized(context)) {
-        masterSecret = MasterSecretUtil.generateMasterSecret(context, newPassphrase);
-      } else {
-        try {
+      try {
+        if (!MasterSecretUtil.isPassphraseInitialized(context)) {
+          masterSecret = MasterSecretUtil.generateMasterSecret(context, newPassphrase);
+        } else {
           masterSecret = MasterSecretUtil.changeMasterSecretPassphrase(context, oldPassphrase, newPassphrase);
-        } catch (InvalidPassphraseException | UnrecoverableKeyException e) {
-          Log.d(TAG, e);
         }
+      } catch (InvalidPassphraseException e) {
+        Log.d(TAG, e);
+      } catch (UnrecoverableKeyException e) {
+        keyUnavailableFailure = true;
+        Log.d(TAG, e);
+      } catch (DeviceLockedException e) {
+        deviceLockedFailure = true;
+        Log.d(TAG, e);
+      } finally {
+        Arrays.fill(oldPassphrase, (char) 0);
+        Arrays.fill(newPassphrase, (char) 0);
       }
-
-      Arrays.fill(oldPassphrase, (char) 0);
-      Arrays.fill(newPassphrase, (char) 0);
 
       return masterSecret;
     }
@@ -378,7 +389,13 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
       } else {
         showProgress(false);
         setCancelable(true);
-        setError(R.string.PassphrasePromptActivity_invalid_passphrase_exclamation, passphraseLayout);
+        if (deviceLockedFailure) {
+          setError(R.string.PassphrasePromptActivity_device_must_be_unlocked, passphraseLayout);
+        } else if (keyUnavailableFailure) {
+          setError(R.string.PassphrasePromptActivity_key_unavailable, passphraseLayout);
+        } else {
+          setError(R.string.PassphrasePromptActivity_invalid_passphrase_exclamation, passphraseLayout);
+        }
       }
     }
   }

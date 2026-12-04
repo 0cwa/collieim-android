@@ -2062,6 +2062,8 @@
     <string mollyify="true" name="PassphrasePromptActivity_watermark_content_description">Collie icon</string>
     <string name="PassphrasePromptActivity_ok_button_content_description">Submit passphrase</string>
     <string name="PassphrasePromptActivity_invalid_passphrase_exclamation">Invalid passphrase!</string>
+    <string name="PassphrasePromptActivity_device_must_be_unlocked">Unlock your device, then try again.</string>
+    <string name="PassphrasePromptActivity_key_unavailable">Could not access the passphrase key. Try again.</string>
     <string mollyify="true" name="PassphrasePromptActivity_unlock_signal">Unlock Collie</string>
     <!-- This is the subject line for the email that is sent to support -->
     <string mollyify="true" name="PassphrasePromptActivity_signal_android_lock_screen">Collie Android - Lock Screen</string>

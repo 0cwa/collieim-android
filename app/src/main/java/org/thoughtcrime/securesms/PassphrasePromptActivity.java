@@ -51,6 +51,7 @@ import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.biometric.BiometricDialogFragment;
 import org.thoughtcrime.securesms.crypto.InvalidPassphraseException;
 import org.thoughtcrime.securesms.crypto.UnrecoverableKeyException;
+import org.thoughtcrime.securesms.crypto.DeviceLockedException;
 import org.thoughtcrime.securesms.crypto.MasterSecret;
 import org.thoughtcrime.securesms.crypto.MasterSecretUtil;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
@@ -84,6 +85,7 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   private View                           successView;
   private View                           promptActionBarContainer;
   private int                            promptContentBaseTopMargin;
+  private SetMasterSecretTask            activeUnlockTask;
 
   private final DynamicTheme dynamicTheme = new DynamicTheme();
 
@@ -138,6 +140,15 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   public void onStop() {
     super.onStop();
     passphraseInput.setText("");
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (activeUnlockTask != null) {
+      activeUnlockTask.cancel(true);
+      activeUnlockTask = null;
+    }
+    super.onDestroy();
   }
 
   @Override
@@ -238,6 +249,7 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
   private void handlePassphrase(char[] passphrase) {
     SetMasterSecretTask task = new SetMasterSecretTask(passphrase);
+    activeUnlockTask = task;
     task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
   }
 
@@ -402,6 +414,7 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     private final char[] passphrase;
 
     private CountDownTimer progressTimer;
+    private Exception failure;
 
     SetMasterSecretTask(char[] passphrase) {
       this.passphrase = passphrase;
@@ -418,13 +431,14 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
       MasterSecret masterSecret = null;
       try {
-        masterSecret = MasterSecretUtil.getMasterSecret(getApplicationContext(), passphrase);
-      } catch (InvalidPassphraseException | UnrecoverableKeyException e) {
+        masterSecret = MasterSecretUtil.getMasterSecret(getApplicationContext(), passphrase, this::isCancelled);
+      } catch (InvalidPassphraseException | UnrecoverableKeyException | DeviceLockedException e) {
+        failure = e;
         Log.d(TAG, e);
+      } finally {
+        Arrays.fill(passphrase, (char) 0);
+        progressTimer.cancel();
       }
-
-      Arrays.fill(passphrase, (char) 0);
-      progressTimer.cancel();
 
       return masterSecret;
     }
@@ -436,11 +450,27 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
     @Override
     protected void onPostExecute(MasterSecret masterSecret) {
+      activeUnlockTask = null;
       if (masterSecret != null) {
         onSuccessfulPassphrase(masterSecret);
+      } else if (failure instanceof DeviceLockedException) {
+        showDeviceLockedAndEnableInput();
+      } else if (failure instanceof UnrecoverableKeyException) {
+        showKeyUnavailableAndEnableInput();
       } else {
         showProgress(0f);
         showInvalidPassphraseAndEnableInput();
+      }
+    }
+
+    @Override
+    protected void onCancelled(MasterSecret masterSecret) {
+      Arrays.fill(passphrase, (char) 0);
+      if (masterSecret != null) {
+        masterSecret.destroy();
+      }
+      if (activeUnlockTask == this) {
+        activeUnlockTask = null;
       }
     }
 
@@ -459,5 +489,16 @@ public class PassphrasePromptActivity extends PassphraseActivity {
         }
       };
     }
+  }
+
+  private void showDeviceLockedAndEnableInput() {
+    passphraseInput.setText("");
+    enableInputAndShowKeyboard();
+    passphraseLayout.setError(getString(R.string.PassphrasePromptActivity_device_must_be_unlocked));
+  }
+
+  private void showKeyUnavailableAndEnableInput() {
+    setInputEnabled(true);
+    Toast.makeText(this, R.string.PassphrasePromptActivity_key_unavailable, Toast.LENGTH_LONG).show();
   }
 }

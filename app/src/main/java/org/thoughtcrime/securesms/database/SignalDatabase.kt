@@ -17,13 +17,13 @@ import org.thoughtcrime.securesms.account.AccountStorage
 import org.thoughtcrime.securesms.database.SignalDatabase.Companion.runInTransaction
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.migration.MigrationDependencies
-import org.thoughtcrime.securesms.database.helpers.migration.legacyMigrationDependencies
+import org.thoughtcrime.securesms.database.helpers.migration.OwnerMigrationDependencies
 import org.thoughtcrime.securesms.database.model.AvatarPickerDatabase
 import java.io.File
 import java.util.function.BinaryOperator
 import org.thoughtcrime.securesms.database.SQLiteDatabase as SignalSQLiteDatabase
 
-open class SignalDatabase @JvmOverloads constructor(private val context: Application, databaseSecret: DatabaseSecret, attachmentSecret: AttachmentSecret, name: String = DATABASE_NAME, private val migrationDependencies: MigrationDependencies = legacyMigrationDependencies(context)) :
+open class SignalDatabase @JvmOverloads constructor(private val context: Application, databaseSecret: DatabaseSecret, attachmentSecret: AttachmentSecret, name: String = DATABASE_NAME, private val migrationDependencies: MigrationDependencies = OwnerMigrationDependencies()) :
   SQLiteOpenHelper(
     context,
     name,

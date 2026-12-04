@@ -21,13 +21,13 @@ object LegacyMigrationDependencies : MigrationDependencies {
 }
 
 /** One migration lifetime retains the owner selected on its first storage access. */
-internal class OwnerMigrationDependencies(private val owner: () -> OwnedPreferences) : MigrationDependencies {
-  private val boundOwner: OwnedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED, owner)
+internal class OwnerMigrationDependencies(private val owner: (Application) -> OwnedPreferences = AccountStorage::getLegacyOwner) : MigrationDependencies {
+  private var boundOwner: OwnedPreferences? = null
 
-  override fun preferences(context: Application): SharedPreferences = boundOwner.preferences
+  @Synchronized
+  private fun ownerFor(context: Application): OwnedPreferences = boundOwner ?: owner(context).also { boundOwner = it }
+
+  override fun preferences(context: Application): SharedPreferences = ownerFor(context).preferences
   override fun keyValueExists(context: Application): Boolean = KeyValueDatabase.exists(context)
-  override fun keyValueDatabase(context: Application): SQLiteDatabase = boundOwner.keyValueDatabase(context).readableDatabase
+  override fun keyValueDatabase(context: Application): SQLiteDatabase = ownerFor(context).keyValueDatabase(context).readableDatabase
 }
-
-internal fun legacyMigrationDependencies(context: Application): MigrationDependencies =
-  OwnerMigrationDependencies { AccountStorage.getLegacyOwner(context) }

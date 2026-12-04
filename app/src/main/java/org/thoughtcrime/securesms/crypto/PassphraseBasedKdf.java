@@ -68,20 +68,23 @@ public class PassphraseBasedKdf {
 
   public SecureSecretKeySpec deriveKey(char[] passphrase, byte[] salt) {
     byte[] pwd = passwordToBytes(passphrase);
+    byte[] hash = null;
+    byte[] derivedKey = null;
 
     try {
-      byte[] hash = new Argon2.Builder(Version.V13)
-                              .type(Type.Argon2id)
-                              .parallelism(params.getParallelism())
-                              .iterations(params.getIterations())
-                              .memoryCost(params.getMemoryCost())
-                              .hashRaw(true)
-                              .build()
-                              .hash(pwd, salt)
-                              .getHash();
+      hash = new Argon2.Builder(Version.V13)
+                           .type(Type.Argon2id)
+                           .parallelism(params.getParallelism())
+                           .iterations(params.getIterations())
+                           .memoryCost(params.getMemoryCost())
+                           .hashRaw(true)
+                           .build()
+                           .hash(pwd, salt)
+                           .getHash();
 
       if (hmacKey != null) {
-        return new SecureSecretKeySpec(hmac(hash, hmacKey), "AES");
+        derivedKey = hmac(hash, hmacKey);
+        return new SecureSecretKeySpec(derivedKey, "AES");
       } else {
         return new SecureSecretKeySpec(hash, "AES");
       }
@@ -89,6 +92,12 @@ public class PassphraseBasedKdf {
       throw new AssertionError(e);
     } finally {
       Arrays.fill(pwd, (byte) 0);
+      if (hash != null) {
+        Arrays.fill(hash, (byte) 0);
+      }
+      if (derivedKey != null) {
+        Arrays.fill(derivedKey, (byte) 0);
+      }
     }
   }
 

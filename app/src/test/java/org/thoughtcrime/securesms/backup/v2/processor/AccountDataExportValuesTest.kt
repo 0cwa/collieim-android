@@ -1,6 +1,19 @@
 package org.thoughtcrime.securesms.backup.v2.processor
 
 import android.app.Application
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import java.util.Optional
+import org.signal.core.models.ServiceId.ACI
+import org.signal.core.models.recipients.RecipientId
+import org.signal.archive.proto.Frame
+import org.thoughtcrime.securesms.backup.v2.BackupMode
+import org.thoughtcrime.securesms.backup.v2.ExportState
+import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.database.model.RecipientRecord
+import org.thoughtcrime.securesms.profiles.ProfileName
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Before
 import org.junit.Rule
@@ -79,6 +92,10 @@ class AccountDataExportValuesTest {
 
   @Test fun `missing legacy fields use store defaults rather than live values`() {
     val live = open(KeyValueDataSet().apply { putString("kbs.pin", "9876") })
+    live.settingsValues.isTypingIndicatorsEnabled = false
+    live.settingsValues.isReadReceiptsEnabled = false
+    live.settingsValues.isUniversalUnidentifiedAccess = true
+    live.settingsValues.mobileMediaDownloadAllowed = emptySet()
     SignalStore.testInject(live)
     val snapshot = open(KeyValueDataSet())
     val values = AccountDataExportValues(snapshot)
@@ -93,4 +110,42 @@ class AccountDataExportValuesTest {
     assertFalse(values.isUniversalUnidentifiedAccess)
     assertFalse(values.importedEmptyAndroidSettings)
   }
+  @Test fun `account frame serializes snapshot values after live changes`() {
+    assertExportedSnapshot("1234")
+    assertExportedSnapshot(null)
+  }
+
+  private fun assertExportedSnapshot(pin: String?) {
+    val aci = mockk<ACI>()
+    mockkObject(ACI.Companion)
+    every { ACI.parseOrNull(any<String>()) } returns aci
+    val backing = SnapshotKeyValuePersistentStorage(KeyValueDataSet().apply {
+      putString("account.aci", "00000000-0000-0000-0000-000000000001")
+      if (pin != null) putString("kbs.pin", pin)
+    })
+    val liveStore = KeyValueStore(backing, DirectExecutor())
+    val live = SignalStore(ApplicationProvider.getApplicationContext(), liveStore)
+    live.settingsValues.isTypingIndicatorsEnabled = false
+    live.settingsValues.mobileMediaDownloadAllowed = setOf("image")
+    val snapshot = open(backing.getDataSet())
+    SignalStore.testInject(live)
+    liveStore.beginWrite().putString("kbs.pin", "9876").commit()
+    live.settingsValues.isTypingIndicatorsEnabled = true
+    live.settingsValues.mobileMediaDownloadAllowed = emptySet()
+    val id = RecipientId.from(1)
+    val record = mockk<RecipientRecord>(relaxed = true)
+    every { record.signalProfileName } returns ProfileName.EMPTY
+    val db = mockk<SignalDatabase>(relaxed = true)
+    every { db.recipientTable.getByAci(aci) } returns Optional.of(id)
+    every { db.recipientTable.getRecordForSync(id) } returns record
+    every { db.chatColorsTable.getSavedChatColors() } returns emptyList()
+    var result: Frame? = null
+    AccountDataArchiveProcessor.export(db, snapshot, ExportState(0L, BackupMode.LOCAL, id)) { result = Frame.ADAPTER.decode(it.encode()) }
+    val account = requireNotNull(result?.account)
+    assertEquals(pin ?: "", account.svrPin)
+    assertFalse(requireNotNull(account.accountSettings).typingIndicators)
+    assertEquals(org.signal.archive.proto.AccountData.AutoDownloadSettings.AutoDownloadOption.WIFI_AND_CELLULAR, account.accountSettings?.autoDownloadSettings?.images)
+    unmockkObject(ACI.Companion)
+  }
+
 }

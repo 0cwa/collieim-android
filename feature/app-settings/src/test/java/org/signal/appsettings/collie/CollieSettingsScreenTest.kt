@@ -101,10 +101,11 @@ class CollieSettingsScreenTest {
     setContent(LabsSettingsState())
     scrollTo(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertDoesNotExist()
+  }
 
-    composeTestRule.setContent {
-      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, showBluetoothVoiceNoteInput = true)
-    }
+  @Test
+  fun `Bluetooth voice note input starts off when shown`() {
+    setContent(LabsSettingsState(), showBluetoothVoiceNoteInput = true)
     scrollTo(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT)
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertIsDisplayed()
     switchIn(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertIsOff()
@@ -409,7 +410,7 @@ class CollieSettingsScreenTest {
 
   private fun switchIn(rowTag: String) = composeTestRule.onNode(isToggleable() and hasAnyAncestor(hasTestTag(rowTag)))
 
-  private fun setContent(state: LabsSettingsState, showAppUpdates: Boolean = false, onAppUpdatesClick: () -> Unit = {}, showBluetoothVoiceNoteInput: Boolean = false) {
+  private fun setContent(state: LabsSettingsState, showAppUpdates: Boolean = false, showBluetoothVoiceNoteInput: Boolean = false, onAppUpdatesClick: () -> Unit = {}) {
     composeTestRule.setContent {
       CollieSettingsScreen(
         state = state,

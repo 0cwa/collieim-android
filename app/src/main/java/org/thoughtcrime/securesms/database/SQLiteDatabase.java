@@ -8,7 +8,6 @@ import android.os.CancellationSignal;
 import android.util.Pair;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import androidx.sqlite.db.SupportSQLiteQuery;
 
@@ -136,17 +135,6 @@ public class SQLiteDatabase implements SupportSQLiteDatabase {
 
   public net.zetetic.database.sqlcipher.SQLiteDatabase getSqlCipherDatabase() {
     return wrapped;
-  }
-
-  /** True only for a transaction started through this wrapper's beginTransaction(). */
-  public boolean hasPostSuccessfulTransactionSupport() {
-    TransactionTasks tasks = TRANSACTION_TASKS.get().get(wrapped);
-    return wrapped.inTransaction() && tasks != null && tasks.holdStartNs != null;
-  }
-
-  /** Identity of the active wrapper-managed outer transaction, or null if unsupported. */
-  public @Nullable Object getPostSuccessfulTransactionToken() {
-    return hasPostSuccessfulTransactionSupport() ? TRANSACTION_TASKS.get().get(wrapped) : null;
   }
 
   /**

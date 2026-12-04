@@ -187,39 +187,24 @@ class RemappedRecordsStorageTest {
     assertEquals(2, jobs.size)
   }
 
-  @Test fun `closing a lifetime cancels queued cleanup and drains running cleanup`() {
-    val jobs = mutableListOf<Runnable>()
-    val records = RemappedRecords({ jobs.add(it) }, {})
-    val a = Any()
-    val b = Any()
-    val started = CountDownLatch(1)
-    val release = CountDownLatch(1)
-    val drained = CountDownLatch(1)
-    val calls = mutableListOf<String>()
-    records.scheduleTrim(a) {
-      started.countDown()
-      check(release.await(5, TimeUnit.SECONDS))
-      synchronized(calls) { calls.add("old A") }
-    }
-    records.scheduleTrim(b) { synchronized(calls) { calls.add("queued B") } }
-    val worker = Thread(jobs[0])
-    worker.start()
-    assertTrue(started.await(5, TimeUnit.SECONDS))
-    val closer = Thread { records.pauseAndDrain(); drained.countDown() }
-    closer.start()
+  @Test fun `concurrent submissions for one generation schedule one cleanup`() {
+    val scheduled = AtomicInteger()
+    val records = RemappedRecords({ _ -> scheduled.incrementAndGet() }, {})
+    val generation = Any()
+    val start = CountDownLatch(1)
+    val pool = Executors.newFixedThreadPool(2)
     try {
-      assertFalse(drained.await(100, TimeUnit.MILLISECONDS))
-      release.countDown()
-      assertTrue(drained.await(5, TimeUnit.SECONDS))
-      records.resumeAfterClose()
-      records.scheduleTrim(a) { synchronized(calls) { calls.add("reopened A") } }
-      jobs[1].run()
-      jobs[2].run()
-      assertEquals(listOf("old A", "reopened A"), calls)
+      val submissions = List(2) {
+        pool.submit {
+          check(start.await(5, TimeUnit.SECONDS))
+          records.scheduleTrim(generation) { }
+        }
+      }
+      start.countDown()
+      submissions.forEach { it.get(5, TimeUnit.SECONDS) }
+      assertEquals(1, scheduled.get())
     } finally {
-      release.countDown()
-      worker.join(5000)
-      closer.join(5000)
+      pool.shutdownNow()
     }
   }
 

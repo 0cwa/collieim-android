@@ -57,6 +57,12 @@ class AccountIdentityStoreTest {
     assertThrows(IllegalStateException::class.java) { store.read() }
   }
 
+  @Test fun `wide integer slot is rejected`() {
+    db.execSQL("CREATE TABLE collie_account_identity (slot INTEGER, account_id TEXT)")
+    db.execSQL("INSERT INTO collie_account_identity VALUES (4294967297, ?)", arrayOf(UUID.randomUUID().toString()))
+    assertThrows(IllegalStateException::class.java) { store.read() }
+  }
+
   @Test fun `nested transaction cannot publish an uncommitted id`() {
     db.beginTransaction()
     try {

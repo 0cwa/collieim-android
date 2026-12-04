@@ -41,7 +41,7 @@ internal class AccountIdentityStore(private val db: SupportSQLiteDatabase) {
 
   private fun readRow(): UUID? = db.query("SELECT slot, account_id, typeof(slot) FROM $TABLE").use { cursor ->
     if (!cursor.moveToFirst()) return@use null
-    check(cursor.getString(2) == "integer" && cursor.getInt(0) == 1 && !cursor.isNull(1)) { "Invalid account identity row" }
+    check(cursor.getString(2) == "integer" && cursor.getLong(0) == 1L && !cursor.isNull(1)) { "Invalid account identity row" }
     val value = cursor.getString(1)
     val id = try { UUID.fromString(value) } catch (e: IllegalArgumentException) { throw IllegalStateException("Invalid account identity", e) }
     check(id.toString() == value && !cursor.moveToNext()) { "Invalid account identity row" }

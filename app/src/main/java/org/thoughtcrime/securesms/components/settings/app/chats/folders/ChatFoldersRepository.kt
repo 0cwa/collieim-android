@@ -25,6 +25,7 @@ object ChatFoldersRepository {
       excludedChats = excludedChats
     )
 
+    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
     SignalDatabase.chatFolders.createFolder(updatedFolder)
     StorageSyncHelper.scheduleSyncForDataChange()
   }
@@ -37,6 +38,7 @@ object ChatFoldersRepository {
       excludedChats = excludedChats
     )
 
+    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
     SignalDatabase.chatFolders.updateFolder(updatedFolder)
     scheduleSync(updatedFolder.id)
   }
@@ -58,6 +60,26 @@ object ChatFoldersRepository {
   fun getFolderCount(): Int {
     return SignalDatabase.chatFolders.getFolderCount()
   }
+
+  /**
+   * Saves the catch-all tab settings. The first switch to uncategorized moves the tab after the other folders when it
+   * still sits first, so the person's own tabs lead.
+   */
+  fun saveCatchAll(config: CollieCatchAllConfig) {
+    val previous = CollieChatFolderRulesStore.catchAll()
+    if (!previous.isUncategorized && config.isUncategorized) {
+      val folders = getCurrentFolders()
+      val allChats = folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }
+      if (allChats != null && folders.size > 1 && folders.first() == allChats) {
+        val reordered = (folders - allChats + allChats).mapIndexed { index, folder -> folder.copy(position = index) }
+        updatePositions(reordered)
+      }
+    }
+    CollieChatFolderRulesStore.setCatchAll(config)
+  }
+
+  /** The folder's rule as stored: a rule only applies while the folder includes groups. */
+  private fun ChatFolderRecord.collieRuleToStore(): CollieGroupSizeRule? = groupSizeRule.takeIf { showGroupChats }
 
   private fun scheduleSync(id: Long) {
     SignalDatabase.chatFolders.markNeedsSync(id)

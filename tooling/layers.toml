@@ -59,6 +59,9 @@ about = "Configurable swipe-to-reply direction for conversation messages"
 [layers.conversation-list-archive-gesture]
 kind = "feature"
 about = "Optional swipe to archive in the conversation list"
+[layers.smart-chat-tabs]
+kind = "feature"
+about = "Rule-based chat folder tabs and the optional Other catch-all tab"
 
 [layers.conversation-list-accessibility]
 kind = "feature"

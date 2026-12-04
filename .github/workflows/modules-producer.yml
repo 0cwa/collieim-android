@@ -73,7 +73,7 @@ jobs:
           JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2
         run: |
           ./gradlew --no-daemon --continue -PcollieHostJniDir=build/host-tests/resources \
-            testDebugUnitTest :core:util-jvm:test :lib:libsignal-service:test \
+            testDebugUnitTest :lib:collie-core:test :core:util-jvm:test :lib:libsignal-service:test \
             :core:network:test :lib:network:test :fast-lint:test :lintchecks:test
       - name: Record source identity
         if: always()

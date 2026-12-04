@@ -105,6 +105,7 @@ include(":core-gms:safeparcel-processor")
 include(":core-gms:tasks")
 
 // Lib modules
+include(":lib:collie-core")
 include(":lib:libsignal-service")
 include(":lib:netcipher")
 include(":lib:network")

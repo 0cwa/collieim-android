@@ -198,7 +198,7 @@ jobs:
         run: |
           if [ "$SHARD" = modules ]; then
             ./gradlew --no-daemon --continue -PcollieHostJniDir=build/host-tests/resources \
-              testDebugUnitTest :core:util-jvm:test :lib:libsignal-service:test \
+              testDebugUnitTest :lib:collie-core:test :core:util-jvm:test :lib:libsignal-service:test \
               :core:network:test :lib:network:test :fast-lint:test :lintchecks:test
           elif [ "$PROFILE_GRADLE" = true ]; then
             started_epoch=$(date -u +%s)

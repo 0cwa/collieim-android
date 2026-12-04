@@ -47,6 +47,10 @@ class LegacyOwnerColdInitializationTest {
       override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = backing
       override fun getDatabasePath(name: String): File = File(root, name)
     }
+    val callerRoot = temporaryFolder.newFolder()
+    val caller = object : ContextWrapper(application) {
+      override fun getDatabasePath(name: String): File = File(callerRoot, name)
+    }
     val database = context.getDatabasePath("signal.db")
     check(database.createNewFile())
     mockkObject(KeystoreDatabaseSecretSealer)
@@ -58,10 +62,15 @@ class LegacyOwnerColdInitializationTest {
       // Avoid Android Keystore in Robolectric while exercising the actual binding and preference store.
       preferences.setEncryptionFilter { false }
       repeat(2) {
-        assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(context) }
+        assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(caller) }
         assertFalse(backing.contains("pref_database_encrypted_secret"))
       }
       assertTrue(database.delete())
+      val callerDatabase = caller.getDatabasePath("signal.db")
+      assertTrue(callerDatabase.createNewFile())
+      assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(caller) }
+      assertFalse(backing.contains("pref_database_encrypted_secret"))
+      assertTrue(callerDatabase.delete())
       every { KeystoreDatabaseSecretSealer.seal(any()) } returns "sealed-test-secret"
       val secret = DatabaseSecretProvider.getOrCreateDatabaseSecret(context)
       assertSame(secret, DatabaseSecretProvider.getOrCreateDatabaseSecret(context))

@@ -60,7 +60,11 @@ class AccountStorage private constructor(private val context: Context) {
       }
       return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer).also { owner ->
         DatabaseSecretProvider.bindLegacyOwner { caller ->
-          owner.secretLifetime.getOrCreateDatabaseSecret { SignalDatabase.databaseFileExists(caller) || KeyValueDatabase.exists(caller) || DatabaseSecretProvider.existingDatabaseCheck(caller) }
+          owner.secretLifetime.getOrCreateDatabaseSecret {
+            SignalDatabase.databaseFileExists(context) || KeyValueDatabase.exists(context) ||
+              SignalDatabase.databaseFileExists(caller) || KeyValueDatabase.exists(caller) ||
+              DatabaseSecretProvider.existingDatabaseCheck(caller)
+          }
         }
       }
     }

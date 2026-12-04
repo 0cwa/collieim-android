@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
+import org.signal.storage.database.DatabaseSecretProvider
 import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.crypto.EncryptedPreferences
 import java.util.concurrent.CountDownLatch
@@ -25,6 +26,8 @@ class LegacyOwnerColdInitializationTest {
   fun `cold concurrent callers publish one configured wrapper`() {
     val owner = AccountStorage::class.java.getDeclaredField("legacyOwner").apply { isAccessible = true }
     val previous = owner.get(null)
+    val binding = DatabaseSecretProvider::class.java.getDeclaredField("legacyBinding").apply { isAccessible = true }
+    val previousBinding = binding.get(null)
     val application = ApplicationProvider.getApplicationContext<Application>()
     val backing = application.getSharedPreferences("cold-owner-test", Context.MODE_PRIVATE)
     val entered = CountDownLatch(1)
@@ -45,6 +48,7 @@ class LegacyOwnerColdInitializationTest {
     val executor = Executors.newFixedThreadPool(8)
     try {
       owner.set(null, null)
+      binding.set(null, null)
       val results = (1..8).map {
         executor.submit<SharedPreferences> {
           ready.countDown()
@@ -76,6 +80,7 @@ class LegacyOwnerColdInitializationTest {
       executor.shutdownNow()
       check(executor.awaitTermination(10, TimeUnit.SECONDS))
       owner.set(null, previous)
+      binding.set(null, previousBinding)
     }
   }
 }

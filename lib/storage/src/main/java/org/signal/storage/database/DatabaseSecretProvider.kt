@@ -8,7 +8,7 @@ package org.signal.storage.database
 import android.content.Context
 import org.signal.core.util.crypto.KeyStoreHelper
 import org.signal.storage.keyvalue.KeyValueDatabase
-import org.signal.storage.keyvalue.PlainTextKeyValueStore
+import android.content.SharedPreferences
 import java.io.IOException
 import java.security.SecureRandom
 
@@ -40,7 +40,7 @@ class DatabaseSecretLifetime(
 
   fun getOrCreateDatabaseSecret(): DatabaseSecret = getOrCreateDatabaseSecret(existingDatabaseCheck)
 
-  internal fun getOrCreateDatabaseSecret(check: () -> Boolean): DatabaseSecret {
+  fun getOrCreateDatabaseSecret(check: () -> Boolean): DatabaseSecret {
     if (instance == null) {
       synchronized(this) {
         if (instance == null) {
@@ -99,30 +99,39 @@ class DatabaseSecretLifetime(
   }
 }
 
-/** Legacy process-wide entry point. */
+/** The secret records in one owner's preferences. */
+class PreferenceDatabaseSecretStore(private val preferences: SharedPreferences) : DatabaseSecretStore {
+  override var legacyUnencryptedSecret: String?
+    get() = preferences.getString("pref_database_unencrypted_secret", null)
+    set(value) { check(preferences.edit().putString("pref_database_unencrypted_secret", value).commit()) { "Failed to persist legacy database secret" } }
+  override var encryptedSecret: String?
+    get() = preferences.getString("pref_database_encrypted_secret", null)
+    set(value) { check(preferences.edit().putString("pref_database_encrypted_secret", value).commit()) { "Failed to persist database secret" } }
+}
+
+object KeystoreDatabaseSecretSealer : DatabaseSecretSealer {
+  override fun seal(secret: ByteArray): String = KeyStoreHelper.seal(secret).serialize()
+  override fun unseal(sealed: String): ByteArray = KeyStoreHelper.unseal(KeyStoreHelper.SealedData.fromString(sealed))
+}
+
+/** Compatibility entry point bound by the application before database access. */
 object DatabaseSecretProvider {
-  /** The app adds its main database check to the key-value database check. */
   @JvmStatic
   @Volatile
   var existingDatabaseCheck: (Context) -> Boolean = { KeyValueDatabase.exists(it) }
 
-  private val store = object : DatabaseSecretStore {
-    override var legacyUnencryptedSecret: String?
-      get() = PlainTextKeyValueStore.databaseLegacyUnencryptedSecret
-      set(value) { PlainTextKeyValueStore.databaseLegacyUnencryptedSecret = value }
-    override var encryptedSecret: String?
-      get() = PlainTextKeyValueStore.databaseEncryptedSecret
-      set(value) { PlainTextKeyValueStore.databaseEncryptedSecret = value }
-  }
-  private val sealer = object : DatabaseSecretSealer {
-    override fun seal(secret: ByteArray): String = KeyStoreHelper.seal(secret).serialize()
-    override fun unseal(sealed: String): ByteArray = KeyStoreHelper.unseal(KeyStoreHelper.SealedData.fromString(sealed))
-  }
+  @Volatile
+  private var legacyBinding: ((Context) -> DatabaseSecret)? = null
 
-  private val legacyLifetime = DatabaseSecretLifetime(store, { error("Context required") }, sealer)
+  @JvmStatic
+  @Synchronized
+  fun bindLegacyOwner(binding: (Context) -> DatabaseSecret) {
+    check(legacyBinding == null) { "Legacy database secret owner already bound" }
+    legacyBinding = binding
+  }
 
   @JvmStatic
   fun getOrCreateDatabaseSecret(context: Context): DatabaseSecret {
-    return legacyLifetime.getOrCreateDatabaseSecret { existingDatabaseCheck(context) }
+    return checkNotNull(legacyBinding) { "Legacy database secret owner not initialized" }(context)
   }
 }

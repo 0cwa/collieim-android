@@ -6,6 +6,11 @@ import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.components.KeyboardAwareLinearLayout
 import org.thoughtcrime.securesms.crypto.EncryptedPreferences
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
+import org.signal.storage.database.DatabaseSecretSealer
+import org.signal.storage.database.DatabaseSecretLifetime
+import org.signal.storage.database.DatabaseSecretProvider
+import org.signal.storage.database.KeystoreDatabaseSecretSealer
+import org.signal.storage.database.PreferenceDatabaseSecretStore
 import org.thoughtcrime.securesms.database.SignalDatabase
 import java.io.File
 
@@ -24,9 +29,7 @@ class AccountStorage private constructor(private val context: Context) {
   companion object {
     fun legacy(context: Context): AccountStorage = AccountStorage(context)
 
-    private class LegacyOwner(val preferences: SharedPreferences)
-
-    private var legacyOwner: LegacyOwner? = null
+    private var legacyOwner: OwnedPreferences? = null
 
     @JvmStatic
     @Synchronized
@@ -34,7 +37,7 @@ class AccountStorage private constructor(private val context: Context) {
       return (legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }).preferences
     }
 
-    private fun createLegacyOwner(context: Context): LegacyOwner {
+    private fun createLegacyOwner(context: Context): OwnedPreferences {
       val preferences = EncryptedPreferences.create(context, BuildConfig.APPLICATION_ID).apply {
         setEncryptionFilter { key ->
           when (key) {
@@ -54,7 +57,16 @@ class AccountStorage private constructor(private val context: Context) {
           }
         }
       }
-      return LegacyOwner(preferences)
+      return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer).also { owner ->
+        DatabaseSecretProvider.bindLegacyOwner { caller ->
+          owner.secretLifetime.getOrCreateDatabaseSecret { DatabaseSecretProvider.existingDatabaseCheck(caller) }
+        }
+      }
     }
   }
+}
+
+/** The lifetime always reads the preferences held by this same owner. */
+internal class OwnedPreferences(val preferences: SharedPreferences, sealer: DatabaseSecretSealer) {
+  val secretLifetime = DatabaseSecretLifetime(PreferenceDatabaseSecretStore(preferences), { error("Context required") }, sealer)
 }

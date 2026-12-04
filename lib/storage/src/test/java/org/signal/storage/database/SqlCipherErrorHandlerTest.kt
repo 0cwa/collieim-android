@@ -23,10 +23,8 @@ class SqlCipherErrorHandlerTest {
   @Test
   fun `fallback uses helper context and original key and attempts recovery without changing provider`() {
     val context = ApplicationProvider.getApplicationContext<Application>()
-    val lifetimeField = DatabaseSecretProvider::class.java.getDeclaredField("legacyLifetime").apply { isAccessible = true }
-    val lifetime = lifetimeField.get(null)
-    val providerField = DatabaseSecretLifetime::class.java.getDeclaredField("instance").apply { isAccessible = true }
-    val previousProvider = providerField.get(lifetime)
+    val bindingField = DatabaseSecretProvider::class.java.getDeclaredField("legacyBinding").apply { isAccessible = true }
+    val previousBinding = bindingField.get(null)
     val providerSecret = DatabaseSecret.fromBytes(byteArrayOf(9, 9))
     val key = byteArrayOf(1, 2)
     val secret = DatabaseSecret.fromBytes(key)
@@ -38,7 +36,7 @@ class SqlCipherErrorHandlerTest {
     var openedPassword: String? = null
     mockkStatic(SQLiteDatabase::class)
     try {
-      providerField.set(lifetime, providerSecret)
+      bindingField.set(null, { _: android.content.Context -> providerSecret })
       key[0] = 3
       every { db.rawQuery(any(), any<Array<String>>()) } throws SQLiteException("forced diagnostic failure")
       every { db.reopenReadWrite() } returns Unit
@@ -55,7 +53,7 @@ class SqlCipherErrorHandlerTest {
       assertEquals("0909", providerSecret.asHex())
     } finally {
       unmockkStatic(SQLiteDatabase::class)
-      providerField.set(lifetime, previousProvider)
+      bindingField.set(null, previousBinding)
     }
   }
 }

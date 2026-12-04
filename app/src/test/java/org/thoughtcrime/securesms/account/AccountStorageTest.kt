@@ -7,6 +7,11 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.signal.storage.database.DatabaseSecret
+import org.signal.storage.database.DatabaseSecretSealer
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -21,6 +26,40 @@ import java.io.File
 class AccountStorageTest {
   @get:Rule
   val temporaryFolder = TemporaryFolder()
+
+  @Test
+  fun ownersBindSecretsToTheirOwnPreferencesAndRetry() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val a = context.getSharedPreferences("owner-a", Context.MODE_PRIVATE)
+    val b = context.getSharedPreferences("owner-b", Context.MODE_PRIVATE)
+    a.edit().clear().commit()
+    b.edit().clear().commit()
+    class Sealer(val prefix: String) : DatabaseSecretSealer {
+      var fail = false
+      override fun seal(secret: ByteArray): String {
+        check(!fail)
+        return prefix + DatabaseSecret.fromBytes(secret).asHex()
+      }
+      override fun unseal(sealed: String): ByteArray {
+        require(sealed.startsWith(prefix))
+        return DatabaseSecret.fromHex(sealed.removePrefix(prefix)).asBytes()
+      }
+    }
+    val sealA = Sealer("a:").apply { fail = true }
+    val sealB = Sealer("b:")
+    val ownerA = OwnedPreferences(a, sealA)
+    val ownerB = OwnedPreferences(b, sealB)
+    assertThrows(IllegalStateException::class.java) { ownerA.secretLifetime.getOrCreateDatabaseSecret { false } }
+    val secretB = ownerB.secretLifetime.getOrCreateDatabaseSecret { false }
+    assertFalse(a.contains("pref_database_encrypted_secret"))
+    sealA.fail = false
+    val secretA = ownerA.secretLifetime.getOrCreateDatabaseSecret { false }
+    assertSame(secretA, ownerA.secretLifetime.getOrCreateDatabaseSecret { true })
+    assertNotEquals(secretA.asHex(), secretB.asHex())
+    assertEquals(secretA.asHex(), OwnedPreferences(a, sealA).secretLifetime.getOrCreateDatabaseSecret { true }.asHex())
+    assertEquals(secretB.asHex(), OwnedPreferences(b, sealB).secretLifetime.getOrCreateDatabaseSecret { true }.asHex())
+    assertThrows(IllegalArgumentException::class.java) { OwnedPreferences(a, sealB).secretLifetime.getOrCreateDatabaseSecret { true } }
+  }
 
   @Test
   fun legacyLocationsMatchExistingStorage() {

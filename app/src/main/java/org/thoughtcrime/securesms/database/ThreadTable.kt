@@ -1506,7 +1506,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
       if (areThreadIdAndRecipientAssociated(candidateId, recipient)) {
         candidateId
       } else {
-        val remapped = RemappedRecords.getInstance().getThread(candidateId)
+        val remapped = databaseHelper.remappedRecordsResolver.getThread(candidateId)
         if (remapped.isPresent) {
           if (areThreadIdAndRecipientAssociated(remapped.get(), recipient)) {
             Log.i(TAG, "Using remapped threadId: $candidateId -> ${remapped.get()}")
@@ -1514,7 +1514,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
           } else {
             Log.i(TAG, "There's a remap for $candidateId -> ${remapped.get()}, but it's not associated with $recipient. Deleting old remap and throwing.")
             writableDatabase.withinTransaction {
-              RemappedRecords.getInstance().deleteThread(candidateId, remapped.get())
+              databaseHelper.remappedRecordsResolver.deleteThread(candidateId, remapped.get())
             }
             throw IllegalArgumentException("Candidate threadId ($candidateId) is not associated with recipient ($recipient)")
           }
@@ -2064,7 +2064,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
         .where("$ID = ?", primaryThreadId)
         .run()
 
-      RemappedRecords.getInstance().addThread(databaseHelper, secondaryThreadId, primaryThreadId)
+      databaseHelper.remappedRecordsResolver.addThread(databaseHelper, secondaryThreadId, primaryThreadId)
 
       MergeResult(threadId = primaryThreadId, previousThreadId = secondaryThreadId, neededMerge = true)
     }

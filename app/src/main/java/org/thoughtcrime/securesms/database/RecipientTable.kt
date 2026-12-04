@@ -829,7 +829,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
   }
 
   private fun findRemappedIdRecord(id: RecipientId): RecipientRecord? {
-    val remapped = RemappedRecords.getInstance().getRecipient(id)
+    val remapped = databaseHelper.remappedRecordsResolver.getRecipient(id)
 
     return if (remapped.isPresent) {
       Log.w(TAG, "Missing recipient for $id, but found it in the remapped records as ${remapped.get()}")
@@ -4691,7 +4691,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
     // Recipient
     Log.w(TAG, "Deleting recipient $secondaryId", true)
     db.delete(TABLE_NAME, ID_WHERE, SqlUtil.buildArgs(secondaryId))
-    RemappedRecords.getInstance().addRecipient(databaseHelper, secondaryId, primaryId)
+    databaseHelper.remappedRecordsResolver.addRecipient(databaseHelper, secondaryId, primaryId)
 
     val uuidValues = contentValuesOf(
       E164 to (secondaryRecord.e164 ?: primaryRecord.e164),

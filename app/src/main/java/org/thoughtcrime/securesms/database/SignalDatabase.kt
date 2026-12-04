@@ -61,6 +61,8 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
   val stickerTables: StickerTables = StickerTables(context, this, attachmentSecret)
   val storageIdDatabase: UnknownStorageIdTable = UnknownStorageIdTable(context, this)
   val remappedRecordTables: RemappedRecordTables = RemappedRecordTables(context, this)
+  @get:JvmName("getRemappedRecordsResolver")
+  internal var remappedRecordsResolver = RemappedRecords(this)
   val mentionTable: MentionTable = MentionTable(context, this)
   val chatColorsTable: ChatColorsTable = ChatColorsTable(context, this)
   val emojiSearchTable: EmojiSearchTable = EmojiSearchTable(context, this)

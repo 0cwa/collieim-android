@@ -129,6 +129,10 @@ public class SQLiteDatabase implements SupportSQLiteDatabase {
     return result;
   }
 
+  Object connectionIdentity() {
+    return wrapped != null ? wrapped : this;
+  }
+
   public net.zetetic.database.sqlcipher.SQLiteDatabase getSqlCipherDatabase() {
     return wrapped;
   }

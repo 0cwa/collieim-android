@@ -144,6 +144,55 @@ class DatabaseTableTest {
     }
   }
 
+  @Test
+  fun ownerBoundReadsAndQueuedTrimUseTheOriginatingConnection() {
+    val first = createDatabase(SignalDatabase.DATABASE_NAME)
+    val second = createDatabase(SignalDatabase.DATABASE_NAME)
+    val instanceField = SignalDatabase::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    val previous = instanceField.get(null)
+    val tasks = mutableListOf<Runnable>()
+    try {
+      for ((helper, target) in listOf(first to 2, second to 3)) {
+        val db = helper.signalWritableDatabase
+        db.execSQL("CREATE TABLE recipient (_id INTEGER PRIMARY KEY)")
+        db.execSQL("CREATE TABLE thread (_id INTEGER PRIMARY KEY)")
+        RemappedRecordTables.CREATE_TABLE.forEach { db.execSQL(it) }
+        db.execSQL("INSERT INTO recipient VALUES (1)")
+        db.execSQL("INSERT INTO thread VALUES (1)")
+        db.execSQL("INSERT INTO remapped_recipients (old_id, new_id) VALUES (1, $target)")
+        db.execSQL("INSERT INTO remapped_threads (old_id, new_id) VALUES (1, $target)")
+      }
+      SignalDatabase.setSignalDatabaseInstanceForTesting(second)
+      val resolver = RemappedRecords(first, { tasks.add(it) }, null)
+      val transaction = first.signalWritableDatabase
+      transaction.beginTransaction()
+      try {
+        assertEquals(2L, resolver.getThread(1).get())
+        assertTrue(tasks.isEmpty())
+      } finally { transaction.endTransaction() }
+      assertEquals(RecipientId.from(2), resolver.getRecipient(RecipientId.from(1)).get())
+      assertEquals(2L, resolver.getThread(1).get())
+      assertTrue(resolver.areAnyRemapped(listOf(RecipientId.from(1))))
+      assertEquals("${RecipientId.from(1)} -> ${RecipientId.from(2)} ", resolver.buildRemapDescription(listOf(RecipientId.from(1))))
+      assertEquals(1, tasks.size)
+      tasks.single().run()
+      assertEquals(null, first.remappedRecordTables.getThreadMapping(1))
+      assertEquals(3L, second.remappedRecordTables.getThreadMapping(1))
+      assertEquals(RecipientId.from(3), second.remappedRecordTables.getRecipientMapping(RecipientId.from(1)))
+      val db = first.signalWritableDatabase
+      db.beginTransaction()
+      try {
+        resolver.addThread(first, 9, 10)
+        assertEquals(10L, resolver.getThread(9).get())
+      } finally { db.endTransaction() }
+      assertTrue(!resolver.getThread(9).isPresent)
+    } finally {
+      instanceField.set(null, previous)
+      first.close()
+      second.close()
+    }
+  }
+
   private class TestReference(helper: SignalDatabase) : DatabaseTable(ApplicationProvider.getApplicationContext(), helper), RecipientIdDatabaseReference, ThreadIdDatabaseReference {
     override fun remapRecipient(fromId: RecipientId, toId: RecipientId) {
       writableDatabase.execSQL("UPDATE dependent SET recipient = ${toId.toLong()} WHERE recipient = ${fromId.toLong()}")

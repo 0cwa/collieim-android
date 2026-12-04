@@ -1,6 +1,7 @@
 package org.thoughtcrime.securesms.account
 
 import android.content.Context
+import org.thoughtcrime.securesms.database.SignalDatabase
 import java.io.File
 
 /** Storage locations for the currently supported, legacy account only.
@@ -9,13 +10,13 @@ import java.io.File
  * select another account until those dependencies are account-bound as well.
  */
 class AccountStorage private constructor(private val context: Context) {
-  val databaseName: String = "signal.db"
+  val databaseName: String = SignalDatabase.DATABASE_NAME
 
   fun databaseFile(): File = context.getDatabasePath(databaseName)
 
   fun attachmentDirectory(): File = context.getDir("parts", Context.MODE_PRIVATE)
 
   companion object {
-    fun legacy(context: Context): AccountStorage = AccountStorage(context.applicationContext)
+    fun legacy(context: Context): AccountStorage = AccountStorage(context)
   }
 }

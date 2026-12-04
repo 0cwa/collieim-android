@@ -1949,7 +1949,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
       )
 
       if (notifyListeners) {
-        notifyConversationListListeners()
+        AppDependencies.databaseObserver.notifyConversationListListeners(writableDatabase)
       }
       return@withinTransaction false
     }

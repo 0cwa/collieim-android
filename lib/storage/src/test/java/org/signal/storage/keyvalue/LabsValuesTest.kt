@@ -100,7 +100,7 @@ class LabsValuesTest {
 
     val values = values()
     values.bluetoothVoiceNoteInput = true
-    assertThat(values.bluetoothVoiceNoteInput).isTrue()
+    assertThat(values().bluetoothVoiceNoteInput).isTrue()
   }
 
   private fun values(internalUser: Boolean = false): LabsValues {

@@ -386,10 +386,11 @@ class AppSettingsNavigationDeviceTest {
   fun trailblazerBluetoothVoiceNoteInputLabsToggleDefaultsOffAndCanBeEnabled() {
     assumeTrue("TrailBlazer-only Labs setting", BuildConfig.TRAILBLAZER_BETA)
     val context = harness.context
-    SignalStore.labs.bluetoothVoiceNoteInput = false
+    val original = SignalStore.labs.bluetoothVoiceNoteInput
 
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
       try {
+        SignalStore.labs.bluetoothVoiceNoteInput = false
         awaitNode(AppSettingsTestTags.SCROLLER)
         withScreenSecurityTemporarilyDisabled(scenario) {
           compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_COLLIE))
@@ -407,7 +408,7 @@ class AppSettingsNavigationDeviceTest {
           captureScreenshot(scenario, "trailblazer-bluetooth-voice-note-input-on")
         }
       } finally {
-        SignalStore.labs.bluetoothVoiceNoteInput = false
+        SignalStore.labs.bluetoothVoiceNoteInput = original
       }
     }
   }

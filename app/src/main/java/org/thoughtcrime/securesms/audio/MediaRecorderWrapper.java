@@ -51,7 +51,7 @@ public class MediaRecorderWrapper implements Recorder {
       recorder.setAudioEncodingBitRate(BIT_RATE);
       recorder.setAudioChannels(CHANNELS);
       recorder.prepare();
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      if (Build.VERSION.SDK_INT >= 28) {
         voiceNoteAudioInput = VoiceNoteAudioInput.preferBluetoothInput(recorder, audioManager);
       }
       recorder.start();

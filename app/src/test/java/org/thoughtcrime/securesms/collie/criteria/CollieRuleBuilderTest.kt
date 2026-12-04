@@ -1,0 +1,57 @@
+/*
+ * Copyright 2026 Collie contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+package org.thoughtcrime.securesms.collie.criteria
+
+import android.app.Application
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.signal.core.ui.CoreUiDependenciesRule
+import org.signal.core.ui.compose.theme.SignalTheme
+import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilder
+import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilderTestTags
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderReducer
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderState
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
+class CollieRuleBuilderTest {
+  @get:Rule val compose = createComposeRule()
+  @get:Rule val dependencies = CoreUiDependenciesRule(ApplicationProvider.getApplicationContext())
+
+  @Test
+  fun `editing groups and exceptions and inspecting a match`() {
+    compose.setContent {
+      var state by androidx.compose.runtime.remember { mutableStateOf(RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT))) }
+      SignalTheme {
+        CollieRuleBuilder(state, { state = RuleBuilderReducer.reduce(state, it) }, listOf(ChatCriteriaItem("group", ChatType.GROUP)), { it.id }, Modifier.verticalScroll(rememberScrollState()))
+      }
+    }
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.addCondition(0)).performClick()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.condition(0, 0)).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.ADD_GROUP).performScrollTo().performClick()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.OR_PILL).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.ADD_EXCEPTION).performScrollTo().performClick()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.EXCEPT_CARD).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_COUNT).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.item("group")).performScrollTo().performClick()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.WHY_INSPECTOR).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.clause(0, 0)).assertExists()
+  }
+}

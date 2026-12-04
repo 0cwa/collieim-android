@@ -435,3 +435,7 @@ about = "Pause and resume voice note recordings"
 [layers.group-hubs]
 kind = "feature"
 about = "Device-local hubs and explicitly shared group directories"
+
+[layers.collie-criteria-engine]
+kind = "feature"
+about = "Shared device-local rule engine and rule builder for chat tabs and story rules"

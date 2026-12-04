@@ -1,0 +1,3 @@
+Translate incoming messages offline with Collieglot 0.2.0. Choose a language pair in each chat. With both models installed, TrailBlazer can translate through English and keep the original message visible.
+
+- Choose who can call you, set group-call permissions, or disable all calling in Collie's Hardening settings.

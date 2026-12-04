@@ -17,6 +17,31 @@ class CollieChatFolderRulesTest {
   private val family = "👨‍👩‍👧‍👦"
 
   @Test
+  fun `blank folder name does not hide an unsaved direct-message rule`() {
+    val original = ChatFolderRecord(id = 1, name = "Friends")
+    val state = ChatFoldersSettingsState(
+      originalFolder = ChatFolder(original),
+      currentFolder = ChatFolder(original.copy(name = "", showIndividualChats = true))
+    )
+    assertTrue(state.hasUnsavedCollieRuleChanges())
+    assertFalse(state.shouldInitializeFolder())
+  }
+
+  @Test
+  fun `returning from chat selection preserves changed and invalid group drafts`() {
+    val original = ChatFolderRecord(id = 1, name = "Small", showGroupChats = true, groupSizeRule = CollieGroupSizeRule(maxMembers = 6))
+    val originalFolder = ChatFolder(original)
+    val initial = ChatFoldersSettingsState(originalFolder = originalFolder, currentFolder = originalFolder, collieGroupRuleDraft = CollieGroupRuleDraft.from(original))
+    assertTrue(initial.shouldInitializeFolder())
+    val changed = initial.copy(currentFolder = ChatFolder(original.copy(groupSizeRule = CollieGroupSizeRule(maxMembers = 7))), collieGroupRuleDraft = CollieGroupRuleDraft(CollieGroupRuleDraft.Choice.SMALL, maxText = "7"))
+    assertFalse(changed.shouldInitializeFolder())
+    val invalid = initial.copy(collieGroupRuleDraft = CollieGroupRuleDraft(CollieGroupRuleDraft.Choice.SMALL, maxText = ""))
+    assertFalse(invalid.shouldInitializeFolder())
+    assertTrue(invalid.hasUnsavedCollieRuleChanges())
+    assertTrue(ChatFoldersSettingsState().shouldInitializeFolder())
+  }
+
+  @Test
   fun `catch-all name keeps 31 characters and a family emoji intact`() {
     val name = "a".repeat(31) + family
 

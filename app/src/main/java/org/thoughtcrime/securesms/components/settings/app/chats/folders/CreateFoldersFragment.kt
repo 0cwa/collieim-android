@@ -126,7 +126,7 @@ fun CreateFoldersEntry(
   val focusRequester = remember { FocusRequester() }
   val isNewFolder = state.originalFolder.folderRecord.id == -1L
   val hasUnsavedChanges = (viewModel.hasChanges() && !viewModel.hasEmptyName()) ||
-    state.collieGroupRuleDraft != CollieGroupRuleDraft.from(state.originalFolder.folderRecord)
+    state.hasUnsavedCollieRuleChanges()
 
   BackHandler(enabled = hasUnsavedChanges) {
     viewModel.showConfirmationDialog(true)

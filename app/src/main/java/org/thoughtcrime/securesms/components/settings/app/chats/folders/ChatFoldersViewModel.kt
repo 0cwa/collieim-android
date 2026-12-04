@@ -431,13 +431,5 @@ class ChatFoldersViewModel : ViewModel() {
     return state.value.currentFolder.folderRecord.name.isEmpty()
   }
 
-  fun shouldSetInitialFolder(): Boolean {
-    val original = state.value.originalFolder
-    val current = state.value.currentFolder
-    return original.folderRecord.id == current.folderRecord.id &&
-      original.folderRecord.showIndividualChats == current.folderRecord.showIndividualChats &&
-      original.folderRecord.showGroupChats == current.folderRecord.showGroupChats &&
-      original.includedRecipients == current.includedRecipients &&
-      original.excludedRecipients == current.excludedRecipients
-  }
+  fun shouldSetInitialFolder(): Boolean = state.value.shouldInitializeFolder()
 }

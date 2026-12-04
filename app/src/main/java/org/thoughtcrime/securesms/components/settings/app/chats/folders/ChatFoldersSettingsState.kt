@@ -24,3 +24,21 @@ data class ChatFoldersSettingsState(
   val collieCatchAll: CollieCatchAllConfig = CollieCatchAllConfig(),
   val collieUncategorizedCount: Int = 0
 )
+
+/** Collie rule edits must remain protected even while the folder name is empty or a bound is invalid. */
+internal fun ChatFoldersSettingsState.hasUnsavedCollieRuleChanges(): Boolean {
+  return currentFolder.folderRecord.showIndividualChats != originalFolder.folderRecord.showIndividualChats ||
+    collieGroupRuleDraft != CollieGroupRuleDraft.from(originalFolder.folderRecord)
+}
+
+/** Returning from chat selection must not reload over edits to the folder or its raw rule draft. */
+internal fun ChatFoldersSettingsState.shouldInitializeFolder(): Boolean {
+  val original = originalFolder.folderRecord
+  val current = currentFolder.folderRecord
+  // New-folder defaults are created independently and therefore have different generated IDs.
+  val comparableOriginal = if (original.id == -1L && current.id == -1L) original.copy(chatFolderId = current.chatFolderId) else original
+  return comparableOriginal == current &&
+    originalFolder.includedRecipients == currentFolder.includedRecipients &&
+    originalFolder.excludedRecipients == currentFolder.excludedRecipients &&
+    collieGroupRuleDraft == CollieGroupRuleDraft.from(original)
+}

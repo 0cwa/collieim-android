@@ -9,6 +9,7 @@ import android.content.Context
 import org.signal.core.util.crypto.KeyStoreHelper
 import org.signal.storage.keyvalue.KeyValueDatabase
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
+import java.io.File
 import java.io.IOException
 import java.security.SecureRandom
 
@@ -27,11 +28,37 @@ interface DatabaseSecretSealer {
 }
 
 /** One secret's persistence, protection and cache lifetime. */
-class DatabaseSecretLifetime(
+class DatabaseSecretLifetime private constructor(
   private val store: DatabaseSecretStore,
   private val existingDatabaseCheck: () -> Boolean,
   private val sealer: DatabaseSecretSealer
 ) {
+  companion object {
+    // Canonical preference file path identifies the physical store, including symlink aliases.
+    // All access to the secret keys must go through this registry in this process.
+    private val owners = mutableMapOf<String, DatabaseSecretLifetime>()
+
+    @Synchronized
+    internal fun acquire(file: File, store: DatabaseSecretStore, check: () -> Boolean, sealer: DatabaseSecretSealer): DatabaseSecretLifetime {
+      val identity = file.canonicalPath
+      return owners.getOrPut(identity) { DatabaseSecretLifetime(store, check, sealer) }
+    }
+
+    /** Only an owner that never attempted initialization can be released without draining key users. */
+    @Synchronized
+    internal fun releaseUnused(file: File, owner: DatabaseSecretLifetime) {
+      val identity = file.canonicalPath
+      check(owners[identity] === owner) { "Not the current store owner" }
+      synchronized(owner) {
+        check(!owner.attempted && !owner.released) { "An attempted owner must remain pinned" }
+        owner.released = true
+        owners.remove(identity)
+      }
+    }
+  }
+
+  private var attempted = false
+  private var released = false
   private var pendingLegacyClear = false
   private var pendingEncryptedCommit = false
 
@@ -40,15 +67,10 @@ class DatabaseSecretLifetime(
 
   fun getOrCreateDatabaseSecret(): DatabaseSecret = getOrCreateDatabaseSecret(existingDatabaseCheck)
 
-  internal fun getOrCreateDatabaseSecret(check: () -> Boolean): DatabaseSecret {
-    if (instance == null) {
-      synchronized(this) {
-        if (instance == null) {
-          instance = getOrCreate(check)
-        }
-      }
-    }
-    return instance!!
+  internal fun getOrCreateDatabaseSecret(check: () -> Boolean): DatabaseSecret = synchronized(this) {
+    kotlin.check(!released) { "Database secret owner has been released" }
+    attempted = true
+    instance ?: getOrCreate(check).also { instance = it }
   }
 
   private fun writeEncryptedSecret(value: String) {
@@ -119,10 +141,22 @@ object DatabaseSecretProvider {
     override fun unseal(sealed: String): ByteArray = KeyStoreHelper.unseal(KeyStoreHelper.SealedData.fromString(sealed))
   }
 
-  private val legacyLifetime = DatabaseSecretLifetime(store, { error("Context required") }, sealer)
+  @Volatile
+  private var legacyLifetime: DatabaseSecretLifetime? = null
+
+  // The legacy preference name is the application ID, supplied to EncryptedPreferences at startup.
+  // Cross-process exclusion and draining every database/key user are required before additional accounts are enabled.
+  @Synchronized
+  internal fun legacyOwner(context: Context): DatabaseSecretLifetime {
+    val file = File(context.applicationInfo.dataDir, "shared_prefs/${context.packageName}.xml")
+    val owner = DatabaseSecretLifetime.acquire(file, store, { error("Context required") }, sealer)
+    check(legacyLifetime == null || legacyLifetime === owner) { "Legacy preference store changed in this process" }
+    legacyLifetime = owner
+    return owner
+  }
 
   @JvmStatic
   fun getOrCreateDatabaseSecret(context: Context): DatabaseSecret {
-    return legacyLifetime.getOrCreateDatabaseSecret { existingDatabaseCheck(context) }
+    return legacyOwner(context).getOrCreateDatabaseSecret { existingDatabaseCheck(context) }
   }
 }

@@ -22,7 +22,9 @@ class DatabaseSecretLockedPreferencesTest {
     val key = "pref_database_encrypted_secret"
     prefs.edit().clear().putString(key, "not valid JSON").commit()
     val lifetimeField = DatabaseSecretProvider::class.java.getDeclaredField("legacyLifetime").apply { isAccessible = true }
-    val lifetime = lifetimeField.get(null)
+    val previousLifetime = lifetimeField.get(null)
+    lifetimeField.set(null, null)
+    val lifetime = DatabaseSecretProvider.legacyOwner(context)
     val instanceField = DatabaseSecretLifetime::class.java.getDeclaredField("instance").apply { isAccessible = true }
     val previousInstance = instanceField.get(lifetime)
     val prefsField = PlainTextKeyValueStore::class.java.getDeclaredField("sharedPrefs").apply { isAccessible = true }
@@ -36,6 +38,7 @@ class DatabaseSecretLockedPreferencesTest {
       assertEquals("not valid JSON", prefs.getString(key, null))
     } finally {
       instanceField.set(lifetime, previousInstance)
+      lifetimeField.set(null, previousLifetime)
       prefsField.set(null, previousPrefs)
       versionField.setInt(null, previousVersion)
       prefs.edit().clear().commit()
@@ -46,7 +49,9 @@ class DatabaseSecretLockedPreferencesTest {
   fun `locked preferences cannot cause a replacement database secret to be stored`() {
     val context = ApplicationProvider.getApplicationContext<Application>()
     val lifetimeField = DatabaseSecretProvider::class.java.getDeclaredField("legacyLifetime").apply { isAccessible = true }
-    val lifetime = lifetimeField.get(null)
+    val previousLifetime = lifetimeField.get(null)
+    lifetimeField.set(null, null)
+    val lifetime = DatabaseSecretProvider.legacyOwner(context)
     val instanceField = DatabaseSecretLifetime::class.java.getDeclaredField("instance").apply { isAccessible = true }
     val previousInstance = instanceField.get(lifetime)
     val prefsField = PlainTextKeyValueStore::class.java.getDeclaredField("sharedPrefs").apply { isAccessible = true }
@@ -69,6 +74,7 @@ class DatabaseSecretLockedPreferencesTest {
       assertEquals(0, writes)
     } finally {
       instanceField.set(lifetime, previousInstance)
+      lifetimeField.set(null, previousLifetime)
       prefsField.set(null, previousPrefs)
       versionField.setInt(null, previousVersion)
     }

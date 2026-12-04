@@ -24,7 +24,9 @@ class SqlCipherErrorHandlerTest {
   fun `fallback uses helper context and original key and attempts recovery without changing provider`() {
     val context = ApplicationProvider.getApplicationContext<Application>()
     val lifetimeField = DatabaseSecretProvider::class.java.getDeclaredField("legacyLifetime").apply { isAccessible = true }
-    val lifetime = lifetimeField.get(null)
+    val previousLifetime = lifetimeField.get(null)
+    lifetimeField.set(null, null)
+    val lifetime = DatabaseSecretProvider.legacyOwner(context)
     val providerField = DatabaseSecretLifetime::class.java.getDeclaredField("instance").apply { isAccessible = true }
     val previousProvider = providerField.get(lifetime)
     val providerSecret = DatabaseSecret.fromBytes(byteArrayOf(9, 9))
@@ -56,6 +58,7 @@ class SqlCipherErrorHandlerTest {
     } finally {
       unmockkStatic(SQLiteDatabase::class)
       providerField.set(lifetime, previousProvider)
+      lifetimeField.set(null, previousLifetime)
     }
   }
 }

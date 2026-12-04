@@ -6,15 +6,20 @@
 package org.thoughtcrime.securesms
 
 import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.os.SystemClock
 import androidx.appcompat.R as AppCompatR
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.google.android.material.textfield.TextInputLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.thoughtcrime.securesms.crypto.DeviceLockedException
 import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
@@ -31,6 +36,38 @@ class PassphrasePromptActivityTest {
 
       scenario.recreate()
       assertEquals("Recreating must not move the form", originalClearance, assertPromptClearsActionBar(scenario))
+    }
+  }
+
+  @Test
+  fun lockedDeviceDenialShowsRetryAfterUnlockMessage() {
+    ActivityScenario.launch(PassphrasePromptActivity::class.java).use { scenario ->
+      scenario.onActivity { activity ->
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        activity.showPassphraseFailure(DeviceLockedException())
+        val layout = activity.findViewById<TextInputLayout>(R.id.passphrase_layout)
+        assertEquals(
+          activity.getString(R.string.PassphrasePromptActivity_device_must_be_unlocked),
+          layout.error.toString()
+        )
+        assertTrue("The passphrase form should be enabled for retry", layout.isEnabled)
+        val passphraseInput = activity.findViewById<View>(R.id.passphrase_input)
+        assertTrue(passphraseInput.isEnabled)
+        activity.getSystemService(InputMethodManager::class.java)
+          .hideSoftInputFromWindow(passphraseInput.windowToken, 0)
+        passphraseInput.clearFocus()
+      }
+
+      val holdSeconds = InstrumentationRegistry.getArguments()
+        .getString("holdPassphraseRetryScreenSeconds")?.toLongOrNull() ?: 0L
+      if (holdSeconds > 0) {
+        android.util.Log.i("PassphrasePromptActivityTest", "RETRY_UI_SCREEN_READY")
+        SystemClock.sleep(holdSeconds * 1_000L)
+      }
+
+      scenario.onActivity { activity ->
+        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
     }
   }
 

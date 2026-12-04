@@ -54,6 +54,18 @@ public final class PassphraseBasedKdfInstrumentationTest {
     assertTrue(failure.getCause() instanceof InvalidKeyException);
   }
 
+  @Test
+  public void lockCheckRunsAfterArgonBeforeHmac() {
+    PassphraseBasedKdf kdf = kdf();
+    kdf.setHmacKey(new SecretKeySpec(new byte[] {1, 2, 3, 4}, "HmacSHA256"));
+    kdf.setHmacKeyUseDenied(failure -> true);
+
+    PassphraseBasedKdf.HmacKeyUnavailableException failure = assertThrows(
+        PassphraseBasedKdf.HmacKeyUnavailableException.class,
+        () -> kdf.deriveKey("password".toCharArray(), salt()));
+    assertTrue(failure.getCause() == null);
+  }
+
   private static void assertDerivedKey(PassphraseBasedKdf kdf, String expectedHex) throws Exception {
     byte[] salt = salt();
     SecureSecretKeySpec key = kdf.deriveKey("password".toCharArray(), salt);

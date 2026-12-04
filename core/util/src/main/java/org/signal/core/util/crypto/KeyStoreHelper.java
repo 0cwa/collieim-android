@@ -9,6 +9,7 @@ package org.signal.core.util.crypto;
 import android.annotation.TargetApi;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import android.os.Build;
 import android.util.Base64;
 
 import androidx.annotation.NonNull;
@@ -190,12 +191,20 @@ public final class KeyStoreHelper {
 
   @RequiresApi(23)
   public static SecretKey createKeyStoreEntryHmac(String keyAlias, boolean useStrongBox) {
+    return createKeyStoreEntryHmac(keyAlias, useStrongBox, false);
+  }
+
+  @RequiresApi(23)
+  public static SecretKey createKeyStoreEntryHmac(String keyAlias, boolean useStrongBox, boolean requireUnlockedDevice) {
     try {
       KeyGenerator keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEY_STORE);
 
       KeyGenParameterSpec.Builder keySpecBuilder = new KeyGenParameterSpec.Builder(keyAlias, KeyProperties.PURPOSE_SIGN);
       if (useStrongBox) {
         enableStrongBox(keySpecBuilder);
+      }
+      if (requireUnlockedDevice && Build.VERSION.SDK_INT >= 35) {
+        keySpecBuilder.setUnlockedDeviceRequired(true);
       }
       KeyGenParameterSpec keyGenParameterSpec = keySpecBuilder.build();
 
@@ -218,7 +227,11 @@ public final class KeyStoreHelper {
       KeyStore keyStore = KeyStore.getInstance(ANDROID_KEY_STORE);
       keyStore.load(null);
 
-      return ((KeyStore.SecretKeyEntry) keyStore.getEntry(keyAlias, null)).getSecretKey();
+      KeyStore.Entry entry = keyStore.getEntry(keyAlias, null);
+      if (!(entry instanceof KeyStore.SecretKeyEntry)) {
+        throw new UnrecoverableEntryException("Missing HMAC key entry");
+      }
+      return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
     } catch (KeyStoreException | IOException | NoSuchAlgorithmException | CertificateException e) {
       throw new AssertionError(e);
     }

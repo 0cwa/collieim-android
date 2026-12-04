@@ -13,6 +13,7 @@ import org.signal.storage.database.DatabaseSecret
 import org.signal.storage.database.SignalDatabaseOpenHelper
 import org.signal.storage.database.SqlCipherDatabaseHook
 import org.signal.storage.database.SqlCipherErrorHandler
+import org.thoughtcrime.securesms.account.AccountStorage
 import org.thoughtcrime.securesms.database.SignalDatabase.Companion.runInTransaction
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 import org.thoughtcrime.securesms.database.model.AvatarPickerDatabase
@@ -234,7 +235,7 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
       if (instance == null) {
         synchronized(SignalDatabase::class.java) {
           if (instance == null) {
-            instance = SignalDatabase(application, databaseSecret, attachmentSecret)
+            instance = SignalDatabase(application, databaseSecret, attachmentSecret, AccountStorage.legacy(application).databaseName)
           }
         }
       }
@@ -284,12 +285,12 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
 
     @JvmStatic
     fun databaseFileExists(context: Context): Boolean {
-      return context.getDatabasePath(DATABASE_NAME).exists()
+      return AccountStorage.legacy(context).databaseFile().exists()
     }
 
     @JvmStatic
     fun getDatabaseFile(context: Context): File {
-      return context.getDatabasePath(DATABASE_NAME)
+      return AccountStorage.legacy(context).databaseFile()
     }
 
     /**

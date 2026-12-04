@@ -18,6 +18,9 @@ about = "Selecting avatar images through the system file picker"
 [layers.message-source-provenance]
 kind = "feature"
 about = "Persist authenticated message source devices in local history"
+[layers.account-storage]
+kind = "feature"
+about = "Account storage foundation"
 
 [layers.selected-message-translation]
 kind = "feature"

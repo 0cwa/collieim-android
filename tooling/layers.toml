@@ -426,6 +426,9 @@ about = "Poll voting and poll message validation"
 kind = "feature"
 about = "Grapheme-based validation of incoming poll text"
 
+[layers.voice-note-recording]
+kind = "feature"
+about = "Bluetooth input selection for voice note recording"
 [layers.voice-note-recording-pause]
 kind = "feature"
 about = "Pause and resume voice note recordings"

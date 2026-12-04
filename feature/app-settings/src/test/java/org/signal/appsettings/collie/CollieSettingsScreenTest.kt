@@ -97,6 +97,32 @@ class CollieSettingsScreenTest {
   }
 
   @Test
+  fun `Bluetooth voice note input is hidden unless the edition enables it`() {
+    setContent(LabsSettingsState())
+    scrollTo(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertDoesNotExist()
+  }
+
+  @Test
+  fun `Bluetooth voice note input starts off when shown`() {
+    setContent(LabsSettingsState(), showBluetoothVoiceNoteInput = true)
+    scrollTo(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertIsDisplayed()
+    switchIn(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertIsOff()
+  }
+
+  @Test
+  fun `Bluetooth voice note input toggle emits the opt in event`() {
+    setContent(LabsSettingsState(), showBluetoothVoiceNoteInput = true)
+    val tag = CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT
+    scrollTo(tag)
+
+    composeTestRule.onNodeWithTag(tag).performClick()
+
+    assertThat(events).containsExactly(LabsSettingsEvent.BluetoothVoiceNoteInputToggled(true))
+  }
+
+  @Test
   fun `swipe to archive is enabled by default`() {
     setContent(LabsSettingsState())
     val tag = CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE
@@ -384,13 +410,14 @@ class CollieSettingsScreenTest {
 
   private fun switchIn(rowTag: String) = composeTestRule.onNode(isToggleable() and hasAnyAncestor(hasTestTag(rowTag)))
 
-  private fun setContent(state: LabsSettingsState, showAppUpdates: Boolean = false, onAppUpdatesClick: () -> Unit = {}) {
+  private fun setContent(state: LabsSettingsState, showAppUpdates: Boolean = false, showBluetoothVoiceNoteInput: Boolean = false, onAppUpdatesClick: () -> Unit = {}) {
     composeTestRule.setContent {
       CollieSettingsScreen(
         state = state,
         onEvent = { events += it },
         showAppUpdates = showAppUpdates,
-        onAppUpdatesClick = onAppUpdatesClick
+        onAppUpdatesClick = onAppUpdatesClick,
+        showBluetoothVoiceNoteInput = showBluetoothVoiceNoteInput
       )
     }
   }

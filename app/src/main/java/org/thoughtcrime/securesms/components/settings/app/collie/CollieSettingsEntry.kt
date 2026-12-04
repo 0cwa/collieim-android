@@ -19,6 +19,7 @@ import org.signal.appsettings.collie.CollieSettingsScreen
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.appsettings.routes.navigateTo
+import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.TextFiltersDialog
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsRepository
@@ -91,6 +92,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     onKeepMusicPlayingWhileRecordingChanged = { enabled ->
       SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording = enabled
       keepMusicPlayingWhileRecording = enabled
-    }
+    },
+    showBluetoothVoiceNoteInput = BuildConfig.TRAILBLAZER_BETA
   )
 }

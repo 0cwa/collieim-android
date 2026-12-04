@@ -55,6 +55,7 @@ class LabsSettingsViewModelTest {
     every { LabsSettingsRepository.setBetterSearch(any()) } just Runs
     every { LabsSettingsRepository.setStarredMessages(any()) } just Runs
     every { LabsSettingsRepository.setImprovedMessageDeletion(any()) } just Runs
+    every { LabsSettingsRepository.setBluetoothVoiceNoteInput(any()) } just Runs
   }
 
   @After
@@ -128,6 +129,16 @@ class LabsSettingsViewModelTest {
 
     verify { LabsSettingsRepository.setImprovedMessageDeletion(true) }
     assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(improvedMessageDeletion = true))
+  }
+
+  @Test
+  fun `BluetoothVoiceNoteInputToggled persists and updates state`() = runTest(testDispatcher) {
+    val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
+
+    viewModel.onEvent(LabsSettingsEvent.BluetoothVoiceNoteInputToggled(true))
+
+    verify { LabsSettingsRepository.setBluetoothVoiceNoteInput(true) }
+    assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(bluetoothVoiceNoteInput = true))
   }
 
   @Test

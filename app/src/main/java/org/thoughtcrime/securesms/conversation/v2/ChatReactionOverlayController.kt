@@ -112,7 +112,8 @@ class ChatReactionOverlayController(
     snapshot: ReactionOverlaySnapshot,
     isNonAdminInAnnouncementGroup: Boolean,
     canEditGroupInfo: Boolean,
-    focusedView: View?
+    focusedView: View?,
+    canHideFilteredMessage: Boolean = false
   ) {
     if (isShowing) {
       return
@@ -125,6 +126,7 @@ class ChatReactionOverlayController(
       conversationMessage = conversationMessage,
       isNonAdminInAnnouncementGroup = isNonAdminInAnnouncementGroup,
       canEditGroupInfo = canEditGroupInfo,
+      canHideFilteredMessage = canHideFilteredMessage,
       onAction = ::onMenuAction
     )
 

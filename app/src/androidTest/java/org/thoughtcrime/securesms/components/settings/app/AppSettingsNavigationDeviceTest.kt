@@ -18,10 +18,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -88,6 +89,11 @@ import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsTestT
 import org.thoughtcrime.securesms.components.settings.app.privacy.pnp.PhoneNumberPrivacySettingsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import org.signal.appsettings.usernameedit.UsernameEditTestTags
+import org.signal.core.util.Result
+import org.signal.libsignal.usernames.Username
+import org.thoughtcrime.securesms.profiles.manage.UsernameState
+import org.thoughtcrime.securesms.profiles.manage.username.UsernameEditRepository
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -599,6 +605,42 @@ class AppSettingsNavigationDeviceTest {
       }
     } finally {
       unmockkObject(PhoneNumberPrivacySettingsRepository)
+    }
+  }
+
+  @Test
+  fun generateNicknameUsesReservationAndCapturesApi35Evidence() {
+    val reserved = java.util.concurrent.atomic.AtomicReference<String>()
+    mockkObject(UsernameEditRepository)
+    every { UsernameEditRepository.getUsername() } returns null
+    every { UsernameEditRepository.isNetworkConnected() } returns true
+    coEvery { UsernameEditRepository.reserveUsername(any(), any()) } answers {
+      val nickname = firstArg<String>()
+      assertTrue(nickname.matches(Regex("[A-Za-z][A-Za-z0-9]{31}")))
+      val username = "$nickname.42"
+      reserved.set(username)
+      Result.success(UsernameState.Reserved(Username(username)))
+    }
+    try {
+      val intent = AppSettingsNavigationActivity.createIntent(harness.context, AppSettingsRoute.AccountRoute.Username())
+      ActivityScenario.launch<AppSettingsNavigationActivity>(intent).use { scenario ->
+        awaitNode(UsernameEditTestTags.SCROLLER)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithTag(UsernameEditTestTags.SCROLLER).performScrollToNode(hasText("Generate nickname"))
+          captureScreenshot(scenario, "username-before-generate")
+          compose.onNodeWithText("Generate nickname").performClick()
+          compose.waitUntil(10_000) {
+            val username = reserved.get()
+            username != null && compose.onAllNodesWithText(username).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+          }
+          compose.onNodeWithTag(UsernameEditTestTags.BUTTON_SUBMIT).assertIsEnabled()
+          coVerify(exactly = 0) { UsernameEditRepository.confirmUsernameAndCreateNewLink(any()) }
+          captureScreenshot(scenario, "username-generated")
+        }
+      }
+    } finally {
+      unmockkObject(UsernameEditRepository)
     }
   }
 

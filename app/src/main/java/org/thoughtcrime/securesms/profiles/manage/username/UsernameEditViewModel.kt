@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.security.SecureRandom
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.UsernameEditMode
 import org.signal.appsettings.routes.navigateBack
@@ -102,6 +103,7 @@ class UsernameEditViewModel(
     when (event) {
       UsernameEditEvent.NavigateBackClicked -> close()
       is UsernameEditEvent.NicknameChanged -> onNicknameChanged(event.nickname)
+      UsernameEditEvent.GenerateNicknameClicked -> onNicknameChanged(generateNickname())
       is UsernameEditEvent.DiscriminatorChanged -> onDiscriminatorChanged(event.discriminator.take(UsernameUtil.MAX_DISCRIMINATOR_LENGTH))
       UsernameEditEvent.SubmitClicked -> {
         if (isSameUsernameRecovery()) {
@@ -123,6 +125,17 @@ class UsernameEditViewModel(
 
   private fun onNicknameChanged(nickname: String) {
     onInputChanged(cleared = nickname.isBlank()) { it.onUserChangedNickname(nickname) }
+  }
+
+  @VisibleForTesting
+  internal fun generateNickname(): String {
+    val first = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    val rest = first + "0123456789"
+    val random = SecureRandom()
+    return buildString(32) {
+      append(first[random.nextInt(first.length)])
+      repeat(31) { append(rest[random.nextInt(rest.length)]) }
+    }
   }
 
   private fun onDiscriminatorChanged(discriminator: String) {

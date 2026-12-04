@@ -74,6 +74,7 @@ fun CollieSettingsScreen(
   swipeToArchive: Boolean = true,
   onSwipeToArchiveChanged: (Boolean) -> Unit = {},
   onUsbLockClicked: () -> Unit = {},
+  onTextFiltersClick: (() -> Unit)? = null,
   showBluetoothVoiceNoteInput: Boolean = false
 ) {
   Scaffolds.Settings(
@@ -114,6 +115,15 @@ fun CollieSettingsScreen(
             icon = SignalIcons.Calendar.painter,
             onClick = onAppUpdatesClick,
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_APP_UPDATES)
+          )
+        }
+      }
+
+      if (onTextFiltersClick != null) {
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.CollieSettings__text_filters),
+            onClick = onTextFiltersClick
           )
         }
       }

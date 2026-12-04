@@ -10,7 +10,6 @@ import org.signal.core.database.SqlUtil
 import org.signal.core.models.ServiceId
 import org.signal.core.util.logging.Log
 import org.signal.core.util.requireString
-import org.signal.storage.keyvalue.KeyValueDatabase
 import org.thoughtcrime.securesms.database.SQLiteDatabase
 
 /**
@@ -22,7 +21,7 @@ import org.thoughtcrime.securesms.database.SQLiteDatabase
  * then become PNP enabled.
  */
 @Suppress("ClassName")
-object V210_FixPniPossibleColumns : SignalDatabaseMigration {
+class V210_FixPniPossibleColumns(private val dependencies: MigrationDependencies) : SignalDatabaseMigration {
 
   private val TAG = Log.tag(V210_FixPniPossibleColumns::class.java)
 
@@ -44,8 +43,8 @@ object V210_FixPniPossibleColumns : SignalDatabaseMigration {
   }
 
   private fun getLocalPni(context: Application): ServiceId.PNI? {
-    if (KeyValueDatabase.exists(context)) {
-      val keyValueDatabase = KeyValueDatabase.getInstance(context).readableDatabase
+    if (dependencies.keyValueExists(context)) {
+      val keyValueDatabase = dependencies.keyValueDatabase(context)
       keyValueDatabase.query("key_value", arrayOf("value"), "key IN (?, ?)", SqlUtil.buildArgs("account.pni", "account.1.pni"), null, null, null).use { cursor ->
         return if (cursor.moveToFirst()) {
           ServiceId.PNI.parseOrNull(cursor.requireString("value"))

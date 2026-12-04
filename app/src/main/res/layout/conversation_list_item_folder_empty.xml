@@ -6,10 +6,13 @@
     android:orientation="vertical">
 
     <TextView
+        android:id="@+id/folder_empty_message"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
         android:text="@string/conversation_list_fragment__no_chats_to_display"
+        android:gravity="center"
+        android:paddingHorizontal="32dp"
         android:textAppearance="@style/Signal.Text.BodyLarge"
         android:textColor="?attr/colorOnSurfaceVariant" />
 

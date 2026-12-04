@@ -30,4 +30,7 @@ sealed interface LabsSettingsEvent {
 
   /** The user flipped the improved message deletion toggle. */
   data class ImprovedMessageDeletionToggled(val enabled: Boolean) : LabsSettingsEvent
+
+  /** The user flipped the Bluetooth voice-note input toggle. */
+  data class BluetoothVoiceNoteInputToggled(val enabled: Boolean) : LabsSettingsEvent
 }

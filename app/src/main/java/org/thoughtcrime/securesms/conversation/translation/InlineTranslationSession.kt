@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.collie.translation.ipc.v1.CapabilityChangeEvent
 import org.collie.translation.ipc.v1.ITranslationCallback
-import org.collie.translation.ipc.v1.ITranslationProvider
 import org.collie.translation.ipc.v1.TranslationContract
 import org.collie.translation.ipc.v1.TranslationRequest
 import org.collie.translation.ipc.v1.TranslationResult
@@ -29,11 +28,12 @@ internal class InlineTranslationSession(
   context: Context,
   private val identity: CollieglotIdentity,
   private val endpoint: VerifiedTranslationService,
+  private val mode: TranslationMode,
   private val onInvalidated: (InlineTranslationSession, Boolean) -> Unit
 ) {
   private val main = Handler(Looper.getMainLooper())
   private val binding = CollieglotBinding(context, endpoint, ::invalidate)
-  private var provider: ITranslationProvider? = null
+  private var provider: TranslationProviderConnection? = null
 
   @Volatile
   private var session: Session? = null
@@ -70,7 +70,7 @@ internal class InlineTranslationSession(
   }
 
   suspend fun open(): Boolean {
-    val remote = binding.open() ?: return false
+    val remote = binding.open(mode) ?: return false
     provider = remote
 
     val caps = getCapabilities(remote) ?: return false
@@ -79,14 +79,14 @@ internal class InlineTranslationSession(
         if (invalid || identity.service() != endpoint || !active()) {
           null
         } else {
-          remote.openSession(callback, InlineTranslationCapabilities.VERSION)?.also { reply ->
+          remote.openSession(callback)?.also { reply ->
             reply.sessionToken?.takeIf(InlineTranslationCapabilities.sessionToken::matches)?.let(unclaimed::offer)
           }
         }
       } ?: return false
       val token = open.sessionToken ?: return false
       if (open.statusCode != TranslationContract.STATUS_OK ||
-        open.negotiatedProtocolVersion != InlineTranslationCapabilities.VERSION ||
+        open.negotiatedProtocolVersion != remote.version ||
         !caps.matches(open.capabilityEpoch, open.grantEpoch) ||
         invalid ||
         !unclaimed.claim(token)
@@ -108,7 +108,7 @@ internal class InlineTranslationSession(
   ): String? {
     val remote = provider ?: return null
     val current = session ?: return null
-    if (invalid || direction !in current.capabilities.readyDirections || !current.capabilities.acceptsInput(body)) return null
+    if (invalid || direction.mode != mode || !current.capabilities.supports(direction) || !current.capabilities.acceptsInput(body)) return null
 
     val request = Pending(UUID.randomUUID().toString())
     pending = request
@@ -177,9 +177,9 @@ internal class InlineTranslationSession(
   suspend fun revalidate(direction: TranslationDirection): Boolean {
     val remote = provider ?: return false
     val current = session ?: return false
-    if (invalid) return false
+    if (invalid || direction.mode != mode) return false
     val latest = getCapabilities(remote)
-    if (latest != null && latest == current.capabilities) return direction in latest.readyDirections && !invalid
+    if (latest != null && latest == current.capabilities) return latest.supports(direction) && !invalid
 
     if (!invalid) {
       retire()
@@ -191,13 +191,13 @@ internal class InlineTranslationSession(
     return false
   }
 
-  private suspend fun getCapabilities(remote: ITranslationProvider): InlineTranslationCapabilities? =
+  private suspend fun getCapabilities(remote: TranslationProviderConnection): InlineTranslationCapabilities? =
     TranslationRpc.call { active ->
       if (invalid || identity.service() != endpoint || !active()) null
-      else remote.getCapabilities(InlineTranslationCapabilities.VERSION)?.let(InlineTranslationCapabilities::parse)
+      else remote.capabilities()
     }
 
-  private fun closeRemoteSession(remote: ITranslationProvider, token: String) {
+  private fun closeRemoteSession(remote: TranslationProviderConnection, token: String) {
     if (InlineTranslationCapabilities.sessionToken.matches(token)) {
       TranslationRpc.finish { remote.closeSession(token) }
     }

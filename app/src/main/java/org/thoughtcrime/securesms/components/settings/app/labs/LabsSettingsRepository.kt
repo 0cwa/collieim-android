@@ -20,7 +20,8 @@ object LabsSettingsRepository {
       incognito = SignalStore.labs.incognito,
       betterSearch = SignalStore.labs.betterSearch,
       starredMessages = SignalStore.labs.starredMessages,
-      improvedMessageDeletion = SignalStore.labs.improvedMessageDeletion
+      improvedMessageDeletion = SignalStore.labs.improvedMessageDeletion,
+      bluetoothVoiceNoteInput = SignalStore.labs.bluetoothVoiceNoteInput
     )
   }
 
@@ -46,5 +47,9 @@ object LabsSettingsRepository {
 
   fun setImprovedMessageDeletion(enabled: Boolean) {
     SignalStore.labs.improvedMessageDeletion = enabled
+  }
+
+  fun setBluetoothVoiceNoteInput(enabled: Boolean) {
+    SignalStore.labs.bluetoothVoiceNoteInput = enabled
   }
 }

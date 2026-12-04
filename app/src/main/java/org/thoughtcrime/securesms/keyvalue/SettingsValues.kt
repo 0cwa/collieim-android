@@ -47,6 +47,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     const val LINK_PREVIEWS = "settings.link_previews"
     const val WEB_LINK_PREVIEW_IMAGES = "settings.web_link_preview_images"
     const val KEEP_MESSAGES_DURATION = "settings.keep_messages_duration"
+    private const val TEXT_FILTERS = "settings.text_filters"
     const val KEEP_MESSAGES_CUSTOM_DAYS = "settings.keep_messages_custom_days"
 
     const val PREFER_SYSTEM_CONTACT_PHOTOS = "settings.prefer.system.contact.photos"
@@ -96,6 +97,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     private const val USE_COMPACT_NAVIGATION_BAR = "settings.useCompactNavigationBar"
     private const val SWIPE_TO_REPLY_TOWARD_START = "settings.swipeToReplyTowardStart"
     private const val THREAD_TRIM_SYNC_TO_LINKED_DEVICES = "settings.storage.syncThreadTrimDeletes"
+    private const val EXPIRE_TIMER_NOTICES = "settings.storage.expire_timer_notices"
     private const val PASSPHRASE_TIMEOUT_ENABLED = "settings.passphrase.timeout.enabled"
     private const val PASSPHRASE_TIMEOUT = "settings.passphrase.timeout"
     private const val SCREEN_LOCK_ENABLED = "settings.screen.lock.enabled"
@@ -206,6 +208,14 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
 
   var isAutoplayStickersAndGifsEnabled: Boolean by booleanValue(AUTOPLAY_STICKERS_AND_GIFS, true)
 
+  var globalTextFilters: String by stringValue(TEXT_FILTERS, "")
+
+  fun getChatTextFilters(recipientId: Long): String = getString("$TEXT_FILTERS.$recipientId", "").orEmpty()
+
+  fun setChatTextFilters(recipientId: Long, rules: String) {
+    putString("$TEXT_FILTERS.$recipientId", rules)
+  }
+
   var keepMessagesDuration: KeepMessagesDuration
     get() {
       val preset = KeepMessagesDuration.fromId(getInteger(KEEP_MESSAGES_DURATION, 0))
@@ -231,6 +241,28 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var isTrimByLengthEnabled: Boolean by booleanValue(THREAD_TRIM_ENABLED, false)
 
   var threadTrimLength: Int by integerValue(THREAD_TRIM_LENGTH, 500)
+
+  var expireTimerNotices: Boolean by booleanValue(EXPIRE_TIMER_NOTICES, false)
+
+  fun getExpireTimerNoticesOverride(recipientId: Long): Boolean? {
+    val key = "$EXPIRE_TIMER_NOTICES.$recipientId"
+    return when (getInteger(key, 0)) {
+      1 -> false
+      2 -> true
+      else -> null
+    }
+  }
+
+  fun setExpireTimerNoticesOverride(recipientId: Long, enabled: Boolean?) {
+    putInteger("$EXPIRE_TIMER_NOTICES.$recipientId", when (enabled) {
+      false -> 1
+      true -> 2
+      null -> 0
+    })
+  }
+
+  fun shouldExpireTimerNotices(recipientId: Long): Boolean =
+    getExpireTimerNoticesOverride(recipientId) ?: expireTimerNotices
 
   var syncThreadTrimDeletes: Boolean
     get() {

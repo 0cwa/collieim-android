@@ -22,4 +22,14 @@ class BackupKeyAuthenticationTest {
     BackupKeyAuthentication.setEnabled(context, false)
     assertFalse(BackupKeyAuthentication.isEnabled(context))
   }
+
+  @Test
+  fun sourcePromptIsRetainedOnlyWhenDestinationProtectionIsOff() {
+    val context = RuntimeEnvironment.getApplication()
+    context.getSharedPreferences("collie_backup_key_authentication", 0).edit().clear().commit()
+
+    assertTrue(BackupKeyAuthentication.shouldAuthenticateAtSource(context))
+    BackupKeyAuthentication.setEnabled(context, true)
+    assertFalse(BackupKeyAuthentication.shouldAuthenticateAtSource(context))
+  }
 }

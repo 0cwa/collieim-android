@@ -59,6 +59,10 @@ class LabsSettingsViewModel(
         LabsSettingsRepository.setImprovedMessageDeletion(event.enabled)
         _state.update { it.copy(improvedMessageDeletion = event.enabled) }
       }
+      is LabsSettingsEvent.BluetoothVoiceNoteInputToggled -> {
+        LabsSettingsRepository.setBluetoothVoiceNoteInput(event.enabled)
+        _state.update { it.copy(bluetoothVoiceNoteInput = event.enabled) }
+      }
     }
   }
 }

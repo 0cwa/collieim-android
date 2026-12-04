@@ -95,10 +95,6 @@ public class SignalIdentityKeyStore implements IdentityKeyStore {
     baseStore.delete(addressName);
   }
 
-  public void invalidate(@NonNull String addressName) {
-    baseStore.invalidate(addressName);
-  }
-
   public enum SaveResult {
     NEW,
     UPDATE,

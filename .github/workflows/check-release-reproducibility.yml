@@ -1,0 +1,54 @@
+name: Check release APK reproducibility
+on:
+  pull_request:
+    paths:
+      - tooling/reproducible-builds/**
+      - tooling/collie-log/stamp.py
+      - tooling/collie-log/test_*.py
+      - tooling/gradle.properties.docker
+      - tooling/ci/release_reporting_only.py
+      - tooling/ci/test_release_reporting_only.py
+      - .github/workflows/build-release.yml
+      - .github/workflows/check-release-reproducibility.yml
+      - .github/workflows/pr.yml
+permissions:
+  contents: read
+# Only this PR entry point has a canceling group. Keep reruns of old
+# revisions out of the group used by newly submitted revisions.
+concurrency:
+  group: ${{ github.event.pull_request.number && github.run_attempt == 1 && format('release-reproducibility-pr-{0}', github.event.pull_request.number) || format('release-reproducibility-run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event.pull_request.number && github.run_attempt == 1 }}
+jobs:
+  classify:
+    name: Classify PR release inputs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      reporting_only: ${{ steps.classify.outputs.reporting_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Identify changes limited to Gradle profile reporting
+        id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -f tooling/ci/release_reporting_only.py ] &&
+             git -c core.hooksPath=/dev/null fetch --depth=1 --no-tags --no-recurse-submodules origin "refs/pull/$PR_NUMBER/head" &&
+             [ "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA" ] &&
+             python3 tooling/ci/release_reporting_only.py "$BASE_SHA" "$HEAD_SHA"; then
+            echo "reporting_only=true" >> "$GITHUB_OUTPUT"
+            echo "Only the Gradle profile reporting script changed."
+          else
+            echo "Run the release checks because a reporting-only change could not be established."
+          fi
+  reproducibility:
+    needs: classify
+    if: ${{ !cancelled() && needs.classify.outputs.reporting_only != 'true' }}
+    uses: ./.github/workflows/build-release.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}

@@ -115,6 +115,7 @@ import org.whispersystems.signalservice.api.messages.SignalServiceDataMessage
 import org.whispersystems.signalservice.api.messages.SignalServiceDataMessage.Companion.newBuilder
 import java.io.IOException
 import java.time.ZoneId
+import java.util.Optional
 import kotlin.jvm.optionals.getOrNull
 import kotlin.math.max
 import kotlin.time.Duration
@@ -611,6 +612,12 @@ class ConversationRepository(
     return Single.fromCallable {
       SignalDatabase.messages.getMessagePositionInConversation(threadId, receivedTimestamp)
     }.subscribeOn(Schedulers.io())
+  }
+
+  fun observeHistoryTimestampRange(threadId: Long): Flowable<Optional<LongRange>> {
+    return RxDatabaseObserver.conversation(threadId)
+      .map { Optional.ofNullable(SignalDatabase.messages.getConversationTimestampRange(threadId, minimumMessages = 50)) }
+      .distinctUntilChanged()
   }
 
   fun getNextMentionPosition(threadId: Long): Single<Int> {

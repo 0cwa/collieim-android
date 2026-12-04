@@ -27,6 +27,7 @@ import org.signal.core.util.requireNonNullString
 import org.signal.core.util.requireString
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderId
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
+import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
 import org.thoughtcrime.securesms.database.ThreadTable.Companion.ID
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.storage.StorageSyncHelper
@@ -192,7 +193,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
           storageServiceId = cursor.requireString(ChatFolderTable.STORAGE_SERVICE_ID)?.let { StorageId.forChatFolder(Base64.decodeNullableOrThrow(it)) },
           storageServiceProto = Base64.decodeOrNull(cursor.requireString(ChatFolderTable.STORAGE_SERVICE_PROTO)),
           deletedTimestampMs = cursor.requireLong(ChatFolderTable.DELETED_TIMESTAMP_MS)
-        )
+        ).withCollieRules()
       }
 
     return folder ?: ChatFolderRecord()
@@ -227,7 +228,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
           chatFolderId = ChatFolderId.from(cursor.requireNonNullString((ChatFolderTable.CHAT_FOLDER_ID))),
           storageServiceId = cursor.requireString(ChatFolderTable.STORAGE_SERVICE_ID)?.let { StorageId.forChatFolder(Base64.decodeNullableOrThrow(it)) },
           storageServiceProto = Base64.decodeOrNull(cursor.requireString(ChatFolderTable.STORAGE_SERVICE_PROTO))
-        )
+        ).withCollieRules()
       }
 
     return folders
@@ -355,6 +356,10 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
         db.execSQL(it.where, it.whereArgs)
       }
 
+      if (chatFolder.deletedTimestampMs > 0) {
+        CollieChatFolderRulesStore.prune(chatFolder.chatFolderId)
+      }
+
       AppDependencies.databaseObserver.notifyChatFolderObservers()
     }
   }
@@ -377,6 +382,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
         .run()
 
       resetPositions()
+      CollieChatFolderRulesStore.prune(chatFolder.chatFolderId)
       AppDependencies.databaseObserver.notifyChatFolderObservers()
     }
   }
@@ -540,7 +546,12 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
    * Updates an existing local chat folder with the details of the remote chat folder
    */
   fun updateChatFolderFromStorageSync(record: SignalChatFolderRecord) {
-    updateFolder(remoteChatFolderRecordToLocal(record))
+    val folder = remoteChatFolderRecordToLocal(record)
+    if (!folder.showGroupChats) {
+      // Another device turned groups off for this folder, so a local group-size rule no longer applies.
+      CollieChatFolderRulesStore.prune(folder.chatFolderId)
+    }
+    updateFolder(folder)
   }
 
   /**
@@ -690,6 +701,10 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
       storageServiceProto = record.serializedUnknowns,
       deletedTimestampMs = record.proto.deletedAtTimestampMs
     )
+  }
+
+  private fun ChatFolderRecord.withCollieRules(): ChatFolderRecord {
+    return if (folderType == ChatFolderRecord.FolderType.ALL) this else copy(groupSizeRule = CollieChatFolderRulesStore.groupSizeRule(chatFolderId))
   }
 
   private fun Collection<Long>.toContentValues(chatFolderId: Long, membershipType: MembershipType): List<ContentValues> {

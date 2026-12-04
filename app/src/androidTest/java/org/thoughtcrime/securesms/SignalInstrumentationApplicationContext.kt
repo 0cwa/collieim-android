@@ -8,6 +8,7 @@ import org.signal.libsignal.protocol.logging.SignalProtocolLoggerProvider
 import org.thoughtcrime.securesms.crypto.MasterSecretUtil
 import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.database.LogDatabase
+import org.thoughtcrime.securesms.calls.permissions.CallStartupTestConfiguration
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.dependencies.ApplicationDependencyProvider
 import org.thoughtcrime.securesms.dependencies.InstrumentationApplicationDependencyProvider
@@ -44,6 +45,7 @@ class SignalInstrumentationApplicationContext : ApplicationContext() {
   }
 
   override fun initializeAppDependencies() {
+    CallStartupTestConfiguration.applyBeforeAppDependencies()
     val default = ApplicationDependencyProvider(this)
     AppDependencies.init(InstrumentationApplicationDependencyProvider(this, default))
     AppDependencies.deadlockDetector.start()

@@ -188,7 +188,7 @@ private fun AvatarPickerHeader(
     )
 
     Row(
-      horizontalArrangement = spacedBy(32.dp),
+      horizontalArrangement = spacedBy(16.dp),
       modifier = Modifier
         .align(Alignment.CenterHorizontally)
         .padding(top = 32.dp, bottom = 28.dp)
@@ -206,6 +206,13 @@ private fun AvatarPickerHeader(
         label = stringResource(R.string.AvatarPickerFragment__photo),
         onClick = { onEvent(AvatarPickerEvents.SelectPhoto) },
         modifier = Modifier.testTag(AvatarPickerTestTags.PHOTO_BUTTON)
+      )
+
+      Buttons.ActionButton(
+        imageVector = SignalIcons.Photo.imageVector,
+        label = stringResource(R.string.AvatarPickerFragment__file),
+        onClick = { onEvent(AvatarPickerEvents.SelectFile) },
+        modifier = Modifier.testTag(AvatarPickerTestTags.FILE_BUTTON)
       )
 
       Buttons.ActionButton(

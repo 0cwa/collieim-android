@@ -1,5 +1,6 @@
 package org.thoughtcrime.securesms.audio;
 
+import android.media.AudioManager;
 import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.ParcelFileDescriptor;
@@ -21,8 +22,18 @@ public class MediaRecorderWrapper implements Recorder {
   private static final int    BIT_RATE          = 32000;
 
   private MediaRecorder recorder = null;
-  
+  private final AudioManager audioManager;
+  private VoiceNoteAudioInput voiceNoteAudioInput;
+
   private ParcelFileDescriptor outputFileDescriptor;
+
+  public MediaRecorderWrapper() {
+    this(null);
+  }
+
+  public MediaRecorderWrapper(AudioManager audioManager) {
+    this.audioManager = audioManager;
+  }
 
   @Override
   public void start(ParcelFileDescriptor fileDescriptor) throws IOException {
@@ -40,11 +51,15 @@ public class MediaRecorderWrapper implements Recorder {
       recorder.setAudioEncodingBitRate(BIT_RATE);
       recorder.setAudioChannels(CHANNELS);
       recorder.prepare();
+      if (Build.VERSION.SDK_INT >= 28) {
+        voiceNoteAudioInput = VoiceNoteAudioInput.preferBluetoothInput(recorder, audioManager);
+      }
       recorder.start();
     } catch (RuntimeException e) {
       Log.w(TAG, "Unable to start recording", e);
       recorder.release();
       recorder = null;
+      closeAudioInput();
       StreamUtil.close(outputFileDescriptor);
       outputFileDescriptor = null;
       throw new IOException(e);
@@ -66,6 +81,7 @@ public class MediaRecorderWrapper implements Recorder {
         Log.d(TAG, "Recording stopped with no data captured.");
       }
     } finally {
+      closeAudioInput();
       recorder.release();
       recorder = null;
       StreamUtil.close(outputFileDescriptor);
@@ -83,7 +99,17 @@ public class MediaRecorderWrapper implements Recorder {
   @Override
   public void resume() {
     if (recorder != null) {
+      if (voiceNoteAudioInput != null) {
+        voiceNoteAudioInput.refreshPreferredInput();
+      }
       recorder.resume();
+    }
+  }
+
+  private void closeAudioInput() {
+    if (voiceNoteAudioInput != null) {
+      voiceNoteAudioInput.close();
+      voiceNoteAudioInput = null;
     }
   }
 

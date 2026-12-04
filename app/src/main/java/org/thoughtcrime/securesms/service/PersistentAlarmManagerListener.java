@@ -27,26 +27,46 @@ public abstract class PersistentAlarmManagerListener extends ExportedBroadcastRe
 
   protected abstract long onAlarm(Context context, long scheduledTime);
 
+  /** Allows a listener to cancel its persistent alarm when the feature is not currently eligible. */
+  protected boolean shouldSchedule(Context context) {
+    return true;
+  }
+
+  /** Called after the alarm is cancelled because {@link #shouldSchedule(Context)} returned false. */
+  protected void onScheduleCancelled(Context context) {}
+
   @Override
   public void onReceiveUnlock(Context context, Intent intent) {
     info(String.format("onReceive(%s)", intent.getAction()));
 
-    long          scheduledTime = getNextScheduledExecutionTime(context);
     AlarmManager  alarmManager  = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
     Intent        alarmIntent   = new Intent(context, getClass());
     PendingIntent pendingIntent = PendingIntent.getBroadcast(context, 0, alarmIntent, PendingIntentFlags.immutable());
-
-    if (System.currentTimeMillis() >= scheduledTime && canRunDuringSchedule(intent.getAction())) {
-      info("onAlarm(): scheduled: " + scheduledTime + " actual: " + System.currentTimeMillis());
-      scheduledTime = onAlarm(context, scheduledTime);
-    }
 
     if (pendingIntent == null) {
       info("PendingIntent somehow null, skipping");
       return;
     }
 
+    if (!shouldSchedule(context)) {
+      alarmManager.cancel(pendingIntent);
+      onScheduleCancelled(context);
+      return;
+    }
+
+    long scheduledTime = getNextScheduledExecutionTime(context);
+
+    if (System.currentTimeMillis() >= scheduledTime && canRunDuringSchedule(intent.getAction())) {
+      info("onAlarm(): scheduled: " + scheduledTime + " actual: " + System.currentTimeMillis());
+      scheduledTime = onAlarm(context, scheduledTime);
+    }
+
     alarmManager.cancel(pendingIntent);
+
+    if (!shouldSchedule(context)) {
+      onScheduleCancelled(context);
+      return;
+    }
 
     if (shouldScheduleExact()) {
       scheduleExact(alarmManager, scheduledTime, pendingIntent);

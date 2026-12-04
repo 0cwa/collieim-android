@@ -252,7 +252,7 @@ fun StickerManagementScreen(
         else -> TopAppBar(
           showNavigateBack = showNavigateBack,
           onBackPress = onNavigateBack,
-          showMenuButton = isInstalledTabActive,
+          showSelectPacks = isInstalledTabActive,
           onSearchClick = { onSetSearchModeEnabled(true) },
           onSetMultiSelectModeEnabled = onSetMultiSelectModeEnabled
         )
@@ -317,11 +317,12 @@ fun StickerManagementScreen(
 @Composable
 private fun TopAppBar(
   showNavigateBack: Boolean = true,
-  showMenuButton: Boolean = false,
+  showSelectPacks: Boolean = false,
   onBackPress: () -> Unit,
   onSearchClick: () -> Unit,
   onSetMultiSelectModeEnabled: (Boolean) -> Unit
 ) {
+  val launchStickerImport = rememberStickerPackImport()
   Scaffolds.DefaultTopAppBar(
     title = stringResource(R.string.StickerManagement_title_stickers),
     titleContent = { _, title -> Text(text = title, style = MaterialTheme.typography.titleLarge) },
@@ -342,8 +343,7 @@ private fun TopAppBar(
     },
     actions = {
       IconButton(
-        onClick = onSearchClick,
-        modifier = Modifier.padding(horizontal = if (showMenuButton) 0.dp else 8.dp)
+        onClick = onSearchClick
       ) {
         Icon(
           imageVector = SignalIcons.Search.imageVector,
@@ -351,23 +351,30 @@ private fun TopAppBar(
         )
       }
 
-      if (showMenuButton) {
-        val menuController = remember { DropdownMenus.MenuController() }
-        IconButton(
-          onClick = { menuController.show() },
-          modifier = Modifier.padding(horizontal = 8.dp)
-        ) {
-          Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.symbol_more_vertical),
-            contentDescription = stringResource(R.string.StickerManagement_accessibility_open_top_bar_menu)
-          )
-        }
+      val menuController = remember { DropdownMenus.MenuController() }
+      IconButton(
+        onClick = { menuController.show() },
+        modifier = Modifier.padding(horizontal = 8.dp)
+      ) {
+        Icon(
+          imageVector = ImageVector.vectorResource(R.drawable.symbol_more_vertical),
+          contentDescription = stringResource(R.string.StickerManagement_accessibility_open_top_bar_menu)
+        )
+      }
 
-        DropdownMenus.Menu(
-          controller = menuController,
-          offsetX = 24.dp,
-          offsetY = 0.dp
-        ) {
+      DropdownMenus.Menu(
+        controller = menuController,
+        offsetX = 24.dp,
+        offsetY = 0.dp
+      ) {
+        DropdownMenus.Item(
+          text = { Text(stringResource(R.string.StickerImport_create)) },
+          onClick = {
+            menuController.hide()
+            launchStickerImport()
+          }
+        )
+        if (showSelectPacks) {
           DropdownMenus.Item(
             text = { Text(text = stringResource(R.string.StickerManagement_menu_select_packs)) },
             onClick = {

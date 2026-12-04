@@ -24,6 +24,13 @@ def load(name, path):
 runner = load('run_ui_smoke', HERE / 'run_ui_smoke.py')
 validator = load('check_ui_smoke_results', HERE.parents[1] / '.github/scripts/check-ui-smoke-results.py')
 
+NAVIGATION_CLASS = 'org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationDeviceTest'
+PHONE_NAVIGATION_METHODS = [
+    'settingsHomeOpensAppearanceAndBackMatchesLayout',
+    'navigationOpensNotificationsStorageAndLinkedDevices',
+]
+TABLET_NAVIGATION_METHOD = 'splitPaneHomeSelectionFollowsSectionChange'
+
 
 def good_log(classname):
     return good_class_log(classname, ['case'])
@@ -148,6 +155,10 @@ class RunnerTests(unittest.TestCase):
             ('stable', 'org.example.FeatureInstrumentationTest', 'featureWorks', True),
             ('stable', 'org.example.Outer$InnerInstrumentationTest', 'featureWorks', True),
             ('stable', 'org.thoughtcrime.securesms.apkupdate.CollieUpdateSettingsTest', None, True),
+            ('stable', NAVIGATION_CLASS, None, False),
+            ('beta', NAVIGATION_CLASS, None, False),
+            ('stable', NAVIGATION_CLASS, None, True),
+            ('stable', NAVIGATION_CLASS, TABLET_NAVIGATION_METHOD, False),
         )
         for edition, classname, method, allow_unlisted in selections:
             config = manifest['editions'][edition]
@@ -178,10 +189,16 @@ class RunnerTests(unittest.TestCase):
                 def fake_manifest(apk, destination):
                     destination.write_text('<manifest/>')
 
+                selector = None
+                if method:
+                    selector = f'{classname}#{method}'
+                elif allow_unlisted:
+                    selector = classname
                 args = runner.argparse.Namespace(
-                    edition=edition, expected_api_level=None, classes=[classname], output_dir=output,
+                    edition=edition, expected_api_level=None, classes=None if selector else [classname],
+                    selector=selector, output_dir=output,
                     app_apk=app_apk, test_apk=test_apk, serial='emulator-5560', skip_install=False,
-                    allow_unlisted_classes=allow_unlisted or classname not in config['classes'], method=method,
+                    allow_unlisted_classes=allow_unlisted,
                     recover_pixel_launcher_anr=True)
                 with mock.patch.object(runner, 'run', side_effect=fake_run), \
                         mock.patch.object(runner, 'manifest_xml', side_effect=fake_manifest):
@@ -194,10 +211,13 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(calls.index(guard) + 1, calls.index(instrumentation))
                 expected_runner = f'{config["test_application_id"]}/{config["runner"]}'
                 self.assertIn(expected_runner, instrumentation)
+                expected_selector = classname
                 if method:
-                    self.assertIn(runner.shlex.quote(classname + '#' + method), instrumentation)
-                elif allow_unlisted:
-                    self.assertIn(runner.shlex.quote(classname), instrumentation)
+                    expected_selector = f'{classname}#{method}'
+                elif classname == NAVIGATION_CLASS and not allow_unlisted:
+                    expected_selector = ','.join(f'{classname}#{name}' for name in PHONE_NAVIGATION_METHODS)
+                self.assertEqual(instrumentation[instrumentation.index('class') + 1],
+                                 runner.shlex.quote(expected_selector))
                 if classname in config.get('instrumentation_args', {}):
                     self.assertIn('collieTestStopLauncher', instrumentation)
                 elif edition == 'stable':
@@ -299,18 +319,26 @@ class ValidatorTests(unittest.TestCase):
         validator.check(self.root, 'beta', self.expected_sha)
 
     def test_selected_class_is_accepted_as_exact_manifest_subset(self):
-        classname = self.config['classes'][0]
+        classname = NAVIGATION_CLASS
+        log = self.root / (classname.replace('.', '_') + '.log')
         for item in self.root.iterdir():
-            if item.is_file() and item.name.endswith('.log') and item.name != classname.replace('.', '_') + '.log':
+            if item.is_file() and item.name.endswith('.log') and item != log:
                 item.unlink()
         (self.root / 'classes.json').write_text(json.dumps([classname]))
-        methods = self.config['methods'][classname]
+        methods = PHONE_NAVIGATION_METHODS
         (self.root / 'summary.json').write_text(json.dumps([
             {'class': classname, 'passed': len(methods), 'tests': methods, 'seconds': 0.1}
         ]))
         validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
         with self.assertRaisesRegex(ValueError, 'selected edition manifest classes'):
             validator.check(self.root, 'stable', self.expected_sha, selected_class='sample.Unknown')
+        methods = [*methods, TABLET_NAVIGATION_METHOD]
+        log.write_text(good_class_log(classname, methods))
+        (self.root / 'summary.json').write_text(json.dumps([
+            {'class': classname, 'passed': len(methods), 'tests': methods, 'seconds': 0.1}
+        ]))
+        with self.assertRaisesRegex(ValueError, 'failed, skipped'):
+            validator.check(self.root, 'stable', self.expected_sha, selected_class=classname)
 
     def test_unlisted_fully_qualified_class_uses_exact_reporter_results(self):
         classname = 'org.example.FeatureInstrumentationTest'

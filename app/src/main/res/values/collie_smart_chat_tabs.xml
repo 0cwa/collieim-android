@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 Collie contributors
+  ~ SPDX-License-Identifier: AGPL-3.0-only
+  -->
+<resources>
+    <!-- Default name of the tab that shows chats not in any other chat folder tab -->
+    <string name="CollieSmartTabs__other">Other</string>
+    <!-- Context menu action on the All chats or Other tab that opens its settings -->
+    <string name="CollieSmartTabs__edit_catch_all_tab">Edit catch-all tab</string>
+    <!-- Message shown in the Other tab when every chat belongs to another tab -->
+    <string name="CollieSmartTabs__all_chats_organized">All chats are organized — every conversation matches one of your tabs.</string>
+
+    <!-- Title of the sheet that edits the All chats or Other tab -->
+    <string name="CollieSmartTabs__catch_all_tab">Catch-all tab</string>
+    <!-- Option: the catch-all tab shows every chat -->
+    <string name="CollieSmartTabs__mode_all_title">All chats</string>
+    <!-- Description of the All chats option -->
+    <string name="CollieSmartTabs__mode_all_description">Always show a tab with every chat.</string>
+    <!-- Option: the catch-all tab shows only chats no other tab includes -->
+    <string name="CollieSmartTabs__mode_uncategorized_title">Uncategorized chats only</string>
+    <!-- Description of the uncategorized option -->
+    <string name="CollieSmartTabs__mode_uncategorized_description">Replace \"All chats\" with a tab for chats that don\'t match any other tab.</string>
+    <!-- Label of the text field for the catch-all tab name -->
+    <string name="CollieSmartTabs__tab_name">Tab name</string>
+    <!-- Switch title: hide the catch-all tab when it has no chats -->
+    <string name="CollieSmartTabs__hide_when_empty">Hide tab when empty</string>
+    <!-- Description of the hide when empty switch -->
+    <string name="CollieSmartTabs__hide_when_empty_description">Automatically hide this tab when all chats are covered by your other tabs.</string>
+    <!-- Note explaining that unread-only folders do not take chats out of the Other tab -->
+    <string name="CollieSmartTabs__unread_only_note">Unread-only tabs don\'t count as categories, so chats won\'t disappear after you read them.</string>
+
+    <!-- Subtitle of the All chats row in chat folder settings -->
+    <string name="CollieSmartTabs__shows_every_chat">Shows every chat</string>
+    <!-- Subtitle of the Other row in chat folder settings when it hides when empty -->
+    <string name="CollieSmartTabs__uncategorized_hides_when_empty">Uncategorized chats · Hides when empty</string>
+    <!-- Subtitle of the Other row in chat folder settings when it stays visible -->
+    <string name="CollieSmartTabs__uncategorized_chats">Uncategorized chats</string>
+    <!-- Appended to the Other row subtitle: the tab currently has no chats and is hidden -->
+    <string name="CollieSmartTabs__hidden_zero">Hidden (0)</string>
+    <!-- Joins parts of a one-line folder summary, for example "Direct messages · Groups" -->
+    <string name="CollieSmartTabs__summary_separator">" · "</string>
+
+    <!-- Folder summary part: includes every direct message -->
+    <string name="CollieSmartTabs__summary_direct">Direct messages</string>
+    <!-- Folder summary part: includes every group -->
+    <string name="CollieSmartTabs__summary_groups">Groups</string>
+    <!-- Folder summary part: includes groups with at most this many members -->
+    <string name="CollieSmartTabs__summary_groups_max">Groups (≤ %1$d)</string>
+    <!-- Folder summary part: includes groups with at least this many members -->
+    <string name="CollieSmartTabs__summary_groups_min">Groups (%1$d+)</string>
+    <!-- Folder summary part: includes groups with a member count in this range -->
+    <string name="CollieSmartTabs__summary_groups_range">Groups (%1$d–%2$d)</string>
+    <!-- Folder summary part: number of chats always included -->
+    <string name="CollieSmartTabs__summary_included">+%1$d included</string>
+    <!-- Folder summary part: number of chats always excluded -->
+    <string name="CollieSmartTabs__summary_excluded">−%1$d excluded</string>
+    <!-- Folder summary part: the folder only shows unread chats -->
+    <string name="CollieSmartTabs__summary_unread_only">Unread only</string>
+
+    <!-- Section header for the rules that pick chats for a folder automatically -->
+    <string name="CollieSmartTabs__automatic_rules">Automatic rules</string>
+    <!-- Switch title: the folder includes every direct message -->
+    <string name="CollieSmartTabs__direct_messages">Direct messages</string>
+    <!-- Title above the choice of which groups the folder includes -->
+    <string name="CollieSmartTabs__group_chats">Group chats</string>
+    <!-- Group choice: no groups -->
+    <string name="CollieSmartTabs__groups_none">None</string>
+    <!-- Group choice: every group -->
+    <string name="CollieSmartTabs__groups_all">All groups</string>
+    <!-- Group choice: groups up to a size -->
+    <string name="CollieSmartTabs__groups_small">Small groups</string>
+    <!-- Group choice: groups from a size up -->
+    <string name="CollieSmartTabs__groups_large">Large groups</string>
+    <!-- Group choice: groups within a size range -->
+    <string name="CollieSmartTabs__groups_custom">Custom range</string>
+    <!-- Text before the maximum member count field: "Up to [6] members" -->
+    <string name="CollieSmartTabs__up_to">Up to</string>
+    <!-- Text after a member count field -->
+    <string name="CollieSmartTabs__members">members</string>
+    <!-- Text after the minimum member count field: "[7] or more members" -->
+    <string name="CollieSmartTabs__or_more_members">or more members</string>
+    <!-- Label of the minimum member count field -->
+    <string name="CollieSmartTabs__min">Min</string>
+    <!-- Label of the maximum member count field -->
+    <string name="CollieSmartTabs__max">Max</string>
+    <!-- Error: a member count bound is missing or below 2 -->
+    <string name="CollieSmartTabs__error_below_minimum">Enter 2 or more members</string>
+    <!-- Error: the minimum member count is larger than the maximum -->
+    <string name="CollieSmartTabs__error_min_above_max">The minimum can\'t be more than the maximum</string>
+    <!-- Live count of chats the folder rules match. %1$d total chats, %2$d direct messages, %3$d groups -->
+    <plurals name="CollieSmartTabs__matches_d_chats">
+        <item quantity="one">Matches %1$d chat (direct: %2$d, groups: %3$d)</item>
+        <item quantity="other">Matches %1$d chats (direct: %2$d, groups: %3$d)</item>
+    </plurals>
+    <!-- Section header for chats a folder always shows, used when automatic rules are on -->
+    <string name="CollieSmartTabs__always_include">Always include</string>
+    <!-- Helper text for the always include section -->
+    <string name="CollieSmartTabs__always_include_description">Include specific chats even if they don\'t match the rules above.</string>
+    <!-- Section header for chats a folder never shows -->
+    <string name="CollieSmartTabs__always_exclude">Always exclude</string>
+    <!-- Helper text for the always exclude section -->
+    <string name="CollieSmartTabs__always_exclude_description">Exclude specific chats even if they match the rules above.</string>
+    <!-- Section header for the unread and muted filters of a folder -->
+    <string name="CollieSmartTabs__filters">Filters</string>
+</resources>

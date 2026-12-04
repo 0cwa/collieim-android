@@ -26,7 +26,8 @@ object ChatFolderContextMenu {
     onMuteAll: () -> Unit = {},
     onUnmuteAll: () -> Unit = {},
     onReadAll: () -> Unit = {},
-    onFolderSettings: () -> Unit = {}
+    onFolderSettings: () -> Unit = {},
+    onEditCatchAll: () -> Unit = {}
   ) {
     show(
       context = context,
@@ -42,6 +43,7 @@ object ChatFolderContextMenu {
         override fun onUnmuteAll() = onUnmuteAll()
         override fun onReadAll() = onReadAll()
         override fun onFolderSettings() = onFolderSettings()
+        override fun onEditCatchAll() = onEditCatchAll()
       }
     )
   }
@@ -81,6 +83,11 @@ object ChatFolderContextMenu {
 
       if (folderType == ChatFolderRecord.FolderType.ALL) {
         add(
+          ActionItem(CoreUiR.drawable.symbol_edit_24, CollieCatchAllTabEditor.italicTitle(context.getString(R.string.CollieSmartTabs__edit_catch_all_tab))) {
+            callbacks.onEditCatchAll()
+          }
+        )
+        add(
           ActionItem(R.drawable.symbol_folder_settings, context.getString(R.string.conversation_list_fragment__folder_settings)) {
             callbacks.onFolderSettings()
           }
@@ -107,5 +114,6 @@ object ChatFolderContextMenu {
     fun onUnmuteAll()
     fun onReadAll()
     fun onFolderSettings()
+    fun onEditCatchAll()
   }
 }

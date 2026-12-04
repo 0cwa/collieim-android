@@ -24,20 +24,18 @@ import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.recipients.Recipient;
 import org.thoughtcrime.securesms.recipients.RecipientIds;
 import org.thoughtcrime.securesms.util.IdentityUtil;
-import org.signal.core.util.LRUCache;
 import org.whispersystems.signalservice.api.SignalSessionLock;
 import org.signal.core.models.ServiceId;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
- * We technically need a separate ACI and PNI identity store, but we want them both to share the same underlying data, including the same cache.
+ * We technically need a separate ACI and PNI identity store, but we want them both to share the same underlying data.
  * So this class represents the core store, and we can create multiple {@link SignalIdentityKeyStore} that use this same instance, changing only what each of
  * those reports as their own identity key.
  */
@@ -107,7 +105,7 @@ public class SignalBaseIdentityKeyStore {
 
       if (isNonBlockingApprovalRequired(identityRecord)) {
         Log.i(TAG, "Setting approval status for " + address);
-        cache.setApproval(address.getName(), recipientId, identityRecord, nonBlockingApproval);
+        cache.setApproval(address.getName(), recipientId, nonBlockingApproval);
         return SaveResult.NON_BLOCKING_APPROVAL_REQUIRED;
       }
 
@@ -263,106 +261,49 @@ public class SignalBaseIdentityKeyStore {
 
   private static final class Cache {
 
-    private final Map<String, IdentityStoreRecord> cache;
     private final IdentityTable                    identityDatabase;
 
     Cache(@NonNull IdentityTable identityDatabase) {
       this.identityDatabase = identityDatabase;
-      this.cache            = new LRUCache<>(1000);
     }
 
     public @Nullable IdentityStoreRecord get(@NonNull String addressName) {
-      synchronized (this) {
-        if (cache.containsKey(addressName)) {
-          return cache.get(addressName);
-        } else {
-          IdentityStoreRecord record = identityDatabase.getIdentityStoreRecord(addressName);
-          cache.put(addressName, record);
-          return record;
-        }
-      }
+      return identityDatabase.getIdentityStoreRecord(addressName);
     }
 
     public void save(@NonNull String addressName, @NonNull RecipientId recipientId, @NonNull IdentityKey identityKey, @NonNull VerifiedStatus verifiedStatus, boolean firstUse, long timestamp, boolean nonBlockingApproval) {
       withWriteLock(() -> {
         identityDatabase.saveIdentity(addressName, recipientId, identityKey, verifiedStatus, firstUse, timestamp, nonBlockingApproval);
-        cache.put(addressName, new IdentityStoreRecord(addressName, identityKey, verifiedStatus, firstUse, timestamp, nonBlockingApproval));
       });
     }
 
     public void setApproval(@NonNull String addressName, @NonNull RecipientId recipientId, boolean nonblockingApproval) {
-      setApproval(addressName, recipientId, cache.get(addressName), nonblockingApproval);
-    }
-
-    public void setApproval(@NonNull String addressName, @NonNull RecipientId recipientId, @Nullable IdentityStoreRecord record, boolean nonblockingApproval) {
       withWriteLock(() -> {
         identityDatabase.setApproval(addressName, recipientId, nonblockingApproval);
-
-        if (record != null) {
-          cache.put(record.getAddressName(),
-                    new IdentityStoreRecord(record.getAddressName(),
-                                            record.getIdentityKey(),
-                                            record.getVerifiedStatus(),
-                                            record.getFirstUse(),
-                                            record.getTimestamp(),
-                                            nonblockingApproval));
-        }
       });
     }
 
     public void setVerified(@NonNull String addressName, @NonNull RecipientId recipientId, @NonNull IdentityKey identityKey, @NonNull VerifiedStatus verifiedStatus) {
       withWriteLock(() -> {
         identityDatabase.setVerified(addressName, recipientId, identityKey, verifiedStatus);
-
-        IdentityStoreRecord record = cache.get(addressName);
-        if (record != null) {
-          cache.put(addressName,
-                    new IdentityStoreRecord(record.getAddressName(),
-                                            record.getIdentityKey(),
-                                            verifiedStatus,
-                                            record.getFirstUse(),
-                                            record.getTimestamp(),
-                                            record.getNonblockingApproval()));
-        }
       });
     }
 
     public void delete(@NonNull String addressName) {
       withWriteLock(() -> {
         identityDatabase.delete(addressName);
-        cache.remove(addressName);
       });
     }
 
-    public synchronized void invalidate(@NonNull String addressName) {
-      synchronized (this) {
-        cache.remove(addressName);
-      }
+    public void invalidate(@NonNull String addressName) {
+      // Reads always use the database, so there is no cached value to invalidate.
     }
 
-    /**
-     * There are situations when this class is accessed in a transaction, meaning that if we *just* synchronize the method, we can end up with:
-     *
-     * Thread A:
-     *  1. Start transaction
-     *  2. Acquire cache lock
-     *  3. Do DB write
-     *
-     * Thread B:
-     *  1. Acquire cache lock
-     *  2. Do DB write
-     *
-     * If the order is B.1 -> A.1 -> B.2 -> A.2, you have yourself a deadlock.
-     *
-     * To prevent this, writes should first acquire the DB lock before getting the cache lock to ensure we always acquire locks in the same order.
-     */
     private void withWriteLock(Runnable runnable) {
       SQLiteDatabase db = SignalDatabase.identities().getWritableDatabase();
       db.beginTransaction();
       try {
-        synchronized (this) {
-          runnable.run();
-        }
+        runnable.run();
         db.setTransactionSuccessful();
       } finally {
         db.endTransaction();

@@ -920,6 +920,7 @@
     <string name="UsernameEditFragment_continue">Continue</string>
     <!-- Button that saves the username you typed -->
     <string name="UsernameEditScreen__save">Save</string>
+    <string name="UsernameEditScreen__generate_nickname">Generate nickname</string>
     <!-- Link at the end of the explanation of usernames, which opens a support article about them -->
     <string name="UsernameEditScreen__learn_more">Learn more</string>
     <string name="username_support_url" translatable="false">https://support.signal.org/hc/articles/6712070553754</string>

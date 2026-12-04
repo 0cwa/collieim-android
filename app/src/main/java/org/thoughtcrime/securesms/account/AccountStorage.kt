@@ -45,15 +45,18 @@ class AccountStorage private constructor(private val context: Context) {
     }
 
     @JvmStatic
-    @Synchronized
     fun getLegacyAttachmentSecretProvider(context: Context): AttachmentSecretProvider {
-      val owner = legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }
+      val owner = getLegacyOwner(context)
       val appContext = context.applicationContext ?: context
       val files = listOf(context, appContext).flatMap { root ->
         listOf(root.getDatabasePath(SignalDatabase.DATABASE_NAME), root.getDatabasePath(KeyValueDatabase.DATABASE_NAME))
       }
       return owner.attachmentProvider(context, { files.any(File::exists) })
     }
+
+    @Synchronized
+    private fun getLegacyOwner(context: Context): OwnedPreferences =
+      legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }
 
     private fun createLegacyOwner(context: Context): OwnedPreferences {
       val preferences = EncryptedPreferences.create(context, BuildConfig.APPLICATION_ID).apply {

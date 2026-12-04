@@ -33,6 +33,38 @@ class LegacyOwnerColdInitializationTest {
   val temporaryFolder = TemporaryFolder()
 
   @Test
+  fun `attachment preference read does not hold owner registry monitor`() {
+    val field = AccountStorage::class.java.getDeclaredField("legacyOwner").apply { isAccessible = true }
+    val previous = field.get(null)
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val backing = context.getSharedPreferences("owner-monitor-test", Context.MODE_PRIVATE)
+    val entered = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    val preferences = object : SharedPreferences by backing {
+      override fun getString(key: String?, default: String?): String? {
+        entered.countDown()
+        check(release.await(10, TimeUnit.SECONDS))
+        return backing.getString(key, default)
+      }
+    }
+    val executor = Executors.newFixedThreadPool(2)
+    try {
+      field.set(null, OwnedPreferences(preferences, KeystoreDatabaseSecretSealer))
+      val attachment = executor.submit { AccountStorage.getLegacyAttachmentSecretProvider(context) }
+      assertTrue(entered.await(10, TimeUnit.SECONDS))
+      val lookup = executor.submit<SharedPreferences> { AccountStorage.getLegacySecurePreferences(context) }
+      assertSame(preferences, lookup.get(2, TimeUnit.SECONDS))
+      release.countDown()
+      attachment.get(10, TimeUnit.SECONDS)
+    } finally {
+      release.countDown()
+      executor.shutdownNow()
+      check(executor.awaitTermination(10, TimeUnit.SECONDS))
+      field.set(null, previous)
+    }
+  }
+
+  @Test
   fun `production binding rejects missing secret and retries with the same owner`() {
     val owner = AccountStorage::class.java.getDeclaredField("legacyOwner").apply { isAccessible = true }
     val binding = DatabaseSecretProvider::class.java.getDeclaredField("legacyBinding").apply { isAccessible = true }

@@ -11,13 +11,13 @@ import org.signal.network.util.Preconditions;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
+import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicReference;
 
 /** Resolves old recipient and thread IDs using the current database state. */
 class RemappedRecords {
   private static final String TAG = Log.tag(RemappedRecords.class);
-  private final AtomicReference<Object> staleTrimGeneration = new AtomicReference<>();
+  private final Map<Object, Object> staleTrimJobs = new WeakHashMap<>();
   private final Executor trimExecutor;
   private final Runnable trim;
   private final SignalDatabase owner;
@@ -115,29 +115,40 @@ class RemappedRecords {
       return;
     }
     // Wrappers are recreated by SignalDatabase; the underlying connection identifies its generation.
-    final Object generation = connection.connectionIdentity();
-    Object previous;
-    do {
-      previous = staleTrimGeneration.get();
-      if (previous == generation) return;
-    } while (!staleTrimGeneration.compareAndSet(previous, generation));
-    // Capture the connection now; never resolve the global database from the worker.
+    scheduleTrim(connection.connectionIdentity(), () -> {
+      if (trim != null) trim.run();
+      else target.getRemappedRecordTables().trimStaleMappings(connection);
+    });
+  }
+
+  @VisibleForTesting
+  void scheduleTrim(@NonNull Object generation, @NonNull Runnable action) {
+    final Object job = new Object();
+    synchronized (staleTrimJobs) {
+      if (staleTrimJobs.containsKey(generation)) return;
+      staleTrimJobs.put(generation, job);
+    }
     try {
       trimExecutor.execute(() -> {
         boolean completed = false;
         try {
-          if (trim != null) trim.run();
-          else target.getRemappedRecordTables().trimStaleMappings(connection);
+          action.run();
           completed = true;
         } catch (RuntimeException failure) {
           Log.w(TAG, "Unable to trim stale remaps; a later lookup may retry.", failure);
         } finally {
-          if (!completed) staleTrimGeneration.compareAndSet(generation, null);
+          if (!completed) forgetTrim(generation, job);
         }
       });
     } catch (RuntimeException failure) {
-      staleTrimGeneration.compareAndSet(generation, null);
+      forgetTrim(generation, job);
       Log.w(TAG, "Unable to schedule remap cleanup; a later lookup may retry.", failure);
+    }
+  }
+
+  private void forgetTrim(Object generation, Object job) {
+    synchronized (staleTrimJobs) {
+      if (staleTrimJobs.get(generation) == job) staleTrimJobs.remove(generation);
     }
   }
 

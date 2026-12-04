@@ -6,6 +6,7 @@
 package org.thoughtcrime.securesms.collie.criteria
 
 import java.util.Locale
+import java.text.Normalizer
 
 /**
  * Evaluates [CollieCriteriaSpec] rules. Pure and synchronous: callers pass item snapshots and
@@ -53,15 +54,16 @@ object CollieCriteriaEngine {
     fun groups() = spec.matchGroups.mapIndexed { index, group ->
       GroupEvaluation(index, group.id, group.conditions.mapIndexed { i, c -> evaluateCondition(c, i, item, folders, visiting) })
     }
+    fun exceptions() = spec.except.mapIndexed { i, c -> evaluateCondition(c, i, item, folders, visiting) }
 
     if (item.id in spec.alwaysExcludeIds) {
-      return CriteriaEvaluationResult(item.id, CriteriaReasonCode.ALWAYS_EXCLUDED, groups = if (fullDiagnostics) groups() else emptyList())
+      return CriteriaEvaluationResult(item.id, CriteriaReasonCode.ALWAYS_EXCLUDED, groups = if (fullDiagnostics) groups() else emptyList(), exceptClauses = if (fullDiagnostics) exceptions() else emptyList())
     }
     if (item.id in spec.alwaysIncludeIds) {
-      return CriteriaEvaluationResult(item.id, CriteriaReasonCode.ALWAYS_INCLUDED, groups = if (fullDiagnostics) groups() else emptyList())
+      return CriteriaEvaluationResult(item.id, CriteriaReasonCode.ALWAYS_INCLUDED, groups = if (fullDiagnostics) groups() else emptyList(), exceptClauses = if (fullDiagnostics) exceptions() else emptyList())
     }
 
-    val exceptClauses = spec.except.mapIndexed { i, c -> evaluateCondition(c, i, item, folders, visiting) }
+    val exceptClauses = exceptions()
     val exceptCycle = exceptClauses.any { it.outcome == ClauseOutcome.FOLDER_CYCLE }
     val firstExcept = exceptClauses.firstOrNull { it.matched }
     if (firstExcept != null) {
@@ -175,7 +177,10 @@ object CollieCriteriaEngine {
         CriteriaField.STORY_HAS_LOCATION -> Actual.Bool(item.location != null)
         CriteriaField.STORY_LOCATION_PRECISION -> item.locationPrecision?.takeIf { item.location != null }?.let { Actual.Enum(it) }
         CriteriaField.STORY_HAS_DIRECTION_ARROW -> item.hasDirectionArrow?.let { Actual.Bool(it) }
-        CriteriaField.STORY_GEO_AREA -> item.location?.let { Actual.Geo(it, item.locationRadiusMeters ?: 0.0) }
+        CriteriaField.STORY_GEO_AREA -> {
+          val radius = item.locationRadiusMeters?.takeIf { it.isFinite() && it >= 0.0 }
+          if (radius == null) null else item.location?.let { Actual.Geo(it, if (item.locationPrecision == "exact") 0.0 else radius) }
+        }
         CriteriaField.STORY_FORMAT -> item.format?.let { Actual.Enum(it) }
         CriteriaField.STORY_TEXT -> item.text?.let { Actual.Text(it) }
         CriteriaField.STORY_REMAINING_HOURS -> item.remainingHours?.let { Actual.Num(it) }
@@ -192,10 +197,11 @@ object CollieCriteriaEngine {
 
   internal fun isValueValid(op: CriteriaOperator, value: CriteriaValue): Boolean = when (op) {
     CriteriaOperator.HAS_ANY, CriteriaOperator.HAS_ALL, CriteriaOperator.HAS_NONE, CriteriaOperator.IS_ANY_OF ->
-      value is CriteriaValue.TextList || value is CriteriaValue.Text
+      (value is CriteriaValue.TextList && value.values.isNotEmpty()) || (value is CriteriaValue.Text && value.value.isNotEmpty())
 
     CriteriaOperator.IS_EMPTY, CriteriaOperator.IS_NOT_EMPTY, CriteriaOperator.IS_TRUE, CriteriaOperator.IS_FALSE -> true
-    CriteriaOperator.IS, CriteriaOperator.IS_NOT, CriteriaOperator.CONTAINS, CriteriaOperator.NOT_CONTAINS -> value is CriteriaValue.Text
+    CriteriaOperator.IS, CriteriaOperator.IS_NOT -> value is CriteriaValue.Text
+    CriteriaOperator.CONTAINS, CriteriaOperator.NOT_CONTAINS -> value is CriteriaValue.Text && value.value.isNotEmpty()
     CriteriaOperator.GTE, CriteriaOperator.LTE, CriteriaOperator.EQ -> value is CriteriaValue.Number && value.value.isFinite()
     CriteriaOperator.BETWEEN -> value is CriteriaValue.Range &&
       (value.min != null || value.max != null) &&
@@ -256,7 +262,8 @@ object CollieCriteriaEngine {
       }
 
       is Actual.Text -> {
-        val contains = actual.value.lowercase(Locale.ROOT).contains((expected as CriteriaValue.Text).value.lowercase(Locale.ROOT))
+        val contains = Normalizer.normalize(actual.value, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+          .contains(Normalizer.normalize((expected as CriteriaValue.Text).value, Normalizer.Form.NFC).lowercase(Locale.ROOT))
         when (op) {
           CriteriaOperator.CONTAINS -> contains
           CriteriaOperator.NOT_CONTAINS -> !contains

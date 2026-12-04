@@ -27,10 +27,17 @@ data class SmartChatFolderConfig(
   val showMutedChats: Boolean = true
 )
 
-/** A folder rule: the generic criteria plus the Signal visibility filters applied after it. */
+/**
+ * A folder rule: the generic criteria plus the Signal visibility filters applied after it.
+ * [originalConfig] preserves legacy fields in memory; it is not part of criteria JSON.
+ * Persist the original folder configuration alongside the generic spec when those fields
+ * must survive serialization.
+ */
 data class ChatFolderCriteria(
   val spec: CollieCriteriaSpec,
-  val visibility: ChatFolderVisibility = ChatFolderVisibility.SHOW_ALL
+  val visibility: ChatFolderVisibility = ChatFolderVisibility.SHOW_ALL,
+  /** Preserve legacy fields that do not affect the compiled predicate. */
+  val originalConfig: SmartChatFolderConfig? = null
 ) {
   fun asResolvedFolder(): ResolvedFolder = ResolvedFolder(spec, visibility)
 }
@@ -69,7 +76,8 @@ object ChatFolderCriteriaAdapter {
         alwaysExcludeIds = config.excludedChats,
         sort = SortSpec.defaultFor(CriteriaDomain.CHAT)
       ),
-      visibility = ChatFolderVisibility(showOnlyUnread = config.showOnlyUnread, showMutedChats = config.showMutedChats)
+      visibility = ChatFolderVisibility(showOnlyUnread = config.showOnlyUnread, showMutedChats = config.showMutedChats),
+      originalConfig = config
     )
   }
 
@@ -81,7 +89,6 @@ object ChatFolderCriteriaAdapter {
   fun toChatFolderConfig(criteria: ChatFolderCriteria): SmartChatFolderConfig? {
     val spec = criteria.spec
     if (spec.domain != CriteriaDomain.CHAT || spec.except.isNotEmpty()) return null
-
     var direct = false
     var groups = false
     var sizeRule: GroupSizeRule? = null
@@ -97,7 +104,7 @@ object ChatFolderCriteriaAdapter {
       }
     }
 
-    return SmartChatFolderConfig(
+    val result = SmartChatFolderConfig(
       includeAllIndividualChats = direct,
       includeAllGroupChats = groups,
       groupSizeRule = sizeRule,
@@ -106,6 +113,12 @@ object ChatFolderCriteriaAdapter {
       showOnlyUnread = criteria.visibility.showOnlyUnread,
       showMutedChats = criteria.visibility.showMutedChats
     )
+    val original = criteria.originalConfig ?: return result
+    val oldGroup = fromChatFolderConfig(original).spec.matchGroups.firstOrNull { it.isGroupChatsGroup() }
+    val newGroup = spec.matchGroups.firstOrNull { it.isGroupChatsGroup() }
+    return if (oldGroup?.conditions == newGroup?.conditions) {
+      result.copy(includeAllGroupChats = original.includeAllGroupChats, groupSizeRule = original.groupSizeRule)
+    } else result
   }
 
   /** The folder rule, then the visibility filters; explicit includes still obey the filters. */

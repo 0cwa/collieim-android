@@ -80,9 +80,10 @@ object CollieCriteriaJson {
 
   private fun parseGroup(element: JsonElement, index: Int): MatchGroup {
     val obj = element as? JsonObject ?: throw CriteriaParseException("Match group must be an object")
+    val conditions = obj["conditions"] as? JsonArray ?: throw CriteriaParseException("conditions must be an array")
     return MatchGroup(
       id = obj.string("id") ?: "group-${index + 1}",
-      conditions = obj.array("conditions").map { parseCondition(it) }
+      conditions = conditions.map { parseCondition(it) }
     )
   }
 

@@ -14,6 +14,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -53,5 +58,49 @@ class CollieRuleBuilderTest {
     compose.onNodeWithTag(CollieRuleBuilderTestTags.item("group")).performScrollTo().performClick()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.WHY_INSPECTOR).assertExists()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.clause(0, 0)).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.exceptionClause(0)).assertExists()
+  }
+
+  @Test
+  fun `removing a condition updates the remaining editor text`() {
+    val first = CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("first"))
+    val second = CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("second"))
+    val state = mutableStateOf(RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("g", listOf(first, second))))))
+    compose.setContent {
+      SignalTheme { CollieRuleBuilder(state.value, { state.value = RuleBuilderReducer.reduce(state.value, it) }, emptyList(), { it.id }, Modifier.verticalScroll(rememberScrollState())) }
+    }
+    compose.onNodeWithText("first").assertExists()
+    compose.onNodeWithText("second").assertExists()
+    compose.runOnIdle { state.value = RuleBuilderReducer.reduce(state.value, org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent.RemoveCondition(0, 0)) }
+    compose.onNodeWithText("first").assertDoesNotExist()
+    compose.onNodeWithText("second").assertExists()
+  }
+
+  @Test
+  fun `removing a row does not transfer partial numeric input`() {
+    val condition = CriteriaCondition(CriteriaField.CHAT_GROUP_MEMBER_COUNT, CriteriaOperator.GTE, CriteriaValue.None)
+    val state = mutableStateOf(RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("g", listOf(condition, condition))))))
+    compose.setContent {
+      SignalTheme { CollieRuleBuilder(state.value, { state.value = RuleBuilderReducer.reduce(state.value, it) }, emptyList(), { it.id }, Modifier.verticalScroll(rememberScrollState())) }
+    }
+    compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(CollieRuleBuilderTestTags.condition(0, 0)))).performTextInput("-")
+    compose.runOnIdle { state.value = RuleBuilderReducer.reduce(state.value, org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent.RemoveCondition(0, 0)) }
+    compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(CollieRuleBuilderTestTags.condition(0, 0)))).performTextInput("3")
+    compose.runOnIdle { org.junit.Assert.assertEquals(CriteriaValue.Number(3.0), state.value.spec.matchGroups.single().conditions.single().value) }
+  }
+
+  @Test
+  fun `adding a row preserves unfinished input in existing row`() {
+    val condition = CriteriaCondition(CriteriaField.CHAT_GROUP_MEMBER_COUNT, CriteriaOperator.GTE, CriteriaValue.None)
+    val state = mutableStateOf(RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("g", listOf(condition))))))
+    compose.setContent {
+      SignalTheme { CollieRuleBuilder(state.value, { state.value = RuleBuilderReducer.reduce(state.value, it) }, emptyList(), { it.id }, Modifier.verticalScroll(rememberScrollState())) }
+    }
+    val input = hasSetTextAction() and hasAnyAncestor(hasTestTag(CollieRuleBuilderTestTags.condition(0, 0)))
+    compose.onNode(input).performTextInput("-")
+    compose.runOnIdle { state.value = RuleBuilderReducer.reduce(state.value, org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent.AddCondition(0)) }
+    compose.onNodeWithText("-").assertExists()
+    compose.onNode(input).performTextInput("3")
+    compose.runOnIdle { org.junit.Assert.assertEquals(CriteriaValue.Number(-3.0), state.value.spec.matchGroups.single().conditions.first().value) }
   }
 }

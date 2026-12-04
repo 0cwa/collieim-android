@@ -50,6 +50,19 @@ class RuleBuilderStateTest {
   }
 
   @Test
+  fun `row ids follow surviving groups and exceptions`() {
+    val condition = CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("x"))
+    val state = RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("a", listOf(condition)), MatchGroup("b", listOf(condition))), except = listOf(condition, condition)))
+    val groupId = state.groupRowIds[1][0]
+    val exceptionId = state.exceptionRowIds[1]
+    val afterGroup = RuleBuilderReducer.reduce(state, RuleBuilderEvent.RemoveGroup(0))
+    val afterException = RuleBuilderReducer.reduce(afterGroup, RuleBuilderEvent.RemoveException(0))
+    assertEquals(groupId, afterException.groupRowIds.single().single())
+    assertEquals(exceptionId, afterException.exceptionRowIds.single())
+    assertFalse(RuleBuilderState(afterException.spec).groupRowIds.single().single() == groupId)
+  }
+
+  @Test
   fun `unread sort ignores direction and puts unknown last within pinned sections`() {
     val chats = listOf(
       ChatCriteriaItem("unknown", ChatType.DIRECT, isUnread = null, lastActivityMs = 100),

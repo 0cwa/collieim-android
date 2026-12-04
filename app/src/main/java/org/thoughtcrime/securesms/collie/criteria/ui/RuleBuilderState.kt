@@ -15,13 +15,18 @@ import org.thoughtcrime.securesms.collie.criteria.CriteriaValue
 import org.thoughtcrime.securesms.collie.criteria.MatchGroup
 import org.thoughtcrime.securesms.collie.criteria.SortSpec
 import org.thoughtcrime.securesms.collie.criteria.TagScope
+import java.util.UUID
 
-/** Everything [CollieRuleBuilder] shows. Hosts keep it in their view model or `remember`. */
+/** Everything [CollieRuleBuilder] shows. Construct a new state when replacing the whole spec. */
 data class RuleBuilderState(
   val spec: CollieCriteriaSpec,
   val exceptionsExpanded: Boolean = spec.except.isNotEmpty(),
-  val inspectedItemId: String? = null
+  val inspectedItemId: String? = null,
+  val groupRowIds: List<List<String>> = spec.matchGroups.map { group -> group.conditions.map { newRowId() } },
+  val exceptionRowIds: List<String> = spec.except.map { newRowId() }
 )
+
+private fun newRowId(): String = UUID.randomUUID().toString()
 
 sealed interface RuleBuilderEvent {
   /** Adds a condition to group [groupIndex], creating the first group when there is none. */
@@ -46,7 +51,8 @@ object RuleBuilderReducer {
     return when (event) {
       is RuleBuilderEvent.AddCondition -> {
         val groups = spec.matchGroups.ifEmpty { listOf(MatchGroup(nextGroupId(spec))) }
-        state.copy(spec = spec.copy(matchGroups = groups.updated(event.groupIndex) { it.copy(conditions = it.conditions + defaultCondition(spec.domain)) }))
+        val ids = state.groupRowIds.ifEmpty { listOf(emptyList()) }
+        state.copy(spec = spec.copy(matchGroups = groups.updated(event.groupIndex) { it.copy(conditions = it.conditions + defaultCondition(spec.domain)) }), groupRowIds = ids.updated(event.groupIndex) { it + newRowId() })
       }
 
       is RuleBuilderEvent.UpdateCondition -> state.copy(
@@ -54,19 +60,20 @@ object RuleBuilderReducer {
       )
 
       is RuleBuilderEvent.RemoveCondition -> state.copy(
-        spec = spec.copy(matchGroups = spec.matchGroups.updated(event.groupIndex) { it.copy(conditions = it.conditions.removed(event.conditionIndex)) })
+        spec = spec.copy(matchGroups = spec.matchGroups.updated(event.groupIndex) { it.copy(conditions = it.conditions.removed(event.conditionIndex)) }),
+        groupRowIds = state.groupRowIds.updated(event.groupIndex) { it.removed(event.conditionIndex) }
       )
 
       RuleBuilderEvent.AddGroup -> {
-        val existing = spec.matchGroups.ifEmpty { return state.copy(spec = spec.copy(matchGroups = listOf(MatchGroup(nextGroupId(spec), listOf(defaultCondition(spec.domain)))))) }
+        val existing = spec.matchGroups.ifEmpty { return state.copy(spec = spec.copy(matchGroups = listOf(MatchGroup(nextGroupId(spec), listOf(defaultCondition(spec.domain))))), groupRowIds = listOf(listOf(newRowId()))) }
         val withIds = spec.copy(matchGroups = existing)
-        state.copy(spec = withIds.copy(matchGroups = existing + MatchGroup(nextGroupId(withIds), listOf(defaultCondition(spec.domain)))))
+        state.copy(spec = withIds.copy(matchGroups = existing + MatchGroup(nextGroupId(withIds), listOf(defaultCondition(spec.domain)))), groupRowIds = state.groupRowIds + listOf(listOf(newRowId())))
       }
 
-      is RuleBuilderEvent.RemoveGroup -> state.copy(spec = spec.copy(matchGroups = spec.matchGroups.removed(event.groupIndex)))
-      RuleBuilderEvent.AddException -> state.copy(exceptionsExpanded = true, spec = spec.copy(except = spec.except + defaultCondition(spec.domain)))
+      is RuleBuilderEvent.RemoveGroup -> state.copy(spec = spec.copy(matchGroups = spec.matchGroups.removed(event.groupIndex)), groupRowIds = state.groupRowIds.removed(event.groupIndex))
+      RuleBuilderEvent.AddException -> state.copy(exceptionsExpanded = true, spec = spec.copy(except = spec.except + defaultCondition(spec.domain)), exceptionRowIds = state.exceptionRowIds + newRowId())
       is RuleBuilderEvent.UpdateException -> state.copy(spec = spec.copy(except = spec.except.replaced(event.index, event.condition)))
-      is RuleBuilderEvent.RemoveException -> state.copy(spec = spec.copy(except = spec.except.removed(event.index)))
+      is RuleBuilderEvent.RemoveException -> state.copy(spec = spec.copy(except = spec.except.removed(event.index)), exceptionRowIds = state.exceptionRowIds.removed(event.index))
       is RuleBuilderEvent.SetSort -> state.copy(spec = spec.copy(sort = event.sort))
       is RuleBuilderEvent.Inspect -> state.copy(inspectedItemId = event.itemId)
     }

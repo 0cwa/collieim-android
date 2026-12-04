@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +87,7 @@ object CollieRuleBuilderTestTags {
   fun exception(index: Int) = "collie_rule_exception_$index"
   fun item(id: String) = "collie_rule_item_$id"
   fun clause(groupIndex: Int, conditionIndex: Int) = "collie_rule_clause_${groupIndex}_$conditionIndex"
+  fun exceptionClause(index: Int) = "collie_rule_exception_clause_$index"
 }
 
 /** Opens a host-provided map picker and reports the chosen area. */
@@ -150,12 +152,14 @@ fun CollieRuleBuilder(
     for (groupIndex in 0 until groupCount) {
       if (groupIndex > 0) OrPill()
       val conditions = spec.matchGroups.getOrNull(groupIndex)?.conditions.orEmpty()
+      key(spec.matchGroups.getOrNull(groupIndex)?.id ?: "draft") {
+      val rowKeys = state.groupRowIds.getOrNull(groupIndex).orEmpty()
       RuleCard(
         title = stringResource(R.string.CollieRuleBuilder__match_all),
         modifier = Modifier.testTag(CollieRuleBuilderTestTags.group(groupIndex)),
         onRemove = if (spec.matchGroups.size > 1) ({ onEvent(RuleBuilderEvent.RemoveGroup(groupIndex)) }) else null
       ) {
-        conditions.forEachIndexed { conditionIndex, condition ->
+        conditions.forEachIndexed { conditionIndex, condition -> key(rowKeys.getOrNull(conditionIndex) ?: "fallback-$conditionIndex") {
           ConditionRow(
             condition = condition,
             fields = fields,
@@ -166,13 +170,14 @@ fun CollieRuleBuilder(
             onChange = { onEvent(RuleBuilderEvent.UpdateCondition(groupIndex, conditionIndex, it)) },
             onRemove = { onEvent(RuleBuilderEvent.RemoveCondition(groupIndex, conditionIndex)) }
           )
-        }
+        } }
         if (spec.matchGroups.isNotEmpty() && issues.any { it.code == CriteriaIssueCode.EMPTY_GROUP && it.groupIndex == groupIndex }) {
           Warning(stringResource(R.string.CollieRuleBuilder__empty_set_warning), Modifier.testTag(CollieRuleBuilderTestTags.EMPTY_GROUP_WARNING))
         }
         TextButton(onClick = { onEvent(RuleBuilderEvent.AddCondition(groupIndex)) }, modifier = Modifier.testTag(CollieRuleBuilderTestTags.addCondition(groupIndex))) {
           Text("+ " + stringResource(R.string.CollieRuleBuilder__add_condition))
         }
+      }
       }
     }
 
@@ -181,8 +186,9 @@ fun CollieRuleBuilder(
     }
 
     if (state.exceptionsExpanded || spec.except.isNotEmpty()) {
+      val rowKeys = state.exceptionRowIds
       RuleCard(title = stringResource(R.string.CollieRuleBuilder__except_when), modifier = Modifier.testTag(CollieRuleBuilderTestTags.EXCEPT_CARD)) {
-        spec.except.forEachIndexed { index, condition ->
+        spec.except.forEachIndexed { index, condition -> key(rowKeys.getOrNull(index) ?: "fallback-$index") {
           ConditionRow(
             condition = condition,
             fields = fields,
@@ -193,7 +199,7 @@ fun CollieRuleBuilder(
             onChange = { onEvent(RuleBuilderEvent.UpdateException(index, it)) },
             onRemove = { onEvent(RuleBuilderEvent.RemoveException(index)) }
           )
-        }
+        } }
         TextButton(onClick = { onEvent(RuleBuilderEvent.AddException) }, modifier = Modifier.testTag(CollieRuleBuilderTestTags.ADD_EXCEPTION)) {
           Text("+ " + stringResource(R.string.CollieRuleBuilder__add_condition))
         }
@@ -308,7 +314,7 @@ private fun ConditionRow(
       }
     }
     if (field != null) {
-      ValueEditor(condition, field, formatter, areaPicker, onChange)
+      key(field, condition.op) { ValueEditor(condition, field, formatter, areaPicker, onChange) }
     }
     if (incomplete) {
       Warning(stringResource(R.string.CollieRuleBuilder__incomplete_condition))
@@ -371,7 +377,7 @@ private fun ValueEditor(condition: CriteriaCondition, field: CriteriaField, form
     }
 
     op == CriteriaOperator.IS || op == CriteriaOperator.IS_NOT || field.kind == ValueKind.TEXT -> {
-      FreeTextField(stringResource(R.string.CollieRuleBuilder__value_hint), (value as? CriteriaValue.Text)?.value.orEmpty()) { onChange(condition.copy(value = CriteriaValue.Text(it.trim()))) }
+      FreeTextField(stringResource(R.string.CollieRuleBuilder__value_hint), (value as? CriteriaValue.Text)?.value.orEmpty()) { onChange(condition.copy(value = CriteriaValue.Text(it))) }
     }
 
     else -> {
@@ -380,7 +386,7 @@ private fun ValueEditor(condition: CriteriaCondition, field: CriteriaField, form
         is CriteriaValue.Text -> listOf(value.value)
         else -> emptyList()
       }
-      FreeTextField(stringResource(R.string.CollieRuleBuilder__values_hint), list.joinToString(", ")) { text ->
+      FreeTextField(stringResource(R.string.CollieRuleBuilder__values_hint), list.joinToString(", "), normalize = { text -> text.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ") }) { text ->
         onChange(condition.copy(value = CriteriaValue.TextList(text.split(',').map { it.trim() }.filter { it.isNotEmpty() })))
       }
     }
@@ -389,11 +395,16 @@ private fun ValueEditor(condition: CriteriaCondition, field: CriteriaField, form
 
 /** Keeps the raw text locally so separators and partial numbers survive recomposition. */
 @Composable
-private fun FreeTextField(label: String, initial: String, onValue: (String) -> Unit) {
+private fun FreeTextField(label: String, initial: String, normalize: (String) -> String = { it }, onValue: (String) -> Unit) {
   var text by remember { mutableStateOf(initial) }
+  var emitted by remember { mutableStateOf(initial) }
+  if (initial != emitted) {
+    text = initial
+    emitted = initial
+  }
   OutlinedTextField(
     value = text,
-    onValueChange = { text = it; onValue(it) },
+    onValueChange = { text = it; emitted = normalize(it); onValue(it) },
     label = { Text(label) },
     singleLine = true,
     modifier = Modifier.fillMaxWidth()
@@ -403,9 +414,14 @@ private fun FreeTextField(label: String, initial: String, onValue: (String) -> U
 @Composable
 private fun NumberField(label: String, initial: Double?, modifier: Modifier, onValue: (Double?) -> Unit) {
   var text by remember { mutableStateOf(initial?.let { if (it == Math.rint(it)) it.toLong().toString() else it.toString() }.orEmpty()) }
+  var emitted by remember { mutableStateOf(initial) }
+  if (initial != emitted) {
+    text = initial?.let { if (it == Math.rint(it)) it.toLong().toString() else it.toString() }.orEmpty()
+    emitted = initial
+  }
   OutlinedTextField(
     value = text,
-    onValueChange = { text = it; onValue(it.trim().toDoubleOrNull()) },
+    onValueChange = { text = it; emitted = it.trim().toDoubleOrNull(); onValue(emitted) },
     label = { Text(label) },
     singleLine = true,
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -491,6 +507,16 @@ private fun WhyInspector(state: RuleBuilderState, dryRun: DryRun, formatter: Cri
         VisibilityReasonCode.HIDDEN_READ_IN_UNREAD_ONLY -> Text(stringResource(R.string.CollieRuleBuilder__hidden_unread_only), style = MaterialTheme.typography.bodyMedium)
         VisibilityReasonCode.HIDDEN_MUTED -> Text(stringResource(R.string.CollieRuleBuilder__hidden_muted), style = MaterialTheme.typography.bodyMedium)
         null -> Unit
+      }
+      if (result.exceptClauses.isNotEmpty()) {
+        Text(stringResource(R.string.CollieRuleBuilder__except_when), style = MaterialTheme.typography.labelLarge)
+        result.exceptClauses.forEach { clause ->
+          val condition = spec.except.getOrNull(clause.index)
+          Row(modifier = Modifier.fillMaxWidth().testTag(CollieRuleBuilderTestTags.exceptionClause(clause.index))) {
+            Text(condition?.let { formatter.describe(it) } ?: clause.field, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Text(outcomeLabel(clause.outcome), style = MaterialTheme.typography.labelMedium)
+          }
+        }
       }
       result.groups.forEach { group ->
         Text(stringResource(R.string.CollieRuleBuilder__set_number, group.index + 1), style = MaterialTheme.typography.labelLarge)

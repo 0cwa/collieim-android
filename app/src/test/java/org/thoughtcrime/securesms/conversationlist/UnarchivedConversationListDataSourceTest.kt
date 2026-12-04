@@ -20,9 +20,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.signal.paging.PagedDataSource
 import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
 import org.thoughtcrime.securesms.conversationlist.ConversationListDataSource.UnarchivedConversationListDataSource
+import org.thoughtcrime.securesms.conversationlist.model.Conversation
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.conversationlist.model.ConversationReader
 import org.thoughtcrime.securesms.database.CollieChatFolderSql
@@ -106,6 +108,13 @@ class UnarchivedConversationListDataSourceTest {
       assertEquals("ARCHIVED_FOOTER", cursor.getString(0))
       assertEquals(3, cursor.getInt(1))
     }
+
+    val firstPage = testSubject.load(0, 1, 2, PagedDataSource.CancellationSignal { false }).single()
+    assertEquals(Conversation.Type.CHAT_FOLDER_EMPTY, firstPage.type)
+    assertEquals(CollieChatFolderSql.ORGANIZED_EMPTY_MARKER, firstPage.threadRecord.unreadCount)
+    val secondPage = testSubject.load(1, 1, 2, PagedDataSource.CancellationSignal { false }).single()
+    assertEquals(Conversation.Type.ARCHIVED_FOOTER, secondPage.type)
+    assertEquals(3, secondPage.threadRecord.unreadCount)
   }
 
   @Test

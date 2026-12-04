@@ -15,5 +15,75 @@ class AndroidCiRoutingTest(unittest.TestCase):
         self.assertTrue(requires_android_build([]))
 
 
+class TrustedWorkflowRoutingTest(unittest.TestCase):
+    def test_merge_uses_base_router_and_rejects_bad_refs(self):
+        import os
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        import textwrap
+
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / '.github/workflows/debug-apk.yml').read_text()
+        route = workflow.split('      - id: route\n', 1)[1].split('  debug-apk:', 1)[0]
+        self.assertIn('github.event.pull_request.base.sha', route)
+        self.assertIn('github.event.pull_request.head.sha', route)
+        self.assertIn('needs.route.result != \'success\'', workflow)
+        command = textwrap.dedent(route.split('        run: |\n', 1)[1])
+        scratch = Path.home() / 'agent-scratch/collie/routing-tests'
+        scratch.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=scratch) as directory:
+            repo = Path(directory)
+            def git(*args):
+                return subprocess.run(['git', *args], cwd=repo, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).stdout.strip()
+            git('init', '-q')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'Test')
+            git('config', 'commit.gpgsign', 'false')
+            router = repo / 'tooling/ci/android_ci_routing.py'
+            router.parent.mkdir(parents=True)
+            router.write_text((root / 'tooling/ci/android_ci_routing.py').read_text())
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            git('checkout', '-qb', 'pr')
+            router.write_text("print('required=false')\n")
+            (repo / 'app.kt').write_text('changed')
+            git('add', '.')
+            git('commit', '-qm', 'malicious PR')
+            head = git('rev-parse', 'HEAD')
+            git('checkout', '-q', '--detach', base)
+            git('merge', '--no-ff', '-qm', 'merge', head)
+            output = repo / 'output'
+            env = dict(os.environ, PR_BASE_SHA=base, PR_HEAD_SHA=head,
+                       RUNNER_TEMP=directory, GITHUB_OUTPUT=str(output))
+            result = subprocess.run(['bash', '-c', command], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(output.read_text().strip(), 'required=true')
+            env['PR_BASE_SHA'] = head
+            result = subprocess.run(['bash', '-c', command], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            env['PR_BASE_SHA'] = base
+            env['PR_HEAD_SHA'] = base
+            result = subprocess.run(['bash', '-c', command], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            router.unlink()
+            git('checkout', '-q', '--orphan', 'no-router')
+            git('rm', '-q', '-rf', '--ignore-unmatch', '.')
+            (repo / 'base.txt').write_text('base')
+            git('add', '.')
+            git('commit', '-qm', 'base without router')
+            missing_base = git('rev-parse', 'HEAD')
+            git('checkout', '-qb', 'no-router-pr')
+            (repo / 'base.txt').write_text('changed')
+            git('commit', '-qam', 'change')
+            missing_head = git('rev-parse', 'HEAD')
+            git('checkout', '-q', '--detach', missing_base)
+            git('merge', '--no-ff', '-qm', 'merge', missing_head)
+            env.update(PR_BASE_SHA=missing_base, PR_HEAD_SHA=missing_head)
+            result = subprocess.run(['bash', '-c', command], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -25,8 +25,8 @@ object ChatFoldersRepository {
       excludedChats = excludedChats
     )
 
-    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
     SignalDatabase.chatFolders.createFolder(updatedFolder)
+    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
     StorageSyncHelper.scheduleSyncForDataChange()
   }
 
@@ -38,8 +38,8 @@ object ChatFoldersRepository {
       excludedChats = excludedChats
     )
 
-    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
     SignalDatabase.chatFolders.updateFolder(updatedFolder)
+    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
     scheduleSync(updatedFolder.id)
   }
 

@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +52,7 @@ import org.signal.core.ui.compose.BottomSheets
 import org.signal.core.ui.compose.Buttons
 import org.signal.core.ui.compose.ComposeBottomSheetDialogFragment
 import org.signal.core.ui.compose.DayNightPreviews
+import org.signal.core.ui.compose.Dialogs
 import org.signal.core.ui.compose.Previews
 import org.signal.core.util.concurrent.SignalExecutors
 import org.thoughtcrime.securesms.R
@@ -72,6 +76,8 @@ class CollieCatchAllTabEditorSheet : ComposeBottomSheetDialogFragment() {
     initial?.let { config ->
       CatchAllTabEditor(
         initial = config,
+        onDirtyChanged = { isCancelable = !it },
+        onClose = { dismissAllowingStateLoss() },
         onSave = { updated ->
           SignalExecutors.BOUNDED.execute { ChatFoldersRepository.saveCatchAll(updated) }
           dismissAllowingStateLoss()
@@ -103,11 +109,30 @@ object CollieCatchAllTabEditor {
 @Composable
 fun CatchAllTabEditor(
   initial: CollieCatchAllConfig,
-  onSave: (CollieCatchAllConfig) -> Unit
+  onSave: (CollieCatchAllConfig) -> Unit,
+  onClose: () -> Unit = {},
+  onDirtyChanged: (Boolean) -> Unit = {}
 ) {
   var mode by remember { mutableStateOf(initial.mode) }
   var name by remember { mutableStateOf(initial.customName) }
   var hideWhenEmpty by remember { mutableStateOf(initial.hideWhenEmpty) }
+  var showDiscard by remember { mutableStateOf(false) }
+  val dirty = mode != initial.mode || name != initial.customName || hideWhenEmpty != initial.hideWhenEmpty
+  SideEffect { onDirtyChanged(dirty) }
+  val requestClose = { if (dirty) showDiscard = true else onClose() }
+  BackHandler { requestClose() }
+
+  if (showDiscard) {
+    Dialogs.SimpleAlertDialog(
+      title = stringResource(R.string.CreateFoldersFragment__discard_changes_title),
+      body = stringResource(R.string.CreateFoldersFragment__you_will_lose_changes),
+      confirm = stringResource(R.string.CreateFoldersFragment__discard),
+      onConfirm = onClose,
+      dismiss = stringResource(android.R.string.cancel),
+      onDismiss = { showDiscard = false },
+      onDismissRequest = { showDiscard = false }
+    )
+  }
 
   Column(
     modifier = Modifier
@@ -186,14 +211,19 @@ fun CatchAllTabEditor(
       }
     }
 
-    Buttons.LargeTonal(
-      onClick = { onSave(CollieCatchAllConfig(mode = mode, customName = name.trim(), hideWhenEmpty = hideWhenEmpty)) },
-      modifier = Modifier
-        .align(Alignment.End)
-        .padding(top = 24.dp)
-        .testTag(CollieSmartTabsTestTags.SAVE)
+    Row(
+      modifier = Modifier.align(Alignment.End).padding(top = 24.dp),
+      verticalAlignment = Alignment.CenterVertically
     ) {
-      Text(text = stringResource(R.string.CreateFoldersFragment__save))
+      TextButton(onClick = requestClose, modifier = Modifier.testTag(CollieSmartTabsTestTags.CANCEL)) {
+        Text(text = stringResource(android.R.string.cancel))
+      }
+      Buttons.LargeTonal(
+        onClick = { onSave(CollieCatchAllConfig(mode = mode, customName = name.trim(), hideWhenEmpty = hideWhenEmpty)) },
+        modifier = Modifier.testTag(CollieSmartTabsTestTags.SAVE)
+      ) {
+        Text(text = stringResource(R.string.CreateFoldersFragment__save))
+      }
     }
   }
 }
@@ -238,6 +268,7 @@ object CollieSmartTabsTestTags {
   const val NAME = "collie_catch_all_name"
   const val HIDE_WHEN_EMPTY = "collie_catch_all_hide_when_empty"
   const val SAVE = "collie_catch_all_save"
+  const val CANCEL = "collie_catch_all_cancel"
   const val DIRECT_MESSAGES = "collie_rules_direct_messages"
   const val GROUPS_PREFIX = "collie_rules_groups_"
   const val MIN_FIELD = "collie_rules_min"

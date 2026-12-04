@@ -99,6 +99,7 @@ class CollieSmartChatTabsTest {
   fun firstOptInWithoutFoldersStillPreservesLaterOrder() {
     val other = CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED)
     ChatFoldersRepository.saveCatchAll(other)
+    assertEquals(allChats().id, CollieChatFolderTabs.selectedFolderId(emptyList(), folders(), -1L))
     ChatFoldersRepository.saveCatchAll(CollieCatchAllConfig())
     createFolder(ChatFolderRecord(name = "Small", showGroupChats = true))
 

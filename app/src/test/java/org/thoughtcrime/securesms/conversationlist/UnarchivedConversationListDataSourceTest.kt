@@ -25,6 +25,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFold
 import org.thoughtcrime.securesms.conversationlist.ConversationListDataSource.UnarchivedConversationListDataSource
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.conversationlist.model.ConversationReader
+import org.thoughtcrime.securesms.database.CollieChatFolderSql
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.testutil.MockAppDependenciesRule
@@ -47,6 +48,8 @@ class UnarchivedConversationListDataSourceTest {
     every { RemoteConfig.init() } just runs
     every { RemoteConfig.inlinePinnedChats } returns true
 
+    mockkStatic(CollieChatFolderSql::class)
+    every { CollieChatFolderSql.isUncategorizedCatchAll(any()) } returns false
     mockkObject(SignalDatabase)
     every { SignalDatabase.threads } returns threadTable
 
@@ -82,6 +85,27 @@ class UnarchivedConversationListDataSourceTest {
     assertEquals(1, result)
     assertFalse(testSubject.hasConversationFilterFooter())
     assertTrue(testSubject.hasArchivedFooter())
+  }
+
+  @Test
+  fun organizedOtherWithArchivedChatsShowsMessageAndArchiveAcrossPages() {
+    every { CollieChatFolderSql.isUncategorizedCatchAll(allChatsFolder) } returns true
+    every { threadTable.getUnarchivedConversationListCount(ConversationFilter.OFF, null) } returns 2
+    every { threadTable.getArchivedConversationListCount(ConversationFilter.OFF) } returns 3
+
+    assertEquals(2, testSubject.totalCount)
+    testSubject.getCursor(0, 1).use { cursor ->
+      assertEquals(1, cursor.count)
+      cursor.moveToFirst()
+      assertEquals("CHAT_FOLDER_EMPTY", cursor.getString(0))
+      assertEquals(CollieChatFolderSql.ORGANIZED_EMPTY_MARKER, cursor.getInt(1))
+    }
+    testSubject.getCursor(1, 1).use { cursor ->
+      assertEquals(1, cursor.count)
+      cursor.moveToFirst()
+      assertEquals("ARCHIVED_FOOTER", cursor.getString(0))
+      assertEquals(3, cursor.getInt(1))
+    }
   }
 
   @Test

@@ -375,7 +375,6 @@ class ChatFoldersViewModel : ViewModel() {
 
   fun savePendingChats() {
     viewModelScope.launch(Dispatchers.Default) {
-      val updatedFolder = internalState.value.currentFolder
       val includedChatIds = internalState.value.pendingIncludedRecipients
       val excludedChatIds = internalState.value.pendingExcludedRecipients
       val showIndividualChats = internalState.value.pendingChatTypes.contains(ChatType.INDIVIDUAL)
@@ -384,16 +383,16 @@ class ChatFoldersViewModel : ViewModel() {
       val includedRecipients = includedChatIds.map(Recipient::resolved).toSet()
       val excludedRecipients = excludedChatIds.map(Recipient::resolved).toSet()
 
-      val groupsChanged = updatedFolder.folderRecord.showGroupChats != showGroupChats
-      val folderRecord = updatedFolder.folderRecord.copy(
-        showIndividualChats = showIndividualChats,
-        showGroupChats = showGroupChats,
-        groupSizeRule = updatedFolder.folderRecord.groupSizeRule.takeIf { showGroupChats }
-      )
-
       internalState.update {
+        val currentFolder = it.currentFolder
+        val groupsChanged = currentFolder.folderRecord.showGroupChats != showGroupChats
+        val folderRecord = currentFolder.folderRecord.copy(
+          showIndividualChats = showIndividualChats,
+          showGroupChats = showGroupChats,
+          groupSizeRule = currentFolder.folderRecord.groupSizeRule.takeIf { showGroupChats }
+        )
         it.copy(
-          currentFolder = updatedFolder.copy(
+          currentFolder = currentFolder.copy(
             folderRecord = folderRecord,
             includedRecipients = includedRecipients,
             excludedRecipients = excludedRecipients

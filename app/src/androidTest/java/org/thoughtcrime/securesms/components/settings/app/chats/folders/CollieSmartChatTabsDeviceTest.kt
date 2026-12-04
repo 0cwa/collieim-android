@@ -17,9 +17,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.longClick
 import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
@@ -149,6 +151,16 @@ class CollieSmartChatTabsDeviceTest {
         compose.onNodeWithTag(CollieSmartTabsTestTags.MODE_UNCATEGORIZED).assertIsSelected()
         compose.onNodeWithTag(CollieSmartTabsTestTags.NAME).assertIsDisplayed()
         captureCheckpoint("catch-all-editor")
+        compose.onNodeWithTag(CollieSmartTabsTestTags.MODE_ALL).performClick()
+        compose.onNodeWithTag(CollieSmartTabsTestTags.CANCEL).performClick()
+        compose.onNodeWithText(context.getString(R.string.CreateFoldersFragment__discard_changes_title)).assertIsDisplayed()
+        captureCheckpoint("catch-all-discard")
+        compose.onNodeWithText(context.getString(R.string.CreateFoldersFragment__discard)).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag(CollieSmartTabsTestTags.SAVE).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
+        onView(allOf(withId(R.id.name), withText(other), isDescendantOfA(withId(R.id.chat_folder_list)))).perform(longClick())
+        onView(withText(context.getString(R.string.CollieSmartTabs__edit_catch_all_tab))).inRoot(isPlatformPopup()).perform(click())
+        awaitNode(CollieSmartTabsTestTags.MODE_UNCATEGORIZED)
+        compose.onNodeWithTag(CollieSmartTabsTestTags.MODE_UNCATEGORIZED).assertIsSelected()
         compose.onNodeWithTag(CollieSmartTabsTestTags.SAVE).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(CollieSmartTabsTestTags.SAVE).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
       }
@@ -178,11 +190,17 @@ class CollieSmartChatTabsDeviceTest {
     ActivityScenario.launch<Activity>(AppSettingsActivity.createChatFolder(context, smallFolderId, null)).use {
       awaitNode(CollieSmartTabsTestTags.MATCH_COUNT)
       compose.onNodeWithTag(CollieSmartTabsTestTags.GROUPS_PREFIX + "small").assertIsSelected()
-      compose.waitUntil(15_000) { matchCount().startsWith("Matches 2 chats (0 direct, 2 groups)") }
+      compose.waitUntil(15_000) { matchCount().startsWith("Matches 2 chats (direct: 0, groups: 2)") }
       captureCheckpoint("small-rule")
+      compose.onNodeWithTag(CollieSmartTabsTestTags.MAX_FIELD).performTextReplacement("")
+      pressBack()
+      compose.onNodeWithText(context.getString(R.string.CreateFoldersFragment__discard_changes_title)).assertIsDisplayed()
+      captureCheckpoint("rule-discard")
+      compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
+      compose.onNodeWithTag(CollieSmartTabsTestTags.MAX_FIELD).performTextReplacement("6")
 
       compose.onNode(hasTestTag(CollieSmartTabsTestTags.GROUPS_PREFIX + "large")).performClick()
-      compose.waitUntil(15_000) { matchCount().startsWith("Matches 1 chat (0 direct, 1 groups)") }
+      compose.waitUntil(15_000) { matchCount().startsWith("Matches 1 chat (direct: 0, groups: 1)") }
       captureCheckpoint("large-rule")
     }
   }

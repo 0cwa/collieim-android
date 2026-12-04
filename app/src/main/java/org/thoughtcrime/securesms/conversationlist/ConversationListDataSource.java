@@ -181,6 +181,7 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
     private int pinnedCount;
     private int archivedCount;
     private int unpinnedCount;
+    private boolean showOrganizedBeforeArchive;
 
     UnarchivedConversationListDataSource(@NonNull ChatFolderRecord chatFolder, @NonNull ConversationFilter conversationFilter, boolean showConversationFooterTip) {
       super(chatFolder, conversationFilter, showConversationFooterTip);
@@ -194,6 +195,12 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
       archivedCount = threadTable.getArchivedConversationListCount(conversationFilter);
       unpinnedCount = unarchivedCount - pinnedCount;
       totalCount    = unarchivedCount;
+      showOrganizedBeforeArchive = conversationFilter == ConversationFilter.OFF && unarchivedCount == 0 && archivedCount > 0 &&
+                                   CollieChatFolderSql.isUncategorizedCatchAll(chatFolder) &&
+                                   threadTable.getUnarchivedConversationListCount(ConversationFilter.OFF, null) > 0;
+      if (showOrganizedBeforeArchive) {
+        totalCount++;
+      }
 
       if (chatFolder.getFolderType() == ChatFolderRecord.FolderType.ALL && archivedCount != 0) {
         totalCount++;
@@ -214,6 +221,17 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
     protected Cursor getCursor(long offset, long limit) {
       List<Cursor> cursors       = new ArrayList<>(5);
       long         originalLimit = limit;
+
+      if (showOrganizedBeforeArchive) {
+        MatrixCursor organizedAndArchive = new MatrixCursor(ConversationReader.ARCHIVED_COLUMNS);
+        if (offset == 0 && limit > 0) {
+          organizedAndArchive.addRow(new String[]{Conversation.Type.CHAT_FOLDER_EMPTY.toString(), String.valueOf(CollieChatFolderSql.ORGANIZED_EMPTY_MARKER)});
+        }
+        if (offset <= 1 && offset + limit > 1) {
+          organizedAndArchive.addRow(ConversationReader.createArchivedFooterRow(archivedCount));
+        }
+        return organizedAndArchive;
+      }
 
       if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasPinnedHeader()) {
         MatrixCursor pinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);

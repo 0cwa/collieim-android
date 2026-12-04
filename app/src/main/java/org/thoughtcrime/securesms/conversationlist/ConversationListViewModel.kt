@@ -249,11 +249,7 @@ sealed class ConversationListViewModel(
     val catchAll = CollieChatFolderRulesStore.catchAll()
     val visibleFolders = CollieChatFolderTabs.visibleFolders(folders, catchAll)
 
-    val selectedFolderId = if (currentFolder.id == -1L) {
-      visibleFolders.firstOrNull()?.id
-    } else {
-      CollieChatFolderTabs.selectedFolderId(visibleFolders, folders, currentFolder.id)
-    }
+    val selectedFolderId = CollieChatFolderTabs.selectedFolderId(visibleFolders, folders, currentFolder.id)
     val chatFolders = visibleFolders.map { folder ->
       ChatFolderMappingModel(
         chatFolder = folder,

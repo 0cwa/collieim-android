@@ -33,6 +33,9 @@ object CollieChatFolderTabs {
    * with no visible tabs the hidden catch-all tab stays selected so the list still has a source.
    */
   fun selectedFolderId(visible: List<ChatFolderRecord>, folders: List<ChatFolderRecord>, currentId: Long): Long? {
+    if (currentId == -1L) {
+      return visible.firstOrNull()?.id ?: folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }?.id
+    }
     if (visible.size == folders.size) {
       // Nothing hidden: Signal's own selection.
       return currentId

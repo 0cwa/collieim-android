@@ -90,8 +90,8 @@
     <string name="CollieSmartTabs__error_min_above_max">The minimum can\'t be more than the maximum</string>
     <!-- Live count of chats the folder rules match. %1$d total chats, %2$d direct messages, %3$d groups -->
     <plurals name="CollieSmartTabs__matches_d_chats">
-        <item quantity="one">Matches %1$d chat (%2$d direct, %3$d groups)</item>
-        <item quantity="other">Matches %1$d chats (%2$d direct, %3$d groups)</item>
+        <item quantity="one">Matches %1$d chat (direct: %2$d, groups: %3$d)</item>
+        <item quantity="other">Matches %1$d chats (direct: %2$d, groups: %3$d)</item>
     </plurals>
     <!-- Section header for chats a folder always shows, used when automatic rules are on -->
     <string name="CollieSmartTabs__always_include">Always include</string>

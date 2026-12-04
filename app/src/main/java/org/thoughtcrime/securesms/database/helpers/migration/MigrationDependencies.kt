@@ -16,5 +16,5 @@ interface MigrationDependencies {
 object LegacyMigrationDependencies : MigrationDependencies {
   override fun preferences(context: Application): SharedPreferences = AccountStorage.getLegacySecurePreferences(context)
   override fun keyValueExists(context: Application): Boolean = KeyValueDatabase.exists(context)
-  override fun keyValueDatabase(context: Application): SQLiteDatabase = KeyValueDatabase.getInstance(context).readableDatabase
+  override fun keyValueDatabase(context: Application): SQLiteDatabase = AccountStorage.getLegacyKeyValueDatabase(context).readableDatabase
 }

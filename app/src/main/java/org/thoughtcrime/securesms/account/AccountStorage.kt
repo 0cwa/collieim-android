@@ -1,5 +1,6 @@
 package org.thoughtcrime.securesms.account
 
+import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import org.thoughtcrime.securesms.BuildConfig
@@ -43,6 +44,9 @@ class AccountStorage private constructor(private val context: Context) {
     fun getLegacySecurePreferences(context: Context): SharedPreferences {
       return (legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }).preferences
     }
+
+    @JvmStatic
+    fun getLegacyKeyValueDatabase(context: Application): KeyValueDatabase = getLegacyOwner(context).keyValueDatabase(context)
 
     @JvmStatic
     fun getLegacyAttachmentSecretProvider(context: Context): AttachmentSecretProvider {
@@ -108,6 +112,11 @@ internal class OwnedPreferences(val preferences: SharedPreferences, sealer: Data
   val secretLifetime = DatabaseSecretLifetime(PreferenceDatabaseSecretStore(preferences), { error("Context required") }, sealer)
 
   private var attachment: AttachmentSecretProvider? = null
+  private var keyValue: KeyValueDatabase? = null
+
+  @Synchronized
+  fun keyValueDatabase(context: Application): KeyValueDatabase =
+    keyValue ?: KeyValueDatabase.getInstance(context).also { keyValue = it }
   private val attachmentDatabaseChecks = mutableMapOf<String, () -> Boolean>()
   private val attachmentStore = PreferenceAttachmentSecretStore(preferences) {
     ownerDatabaseExists() || attachmentDatabaseChecks.values.any { it() }

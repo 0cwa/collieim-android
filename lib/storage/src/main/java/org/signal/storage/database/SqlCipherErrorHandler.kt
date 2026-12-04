@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
 class SqlCipherErrorHandler @JvmOverloads constructor(
   private val context: Context,
   private val databaseName: String,
-  private val databaseSecret: DatabaseSecret,
+  databaseSecret: DatabaseSecret,
   private val recoveryAttempt: ((SQLiteDatabase) -> Unit)? = null
 ) : DatabaseErrorHandler {
   companion object {
@@ -29,6 +29,8 @@ class SqlCipherErrorHandler @JvmOverloads constructor(
 
     private val errorHandlingInProgress = AtomicBoolean(false)
   }
+
+  private val databasePassword = databaseSecret.asHex()
 
   override fun onCorruption(db: SQLiteDatabase, exception: SQLiteException?) {
     if (errorHandlingInProgress.getAndSet(true)) {
@@ -91,7 +93,7 @@ class SqlCipherErrorHandler @JvmOverloads constructor(
     try {
       SQLiteDatabase.openDatabase(
         databaseFile.absolutePath,
-        databaseSecret.asHex(),
+        databasePassword,
         null,
         SQLiteDatabase.OPEN_READONLY,
         object : SQLiteDatabaseHook {

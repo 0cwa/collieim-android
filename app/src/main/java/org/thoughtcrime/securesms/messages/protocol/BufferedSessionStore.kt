@@ -8,6 +8,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.SessionTable
 import org.whispersystems.signalservice.api.SignalServiceAccountDataStore
 import org.whispersystems.signalservice.api.SignalServiceSessionStore
+import java.util.WeakHashMap
 import kotlin.jvm.Throws
 
 /**
@@ -23,11 +24,11 @@ class BufferedSessionStore private constructor(
 
   private val store: MutableMap<SignalProtocolAddress, SessionRecord> = HashMap()
 
-  /** All of the sessions that have been created or updated during operation. */
-  private val updatedSessions: MutableMap<SignalProtocolAddress, SessionRecord> = mutableMapOf()
-
-  /** All of the sessions that have deleted during operation. */
-  private val deletedSessions: MutableSet<SignalProtocolAddress> = mutableSetOf()
+  // Each object is a distinct revision, even if the same record is stored again.
+  private class Mutation(val record: SessionRecord?)
+  private val mutations = mutableMapOf<SignalProtocolAddress, Mutation>()
+  // Weak keys let rolled-back transactions disappear without retaining their snapshots.
+  private val writtenByTransaction = WeakHashMap<Any, MutableMap<SignalProtocolAddress, Mutation>>()
 
   override fun loadSession(address: SignalProtocolAddress): SessionRecord {
     val session: SessionRecord = store[address]
@@ -72,7 +73,7 @@ class BufferedSessionStore private constructor(
 
   override fun storeSession(address: SignalProtocolAddress, record: SessionRecord) {
     store[address] = record
-    updatedSessions[address] = record
+    mutations[address] = Mutation(record)
   }
 
   override fun containsSession(address: SignalProtocolAddress): Boolean {
@@ -92,7 +93,7 @@ class BufferedSessionStore private constructor(
 
   override fun deleteSession(address: SignalProtocolAddress) {
     store.remove(address)
-    deletedSessions += address
+    mutations[address] = Mutation(null)
   }
 
   override fun getSubDeviceSessions(name: String): MutableList<Int> {
@@ -112,15 +113,24 @@ class BufferedSessionStore private constructor(
   }
 
   fun flushToDisk(persistentStore: SignalServiceAccountDataStore) {
-    for ((address, record) in updatedSessions) {
-      persistentStore.storeSession(address, record)
-    }
+    val database = SignalDatabase.writableDatabase
+    val transaction = checkNotNull(database.postSuccessfulTransactionToken) { "Session flush requires a wrapper-managed transaction" }
+    val written = writtenByTransaction.getOrPut(transaction) { mutableMapOf() }
 
-    for (address in deletedSessions) {
-      persistentStore.deleteSession(address)
+    // Register only successful writes. A later revision must survive an older commit.
+    for ((address, mutation) in mutations.toMap()) {
+      if (written[address] === mutation) continue
+      if (mutation.record != null) {
+        persistentStore.storeSession(address, mutation.record)
+      } else {
+        persistentStore.deleteSession(address)
+      }
+      written[address] = mutation
+      database.runPostSuccessfulTransaction {
+        if (mutations[address] === mutation) {
+          mutations.remove(address)
+        }
+      }
     }
-
-    updatedSessions.clear()
-    deletedSessions.clear()
   }
 }

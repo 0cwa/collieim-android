@@ -97,6 +97,9 @@ class DatabaseTableTest {
   fun threadMergeUsesOriginatingConnectionAndRollsBack() {
     val first = createDatabase(SignalDatabase.DATABASE_NAME)
     val second = createDatabase(SignalDatabase.DATABASE_NAME)
+    val instanceField = SignalDatabase::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    val previousInstance = instanceField.get(null)
+    SignalDatabase.setSignalDatabaseInstanceForTesting(second)
     try {
       for (helper in listOf(first, second)) {
         helper.threadIdDatabaseTables.clear()
@@ -107,11 +110,12 @@ class DatabaseTableTest {
         helper.signalWritableDatabase.execSQL("INSERT INTO thread (_id, recipient_id, expires_in) VALUES (10, 1, 0), (20, 2, 0)")
         TestReference(helper)
       }
-      fun merge(commit: Boolean) {
+      fun merge(commit: Boolean, fail: Boolean = false) {
         val db = first.signalWritableDatabase
         db.beginTransaction()
         try {
           first.threadTable.merge(RecipientId.from(1), RecipientId.from(2))
+          if (fail) throw IllegalStateException("injected failure after merge")
           if (commit) db.setTransactionSuccessful()
         } finally {
           db.endTransaction()
@@ -122,13 +126,19 @@ class DatabaseTableTest {
           check(it.moveToFirst())
           listOf(it.getLong(0), it.getLong(1), it.getLong(2))
         }
-      merge(false)
+      try {
+        merge(commit = true, fail = true)
+        throw AssertionError("Expected injected failure")
+      } catch (expected: IllegalStateException) {
+        assertEquals("injected failure after merge", expected.message)
+      }
       assertEquals(listOf(2L, 20L, 0L), state(first))
       assertEquals(listOf(2L, 20L, 0L), state(second))
       merge(true)
       assertEquals(listOf(1L, 10L, 1L), state(first))
       assertEquals(listOf(2L, 20L, 0L), state(second))
     } finally {
+      instanceField.set(null, previousInstance)
       first.close()
       second.close()
     }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -18,7 +19,9 @@ import org.signal.appsettings.collie.CollieSettingsScreen
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.appsettings.routes.navigateTo
+import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.components.settings.TextFiltersDialog
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsRepository
 import org.thoughtcrime.securesms.components.settings.app.labs.LabsSettingsViewModel
 import org.thoughtcrime.securesms.flags.CollieFlags
@@ -35,7 +38,20 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   var swipeToArchive by remember { mutableStateOf(SignalStore.settings.swipeToArchive) }
   var recoveryPinGuardEnabled by remember { mutableStateOf(SignalStore.pin.recoveryPinGuardEnabled) }
   var protectBackupKey by remember { mutableStateOf(BackupKeyAuthentication.isEnabled(context)) }
+  var keepMusicPlayingWhileRecording by remember { mutableStateOf(SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording) }
   val authenticate = rememberBackupKeyPhoneAuthentication(stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key))
+
+  var editingTextFilters by rememberSaveable { mutableStateOf(false) }
+  if (editingTextFilters) {
+    TextFiltersDialog(
+      initialRules = SignalStore.settings.globalTextFilters,
+      onSave = {
+        SignalStore.settings.globalTextFilters = it
+        editingTextFilters = false
+      },
+      onDismiss = { editingTextFilters = false }
+    )
+  }
 
   CollieSettingsScreen(
     state = state,
@@ -48,6 +64,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     showAppUpdates = CollieFlags.appUpdatesInCollieSettings && AppSettingsRepository.showAppUpdates(),
     showGroupPrivacy = CollieFlags.groupAdmission,
     showHardening = CollieFlags.hardeningSettings,
+    onTextFiltersClick = { editingTextFilters = true },
     onAppUpdatesClick = { parentEventEmitter.navigateTo(AppSettingsRoute.AppUpdates) },
     swipeToArchive = swipeToArchive,
     onSwipeToArchiveChanged = { desired ->
@@ -63,12 +80,19 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
         recoveryPinGuardEnabled = desired
       }
     },
+    onUsbLockClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.UsbLock) },
     protectBackupKey = protectBackupKey,
     onProtectBackupKeyChanged = { desired ->
       authenticate {
         BackupKeyAuthentication.setEnabled(context, desired)
         protectBackupKey = desired
       }
-    }
+    },
+    keepMusicPlayingWhileRecording = keepMusicPlayingWhileRecording,
+    onKeepMusicPlayingWhileRecordingChanged = { enabled ->
+      SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording = enabled
+      keepMusicPlayingWhileRecording = enabled
+    },
+    showBluetoothVoiceNoteInput = BuildConfig.TRAILBLAZER_BETA
   )
 }

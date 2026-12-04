@@ -4,8 +4,11 @@ import android.app.AlarmManager
 import android.app.Application
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.KeyguardManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.os.BatteryManager
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
@@ -30,6 +33,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.signal.appsettings.collie.UsbLockMode
 import org.signal.core.util.eventbus.EventBus
 import org.signal.core.util.logging.Log
 import org.signal.devicetransfer.TransferStatus
@@ -65,6 +69,7 @@ class KeyCachingServiceTest {
     every { molly.passphraseLockTimeout } returns 60L
     every { molly.appInactivityLockEnabled } returns false
     every { molly.appInactivityLockTimeout } returns 10L
+    every { molly.usbLockModes } returns 0
     every { ApplicationMigrations.isUpdate(any()) } returns false
     every { NotificationChannels.getInstance() } returns mockk()
     every { DynamicTheme.resolveColor(any(), any()) } returns 0
@@ -76,6 +81,35 @@ class KeyCachingServiceTest {
     KeyCachingService.clearMasterSecret()
     unmockkObject(SignalStore)
     unmockkStatic(NotificationChannels::class, DynamicTheme::class, ApplicationMigrations::class)
+  }
+
+  @Test
+  fun `denied wipe service start stops the key cache and exits after clearing the key`() {
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    val events = mutableListOf<String>()
+    val context = object : ContextWrapper(application) {
+      override fun startForegroundService(service: Intent): ComponentName {
+        assertEquals(WipeMemoryService::class.java.name, service.component?.className)
+        events += "start wipe"
+        throw ForegroundServiceStartNotAllowedException("background start denied")
+      }
+
+      override fun stopService(service: Intent): Boolean {
+        assertEquals(KeyCachingService::class.java.name, service.component?.className)
+        assertTrue(KeyCachingService.isLocked())
+        events += "stop cache"
+        return true
+      }
+    }
+
+    // ApplicationContext clears the master secret before requesting the restart.
+    KeyCachingService.clearMasterSecret()
+    WipeMemoryService.run(context, true) {
+      assertTrue(KeyCachingService.isLocked())
+      events += "exit"
+    }
+
+    assertEquals(listOf("start wipe", "stop cache", "exit"), events)
   }
 
   @Test
@@ -202,6 +236,140 @@ class KeyCachingServiceTest {
       assertTrue(KeyCachingService.isLocked())
       assertNull(shadowOf(alarmManager).peekNextScheduledAlarm())
     }
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun `USB power present at registration is only a baseline and reconnect locks without a running service`() {
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    every { molly.usbLockModes } returns UsbLockMode.POWER.mask
+    val initialBatteryState = batteryState(BatteryManager.BATTERY_PLUGGED_USB)
+    application.sendStickyBroadcast(initialBatteryState)
+    try {
+      UsbLockReceiver.register(application)
+      idle(0)
+      application.sendBroadcast(batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+      idle(0)
+      assertFalse(KeyCachingService.isLocked())
+
+      application.sendBroadcast(batteryState(BatteryManager.BATTERY_PLUGGED_AC))
+      idle(0)
+      assertFalse(KeyCachingService.isLocked())
+
+      application.sendBroadcast(batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+      idle(0)
+      assertTrue(KeyCachingService.isLocked())
+      val lockEvents = shadowOf(application).broadcastIntents.filter { it.action == KeyCachingService.CLEAR_KEY_EVENT }
+      assertEquals(1, lockEvents.size)
+      assertFalse(lockEvents.single().getBooleanExtra(KeyCachingService.EXTRA_KEY_EXPIRED, true))
+
+      unlockForTest()
+      application.sendBroadcast(batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+      idle(0)
+      assertFalse(KeyCachingService.isLocked())
+    } finally {
+      application.removeStickyBroadcast(initialBatteryState)
+    }
+  }
+
+  @Test
+  fun `enabling USB power lock while connected waits for a new connection`() {
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val receiver = UsbLockReceiver()
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+    assertFalse(KeyCachingService.isLocked())
+
+    every { molly.usbLockModes } returns UsbLockMode.POWER.mask
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+    assertFalse(KeyCachingService.isLocked())
+
+    receiver.onReceive(context, batteryState(0))
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_WIRELESS))
+    assertFalse(KeyCachingService.isLocked())
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+    assertTrue(KeyCachingService.isLocked())
+  }
+
+  @Test
+  fun `a USB power connection is ignored when there is no configured passphrase or the key is locked`() {
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val receiver = UsbLockReceiver()
+    every { molly.usbLockModes } returns UsbLockMode.POWER.mask
+    PlainTextKeyValueStore.passphraseLockEnabled = false
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+    assertFalse(KeyCachingService.isLocked())
+
+    PlainTextKeyValueStore.passphraseLockEnabled = true
+    KeyCachingService.clearMasterSecret()
+    receiver.onReceive(context, batteryState(0))
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+    assertTrue(KeyCachingService.isLocked())
+
+    unlockForTest()
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+    assertFalse(KeyCachingService.isLocked())
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun `sticky USB functions are consumed and one snapshot locks once for multiple matching edges`() {
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    every { molly.usbLockModes } returns (UsbLockMode.POWER.mask or UsbLockMode.MTP.mask or UsbLockMode.ADB.mask or UsbLockMode.PTP.mask)
+    val initialModes = usbState(true, "mtp")
+    val initialPower = batteryState(BatteryManager.BATTERY_PLUGGED_USB)
+    application.sendStickyBroadcast(initialModes)
+    application.sendStickyBroadcast(initialPower)
+    try {
+      UsbLockReceiver.register(application)
+      idle(0)
+      application.sendBroadcast(usbState(true, "mtp"))
+      application.sendBroadcast(batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+      idle(0)
+      assertFalse(KeyCachingService.isLocked())
+
+      application.sendBroadcast(usbState(true, "mtp", "adb", "ptp"))
+      idle(0)
+      assertTrue(KeyCachingService.isLocked())
+      assertEquals(1, shadowOf(application).broadcastIntents.count { it.action == KeyCachingService.CLEAR_KEY_EVENT })
+    } finally {
+      application.removeStickyBroadcast(initialModes)
+      application.removeStickyBroadcast(initialPower)
+    }
+  }
+
+  @Test
+  fun `gadget edges survive power overlap while RNDIS and NCM share one trigger`() {
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val receiver = UsbLockReceiver()
+    every { molly.usbLockModes } returns (UsbLockMode.POWER.mask or UsbLockMode.TETHERING.mask or UsbLockMode.ACCESSORY.mask)
+
+    receiver.onReceive(context, batteryState(BatteryManager.BATTERY_PLUGGED_USB))
+    assertTrue(KeyCachingService.isLocked())
+    receiver.onReceive(context, usbState(true, "rndis"))
+    unlockForTest()
+    receiver.onReceive(context, usbState(true, "ncm"))
+    assertFalse(KeyCachingService.isLocked())
+    receiver.onReceive(context, usbState(true, "ncm", "accessory"))
+    assertTrue(KeyCachingService.isLocked())
+    unlockForTest()
+
+    receiver.onReceive(context, usbState(false, "ncm", "accessory"))
+    assertFalse(KeyCachingService.isLocked())
+    receiver.onReceive(context, usbState(true, "ncm"))
+    assertTrue(KeyCachingService.isLocked())
+  }
+
+  private fun usbState(connected: Boolean, vararg functions: String): Intent =
+    Intent(UsbLockReceiver.USB_STATE).putExtra("connected", connected).apply {
+      functions.forEach { putExtra(it, true) }
+    }
+
+  private fun batteryState(powerSource: Int): Intent =
+    Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(BatteryManager.EXTRA_PLUGGED, powerSource)
+
+  private fun unlockForTest() {
+    KeyCachingService.clearMasterSecret()
+    KeyCachingService.setMasterSecret(mockk<MasterSecret>(relaxed = true))
   }
 
   @Test

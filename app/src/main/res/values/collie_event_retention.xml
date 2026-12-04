@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="TimerNoticeRetention__title">Timer-change notices</string>
+    <string name="TimerNoticeRetention__description">This only applies to new notices on this device. A notice that turns the timer off uses the previous timer.</string>
+    <string name="TimerNoticeRetention__device_default">Use device default</string>
+    <string name="TimerNoticeRetention__keep">Keep notices</string>
+    <string name="TimerNoticeRetention__expire">Auto-delete notices</string>
+</resources>

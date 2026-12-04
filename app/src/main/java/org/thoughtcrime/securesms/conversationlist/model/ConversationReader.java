@@ -48,7 +48,7 @@ public class ConversationReader extends ThreadTable.StaticReader {
   private ThreadWithRecipient buildThreadRecordForHeader() {
     Conversation.Type type  = Conversation.Type.valueOf(CursorUtil.requireString(cursor, HEADER_COLUMN[0]));
     int               count = 0;
-    if (type == Conversation.Type.ARCHIVED_FOOTER) {
+    if (type == Conversation.Type.ARCHIVED_FOOTER || type == Conversation.Type.CHAT_FOLDER_EMPTY) {
       count = CursorUtil.requireInt(cursor, ARCHIVED_COLUMNS[1]);
     }
 

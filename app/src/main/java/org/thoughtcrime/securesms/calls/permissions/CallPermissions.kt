@@ -116,17 +116,24 @@ object CallPermissions {
   fun canPeekGroup(recipientId: RecipientId): Boolean = canUseGroup(recipientId)
 
   @JvmStatic
-  fun beginOutgoing(recipientId: RecipientId): Boolean = runCatching {
+  fun beginOutgoing(recipientId: RecipientId): Boolean = beginOutgoingSession(recipientId) != null
+
+  @JvmStatic
+  fun beginOutgoingSession(recipientId: RecipientId): CallSessionKey? = runCatching {
     val recipient = Recipient.resolved(recipientId)
-    if (!canStartCall(recipient)) return false
+    if (!canStartCall(recipient)) return null
     synchronized(lock) {
-      val snapshot = policySnapshot() ?: return false
+      val snapshot = policySnapshot() ?: return null
       syncGeneration()
-      if (snapshot.state.allCallingDisabled || !accountReady() || !snapshotCurrent(snapshot)) return false
+      if (snapshot.state.allCallingDisabled || !accountReady() || !snapshotCurrent(snapshot)) return null
       val began = sessions.beginOutgoing(context(recipient), recipient.id.toLong())
-      if (snapshotCurrent(snapshot)) began else { syncGeneration(); false }
+      if (!snapshotCurrent(snapshot)) {
+        syncGeneration()
+        return null
+      }
+      if (began) sessions.outgoingSession(recipient.id.toLong()) else null
     }
-  }.getOrDefault(false)
+  }.getOrNull()
 
   @JvmStatic
   fun bindOutgoing(recipientId: RecipientId, callId: Long): Boolean = synchronized(lock) {
@@ -142,6 +149,20 @@ object CallPermissions {
 
   @JvmStatic
   fun activateGroup(recipientId: RecipientId): Boolean = activateCall(recipientId)
+
+  /** Identity for cancelling only the outgoing intent that a managed starting screen observed. */
+  @JvmStatic
+  fun currentOutgoingSession(recipientId: RecipientId): CallSessionKey? = synchronized(lock) {
+    if (!isCallingAllowed()) return null
+    syncGeneration()
+    sessions.outgoingSession(recipientId.toLong())
+  }
+
+  @JvmStatic
+  fun endSession(key: CallSessionKey): Boolean = synchronized(lock) {
+    syncGeneration()
+    sessions.endSession(key)
+  }
 
   @JvmStatic
   fun canContinueCall(recipientId: RecipientId): Boolean = runCatching {

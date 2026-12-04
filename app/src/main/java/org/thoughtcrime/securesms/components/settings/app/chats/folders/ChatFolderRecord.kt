@@ -24,7 +24,9 @@ data class ChatFolderRecord(
   @IgnoredOnParcel
   val storageServiceId: StorageId? = null,
   val storageServiceProto: ByteArray? = null,
-  val deletedTimestampMs: Long = 0
+  val deletedTimestampMs: Long = 0,
+  /** Collie: device-local group-size rule from [CollieChatFolderRulesStore]; never synced. */
+  val groupSizeRule: CollieGroupSizeRule? = null
 ) : Parcelable {
   enum class FolderType(val value: Int) {
     /** Folder containing all chats */

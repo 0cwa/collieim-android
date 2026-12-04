@@ -33,6 +33,7 @@ import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.DatabaseObserver
 import org.thoughtcrime.securesms.database.MediaTable
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.mediaoverview.MediaActions
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobs.AttachmentDownloadJob
 import org.thoughtcrime.securesms.jobs.MultiDeviceDeleteSyncJob
@@ -222,6 +223,13 @@ class MediaOverviewRepository(
         val contentType = record.contentType ?: return@mapNotNull null
         MediaOverviewAction.SaveableMedia(uri = uri, contentType = contentType, date = record.date, fileName = record.attachment.fileName)
       }
+    }
+  }
+
+  /** Rechecks current message and attachment state before sharing selected media. */
+  suspend fun getShareableMedia(keys: Collection<MediaOverviewItem.Key>): List<MediaOverviewAction.SaveableMedia> {
+    return withContext(SignalDispatchers.Default) {
+      MediaActions.getShareableMedia(keys.filterIsInstance<MediaOverviewItem.Key.Attachment>().map { it.attachmentId }.distinct())
     }
   }
 

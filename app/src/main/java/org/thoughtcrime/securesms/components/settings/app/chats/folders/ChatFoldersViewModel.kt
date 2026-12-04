@@ -3,6 +3,7 @@ package org.thoughtcrime.securesms.components.settings.app.chats.folders
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.reactivex.rxjava3.disposables.Disposable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,9 +14,13 @@ import org.signal.core.models.recipients.RecipientId
 import org.signal.core.util.swap
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.contacts.paged.ChatType
+import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
+import org.thoughtcrime.securesms.database.CollieChatFolderSql
+import org.thoughtcrime.securesms.database.RxDatabaseObserver
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
+import java.util.concurrent.TimeUnit
 
 /**
  * Maintains the state of the [ChatFoldersFragment] and [CreateFoldersFragment]
@@ -25,17 +30,70 @@ class ChatFoldersViewModel : ViewModel() {
   private val internalState = MutableStateFlow(ChatFoldersSettingsState())
   val state = internalState.asStateFlow()
 
+  // Collie: keep the catch-all row current when its sheet or another device changes folders.
+  private val collieFolderChanges: Disposable = RxDatabaseObserver.chatFolders
+    .throttleLatest(250, TimeUnit.MILLISECONDS)
+    .subscribe { refreshCollieCatchAll() }
+
+  override fun onCleared() {
+    collieFolderChanges.dispose()
+  }
+
+  private fun refreshCollieCatchAll() {
+    val (catchAll, uncategorized) = loadCollieCatchAll(ChatFoldersRepository.getCurrentFolders())
+    internalState.update { it.copy(collieCatchAll = catchAll, collieUncategorizedCount = uncategorized) }
+  }
+
+  private fun loadCollieCatchAll(folders: List<ChatFolderRecord>): Pair<CollieCatchAllConfig, Int> {
+    val catchAll = CollieChatFolderRulesStore.catchAll()
+    val allChats = folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }
+    val uncategorized = if (catchAll.isUncategorized && allChats != null) {
+      SignalDatabase.threads.getUnarchivedConversationListCount(ConversationFilter.OFF, allChats)
+    } else {
+      0
+    }
+    return catchAll to uncategorized
+  }
+
+  /** Loads the chats the live match count runs over. */
+  fun loadCollieChatFacts() {
+    viewModelScope.launch(Dispatchers.IO) {
+      val facts = CollieChatFolderSql.loadChatFacts()
+      internalState.update { it.copy(collieChatFacts = facts) }
+    }
+  }
+
+  fun setShowIndividualChats(show: Boolean) {
+    internalState.update {
+      it.copy(currentFolder = it.currentFolder.copy(folderRecord = it.currentFolder.folderRecord.copy(showIndividualChats = show)))
+    }
+  }
+
+  /** Applies the group choice to the folder once it is valid; an invalid draft is kept for display only. */
+  fun updateCollieGroupRule(draft: CollieGroupRuleDraft) {
+    internalState.update {
+      val record = if (draft.problem == null) draft.applyTo(it.currentFolder.folderRecord) else it.currentFolder.folderRecord
+      it.copy(collieGroupRuleDraft = draft, currentFolder = it.currentFolder.copy(folderRecord = record))
+    }
+  }
+
+  fun hasCollieRuleProblem(): Boolean = state.value.collieGroupRuleDraft.problem != null
+
   fun loadCurrentFolders(context: Context) {
     viewModelScope.launch(Dispatchers.Default) {
       val folders = ChatFoldersRepository.getCurrentFolders()
       val suggestedFolders = getSuggestedFolders(context, folders)
+      val (catchAll, uncategorized) = loadCollieCatchAll(folders)
 
       internalState.update {
         it.copy(
           folders = folders,
           suggestedFolders = suggestedFolders,
           currentFolder = ChatFolder(),
-          originalFolder = ChatFolder()
+          originalFolder = ChatFolder(),
+          collieGroupRuleDraft = CollieGroupRuleDraft(),
+          collieCatchAll = catchAll,
+          collieUncategorizedCount = uncategorized
         )
       }
     }
@@ -120,7 +178,7 @@ class ChatFoldersViewModel : ViewModel() {
       )
 
       internalState.update {
-        it.copy(originalFolder = updatedFolder, currentFolder = updatedFolder)
+        it.copy(originalFolder = updatedFolder, currentFolder = updatedFolder, collieGroupRuleDraft = CollieGroupRuleDraft.from(folder))
       }
     }
   }
@@ -317,7 +375,6 @@ class ChatFoldersViewModel : ViewModel() {
 
   fun savePendingChats() {
     viewModelScope.launch(Dispatchers.Default) {
-      val updatedFolder = internalState.value.currentFolder
       val includedChatIds = internalState.value.pendingIncludedRecipients
       val excludedChatIds = internalState.value.pendingExcludedRecipients
       val showIndividualChats = internalState.value.pendingChatTypes.contains(ChatType.INDIVIDUAL)
@@ -327,17 +384,22 @@ class ChatFoldersViewModel : ViewModel() {
       val excludedRecipients = excludedChatIds.map(Recipient::resolved).toSet()
 
       internalState.update {
+        val currentFolder = it.currentFolder
+        val groupsChanged = currentFolder.folderRecord.showGroupChats != showGroupChats
+        val folderRecord = currentFolder.folderRecord.copy(
+          showIndividualChats = showIndividualChats,
+          showGroupChats = showGroupChats,
+          groupSizeRule = currentFolder.folderRecord.groupSizeRule.takeIf { showGroupChats }
+        )
         it.copy(
-          currentFolder = updatedFolder.copy(
-            folderRecord = updatedFolder.folderRecord.copy(
-              showIndividualChats = showIndividualChats,
-              showGroupChats = showGroupChats
-            ),
+          currentFolder = currentFolder.copy(
+            folderRecord = folderRecord,
             includedRecipients = includedRecipients,
             excludedRecipients = excludedRecipients
           ),
           pendingIncludedRecipients = emptySet(),
-          pendingExcludedRecipients = emptySet()
+          pendingExcludedRecipients = emptySet(),
+          collieGroupRuleDraft = if (groupsChanged) CollieGroupRuleDraft.from(folderRecord) else it.collieGroupRuleDraft
         )
       }
     }
@@ -369,13 +431,5 @@ class ChatFoldersViewModel : ViewModel() {
     return state.value.currentFolder.folderRecord.name.isEmpty()
   }
 
-  fun shouldSetInitialFolder(): Boolean {
-    val original = state.value.originalFolder
-    val current = state.value.currentFolder
-    return original.folderRecord.id == current.folderRecord.id &&
-      original.folderRecord.showIndividualChats == current.folderRecord.showIndividualChats &&
-      original.folderRecord.showGroupChats == current.folderRecord.showGroupChats &&
-      original.includedRecipients == current.includedRecipients &&
-      original.excludedRecipients == current.excludedRecipients
-  }
+  fun shouldSetInitialFolder(): Boolean = state.value.shouldInitializeFolder()
 }

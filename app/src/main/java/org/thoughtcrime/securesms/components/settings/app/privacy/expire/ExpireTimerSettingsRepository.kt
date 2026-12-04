@@ -66,7 +66,7 @@ object ExpireTimerSettingsRepository {
       }
     } else {
       val expireTimerVersion = SignalDatabase.recipients.setExpireMessagesAndIncrementVersion(recipientId, seconds)
-      val outgoingMessage = OutgoingMessage.expirationUpdateMessage(Recipient.resolved(recipientId), System.currentTimeMillis(), seconds * 1000L, expireTimerVersion)
+      val outgoingMessage = OutgoingMessage.expirationUpdateMessage(recipient, System.currentTimeMillis(), seconds * 1000L, expireTimerVersion)
       val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(recipientId))
       MessageSender.send(AppDependencies.application, outgoingMessage, threadId, MessageSender.SendType.SIGNAL, null, null)
       SetExpirationResult.Success

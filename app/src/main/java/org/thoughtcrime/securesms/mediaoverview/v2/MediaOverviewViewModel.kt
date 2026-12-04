@@ -181,6 +181,15 @@ class MediaOverviewViewModel(
       MediaOverviewEvent.SaveFinished -> {
         _state.update { it.copy(selection = emptyMap()) }
       }
+      MediaOverviewEvent.ShareSelectedClicked -> {
+        val selected = _state.value.selectedKeys
+        if (selected.isEmpty()) return
+        val available = repository.getItems(selected)
+          .filter { it.key is MediaOverviewItem.Key.Attachment && it.transferState == MediaOverviewItem.TransferState.DONE }
+          .map { it.key }
+        val media = if (available.isEmpty()) emptyList() else repository.getShareableMedia(available)
+        _actions.send(MediaOverviewAction.ShareSelectedMedia(media, selectedCount = selected.size))
+      }
       is MediaOverviewEvent.AudioPlaybackChanged -> {
         val playback = event.uri?.let { MediaOverviewState.AudioPlayback(it, event.isPlaying, event.progress) }
         _state.update { it.copy(audioPlayback = playback) }

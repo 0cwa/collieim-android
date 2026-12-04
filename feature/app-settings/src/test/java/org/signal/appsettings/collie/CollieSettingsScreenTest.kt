@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isFalse
 import assertk.assertions.isLessThanOrEqualTo
 import assertk.assertions.isTrue
 import org.junit.Rule
@@ -95,6 +97,32 @@ class CollieSettingsScreenTest {
   }
 
   @Test
+  fun `Bluetooth voice note input is hidden unless the edition enables it`() {
+    setContent(LabsSettingsState())
+    scrollTo(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertDoesNotExist()
+  }
+
+  @Test
+  fun `Bluetooth voice note input starts off when shown`() {
+    setContent(LabsSettingsState(), showBluetoothVoiceNoteInput = true)
+    scrollTo(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertIsDisplayed()
+    switchIn(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertIsOff()
+  }
+
+  @Test
+  fun `Bluetooth voice note input toggle emits the opt in event`() {
+    setContent(LabsSettingsState(), showBluetoothVoiceNoteInput = true)
+    val tag = CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT
+    scrollTo(tag)
+
+    composeTestRule.onNodeWithTag(tag).performClick()
+
+    assertThat(events).containsExactly(LabsSettingsEvent.BluetoothVoiceNoteInputToggled(true))
+  }
+
+  @Test
   fun `swipe to archive is enabled by default`() {
     setContent(LabsSettingsState())
     val tag = CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE
@@ -123,12 +151,13 @@ class CollieSettingsScreenTest {
     setContent(LabsSettingsState())
 
     composeTestRule.onNodeWithText("Hardening").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_USB_LOCK).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_PROTECT_BACKUP_KEY).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_RECOVERY_PIN_GUARD).assertDoesNotExist()
   }
 
   @Test
-  fun `Hardening shows both controls and lets the caller authorize updates`() {
+  fun `Hardening lets the caller authorize recovery protection updates`() {
     val pinChanges = mutableListOf<Boolean>()
     val backupChanges = mutableListOf<Boolean>()
     composeTestRule.setContent {
@@ -156,6 +185,47 @@ class CollieSettingsScreenTest {
     composeTestRule.onNodeWithTag(backup).performSemanticsAction(SemanticsActions.OnClick)
     switchIn(backup).assertIsOn()
     assertThat(backupChanges).containsExactly(false)
+  }
+
+  @Test
+  fun `USB lock row opens its settings from Hardening`() {
+    var opened = false
+    composeTestRule.setContent {
+      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, showHardening = true, onUsbLockClicked = { opened = true })
+    }
+
+    val tag = CollieSettingsTestTags.ROW_USB_LOCK
+    scrollTo(tag)
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(opened).isTrue()
+  }
+
+  @Test
+  fun `USB lock starts with every option unchecked and only enables choices with a passphrase`() {
+    var passphraseConfigured by mutableStateOf(false)
+    var selectedModes by mutableStateOf(0)
+    composeTestRule.setContent {
+      UsbLockSettingsScreen(
+        selectedModes = selectedModes,
+        passphraseConfigured = passphraseConfigured,
+        onModeChanged = { mode, selected ->
+          selectedModes = if (selected) selectedModes or mode.mask else selectedModes and mode.mask.inv()
+        },
+        onBack = {}
+      )
+    }
+
+    fun option(mode: UsbLockMode) = composeTestRule.onNodeWithTag(UsbLockSettingsTestTags.option(mode))
+    UsbLockMode.entries.forEach { mode ->
+      composeTestRule.onNodeWithTag(UsbLockSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(UsbLockSettingsTestTags.option(mode)))
+      option(mode).assertIsOff().assertIsNotEnabled()
+    }
+    composeTestRule.runOnIdle { passphraseConfigured = true }
+    composeTestRule.onNodeWithTag(UsbLockSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(UsbLockSettingsTestTags.option(UsbLockMode.MTP)))
+    option(UsbLockMode.MTP).performClick().assertIsOn()
+    option(UsbLockMode.PTP).performClick().assertIsOn()
+    option(UsbLockMode.MTP).performClick().assertIsOff()
+    option(UsbLockMode.PTP).assertIsOn()
   }
 
   @Test
@@ -237,6 +307,44 @@ class CollieSettingsScreenTest {
   }
 
   @Test
+  fun `keep music playing while recording is off by default and can be enabled`() {
+    var enabled = false
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        keepMusicPlayingWhileRecording = false,
+        onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
+      )
+    }
+
+    val tag = CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS
+    scrollTo(tag)
+    switchIn(tag).assertIsOff()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(enabled).isTrue()
+  }
+
+  @Test
+  fun `enabled keep music playing setting can be disabled`() {
+    var enabled = true
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        keepMusicPlayingWhileRecording = true,
+        onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
+      )
+    }
+
+    val tag = CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS
+    scrollTo(tag)
+    switchIn(tag).assertIsOn()
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(enabled).isFalse()
+  }
+
+  @Test
   fun `the three public features emit their enable events`() {
     setContent(LabsSettingsState())
 
@@ -302,13 +410,14 @@ class CollieSettingsScreenTest {
 
   private fun switchIn(rowTag: String) = composeTestRule.onNode(isToggleable() and hasAnyAncestor(hasTestTag(rowTag)))
 
-  private fun setContent(state: LabsSettingsState, showAppUpdates: Boolean = false, onAppUpdatesClick: () -> Unit = {}) {
+  private fun setContent(state: LabsSettingsState, showAppUpdates: Boolean = false, showBluetoothVoiceNoteInput: Boolean = false, onAppUpdatesClick: () -> Unit = {}) {
     composeTestRule.setContent {
       CollieSettingsScreen(
         state = state,
         onEvent = { events += it },
         showAppUpdates = showAppUpdates,
-        onAppUpdatesClick = onAppUpdatesClick
+        onAppUpdatesClick = onAppUpdatesClick,
+        showBluetoothVoiceNoteInput = showBluetoothVoiceNoteInput
       )
     }
   }

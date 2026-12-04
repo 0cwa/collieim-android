@@ -9,6 +9,7 @@ object AvatarPickerTestTags {
   const val AVATAR_GRID = "avatar_grid"
   const val CAMERA_BUTTON = "camera_button"
   const val PHOTO_BUTTON = "photo_button"
+  const val FILE_BUTTON = "file_button"
   const val TEXT_BUTTON = "text_button"
   const val SAVE_BUTTON = "save_button"
   const val CLEAR_AVATAR_BUTTON = "clear_avatar_button"

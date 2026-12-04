@@ -1,0 +1,4 @@
+399c9382dbb281f9cf5f3fc45bf02a7120111359a6f6288c3d72ccaf7006c2fd  app/src/hardened/aidl/org/collie/translation/ipc/v2/CapabilitySnapshotV2.aidl
+0585e01ef1974e3bdcd5b6131528084a7212e273e25ed38371509bae16608629  app/src/hardened/aidl/org/collie/translation/ipc/v2/ITranslationProviderV2.aidl
+1a7c16a10970a68325424cbda29a56f40d346857716210849b771961b72549c8  app/src/hardened/aidl/org/collie/translation/ipc/v2/TranslationRequestV2.aidl
+e6b11e07485b4f976635c86f2820d48992695cec154101aac6cf55587705693a  app/src/hardened/aidl/org/collie/translation/ipc/v2/TranslationRouteMode.aidl

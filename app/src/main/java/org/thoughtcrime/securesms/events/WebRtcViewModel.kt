@@ -12,7 +12,7 @@ import org.thoughtcrime.securesms.webrtc.audio.SignalAudioManager
 import org.webrtc.PeerConnection
 import java.util.Optional
 
-class WebRtcViewModel(state: WebRtcServiceState) {
+class WebRtcViewModel @JvmOverloads constructor(state: WebRtcServiceState, val localAttemptId: Long = 0) {
 
   enum class State {
     IDLE,

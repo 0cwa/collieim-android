@@ -261,6 +261,8 @@ class BuildInputGateTest(unittest.TestCase):
                 ("gradle/libs.versions.toml", "true"), ("settings.gradle.kts", "true"),
                 ("app/src/beta/branding/trailblazer.svg", "true"),
                 ("app/src/prodWebsiteBeta/kotlin/Example.kt", "true"),
+                ("app/src/release/java/org/thoughtcrime/securesms/Example.kt", "true"),
+                ("lib/example/src/release/assets/branding/config.json", "true"),
                 ("docs/contributing.md", "false"), ("app/src/main/Example.kt", "false"),
             ):
                 with self.subTest(path=path):

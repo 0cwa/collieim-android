@@ -58,7 +58,6 @@ import org.signal.libsignal.net.ChatServiceException;
 import org.signal.libsignal.protocol.logging.SignalProtocolLoggerProvider;
 import org.signal.registration.RegistrationDependencies;
 import org.signal.remoteconfig.RemoteConfig;
-import org.signal.ringrtc.CallManager;
 import org.signal.storage.database.DatabaseSecretProvider;
 import org.signal.storage.database.SqlCipherLibraryLoader;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
@@ -130,15 +129,18 @@ import org.thoughtcrime.securesms.registration.util.RegistrationUtil;
 import org.thoughtcrime.securesms.registration.v2.AppContactSupportController;
 import org.thoughtcrime.securesms.registration.v2.AppRegistrationNetworkController;
 import org.thoughtcrime.securesms.registration.v2.AppRegistrationStorageController;
-import org.thoughtcrime.securesms.ringrtc.RingRtcLogger;
+import org.thoughtcrime.securesms.calls.runtime.CallRuntimePolicy;
+import org.thoughtcrime.securesms.calls.runtime.RingRtcLibrary;
 import org.thoughtcrime.securesms.service.AnalyzeDatabaseAlarmListener;
 import org.thoughtcrime.securesms.service.ArchiveCredentialRefreshListener;
 import org.thoughtcrime.securesms.service.DirectoryRefreshListener;
 import org.thoughtcrime.securesms.service.KeyCachingService;
+import org.thoughtcrime.securesms.service.UsbLockReceiver;
 import org.thoughtcrime.securesms.service.LocalBackupListener;
 import org.thoughtcrime.securesms.service.MessageBackupListener;
 import org.thoughtcrime.securesms.service.RotateSenderCertificateListener;
 import org.thoughtcrime.securesms.service.RotateSignedPreKeyListener;
+import org.thoughtcrime.securesms.service.UnifiedPushHealthAlarmListener;
 import org.thoughtcrime.securesms.service.WipeMemoryService;
 import org.thoughtcrime.securesms.service.webrtc.ActiveCallManager;
 import org.thoughtcrime.securesms.service.webrtc.AndroidTelecomUtil;
@@ -158,8 +160,6 @@ import org.whispersystems.signalservice.api.websocket.SignalWebSocket;
 import java.io.InterruptedIOException;
 import java.net.SocketException;
 import java.security.Security;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import im.molly.app.base.ApkInfo;
@@ -211,6 +211,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     AppDependencies.installDependencyProviders();
 
     initializePassphraseLock();
+    UsbLockReceiver.register(this);
     cleanCacheDir();
     EnrollmentExporter.deleteStale(this);
   }
@@ -396,6 +397,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     SignalExecutors.BOUNDED.execute(() -> {
       UnifiedPushReceiver.applyPendingEndpoint(this);
       UnifiedPushReceiver.resumeScopedRegistration(this);
+      UnifiedPushHealthAlarmListener.schedule(this);
     });
   }
 
@@ -652,6 +654,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
 
   private void updatePushNotificationServices(@Nullable UnifiedPushRefreshJob unifiedPushRefresh, boolean scheduleRelayCleanup) {
     if (!SignalStore.account().isRegistered()) {
+      UnifiedPushHealthAlarmListener.schedule(this);
       return;
     }
 
@@ -720,6 +723,8 @@ public class ApplicationContext extends Application implements AppForegroundObse
         AppDependencies.getJobManager().add(new FcmRefreshJob());
       }
     }
+
+    UnifiedPushHealthAlarmListener.schedule(this);
   }
 
   private void updateFcmStatus(boolean fcmEnabled) {
@@ -798,6 +803,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     RoutineMessageFetchReceiver.startOrUpdateAlarm(this);
     AnalyzeDatabaseAlarmListener.schedule(this);
     ArchiveCredentialRefreshListener.schedule(this);
+    UnifiedPushHealthAlarmListener.schedule(this);
 
     if (SignalStore.molly().getUpdateApkEnabled()) {
       ApkUpdateRefreshListener.scheduleIfAllowed(this);
@@ -805,16 +811,9 @@ public class ApplicationContext extends Application implements AppForegroundObse
   }
 
   private void initializeRingRtc() {
+    if (!CallRuntimePolicy.shouldInitializeAtStartup()) return;
     try {
-      Map<String, String> fieldTrials = new HashMap<>();
-      if (RemoteConfig.callingFieldTrialAnyAddressPortsKillSwitch()) {
-        fieldTrials.put("RingRTC-AnyAddressPortsKillSwitch", "Enabled");
-      }
-      String smartFlushing = RemoteConfig.callingFieldTrialSmartFlushing();
-      if (!smartFlushing.isEmpty()) {
-        fieldTrials.put("WebRTC-Audio-NetEqSmartFlushing", smartFlushing);
-      }
-      CallManager.initialize(this, new RingRtcLogger(), fieldTrials);
+      RingRtcLibrary.initialize(this);
     } catch (UnsatisfiedLinkError e) {
       throw new AssertionError("Unable to load ringrtc library", e);
     }

@@ -14,7 +14,9 @@ data class ChatFolderMappingModel(
   val unreadCount: Int,
   val isEmpty: Boolean,
   val isMuted: Boolean,
-  val isSelected: Boolean
+  val isSelected: Boolean,
+  /** Collie: the catch-all tab's custom name while it shows uncategorized chats ("" for the default), else null. */
+  val catchAllName: String? = null
 ) : MappingModel<ChatFolderMappingModel>, Parcelable {
   override fun areItemsTheSame(newItem: ChatFolderMappingModel): Boolean {
     return chatFolder.id == newItem.chatFolder.id
@@ -25,6 +27,7 @@ data class ChatFolderMappingModel(
       unreadCount == newItem.unreadCount &&
       isEmpty == newItem.isEmpty &&
       isMuted == newItem.isMuted &&
-      isSelected == newItem.isSelected
+      isSelected == newItem.isSelected &&
+      catchAllName == newItem.catchAllName
   }
 }

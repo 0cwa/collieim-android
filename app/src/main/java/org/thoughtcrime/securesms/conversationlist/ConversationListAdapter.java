@@ -24,6 +24,7 @@ import org.signal.core.models.recipients.RecipientId;
 import org.signal.paging.PagingController;
 import org.thoughtcrime.securesms.BindableConversationListItem;
 import org.thoughtcrime.securesms.R;
+import org.thoughtcrime.securesms.database.CollieChatFolderSql;
 import org.thoughtcrime.securesms.conversationlist.model.Conversation;
 import org.thoughtcrime.securesms.conversationlist.model.ConversationSet;
 import org.thoughtcrime.securesms.flags.CollieFlags;
@@ -202,6 +203,9 @@ class ConversationListAdapter extends ListAdapter<Conversation, RecyclerView.Vie
           }
         });
       }
+    } else if (holder instanceof EmptyFolderViewHolder) {
+      Conversation conversation = getItem(position);
+      ((EmptyFolderViewHolder) holder).bind(conversation != null && conversation.getThreadRecord().getUnreadCount() == CollieChatFolderSql.ORGANIZED_EMPTY_MARKER);
     } else if (holder.getItemViewType() == TYPE_HEADER) {
       HeaderViewHolder casted       = (HeaderViewHolder) holder;
       Conversation     conversation = Objects.requireNonNull(getItem(position));
@@ -342,6 +346,12 @@ class ConversationListAdapter extends ListAdapter<Conversation, RecyclerView.Vie
     public EmptyFolderViewHolder(@NonNull View itemView, OnFolderSettingsClickListener listener) {
       super(itemView);
       itemView.findViewById(R.id.folder_settings).setOnClickListener(v -> listener.onFolderSettingsClick());
+    }
+
+    /** Collie: an empty uncategorized tab says every chat is organized instead of "no chats". */
+    void bind(boolean allChatsOrganized) {
+      TextView message = itemView.findViewById(R.id.folder_empty_message);
+      message.setText(allChatsOrganized ? R.string.CollieSmartTabs__all_chats_organized : R.string.conversation_list_fragment__no_chats_to_display);
     }
 
     interface OnFolderSettingsClickListener {

@@ -79,7 +79,8 @@ public class AudioRecorder {
       recordingUri       = blobBuilder.buildUriForDraftAttachment();
       recordingUriFuture = blobBuilder.createForDraftAttachmentAsync(context);
 
-      recorder = useMediaRecorderWrapper ? new MediaRecorderWrapper() : new AudioCodec();
+      AudioManager audioManager = context.getSystemService(AudioManager.class);
+      recorder = useMediaRecorderWrapper ? new MediaRecorderWrapper(audioManager) : new AudioCodec(audioManager);
       final AudioRecorderFocusManager[] focusManager = new AudioRecorderFocusManager[1];
       recordingFocusSession = new AudioRecorderFocusSession(
           shouldRequestAudioFocus,

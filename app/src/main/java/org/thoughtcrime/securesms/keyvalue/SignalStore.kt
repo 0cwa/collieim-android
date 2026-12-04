@@ -65,6 +65,7 @@ class SignalStore(context: Application, private val store: KeyValueStore) {
   val collieBarkupValues = CollieBarkupValues(store)
   val unifiedPushValues = UnifiedPushValues(store)
   val collieSetupValues = CollieSetupValues(store)
+  val collieChatFolderValues = CollieChatFolderValues(store)
   val voiceNoteRecordingValues = VoiceNoteRecordingValues(store)
   val groupAdmissionValues = GroupAdmissionValues(store)
   val callPermissionValues = CallPermissionValues(store, context.noBackupFilesDir)
@@ -352,6 +353,12 @@ class SignalStore(context: Application, private val store: KeyValueStore) {
     @get:JvmName("collieSetup")
     val collieSetup: CollieSetupValues
       get() = instance!!.collieSetupValues
+
+    /** Device-local smart chat tab rules, kept out of backups and Storage Service. */
+    @JvmStatic
+    @get:JvmName("collieChatFolders")
+    val collieChatFolders: CollieChatFolderValues
+      get() = instance!!.collieChatFolderValues
 
     @JvmStatic
     @get:JvmName("voiceNoteRecording")

@@ -12,6 +12,7 @@ import android.os.Looper
 import android.view.Surface
 import android.view.PixelCopy
 import android.view.SurfaceView
+import android.view.SurfaceHolder
 import android.view.ViewTreeObserver
 import android.content.Intent
 import android.content.res.Configuration
@@ -218,6 +219,41 @@ class MediaThemeRuntimeTest {
     private val observers = mutableMapOf<Activity, ViewTreeObserver.OnPreDrawListener>()
     private var player: ExoPlayer? = null
     private var observedOutput: String? = null
+    private var holder: SurfaceHolder? = null
+    private val surfaceLifecycle = object : SurfaceHolder.Callback {
+      override fun surfaceCreated(holder: SurfaceHolder) {
+        record("surface-created ${surfaceIdentity(holder.surface)}")
+      }
+
+      override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        record("surface-changed ${surfaceIdentity(holder.surface)} size=${width}x$height format=$format")
+      }
+
+      override fun surfaceDestroyed(holder: SurfaceHolder) {
+        record("surface-destroyed ${surfaceIdentity(holder.surface)}")
+      }
+    }
+    private val playback = object : Player.Listener {
+      override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        record("discontinuity reason=$reason fromMs=${oldPosition.positionMs} toMs=${newPosition.positionMs} ${playbackState()}")
+      }
+
+      override fun onEvents(player: Player, events: Player.Events) {
+        if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_IS_PLAYING_CHANGED)) {
+          record("playback ${playbackState()}")
+        }
+      }
+    }
+
+    private fun playbackState(): String {
+      val current = player ?: return "player unavailable"
+      return "state=${current.playbackState} positionMs=${current.currentPosition} durationMs=${current.duration} playWhenReady=${current.playWhenReady} isPlaying=${current.isPlaying}"
+    }
+
+    fun recordPause(phase: String) {
+      record("test-pause $phase ${playbackState()}")
+    }
+
     private val firstFrame = object : AnalyticsListener {
       override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
         record("first-frame output=${surfaceIdentity(output)} rendererElapsedMs=$renderTimeMs")
@@ -245,16 +281,24 @@ class MediaThemeRuntimeTest {
       val video = findVideoPlayer(activity)
       val view = video?.findViewById<PlayerView>(VideoR.id.video_view)
       val nextPlayer = view?.player as? ExoPlayer
-      val surface = (view?.videoSurfaceView as? SurfaceView)?.holder?.surface
+      val nextHolder = (view?.videoSurfaceView as? SurfaceView)?.holder
+      if (nextHolder !== holder) {
+        holder?.removeCallback(surfaceLifecycle)
+        holder = nextHolder
+        holder?.addCallback(surfaceLifecycle)
+      }
+      val surface = nextHolder?.surface
       val description = "activity=${System.identityHashCode(activity)} player=${System.identityHashCode(nextPlayer)} surface=${surfaceIdentity(surface)}"
       if (description != observedOutput) {
         record("observed-output $description")
         observedOutput = description
       }
       if (nextPlayer !== player) {
+        player?.removeListener(playback)
         player?.removeAnalyticsListener(firstFrame)
         player = nextPlayer
         player?.addAnalyticsListener(firstFrame)
+        player?.addListener(playback)
         if (nextPlayer != null) record("listener attached; earlier first-frame events unknown")
       }
       return description
@@ -270,6 +314,8 @@ class MediaThemeRuntimeTest {
     fun close() {
       observers.keys.toList().forEach(::removeObserver)
       player?.removeAnalyticsListener(firstFrame)
+      player?.removeListener(playback)
+      holder?.removeCallback(surfaceLifecycle)
       record("trace teardown")
     }
 
@@ -460,7 +506,9 @@ class MediaThemeRuntimeTest {
             if (video != null && video === sampledVideo) {
               if (pausedVideo !== video) {
                 // Freeze only after this surface has displayed the fixture. Every frame is identical.
+                videoTrace?.recordPause("before")
                 video.pause()
+                videoTrace?.recordPause("after")
                 pausedVideo = video
               } else {
                 pausedCurrentVideo = true

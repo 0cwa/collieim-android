@@ -127,6 +127,9 @@ fun ChatFoldersEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit) {
       onFolderClicked = {
         parentEventEmitter.navigateTo(AppSettingsRoute.ChatFoldersRoute.CreateChatFolders(folderId = it.id, threadIds = longArrayOf()))
       },
+      onCatchAllClicked = {
+        CollieCatchAllTabEditorSheet.show(activity.supportFragmentManager)
+      },
       onAdd = { folder ->
         Toast.makeText(context, resources.getString(R.string.ChatFoldersFragment__folder_added, folder.name), Toast.LENGTH_SHORT).show()
         viewModel.createFolder(context, folder)
@@ -166,6 +169,7 @@ fun FoldersScreen(
   state: ChatFoldersSettingsState,
   modifier: Modifier = Modifier,
   onFolderClicked: (ChatFolderRecord) -> Unit = {},
+  onCatchAllClicked: () -> Unit = {},
   onAdd: (ChatFolderRecord) -> Unit = {},
   onDeleteClicked: (ChatFolderRecord) -> Unit = {},
   onDeleteConfirmed: () -> Unit = {},
@@ -218,14 +222,24 @@ fun FoldersScreen(
       ReorderableItem(reorderableListState, 1 + index) { isDragging ->
         val elevation = if (isDragging) 1.dp else 0.dp
         val isAllChats = folder.folderType == ChatFolderRecord.FolderType.ALL
+        val resources = LocalResources.current
+        // Collie: the built-in tab opens its catch-all settings, and every row describes its rules on one line.
         FolderRow(
           icon = R.drawable.symbol_folder_24,
-          title = if (isAllChats) stringResource(R.string.ChatFoldersFragment__all_chats) else folder.name,
-          subtitle = getFolderDescription(folder),
+          title = if (isAllChats) collieCatchAllTitle(state.collieCatchAll) else folder.name,
+          subtitle = if (isAllChats) {
+            collieCatchAllSummary(state.collieCatchAll, state.collieUncategorizedCount, resources)
+          } else {
+            collieFolderSummary(folder, resources)
+          },
           onClick = if (!isAllChats) {
             { onFolderClicked(folder) }
+          } else {
+            onCatchAllClicked
+          },
+          onDelete = if (!isAllChats) {
+            { onDeleteClicked(folder) }
           } else null,
-          onDelete = { onDeleteClicked(folder) },
           elevation = elevation,
           showDragHandle = true
         )
@@ -290,6 +304,16 @@ fun FoldersScreen(
   }
 }
 
+@Composable
+private fun collieCatchAllTitle(config: CollieCatchAllConfig): String {
+  return if (config.isUncategorized) {
+    config.displayName(stringResource(R.string.CollieSmartTabs__other))
+  } else {
+    stringResource(R.string.ChatFoldersFragment__all_chats)
+  }
+}
+
+@Suppress("unused")
 @Composable
 private fun getFolderDescription(folder: ChatFolderRecord): String {
   val chatTypeCount = folder.showIndividualChats.toInt() + folder.showGroupChats.toInt()

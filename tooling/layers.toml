@@ -62,6 +62,9 @@ about = "Configurable swipe-to-reply direction for conversation messages"
 [layers.conversation-list-archive-gesture]
 kind = "feature"
 about = "Optional swipe to archive in the conversation list"
+[layers.smart-chat-tabs]
+kind = "feature"
+about = "Rule-based chat folder tabs and the optional Other catch-all tab"
 
 [layers.conversation-list-accessibility]
 kind = "feature"
@@ -426,6 +429,9 @@ about = "Poll voting and poll message validation"
 kind = "feature"
 about = "Grapheme-based validation of incoming poll text"
 
+[layers.voice-note-recording]
+kind = "feature"
+about = "Bluetooth input selection for voice note recording"
 [layers.voice-note-recording-pause]
 kind = "feature"
 about = "Pause and resume voice note recordings"

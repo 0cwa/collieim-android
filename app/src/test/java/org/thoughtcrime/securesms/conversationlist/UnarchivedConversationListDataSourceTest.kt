@@ -2,6 +2,10 @@ package org.thoughtcrime.securesms.conversationlist
 
 import android.app.Application
 import android.database.Cursor
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -20,11 +24,15 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.signal.paging.PagedDataSource
 import org.signal.remoteconfig.RemoteConfig
+import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
 import org.thoughtcrime.securesms.conversationlist.ConversationListDataSource.UnarchivedConversationListDataSource
+import org.thoughtcrime.securesms.conversationlist.model.Conversation
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.conversationlist.model.ConversationReader
+import org.thoughtcrime.securesms.database.CollieChatFolderSql
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.testutil.MockAppDependenciesRule
@@ -47,6 +55,8 @@ class UnarchivedConversationListDataSourceTest {
     every { RemoteConfig.init() } just runs
     every { RemoteConfig.inlinePinnedChats } returns true
 
+    mockkStatic(CollieChatFolderSql::class)
+    every { CollieChatFolderSql.isUncategorizedCatchAll(any()) } returns false
     mockkObject(SignalDatabase)
     every { SignalDatabase.threads } returns threadTable
 
@@ -82,6 +92,42 @@ class UnarchivedConversationListDataSourceTest {
     assertEquals(1, result)
     assertFalse(testSubject.hasConversationFilterFooter())
     assertTrue(testSubject.hasArchivedFooter())
+  }
+
+  @Test
+  fun organizedOtherWithArchivedChatsShowsMessageAndArchiveAcrossPages() {
+    every { CollieChatFolderSql.isUncategorizedCatchAll(allChatsFolder) } returns true
+    every { threadTable.getUnarchivedConversationListCount(ConversationFilter.OFF, null) } returns 2
+    every { threadTable.getArchivedConversationListCount(ConversationFilter.OFF) } returns 3
+
+    assertEquals(2, testSubject.totalCount)
+    testSubject.getCursor(0, 1).use { cursor ->
+      assertEquals(1, cursor.count)
+      cursor.moveToFirst()
+      assertEquals("CHAT_FOLDER_EMPTY", cursor.getString(0))
+      assertEquals(CollieChatFolderSql.ORGANIZED_EMPTY_MARKER, cursor.getInt(1))
+    }
+    testSubject.getCursor(1, 1).use { cursor ->
+      assertEquals(1, cursor.count)
+      cursor.moveToFirst()
+      assertEquals("ARCHIVED_FOOTER", cursor.getString(0))
+      assertEquals(3, cursor.getInt(1))
+    }
+
+    val firstPage = testSubject.load(0, 1, 2, PagedDataSource.CancellationSignal { false }).single()
+    assertEquals(Conversation.Type.CHAT_FOLDER_EMPTY, firstPage.type)
+    assertEquals(CollieChatFolderSql.ORGANIZED_EMPTY_MARKER, firstPage.threadRecord.unreadCount)
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val root = LinearLayout(context)
+    val message = TextView(context).apply { id = R.id.folder_empty_message }
+    root.addView(message)
+    root.addView(View(context).apply { id = R.id.folder_settings })
+    val holder = ConversationListAdapter.EmptyFolderViewHolder(root) { }
+    holder.bind(firstPage.threadRecord.unreadCount == CollieChatFolderSql.ORGANIZED_EMPTY_MARKER)
+    assertEquals(context.getString(R.string.CollieSmartTabs__all_chats_organized), message.text.toString())
+    val secondPage = testSubject.load(1, 1, 2, PagedDataSource.CancellationSignal { false }).single()
+    assertEquals(Conversation.Type.ARCHIVED_FOOTER, secondPage.type)
+    assertEquals(3, secondPage.threadRecord.unreadCount)
   }
 
   @Test

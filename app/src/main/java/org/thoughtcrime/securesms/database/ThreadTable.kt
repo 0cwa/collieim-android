@@ -1138,7 +1138,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
   fun getPinnedConversationListCount(conversationFilter: ConversationFilter, chatFolder: ChatFolderRecord? = null): Int {
     val filterQuery = conversationFilter.toQuery()
 
-    return if (chatFolder == null || chatFolder.folderType == ChatFolderRecord.FolderType.ALL) {
+    return if (chatFolder == null || chatFolder.folderType == ChatFolderRecord.FolderType.ALL && !CollieChatFolderSql.isUncategorizedCatchAll(chatFolder)) {
       readableDatabase
         .select("COUNT(*)")
         .from(TABLE_NAME)
@@ -1166,7 +1166,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
   fun getUnarchivedConversationListCount(conversationFilter: ConversationFilter, chatFolder: ChatFolderRecord? = null): Int {
     val filterQuery = conversationFilter.toQuery()
 
-    return if (chatFolder == null || chatFolder.folderType == ChatFolderRecord.FolderType.ALL) {
+    return if (chatFolder == null || chatFolder.folderType == ChatFolderRecord.FolderType.ALL && !CollieChatFolderSql.isUncategorizedCatchAll(chatFolder)) {
       readableDatabase
         .select("COUNT(*)")
         .from(TABLE_NAME)
@@ -1208,7 +1208,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
   }
 
   fun getRecipientIdsByChatFolder(chatFolder: ChatFolderRecord): List<RecipientId> {
-    return if (chatFolder.folderType == ChatFolderRecord.FolderType.ALL) {
+    return if (chatFolder.folderType == ChatFolderRecord.FolderType.ALL && !CollieChatFolderSql.isUncategorizedCatchAll(chatFolder)) {
       readableDatabase
         .select(RECIPIENT_ID)
         .from(TABLE_NAME)
@@ -2385,8 +2385,12 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
   }
 
   private fun ChatFolderRecord.toQuery(): String {
-    if (this.id == -1L || this.folderType == ChatFolderRecord.FolderType.ALL) {
+    if (this.id == -1L) {
       return ""
+    }
+
+    if (this.folderType == ChatFolderRecord.FolderType.ALL) {
+      return CollieChatFolderSql.catchAllQuery { folder -> folder.toQuery() }
     }
 
     val includedChatsQuery: MutableList<String> = mutableListOf()
@@ -2396,8 +2400,8 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
       includedChatsQuery.add("${RecipientTable.TABLE_NAME}.${RecipientTable.TYPE} = ${RecipientTable.RecipientType.INDIVIDUAL.id}")
     }
 
-    if (this.showGroupChats) {
-      includedChatsQuery.add("${RecipientTable.TABLE_NAME}.${RecipientTable.TYPE} = ${RecipientTable.RecipientType.GV2.id}")
+    if (this.showGroupChats || this.groupSizeRule != null) {
+      includedChatsQuery.add(CollieChatFolderSql.groupChatsCondition(this.groupSizeRule))
     }
 
     val includedQuery = includedChatsQuery.joinToString(" OR ") { "($it)" }

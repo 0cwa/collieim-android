@@ -45,16 +45,17 @@ public class SignalBaseIdentityKeyStore {
 
   private static final int    TIMESTAMP_THRESHOLD_SECONDS = 5;
 
-  private final Context context;
-  private final Cache   cache;
+  private final Context       context;
+  // Keep reads in the database's transaction view. Receive-side buffering is local to each batch.
+  private final IdentityTable identityDatabase;
 
   public SignalBaseIdentityKeyStore(@NonNull Context context) {
     this(context, SignalDatabase.identities());
   }
 
   SignalBaseIdentityKeyStore(@NonNull Context context, @NonNull IdentityTable identityDatabase) {
-    this.context = context;
-    this.cache   = new Cache(identityDatabase);
+    this.context          = context;
+    this.identityDatabase = identityDatabase;
   }
 
   public int getLocalRegistrationId() {
@@ -71,12 +72,12 @@ public class SignalBaseIdentityKeyStore {
 
   public @NonNull SaveResult saveIdentity(SignalProtocolAddress address, IdentityKey identityKey, boolean nonBlockingApproval) {
     try (SignalSessionLock.Lock unused = ReentrantSessionLock.INSTANCE.acquire()) {
-      IdentityStoreRecord identityRecord   = cache.get(address.getName());
+      IdentityStoreRecord identityRecord   = identityDatabase.getIdentityStoreRecord(address.getName());
       RecipientId         recipientId      = RecipientIds.from(ServiceId.fromLibSignal(address.getServiceId()));
 
       if (identityRecord == null) {
         Log.i(TAG, "Saving new identity for " + address);
-        cache.save(address.getName(), recipientId, identityKey, VerifiedStatus.DEFAULT, true, System.currentTimeMillis(), nonBlockingApproval);
+        saveIdentityRecord(address.getName(), recipientId, identityKey, VerifiedStatus.DEFAULT, true, System.currentTimeMillis(), nonBlockingApproval);
         return SaveResult.NEW;
       }
 
@@ -96,7 +97,7 @@ public class SignalBaseIdentityKeyStore {
           verifiedStatus = VerifiedStatus.DEFAULT;
         }
 
-        cache.save(address.getName(), recipientId, identityKey, verifiedStatus, false, System.currentTimeMillis(), nonBlockingApproval);
+        saveIdentityRecord(address.getName(), recipientId, identityKey, verifiedStatus, false, System.currentTimeMillis(), nonBlockingApproval);
         IdentityUtil.markIdentityUpdate(context, recipientId);
         AppDependencies.getProtocolStore().aci().sessions().archiveSiblingSessions(address);
         SignalDatabase.senderKeyShared().deleteAllFor(recipientId);
@@ -105,7 +106,7 @@ public class SignalBaseIdentityKeyStore {
 
       if (isNonBlockingApprovalRequired(identityRecord)) {
         Log.i(TAG, "Setting approval status for " + address);
-        cache.setApproval(address.getName(), recipientId, nonBlockingApproval);
+        writeIdentity(() -> identityDatabase.setApproval(address.getName(), recipientId, nonBlockingApproval));
         return SaveResult.NON_BLOCKING_APPROVAL_REQUIRED;
       }
 
@@ -121,7 +122,7 @@ public class SignalBaseIdentityKeyStore {
                                              long timestamp,
                                              boolean nonBlockingApproval)
   {
-    cache.save(serviceId.toString(), recipientId, identityKey, verifiedStatus, firstUse, timestamp, nonBlockingApproval);
+    saveIdentityRecord(serviceId.toString(), recipientId, identityKey, verifiedStatus, firstUse, timestamp, nonBlockingApproval);
   }
 
   public boolean isTrustedIdentity(SignalProtocolAddress address, IdentityKey identityKey, IdentityKeyStore.Direction direction) {
@@ -133,11 +134,9 @@ public class SignalBaseIdentityKeyStore {
       return identityKey.equals(SignalStore.account().getAciIdentityKey().getPublicKey());
     }
 
-    IdentityStoreRecord record = cache.get(address.getName());
-
     switch (direction) {
       case SENDING:
-        return isTrustedForSending(identityKey, record);
+        return isTrustedForSending(identityKey, identityDatabase.getIdentityStoreRecord(address.getName()));
       case RECEIVING:
         return true;
       default:
@@ -146,7 +145,7 @@ public class SignalBaseIdentityKeyStore {
   }
 
   public IdentityKey getIdentity(SignalProtocolAddress address) {
-    IdentityStoreRecord record = cache.get(address.getName());
+    IdentityStoreRecord record = identityDatabase.getIdentityStoreRecord(address.getName());
     return record != null ? record.getIdentityKey() : null;
   }
 
@@ -157,7 +156,7 @@ public class SignalBaseIdentityKeyStore {
 
   public @NonNull Optional<IdentityRecord> getIdentityRecord(@NonNull Recipient recipient) {
     if (recipient.getHasServiceId()) {
-      IdentityStoreRecord record = cache.get(recipient.requireServiceId().toString());
+      IdentityStoreRecord record = identityDatabase.getIdentityStoreRecord(recipient.requireServiceId().toString());
       return Optional.ofNullable(record).map(r -> r.toIdentityRecord(recipient.getId()));
     } else {
       if (recipient.isRegistered()) {
@@ -184,7 +183,7 @@ public class SignalBaseIdentityKeyStore {
 
     for (Recipient recipient : recipients) {
       if (recipient.getHasServiceId()) {
-        IdentityStoreRecord record = cache.get(recipient.requireServiceId().toString());
+        IdentityStoreRecord record = identityDatabase.getIdentityStoreRecord(recipient.requireServiceId().toString());
 
         if (record != null) {
           records.add(record.toIdentityRecord(recipient.getId()));
@@ -205,7 +204,7 @@ public class SignalBaseIdentityKeyStore {
     Recipient recipient = Recipient.resolved(recipientId);
 
     if (recipient.getHasServiceId()) {
-      cache.setApproval(recipient.requireServiceId().toString(), recipientId, nonBlockingApproval);
+      writeIdentity(() -> identityDatabase.setApproval(recipient.requireServiceId().toString(), recipientId, nonBlockingApproval));
     } else {
       Log.w(TAG, "[setApproval] No serviceId for " + recipient.getId(), new Throwable());
     }
@@ -215,18 +214,14 @@ public class SignalBaseIdentityKeyStore {
     Recipient recipient = Recipient.resolved(recipientId);
 
     if (recipient.getHasServiceId()) {
-      cache.setVerified(recipient.requireServiceId().toString(), recipientId, identityKey, verifiedStatus);
+      writeIdentity(() -> identityDatabase.setVerified(recipient.requireServiceId().toString(), recipientId, identityKey, verifiedStatus));
     } else {
       Log.w(TAG, "[setVerified] No serviceId for " + recipient.getId(), new Throwable());
     }
   }
 
   public void delete(@NonNull String addressName) {
-    cache.delete(addressName);
-  }
-
-  public void invalidate(@NonNull String addressName) {
-    cache.invalidate(addressName);
+    writeIdentity(() -> identityDatabase.delete(addressName));
   }
 
   private boolean isTrustedForSending(@NonNull IdentityKey identityKey, @Nullable IdentityStoreRecord identityRecord) {
@@ -259,55 +254,25 @@ public class SignalBaseIdentityKeyStore {
            System.currentTimeMillis() - record.getTimestamp() < TimeUnit.SECONDS.toMillis(TIMESTAMP_THRESHOLD_SECONDS);
   }
 
-  private static final class Cache {
+  private void saveIdentityRecord(@NonNull String addressName,
+                                  @NonNull RecipientId recipientId,
+                                  @NonNull IdentityKey identityKey,
+                                  @NonNull VerifiedStatus verifiedStatus,
+                                  boolean firstUse,
+                                  long timestamp,
+                                  boolean nonBlockingApproval)
+  {
+    writeIdentity(() -> identityDatabase.saveIdentity(addressName, recipientId, identityKey, verifiedStatus, firstUse, timestamp, nonBlockingApproval));
+  }
 
-    private final IdentityTable                    identityDatabase;
-
-    Cache(@NonNull IdentityTable identityDatabase) {
-      this.identityDatabase = identityDatabase;
-    }
-
-    public @Nullable IdentityStoreRecord get(@NonNull String addressName) {
-      return identityDatabase.getIdentityStoreRecord(addressName);
-    }
-
-    public void save(@NonNull String addressName, @NonNull RecipientId recipientId, @NonNull IdentityKey identityKey, @NonNull VerifiedStatus verifiedStatus, boolean firstUse, long timestamp, boolean nonBlockingApproval) {
-      withWriteLock(() -> {
-        identityDatabase.saveIdentity(addressName, recipientId, identityKey, verifiedStatus, firstUse, timestamp, nonBlockingApproval);
-      });
-    }
-
-    public void setApproval(@NonNull String addressName, @NonNull RecipientId recipientId, boolean nonblockingApproval) {
-      withWriteLock(() -> {
-        identityDatabase.setApproval(addressName, recipientId, nonblockingApproval);
-      });
-    }
-
-    public void setVerified(@NonNull String addressName, @NonNull RecipientId recipientId, @NonNull IdentityKey identityKey, @NonNull VerifiedStatus verifiedStatus) {
-      withWriteLock(() -> {
-        identityDatabase.setVerified(addressName, recipientId, identityKey, verifiedStatus);
-      });
-    }
-
-    public void delete(@NonNull String addressName) {
-      withWriteLock(() -> {
-        identityDatabase.delete(addressName);
-      });
-    }
-
-    public void invalidate(@NonNull String addressName) {
-      // Reads always use the database, so there is no cached value to invalidate.
-    }
-
-    private void withWriteLock(Runnable runnable) {
-      SQLiteDatabase db = SignalDatabase.identities().getWritableDatabase();
-      db.beginTransaction();
-      try {
-        runnable.run();
-        db.setTransactionSuccessful();
-      } finally {
-        db.endTransaction();
-      }
+  private void writeIdentity(Runnable write) {
+    SQLiteDatabase db = identityDatabase.getWritableDatabase();
+    db.beginTransaction();
+    try {
+      write.run();
+      db.setTransactionSuccessful();
+    } finally {
+      db.endTransaction();
     }
   }
 }

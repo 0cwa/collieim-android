@@ -1,6 +1,5 @@
 package org.signal.storage.database
 
-import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import net.zetetic.database.DatabaseErrorHandler
@@ -20,8 +19,9 @@ import java.util.concurrent.atomic.AtomicReference
  */
 @Suppress("ClassName")
 class SqlCipherErrorHandler @JvmOverloads constructor(
-  private val application: Application,
+  private val context: Context,
   private val databaseName: String,
+  private val databaseSecret: DatabaseSecret,
   private val recoveryAttempt: ((SQLiteDatabase) -> Unit)? = null
 ) : DatabaseErrorHandler {
   companion object {
@@ -37,7 +37,7 @@ class SqlCipherErrorHandler @JvmOverloads constructor(
     }
 
     try {
-      val result: DiagnosticResults = runDiagnostics(application, db)
+      val result: DiagnosticResults = runDiagnostics(context, db)
       var lines: List<String> = result.logs.split("\n")
       lines = listOf("Database '$databaseName' corrupted!", "[sqlite] ${exception?.message}", "Diagnostics results:") + lines
 
@@ -91,7 +91,7 @@ class SqlCipherErrorHandler @JvmOverloads constructor(
     try {
       SQLiteDatabase.openDatabase(
         databaseFile.absolutePath,
-        DatabaseSecretProvider.getOrCreateDatabaseSecret(context).asHex(),
+        databaseSecret.asHex(),
         null,
         SQLiteDatabase.OPEN_READONLY,
         object : SQLiteDatabaseHook {

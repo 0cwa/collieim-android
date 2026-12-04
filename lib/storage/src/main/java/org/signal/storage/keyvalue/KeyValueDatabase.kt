@@ -49,7 +49,7 @@ open class KeyValueDatabase @VisibleForTesting internal constructor(
   null,
   DATABASE_VERSION,
   0,
-  SqlCipherErrorHandler(application, name),
+  SqlCipherErrorHandler(application, name, databaseSecret),
   SqlCipherDatabaseHook(),
   true
 ),

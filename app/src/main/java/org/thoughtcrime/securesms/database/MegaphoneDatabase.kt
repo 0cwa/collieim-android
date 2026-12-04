@@ -39,7 +39,7 @@ open class MegaphoneDatabase(
   null,
   DATABASE_VERSION,
   0,
-  SqlCipherErrorHandler(application, DATABASE_NAME),
+  SqlCipherErrorHandler(application, DATABASE_NAME, databaseSecret),
   SqlCipherDatabaseHook(),
   true
 ),

@@ -29,7 +29,7 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
     null,
     SignalDatabaseMigrations.DATABASE_VERSION,
     0,
-    SqlCipherErrorHandler(context, name) { db -> messageSearch.rebuildIndex(db) },
+    SqlCipherErrorHandler(context, name, databaseSecret) { db -> messageSearch.rebuildIndex(db) },
     SqlCipherDatabaseHook(),
     true
   ),

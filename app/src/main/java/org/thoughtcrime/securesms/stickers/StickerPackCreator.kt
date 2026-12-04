@@ -1,5 +1,7 @@
 package org.thoughtcrime.securesms.stickers
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.signal.libsignal.protocol.kdf.HKDF
 import org.whispersystems.signalservice.internal.sticker.Pack
 import java.io.IOException
@@ -112,7 +114,7 @@ class StickerPackCreator(
     stickers: List<StickerInput>,
     transport: UploadTransport<Form>
   ): CreatedPack {
-    val prepared = prepare(title, author, stickers)
+    val prepared = withContext(Dispatchers.Default) { prepare(title, author, stickers) }
     val forms = transport.getUploadForms(stickers.size)
     if (forms.stickerForms.size != stickers.size || forms.packId.isBlank()) {
       throw IOException("Sticker upload service returned an incomplete upload form set")

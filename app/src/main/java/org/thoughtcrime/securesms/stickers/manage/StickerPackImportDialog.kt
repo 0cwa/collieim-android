@@ -9,8 +9,11 @@ import android.content.ActivityNotFoundException
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -24,11 +27,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.bumptech.glide.load.engine.DiskCacheStrategy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.signal.glide.compose.GlideImage
 import org.signal.network.api.CdnApi
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.dependencies.AppDependencies
@@ -85,14 +93,25 @@ internal fun rememberStickerPackImport(): () -> Unit {
           OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), enabled = !uploading, label = { Text(stringResource(R.string.StickerImport_title)) }, singleLine = true)
           OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth(), enabled = !uploading, label = { Text(stringResource(R.string.StickerImport_author)) }, singleLine = true)
           emoji.forEachIndexed { index, value ->
-            OutlinedTextField(
-              value = value,
-              onValueChange = { next -> emoji = ArrayList(emoji).apply { set(index, next) } },
-              modifier = Modifier.fillMaxWidth(),
-              enabled = !uploading,
-              label = { Text(stringResource(R.string.StickerImport_emoji, index + 1)) },
-              singleLine = true
-            )
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              GlideImage(
+                model = images[index].data,
+                modifier = Modifier.size(48.dp),
+                contentScale = ContentScale.Fit,
+                diskCacheStrategy = DiskCacheStrategy.NONE
+              )
+              OutlinedTextField(
+                value = value,
+                onValueChange = { next -> emoji = ArrayList(emoji).apply { set(index, next) } },
+                modifier = Modifier.weight(1f),
+                enabled = !uploading,
+                label = { Text(stringResource(R.string.StickerImport_emoji, index + 1)) },
+                singleLine = true
+              )
+            }
           }
           if (failed) Text(stringResource(R.string.StickerImport_failed))
           if (uploading) Text(stringResource(R.string.StickerImport_uploading))

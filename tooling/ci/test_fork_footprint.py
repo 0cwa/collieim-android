@@ -142,13 +142,19 @@ class ForkFootprintTests(unittest.TestCase):
         self.assertNotIn("git fetch", privileged)
         self.assertNotIn("refs/pull/", privileged)
         self.assertIn("ref: ${{ github.event.repository.default_branch }}", privileged)
-        self.assertIn("group: fork-footprint-pr-${{ github.event.pull_request.number }}", workflow)
+        self.assertIn(
+            """  group: >-
+    fork-footprint-report-pr-${{ github.event.pull_request.number }}${{
+      (github.run_attempt != '1' || (github.event.action == 'edited' && github.event.changes.base == null))
+      && format('-isolated-{0}', github.run_id) || '' }}
+  cancel-in-progress: true""",
+            workflow,
+        )
         self.assertIn("group: fork-footprint-comment-pr-${{ needs.validate.outputs.pr_number }}", consumer)
         self.assertNotIn("concurrency:", consumer.split("jobs:", 1)[0])
         self.assertIn('post-report --repository "$REPORTED_REPOSITORY" --pr "$PR_NUMBER" --base "$BASE_SHA" --head "$HEAD_SHA"', consumer)
         self.assertNotIn('--report-b64', consumer)
         self.assertEqual(consumer.count("group: fork-footprint-comment-pr-"), 1)
-        self.assertIn("cancel-in-progress: false", workflow)
         self.assertIn("queue: max", consumer)
 
     def test_conflict_paths_preserve_spaces_and_remove_status_suffix(self):

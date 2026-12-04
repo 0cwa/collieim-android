@@ -15,6 +15,7 @@ import org.signal.core.util.contentproviders.BlobProvider;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.components.voice.VoiceNoteDraft;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.notifications.v2.InChatNotificationSoundSuppressor;
 import org.thoughtcrime.securesms.util.MediaUtil;
 
@@ -35,7 +36,7 @@ public class AudioRecorder {
 
   private final Context                   context;
   private final AudioRecordingHandler     uiHandler;
-  private final AudioRecorderFocusManager audioFocusManager;
+  private volatile AudioRecorderFocusSession recordingFocusSession;
 
   private Recorder         recorder;
   private Future<Uri>      recordingUriFuture;
@@ -45,25 +46,6 @@ public class AudioRecorder {
   public AudioRecorder(@NonNull Context context, @Nullable AudioRecordingHandler uiHandler) {
     this.context   = context;
     this.uiHandler = uiHandler;
-
-    AudioManager.OnAudioFocusChangeListener onAudioFocusChangeListener;
-
-    if (this.uiHandler != null) {
-      onAudioFocusChangeListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-          Log.i(TAG, "Audio focus change " + focusChange + " stopping recording via UI handler.");
-          this.uiHandler.onRecordCanceled(false);
-        }
-      };
-    } else {
-      onAudioFocusChangeListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-          Log.i(TAG, "Audio focus change " + focusChange + " stopping recording.");
-          stopRecording();
-        }
-      };
-    }
-    audioFocusManager = AudioRecorderFocusManager.create(context, onAudioFocusChangeListener);
   }
 
   public @NonNull Single<VoiceNoteDraft> startRecording() {
@@ -74,16 +56,13 @@ public class AudioRecorder {
     Log.i(TAG, "startRecording(" + useMediaCodecWrapper + ")");
 
     final SingleSubject<VoiceNoteDraft> recordingSingle = SingleSubject.create();
-    startRecordingInternal(useMediaCodecWrapper, recordingSingle);
+    boolean shouldRequestAudioFocus = SignalStore.voiceNoteRecording().getShouldRequestAudioFocus();
+    executor.execute(() -> startRecordingOnExecutor(useMediaCodecWrapper, recordingSingle, shouldRequestAudioFocus));
 
     return recordingSingle;
   }
 
-  private void startRecordingInternal(boolean useMediaRecorderWrapper, SingleSubject<VoiceNoteDraft> recordingSingle) {
-    executor.execute(() -> startRecordingOnExecutor(useMediaRecorderWrapper, recordingSingle));
-  }
-
-  private void startRecordingOnExecutor(boolean useMediaRecorderWrapper, SingleSubject<VoiceNoteDraft> recordingSingle) {
+  private void startRecordingOnExecutor(boolean useMediaRecorderWrapper, SingleSubject<VoiceNoteDraft> recordingSingle, boolean shouldRequestAudioFocus) {
     Log.i(TAG, "Running startRecording(" + useMediaRecorderWrapper + ") + " + Thread.currentThread().getId());
     try {
       if (recorder != null) {
@@ -101,8 +80,18 @@ public class AudioRecorder {
       recordingUriFuture = blobBuilder.createForDraftAttachmentAsync(context);
 
       recorder = useMediaRecorderWrapper ? new MediaRecorderWrapper() : new AudioCodec();
-      int focusResult = audioFocusManager.requestAudioFocus();
-      if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+      final AudioRecorderFocusManager[] focusManager = new AudioRecorderFocusManager[1];
+      recordingFocusSession = new AudioRecorderFocusSession(
+          shouldRequestAudioFocus,
+          listener -> {
+            focusManager[0] = AudioRecorderFocusManager.create(context, listener);
+            return focusManager[0].requestAudioFocus();
+          },
+          () -> focusManager[0].abandonAudioFocus(),
+          this::onAudioFocusLoss
+      );
+      Integer focusResult = recordingFocusSession.requestAudioFocus();
+      if (focusResult != null && focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
         Log.w(TAG, "Could not gain audio focus. Received result code " + focusResult);
       }
       recorder.start(fds[1]);
@@ -112,9 +101,9 @@ public class AudioRecorder {
       Log.w(TAG, e);
       recordingUriFuture = null;
       recorder = null;
-      audioFocusManager.abandonAudioFocus();
+      abandonRecordingAudioFocus();
       if (useMediaRecorderWrapper) {
-        startRecordingOnExecutor(false, recordingSingle);
+        startRecordingOnExecutor(false, recordingSingle, shouldRequestAudioFocus);
       } else {
         recordingSingle.onError(e);
       }
@@ -129,7 +118,7 @@ public class AudioRecorder {
         return;
       }
       InChatNotificationSoundSuppressor.allowNotification();
-      audioFocusManager.abandonAudioFocus();
+      abandonRecordingAudioFocus();
       recorder.stop();
       recordingUriFuture.cancel(true);
 
@@ -153,7 +142,7 @@ public class AudioRecorder {
 
       try {
         recorder.pause();
-        audioFocusManager.abandonAudioFocus();
+        recordingFocusSession.abandonAudioFocus();
       } catch (RuntimeException e) {
         Log.w(TAG, "Unable to pause recording. Finalizing it as a draft.", e);
         finalizeInterruptedRecording(isCurrentUiSession);
@@ -169,8 +158,8 @@ public class AudioRecorder {
       }
 
       try {
-        int focusResult = audioFocusManager.requestAudioFocus();
-        if (focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+        Integer focusResult = recordingFocusSession.requestAudioFocus();
+        if (focusResult != null && focusResult != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
           Log.w(TAG, "Could not regain audio focus. Received result code " + focusResult);
         }
         recorder.resume();
@@ -196,15 +185,22 @@ public class AudioRecorder {
   }
 
   public void stopRecording() {
+    stopRecording(null, null);
+  }
+
+  private void stopRecording(@Nullable AudioRecorderFocusSession lostFocusSession, @Nullable Object requestToken) {
     Log.i(TAG, "stopRecording()");
 
     executor.execute(() -> {
+      if (lostFocusSession != null && (recordingFocusSession != lostFocusSession || requestToken == null || !lostFocusSession.ownsRequest(requestToken))) {
+        return;
+      }
       if (recorder == null) {
         Log.e(TAG, "MediaRecorder was never initialized successfully!");
         return;
       }
       InChatNotificationSoundSuppressor.allowNotification();
-      audioFocusManager.abandonAudioFocus();
+      abandonRecordingAudioFocus();
       try {
         recorder.stop();
         Uri uri = recordingUriFuture.get();
@@ -220,6 +216,27 @@ public class AudioRecorder {
       recordingUriFuture = null;
       recordingUri       = null;
     });
+  }
+
+  private void onAudioFocusLoss(@NonNull AudioRecorderFocusSession focusSession, @NonNull Object requestToken) {
+    if (recordingFocusSession != focusSession || !focusSession.ownsRequest(requestToken)) {
+      return;
+    }
+
+    if (uiHandler != null) {
+      Log.i(TAG, "Audio focus change " + AudioManager.AUDIOFOCUS_LOSS + " stopping recording via UI handler.");
+      uiHandler.onRecordingInterrupted();
+    } else {
+      Log.i(TAG, "Audio focus change " + AudioManager.AUDIOFOCUS_LOSS + " stopping recording.");
+      stopRecording(focusSession, requestToken);
+    }
+  }
+
+  private void abandonRecordingAudioFocus() {
+    if (recordingFocusSession != null) {
+      recordingFocusSession.abandonAudioFocus();
+      recordingFocusSession = null;
+    }
   }
 
   /**

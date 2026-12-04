@@ -31,6 +31,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 
+import androidx.annotation.MainThread;
 import androidx.core.app.NotificationCompat;
 
 import org.signal.core.util.ServiceUtil;
@@ -129,6 +130,19 @@ public class KeyCachingService extends Service {
     }
   }
 
+  @MainThread
+  static void onUsbModesConnected(Context context, int risingModes) {
+    if (!isLocked() && PlainTextKeyValueStore.getPassphraseLockEnabled() &&
+        (SignalStore.molly().getUsbLockModes() & risingModes) != 0 && canLock(context)) {
+      if (activeService != null) {
+        activeService.cancelTimeout();
+      } else {
+        cancelScheduledTimeout(context);
+      }
+      broadcastLock(context, false);
+    }
+  }
+
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
     if (intent == null || (intent.getAction() != null && isLocked())) {
@@ -216,25 +230,27 @@ public class KeyCachingService extends Service {
     Log.d(TAG, "handleClearKey() keyExpired: " + keyExpired);
 
     cancelTimeout();
-    if (canLock()) {
-      broadcastLock(keyExpired);
+    if (canLock(this)) {
+      broadcastLock(this, keyExpired);
     }
   }
 
-  private void broadcastLock(boolean keyExpired) {
-    inactivityHandler.removeCallbacks(inactivityExpiration);
+  private static void broadcastLock(Context context, boolean keyExpired) {
+    if (activeService != null) {
+      activeService.inactivityHandler.removeCallbacks(activeService.inactivityExpiration);
+    }
     KeyCachingService.locking = true;
 
     Log.i(TAG, "Broadcasting " + CLEAR_KEY_EVENT);
 
     Intent intent = new Intent(CLEAR_KEY_EVENT);
     intent.putExtra(EXTRA_KEY_EXPIRED, keyExpired);
-    intent.setPackage(getPackageName());
-    sendBroadcast(intent, KEY_PERMISSION);
+    intent.setPackage(context.getPackageName());
+    context.sendBroadcast(intent, KEY_PERMISSION);
   }
 
-  private boolean canLock() {
-    if ((ApplicationMigrations.isUpdate(this) && ApplicationMigrations.isUiBlockingMigrationRunning()) ||
+  private static boolean canLock(Context context) {
+    if ((ApplicationMigrations.isUpdate(context) && ApplicationMigrations.isUiBlockingMigrationRunning()) ||
         (EventBus.getDefault().getStickyEvent(TransferStatus.class) != null)) {
       Log.w(TAG, "Cannot lock during app migration or device transfer.");
       return false;
@@ -283,9 +299,9 @@ public class KeyCachingService extends Service {
     long expiresAt = deadline(lastAppInteraction, inactivityTimeoutMillis);
     if (SystemClock.uptimeMillis() < expiresAt) {
       inactivityHandler.postAtTime(inactivityExpiration, expiresAt);
-    } else if (canLock()) {
+    } else if (canLock(this)) {
       cancelTimeout();
-      broadcastLock(true);
+      broadcastLock(this, true);
     } else {
       inactivityHandler.postDelayed(inactivityExpiration, INACTIVITY_RETRY_MS);
     }
@@ -317,7 +333,7 @@ public class KeyCachingService extends Service {
     long at = deadline(SystemClock.elapsedRealtime(), TimeUnit.SECONDS.toMillis(timeoutSeconds));
 
     AlarmManager alarmManager = ServiceUtil.getAlarmManager(this);
-    alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, buildExpirationIntent());
+    alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, buildExpirationIntent(this));
 
     pendingAlarm = true;
     Log.i(TAG, "Scheduled timeout in " + timeoutSeconds + " seconds");
@@ -329,8 +345,12 @@ public class KeyCachingService extends Service {
     }
     pendingAlarm = false;
 
-    AlarmManager alarmManager = ServiceUtil.getAlarmManager(this);
-    alarmManager.cancel(buildExpirationIntent());
+    cancelScheduledTimeout(this);
+  }
+
+  private static void cancelScheduledTimeout(Context context) {
+    AlarmManager alarmManager = ServiceUtil.getAlarmManager(context);
+    alarmManager.cancel(buildExpirationIntent(context));
   }
 
   private void foregroundService() {
@@ -388,10 +408,10 @@ public class KeyCachingService extends Service {
     return PendingIntent.getActivity(getApplicationContext(), 0, MainActivity.clearTop(this), getPendingIntentFlags());
   }
 
-  private PendingIntent buildExpirationIntent() {
-    Intent intent = new Intent(this, KeyCachingService.class);
+  private static PendingIntent buildExpirationIntent(Context context) {
+    Intent intent = new Intent(context, KeyCachingService.class);
     intent.setAction(PASSPHRASE_EXPIRED_EVENT);
-    return PendingIntent.getService(getApplicationContext(), 0, intent, getPendingIntentFlags());
+    return PendingIntent.getService(context.getApplicationContext(), 0, intent, getPendingIntentFlags());
   }
 
   private static int getPendingIntentFlags() {

@@ -39,6 +39,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.Conver
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatTextFiltersRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
+import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeIconRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.RecipientRow
@@ -138,6 +139,10 @@ fun IndividualSettingsScreen(
           onClick = { onEvent(IndividualSettingsEvent.DisappearingMessagesClicked) }
         )
       }
+    }
+
+    item {
+      TimerNoticeRetentionRow(state.recipient.id.toLong())
     }
 
     item {

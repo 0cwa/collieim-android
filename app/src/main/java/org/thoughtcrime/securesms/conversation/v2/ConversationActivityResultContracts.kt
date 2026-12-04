@@ -8,6 +8,7 @@ package org.thoughtcrime.securesms.conversation.v2
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -15,6 +16,7 @@ import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.content.IntentCompat
+import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import org.signal.core.models.media.Media
 import org.signal.core.models.recipients.RecipientId
@@ -45,17 +47,46 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
   companion object {
     private val TAG = Log.tag(ConversationActivityResultContracts::class.java)
+    private const val GALLERY_STATE_KEY = "conversation_external_gallery"
   }
 
   private val contactShareLauncher = fragment.registerForActivityResult(ContactShareEditor) { contacts -> callbacks.onSendContacts(contacts) }
   private val selectContactLauncher = fragment.registerForActivityResult(SelectContact) { contacts -> callbacks.onSendContacts(contacts) }
   private val systemSelectContactLauncher = fragment.registerForActivityResult(SystemSelectContact) { source -> callbacks.onContactSelect(source) }
   private val mediaSelectionLauncher = fragment.registerForActivityResult(MediaSelection) { result -> callbacks.onMediaSend(result) }
+  private val systemMediaPickerLauncher = fragment.registerForActivityResult(SystemMediaPicker) { uris ->
+    val input = pendingSystemMediaSelection
+    pendingSystemMediaSelection = null
+    if (uris.isNotEmpty()) {
+      if (input == null) {
+        Toast.makeText(fragment.requireContext(), R.string.ConversationGallery_could_not_open_selected_media, Toast.LENGTH_LONG).show()
+      } else {
+        callbacks.onExternalMediaSelected(uris, input.recipientId, input.text, input.isReply)
+      }
+    }
+  }
   private val gifSearchLauncher = fragment.registerForActivityResult(GifSearch) { result -> callbacks.onMediaSend(result) }
-  private val mediaGalleryLauncher = fragment.registerForActivityResult(MediaGallery) { result -> callbacks.onMediaSend(result) }
   private val selectLocationLauncher = fragment.registerForActivityResult(SelectLocation) { result -> callbacks.onLocationSelected(result?.place, result?.uri) }
   private val selectFileLauncher = fragment.registerForActivityResult(SelectFile) { result -> callbacks.onFileSelected(result) }
   private val cameraLauncher = fragment.registerForActivityResult(MediaCapture) { result -> callbacks.onMediaSend(result) }
+  private var pendingSystemMediaSelection: GallerySelection? =
+    fragment.savedStateRegistry.consumeRestoredStateForKey(GALLERY_STATE_KEY)?.let { state ->
+      RecipientId.fromNullable(state.getString("recipient"))?.let { recipientId ->
+        GallerySelection(recipientId, state.getCharSequence("text"), state.getBoolean("reply"))
+      }
+    }
+
+  init {
+    fragment.savedStateRegistry.registerSavedStateProvider(GALLERY_STATE_KEY) {
+      pendingSystemMediaSelection?.let { selection ->
+        bundleOf(
+          "recipient" to selection.recipientId.serialize(),
+          "text" to selection.text,
+          "reply" to selection.isReply
+        )
+      } ?: bundleOf()
+    }
+  }
 
   fun launchVCardShareEditor(uri: Uri, recipientId: RecipientId) {
     contactShareLauncher.launch(SharedContactSource.VCard(uri) to recipientId)
@@ -83,7 +114,19 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   }
 
   fun launchGallery(recipientId: RecipientId, text: CharSequence?, isReply: Boolean) {
-    mediaGalleryLauncher.launch(MediaSelectionInput(emptyList(), recipientId, text, isReply))
+    pendingSystemMediaSelection = GallerySelection(recipientId, text, isReply)
+    try {
+      systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.GALLERY)
+    } catch (e: ActivityNotFoundException) {
+      Log.w(TAG, "No gallery handles ACTION_PICK, opening the document browser.")
+      try {
+        systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.DOCUMENT)
+      } catch (_: ActivityNotFoundException) {
+        pendingSystemMediaSelection = null
+        Log.w(TAG, "No document browser handles ACTION_OPEN_DOCUMENT.")
+        Toast.makeText(fragment.requireContext(), R.string.AttachmentManager_cant_open_media_selection, Toast.LENGTH_LONG).show()
+      }
+    }
   }
 
   fun launchCamera(recipientId: RecipientId, isReply: Boolean) {
@@ -91,8 +134,8 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
     fragment.requireActivity().overridePendingTransition(R.anim.camera_slide_from_bottom, R.anim.stationary)
   }
 
-  fun launchMediaEditor(mediaList: List<Media>, recipientId: RecipientId, text: CharSequence?) {
-    mediaSelectionLauncher.launch(MediaSelectionInput(mediaList, recipientId, text))
+  fun launchMediaEditor(mediaList: List<Media>, recipientId: RecipientId, text: CharSequence?, isReply: Boolean = false, grantReadAccess: Boolean = false) {
+    mediaSelectionLauncher.launch(MediaSelectionInput(mediaList, recipientId, text, isReply, grantReadAccess))
   }
 
   fun launchGifSearch(recipientId: RecipientId, text: CharSequence?) {
@@ -134,8 +177,15 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
 
   private object MediaSelection : ActivityResultContract<MediaSelectionInput, MediaSendActivityResult?>() {
     override fun createIntent(context: Context, input: MediaSelectionInput): Intent {
-      val (media, recipientId, text) = input
-      return MediaSendLauncher.editor(context, media, recipientId, text)
+      val (media, recipientId, text, isReply, grantReadAccess) = input
+      return MediaSendLauncher.editor(context, media, recipientId, text, isReply).apply {
+        if (grantReadAccess && media.isNotEmpty()) {
+          clipData = ClipData.newRawUri("Selected media", media.first().uri).also { clip ->
+            media.drop(1).forEach { clip.addItem(ClipData.Item(it.uri)) }
+          }
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+      }
     }
 
     override fun parseResult(resultCode: Int, intent: Intent?): MediaSendActivityResult? {
@@ -154,14 +204,43 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
     }
   }
 
-  private object MediaGallery : ActivityResultContract<MediaSelectionInput, MediaSendActivityResult?>() {
-    override fun createIntent(context: Context, input: MediaSelectionInput): Intent {
-      val (media, recipientId, text, isReply) = input
-      return MediaSendLauncher.gallery(context, media, recipientId, text, isReply)
+  internal object SystemMediaPicker : ActivityResultContract<SystemMediaPicker.Mode, List<Uri>>() {
+    override fun createIntent(context: Context, input: Mode): Intent {
+      val action = when (input) {
+        Mode.DOCUMENT -> Intent.ACTION_OPEN_DOCUMENT
+        Mode.GALLERY -> Intent.ACTION_PICK
+      }
+
+      return Intent(action).apply {
+        type = if (input == Mode.GALLERY) "image/*" else "*/*"
+        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (input == Mode.DOCUMENT) {
+          addCategory(Intent.CATEGORY_OPENABLE)
+        }
+      }
     }
 
-    override fun parseResult(resultCode: Int, intent: Intent?): MediaSendActivityResult? {
-      return MediaSendLauncher.parseResult(resultCode, intent)
+    override fun parseResult(resultCode: Int, intent: Intent?): List<Uri> {
+      if (resultCode != Activity.RESULT_OK || intent == null) return emptyList()
+
+      val selected = buildList {
+        val clipData = intent.clipData
+        if (clipData != null) {
+          for (index in 0 until clipData.itemCount) {
+            clipData.getItemAt(index).uri?.let(::add)
+          }
+        }
+        if (isEmpty()) intent.data?.let(::add)
+      }
+
+      return selected.distinct()
+    }
+
+    enum class Mode {
+      DOCUMENT,
+      GALLERY
     }
   }
 
@@ -268,7 +347,9 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
     }
   }
 
-  private data class MediaSelectionInput(val media: List<Media>, val recipientId: RecipientId, val text: CharSequence?, val isReply: Boolean = false)
+  private data class GallerySelection(val recipientId: RecipientId, val text: CharSequence?, val isReply: Boolean)
+
+  private data class MediaSelectionInput(val media: List<Media>, val recipientId: RecipientId, val text: CharSequence?, val isReply: Boolean = false, val grantReadAccess: Boolean = false)
 
   private data class GifSearchInput(val recipientId: RecipientId, val text: CharSequence?)
 
@@ -277,6 +358,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   interface Callbacks {
     fun onSendContacts(contacts: List<Contact>)
     fun onMediaSend(result: MediaSendActivityResult?)
+    fun onExternalMediaSelected(uris: List<Uri>, recipientId: RecipientId, text: CharSequence?, isReply: Boolean)
     fun onContactSelect(source: SharedContactSource?)
     fun onLocationSelected(place: SignalPlace?, uri: Uri?)
     fun onFileSelected(uri: Uri?)

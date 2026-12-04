@@ -20,7 +20,8 @@ import org.signal.appsettings.routes.navigateTo
 import org.signal.core.ui.permissions.Permissions
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
-import org.thoughtcrime.securesms.jobs.LocalBackupJob.enqueueArchive
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
+import org.thoughtcrime.securesms.jobs.LocalArchiveJob
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.preferences.RoundSyncBackupSettings
 import org.thoughtcrime.securesms.service.LocalBackupListener
@@ -31,7 +32,7 @@ sealed interface LocalBackupsSettingsCallback {
   fun onBarkupChanged()
   fun onNavigationClick()
   fun onTurnOnClick()
-  fun onCreateBackupClick()
+  fun onCreateBackupClick(mediaSelection: BackupMediaSelection)
   fun onRoundSyncClick()
   fun onPickTimeClick()
   fun onViewBackupKeyClick()
@@ -44,7 +45,7 @@ sealed interface LocalBackupsSettingsCallback {
     override fun onBarkupChanged() = Unit
     override fun onNavigationClick() = Unit
     override fun onTurnOnClick() = Unit
-    override fun onCreateBackupClick() = Unit
+    override fun onCreateBackupClick(mediaSelection: BackupMediaSelection) = Unit
     override fun onRoundSyncClick() = Unit
     override fun onPickTimeClick() = Unit
     override fun onViewBackupKeyClick() = Unit
@@ -109,11 +110,11 @@ class DefaultLocalBackupsSettingsCallback(
     picker.show(activity.supportFragmentManager, "TIME_PICKER")
   }
 
-  override fun onCreateBackupClick() {
+  override fun onCreateBackupClick(mediaSelection: BackupMediaSelection) {
     if (BackupUtil.isUserSelectionRequired(activity)) {
       Log.i(TAG, "Queueing backup...")
       viewModel.onBackupStarted()
-      enqueueArchive(false)
+      LocalArchiveJob.enqueueManual(mediaSelection)
     } else {
       Permissions.with(activity)
         .request(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -121,7 +122,7 @@ class DefaultLocalBackupsSettingsCallback(
         .onAllGranted {
           Log.i(TAG, "Queuing backup...")
           viewModel.onBackupStarted()
-          enqueueArchive(false)
+          LocalArchiveJob.enqueueManual(mediaSelection)
         }
         .withPermanentDenialDialog(
           activity.getString(R.string.BackupsPreferenceFragment_signal_requires_external_storage_permission_in_order_to_create_backups)

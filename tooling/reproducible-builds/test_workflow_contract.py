@@ -29,6 +29,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertTrue(all("concurrency" not in job for job in self.workflow["jobs"].values()))
         self.assertEqual(pr["jobs"]["reproducibility"], {
             "uses": "./.github/workflows/build-release.yml",
+            "needs": "classify",
+            "if": "${{ !cancelled() && needs.classify.outputs.reporting_only != 'true' }}",
             "with": {"ref": "${{ github.event.pull_request.head.sha }}"},
         })
         cancel = "github.event.pull_request.number && github.run_attempt == 1"

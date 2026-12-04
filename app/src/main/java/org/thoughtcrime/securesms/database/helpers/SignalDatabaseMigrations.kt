@@ -189,6 +189,7 @@ import org.thoughtcrime.securesms.database.helpers.migration.V331_AddMessageThre
 import org.thoughtcrime.securesms.database.helpers.migration.V332_WidenAttachmentMediaNameIndex
 import org.thoughtcrime.securesms.database.helpers.migration.V333_AddMediaOverviewIndexes
 import org.thoughtcrime.securesms.database.helpers.migration.V334_AddMessageSourceProvenance
+import org.thoughtcrime.securesms.database.helpers.migration.V335_AddLocalEventExpiry
 import org.thoughtcrime.securesms.database.SQLiteDatabase as SignalSqliteDatabase
 
 /**
@@ -382,10 +383,11 @@ object SignalDatabaseMigrations {
     331 to V331_AddMessageThreadDateSentIndex,
     332 to V332_WidenAttachmentMediaNameIndex,
     333 to V333_AddMediaOverviewIndexes,
-    334 to V334_AddMessageSourceProvenance
+    334 to V334_AddMessageSourceProvenance,
+    335 to V335_AddLocalEventExpiry
   )
 
-  const val DATABASE_VERSION = 334
+  const val DATABASE_VERSION = 335
 
   // MOLLY: Optional additional migrations specific to Molly
   private val extraMigrations: List<Pair<Int, SignalDatabaseMigration>> = listOf(

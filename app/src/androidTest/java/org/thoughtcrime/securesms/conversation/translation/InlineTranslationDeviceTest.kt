@@ -32,15 +32,18 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.collie.translation.ipc.v1.CapabilityChangeEvent
 import org.collie.translation.ipc.v1.ITranslationCallback
-import org.collie.translation.ipc.v1.ITranslationProvider
 import org.collie.translation.ipc.v1.SubmitAck
 import org.collie.translation.ipc.v1.TranslationContract
 import org.collie.translation.ipc.v1.TranslationRequest
 import org.collie.translation.ipc.v1.TranslationResult
+import org.collie.translation.ipc.v2.TranslationRequestV2
+import org.collie.translation.ipc.v2.TranslationRouteMode
 import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.containsString
 import org.junit.Assert.assertEquals
@@ -72,6 +75,8 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Pattern
 
 /** API 35 tests for the pinned development APKs and their supported provider states. */
@@ -189,6 +194,7 @@ class InlineTranslationDeviceTest {
   fun optingOutDiscardsARealReplyArrivingBeforeAcknowledgement() {
     assumeTrue("Run against the explicitly pinned development artifacts", CollieglotIdentity.configured)
     assertTrue("Install the approved Collieglot APK first", CollieglotIdentity(harness.context).service() != null)
+    val fixture = routeFixture()
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val from = harness.others.single()
     val preferences = InlineTranslationPreferences(harness.context, from)
@@ -196,17 +202,19 @@ class InlineTranslationDeviceTest {
     SignalDatabase.recipients.setProfileSharing(from, true)
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(from))
     val now = System.currentTimeMillis()
-    val primer = insert(from, threadId, now - 1, "Buenos días.")
+    val primer = insert(from, threadId, now - 1, fixture.original)
     val messages = mutableListOf(primer)
     val accepted = CountDownLatch(1)
     val replyReceived = CountDownLatch(1)
     val releaseAcknowledgement = CountDownLatch(1)
     val acknowledgementReturned = CountDownLatch(1)
+    val calls = AtomicInteger()
+    val submitted = AtomicReference<TranslationRequest>()
 
     try {
       SignalDatabase.threads.setRead(threadId)
       val intent = ConversationIntents.createBuilder(harness.context, from, threadId).blockingGet().build()
-      val original = allOf(withId(R.id.conversation_item_body), withText("Buenos días."))
+      val original = allOf(withId(R.id.conversation_item_body), withText(fixture.original))
       val translation = allOf<View>(withId(R.id.conversation_item_translation), hasSibling(original))
       ActivityScenario.launch(MainActivity::class.java).use { scenario ->
         openConversation(scenario, intent)
@@ -214,14 +222,14 @@ class InlineTranslationDeviceTest {
         onView(translation).check(matches(withEffectiveVisibility(Visibility.GONE)))
       }
 
-      enableDirectionThroughSettings(from, TranslationDirection("es", "en"))
+      enableDirectionThroughSettings(from, fixture.direction)
       ActivityScenario.launch(MainActivity::class.java).use { scenario ->
         openConversation(scenario, intent)
         scrollToDescendant(R.id.conversation_item_recycler, original, timeoutMs = 20_000)
         waitUntil("The first message did not establish the live session", 30_000) {
           var translated = false
           onView(translation).check { view, _ ->
-            translated = allOf(isDisplayed(), withText(containsString("Good morning"))).matches(view)
+            translated = allOf(isDisplayed(), withText(containsString(fixture.expected))).matches(view)
           }
           translated
         }
@@ -229,20 +237,21 @@ class InlineTranslationDeviceTest {
         lateinit var rows: InlineTranslationRows
         lateinit var session: InlineTranslationSession
         scenario.onActivity { activity ->
-          val recycler = activity.findViewById<RecyclerView>(R.id.conversation_item_recycler)
-          val adapter = (recycler.adapter as ConcatAdapter).adapters.filterIsInstance<ConversationAdapterV2>().single()
-          rows = requireNotNull(adapter.inlineTranslationRows)
+          rows = inlineRows(activity)
           session = requireNotNull(rows.testField("session").get(rows) as? InlineTranslationSession)
           // Hold only the acknowledgement locally. Identity verification, submission and the
           // successful callback still go through the two Android app processes.
           val providerField = session.testField("provider")
-          val real = providerField.get(session) as ITranslationProvider
-          providerField.set(session, object : ITranslationProvider by real {
+          val real = providerField.get(session) as TranslationProviderConnection
+          assertEquals(if (fixture.direction.mode == TranslationMode.VIA_ENGLISH) 2 else 1, real.version)
+          providerField.set(session, object : TranslationProviderConnection by real {
             override fun submitTranslation(request: TranslationRequest): SubmitAck {
+              calls.incrementAndGet()
+              submitted.set(request)
               val pending = requireNotNull(session.testField("pending").get(session))
               val result = pending.testField("result").get(pending) as CompletableDeferred<*>
               result.invokeOnCompletion { replyReceived.countDown() }
-              val ack = real.submitTranslation(request)
+              val ack = requireNotNull(real.submitTranslation(request))
               if (ack.statusCode == TranslationContract.STATUS_ACCEPTED) {
                 accepted.countDown()
                 try {
@@ -256,16 +265,22 @@ class InlineTranslationDeviceTest {
           })
         }
 
-        messages += insert(from, threadId, now, "Buenos días.")
+        messages += insert(from, threadId, now, fixture.original)
         SignalDatabase.messages.deleteMessage(primer)
         messages.remove(primer)
         assertTrue("The real provider must accept the request", accepted.await(15, TimeUnit.SECONDS))
+        val request = requireNotNull(submitted.get())
+        assertEquals(fixture.direction.source, request.sourceTag)
+        assertEquals(fixture.direction.target, request.targetTag)
+        assertEquals(fixture.original, request.text)
         assertTrue("The real callback did not arrive before the acknowledgement", replyReceived.await(2, TimeUnit.SECONDS))
         scenario.onActivity {
           assertSame("The submission must still be active", session, rows.testField("session").get(rows))
           val pending = requireNotNull(session.testField("pending").get(session))
           val result = pending.testField("result").get(pending) as CompletableDeferred<*>
-          assertTrue("The held reply must contain a successful translation", (result.getCompleted() as? String)?.contains("Good morning") == true)
+          val output = requireNotNull(result.getCompleted() as? String)
+          assertTrue("The held reply must contain a successful translation", output.contains(fixture.expected))
+          if (fixture.direction.mode == TranslationMode.VIA_ENGLISH) assertFalse(output.contains("Good morning"))
           assertEquals(1L, acknowledgementReturned.count)
           preferences.write(null)
           assertNull(rows.testField("session").get(rows))
@@ -276,6 +291,7 @@ class InlineTranslationDeviceTest {
         scrollToDescendant(R.id.conversation_item_recycler, original, timeoutMs = 20_000)
         onView(translation).check(matches(withEffectiveVisibility(Visibility.GONE)))
         onView(original).check(matches(isDisplayed()))
+        assertEquals("The visible message must submit one request", 1, calls.get())
       }
     } finally {
       releaseAcknowledgement.countDown()
@@ -285,6 +301,12 @@ class InlineTranslationDeviceTest {
   }
 
   private fun Any.testField(name: String) = javaClass.getDeclaredField(name).apply { isAccessible = true }
+
+  private fun inlineRows(activity: MainActivity): InlineTranslationRows {
+    val recycler = activity.findViewById<RecyclerView>(R.id.conversation_item_recycler)
+    val adapter = (recycler.adapter as ConcatAdapter).adapters.filterIsInstance<ConversationAdapterV2>().single()
+    return requireNotNull(adapter.inlineTranslationRows)
+  }
 
   @Test
   fun unavailableOrWrongSignerProviderCannotBeBound() {
@@ -317,13 +339,7 @@ class InlineTranslationDeviceTest {
     val context = harness.context
     val endpoint = requireNotNull(CollieglotIdentity(context).service()) { "Install the pinned Collieglot APK" }
     val completion = CompletableDeferred<Pair<Int, TranslationResult>>()
-    val callback = object : ITranslationCallback.Stub() {
-      override fun onTranslationResult(result: TranslationResult?) {
-        if (result != null) completion.complete(Binder.getCallingUid() to result)
-      }
-
-      override fun onCapabilitiesChanged(event: CapabilityChangeEvent?) = Unit
-    }
+    val callback = replyCallback(completion)
 
     CollieglotBinding(context, endpoint).use { binding ->
       val remote = requireNotNull(binding.open()) { "The pinned service did not bind" }
@@ -337,14 +353,7 @@ class InlineTranslationDeviceTest {
       assertEquals("Open-session status", TranslationContract.STATUS_OK, session.statusCode)
       val token = requireNotNull(session.sessionToken)
       val requestId = UUID.randomUUID().toString()
-      val request = TranslationRequest().apply {
-        sessionToken = token
-        requestToken = requestId
-        detectionMode = TranslationContract.DETECTION_FIXED_SOURCE
-        sourceTag = "es"
-        targetTag = "en"
-        text = "Buenos días."
-      }
+      val request = syntheticRequest(token, requestId, "en")
       try {
         val ack = requireNotNull(TranslationRpc.call { remote.submitTranslation(request) }) { "The provider did not return an acknowledgement" }
         assertEquals("Submission status", TranslationContract.STATUS_ACCEPTED, ack.statusCode)
@@ -357,6 +366,272 @@ class InlineTranslationDeviceTest {
         TranslationRpc.finish { remote.closeSession(token) }
       }
     }
+  }
+
+  @Test
+  fun endpointBoundSessionsRejectCallsOnTheOtherVersion() = runBlocking(Dispatchers.Main) {
+    assumeTrue("Run against the explicitly pinned development artifacts", CollieglotIdentity.configured)
+    val context = harness.context
+    val endpoint = requireNotNull(CollieglotIdentity(context).service())
+    val directReply = CompletableDeferred<Pair<Int, TranslationResult>>()
+    val pivotReply = CompletableDeferred<Pair<Int, TranslationResult>>()
+    CollieglotBinding(context, endpoint).use { directBinding ->
+      val direct = requireNotNull(directBinding.open())
+      CollieglotBinding(context, endpoint).use { pivotBinding ->
+        val v2 = requireNotNull(pivotBinding.openV2())
+        val directCaps = requireNotNull(TranslationRpc.call { direct.getCapabilities(1)?.let(InlineTranslationCapabilities::parse) })
+        val pivotCaps = requireNotNull(TranslationRpc.call { v2.getCapabilities(2)?.let(InlineTranslationCapabilities::parse) })
+        val direction = TranslationDirection("es", "de", TranslationMode.VIA_ENGLISH)
+        assertFalse(directCaps.supports(direction))
+        assertTrue("Install both verified legs first", pivotCaps.supports(direction))
+        val directSession = requireNotNull(TranslationRpc.call { direct.openSession(replyCallback(directReply), 1) })
+        val directToken = requireNotNull(directSession.sessionToken)
+        try {
+          val pivotSession = requireNotNull(TranslationRpc.call { v2.openSession(replyCallback(pivotReply), 2) })
+          val pivotToken = requireNotNull(pivotSession.sessionToken)
+          try {
+            assertEquals(TranslationContract.STATUS_OK, directSession.statusCode)
+            assertEquals(TranslationContract.STATUS_OK, pivotSession.statusCode)
+            assertEquals(1, directSession.negotiatedProtocolVersion)
+            assertEquals(2, pivotSession.negotiatedProtocolVersion)
+            assertTrue(directToken != pivotToken)
+            val directId = UUID.randomUUID().toString()
+            val pivotId = UUID.randomUUID().toString()
+            val directRequest = syntheticRequest(directToken, directId, "en")
+            val pivotRequest = syntheticRequest(pivotToken, pivotId, "de")
+            val invalid = TranslationContract.STATUS_SESSION_INVALID
+            assertEquals(invalid, TranslationRpc.call { direct.submitTranslation(pivotRequest) }?.statusCode)
+            assertEquals(invalid, TranslationRpc.call { v2.submitTranslation(directRequest.asV2(TranslationRouteMode.DIRECT)) }?.statusCode)
+            assertEquals(invalid, TranslationRpc.call { direct.cancelRequest(pivotToken, pivotId) })
+            assertEquals(invalid, TranslationRpc.call { v2.cancelRequest(directToken, directId) })
+            assertEquals(Unit, TranslationRpc.call { direct.closeSession(pivotToken) })
+            assertEquals(Unit, TranslationRpc.call { v2.closeSession(directToken) })
+
+            assertEquals(TranslationContract.STATUS_ACCEPTED, TranslationRpc.call { direct.submitTranslation(directRequest) }?.statusCode)
+            assertSuccessfulReply(directReply, endpoint, directCaps, directToken, directId, "Good morning")
+            assertEquals(TranslationContract.STATUS_ACCEPTED, TranslationRpc.call { v2.submitTranslation(pivotRequest.asV2(TranslationRouteMode.VIA_ENGLISH)) }?.statusCode)
+            assertSuccessfulReply(pivotReply, endpoint, pivotCaps, pivotToken, pivotId, "Guten Morgen")
+          } finally {
+            TranslationRpc.finish { v2.closeSession(pivotToken) }
+          }
+        } finally {
+          TranslationRpc.finish { direct.closeSession(directToken) }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun revokingAccessRetiresTheOldPivotSessionAfterRegrant() = runBlocking(Dispatchers.Main) {
+    assumeTrue("Run against the explicitly pinned development artifacts", CollieglotIdentity.configured)
+    val context = harness.context
+    val endpoint = requireNotNull(CollieglotIdentity(context).service())
+    val recipient = harness.others.single()
+    val preferences = InlineTranslationPreferences(context, recipient)
+    val previous = preferences.read()
+    val direction = TranslationDirection("es", "de", TranslationMode.VIA_ENGLISH)
+    val oldReply = CompletableDeferred<Pair<Int, TranslationResult>>()
+    val oldReplyCount = AtomicInteger()
+
+    try {
+      withContext(Dispatchers.IO) { enableDirectionThroughSettings(recipient, direction) }
+      CollieglotBinding(context, endpoint).use { binding ->
+        val remote = requireNotNull(binding.openV2())
+        val initialCaps = requireNotNull(TranslationRpc.call { remote.getCapabilities(2)?.let(InlineTranslationCapabilities::parse) })
+        assertTrue(initialCaps.supports(direction))
+        val oldCallback = replyCallback(oldReply) { oldReplyCount.incrementAndGet() }
+        val initial = requireNotNull(TranslationRpc.call { remote.openSession(oldCallback, 2) })
+        assertEquals(TranslationContract.STATUS_OK, initial.statusCode)
+        val oldToken = requireNotNull(initial.sessionToken)
+        val firstRequest = UUID.randomUUID().toString()
+        val first = syntheticRequest(oldToken, firstRequest, "de").asV2(TranslationRouteMode.VIA_ENGLISH)
+        try {
+          assertEquals(TranslationContract.STATUS_ACCEPTED, TranslationRpc.call { remote.submitTranslation(first) }?.statusCode)
+          assertSuccessfulReply(oldReply, endpoint, initialCaps, oldToken, firstRequest, "Guten Morgen")
+
+          withContext(Dispatchers.IO) {
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(CollieglotIdentity.PACKAGE))
+            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            fun providerButton(label: String) = By.pkg(CollieglotIdentity.PACKAGE).text(Pattern.compile(label, Pattern.CASE_INSENSITIVE))
+            checkNotNull(device.wait(Until.findObject(providerButton("Translation app access")), 15_000L)).click()
+            checkNotNull(device.wait(Until.findObject(providerButton("Revoke access")), 15_000L)).click()
+            assertTrue(device.wait(Until.hasObject(By.pkg(CollieglotIdentity.PACKAGE).textContains("has not been granted access")), 15_000L))
+          }
+
+          val deniedId = UUID.randomUUID().toString()
+          val denied = syntheticRequest(oldToken, deniedId, "de").asV2(TranslationRouteMode.VIA_ENGLISH)
+          val revoked = TranslationContract.STATUS_GRANT_REVOKED
+          val required = TranslationContract.STATUS_GRANT_REQUIRED
+          assertEquals(revoked, TranslationRpc.call { remote.submitTranslation(denied) }?.statusCode)
+          assertEquals(revoked, TranslationRpc.call { remote.cancelRequest(oldToken, deniedId) })
+          assertEquals(required, TranslationRpc.call { remote.getCapabilities(2) }?.capabilities?.statusCode)
+          val refused = requireNotNull(TranslationRpc.call { remote.openSession(oldCallback, 2) })
+          assertEquals(required, refused.statusCode)
+          assertNull(refused.sessionToken)
+
+          withContext(Dispatchers.IO) { enableDirectionThroughSettings(recipient, direction) }
+          val restored = requireNotNull(TranslationRpc.call { remote.getCapabilities(2)?.let(InlineTranslationCapabilities::parse) })
+          assertTrue(restored.supports(direction))
+          assertTrue(restored.readyDirections.containsAll(listOf(TranslationDirection("es", "en"), TranslationDirection("en", "de"))))
+          assertEquals(revoked, TranslationRpc.call { remote.submitTranslation(denied) }?.statusCode)
+          val newReply = CompletableDeferred<Pair<Int, TranslationResult>>()
+          val fresh = requireNotNull(TranslationRpc.call { remote.openSession(replyCallback(newReply), 2) })
+          assertEquals(TranslationContract.STATUS_OK, fresh.statusCode)
+          val freshToken = requireNotNull(fresh.sessionToken)
+          try {
+            assertTrue(fresh.grantEpoch > initial.grantEpoch)
+            assertFalse(oldToken == freshToken)
+            val freshId = UUID.randomUUID().toString()
+            val request = syntheticRequest(freshToken, freshId, "de").asV2(TranslationRouteMode.VIA_ENGLISH)
+            assertEquals(TranslationContract.STATUS_ACCEPTED, TranslationRpc.call { remote.submitTranslation(request) }?.statusCode)
+            assertSuccessfulReply(newReply, endpoint, restored, freshToken, freshId, "Guten Morgen")
+            assertEquals("Denied work must not invoke a result callback", 1, oldReplyCount.get())
+          } finally {
+            TranslationRpc.finish { remote.closeSession(freshToken) }
+          }
+        } finally {
+          TranslationRpc.finish { remote.closeSession(oldToken) }
+        }
+      }
+    } finally {
+      preferences.write(previous)
+    }
+  }
+
+  @Test
+  fun savedPivotBecomesUnavailableWhenALegIsRemoved() {
+    val removed = InstrumentationRegistry.getArguments().getString("collieglotPivotRemoval")
+    assumeTrue("Set collieglotPivotRemoval to source or target", removed != null)
+    assertTrue(removed == "source" || removed == "target")
+    val context = harness.context
+    val endpoint = requireNotNull(CollieglotIdentity(context).service())
+    val caps = runBlocking(Dispatchers.Main) {
+      CollieglotBinding(context, endpoint).use { binding ->
+        val remote = requireNotNull(binding.openV2())
+        requireNotNull(TranslationRpc.call { remote.getCapabilities(2)?.let(InlineTranslationCapabilities::parse) })
+      }
+    }
+    val direction = TranslationDirection("es", "de", TranslationMode.VIA_ENGLISH)
+    assertFalse(caps.supports(direction))
+    val remaining = if (removed == "source") TranslationDirection("en", "de") else TranslationDirection("es", "en")
+    assertEquals(setOf(remaining), caps.readyDirections)
+
+    val recipient = harness.others.single()
+    val preferences = InlineTranslationPreferences(context, recipient)
+    val previous = preferences.read()
+    val intent = ConversationSettingsActivity.forRecipient(context, Recipient.resolved(recipient))
+    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    try {
+      preferences.write(direction)
+      ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
+        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)).click()
+        assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.InlineTranslation__selected_unavailable))), 15_000L))
+        assertFalse(device.hasObject(By.text(context.getString(R.string.InlineTranslation__via_english))))
+      }
+      assertEquals(direction, preferences.read())
+      assertSavedPivotDoesNotSubmit(recipient)
+    } finally {
+      preferences.write(previous)
+    }
+  }
+
+  private fun assertSavedPivotDoesNotSubmit(recipient: RecipientId) {
+    val context = harness.context
+    SignalDatabase.recipients.setProfileSharing(recipient, true)
+    val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(recipient))
+    val now = System.currentTimeMillis()
+    val primer = insert(recipient, threadId, now - 1, "Buenos días.")
+    val messages = mutableListOf(primer)
+    val calls = AtomicInteger()
+    try {
+      SignalDatabase.threads.setRead(threadId)
+      val intent = ConversationIntents.createBuilder(context, recipient, threadId).blockingGet().build()
+      ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        openConversation(scenario, intent)
+        scrollToDescendant(R.id.conversation_item_recycler, withText("Buenos días."), timeoutMs = 20_000)
+        waitUntil("The saved via-English choice did not open its v2 session", 15_000) {
+          var ready = false
+          scenario.onActivity { activity ->
+            val rows = inlineRows(activity)
+            val session = rows.testField("session").get(rows) as? InlineTranslationSession
+            if (session?.isCurrent() == true) {
+              val providerField = session.testField("provider")
+              val real = providerField.get(session) as TranslationProviderConnection
+              assertEquals(2, real.version)
+              providerField.set(session, object : TranslationProviderConnection by real {
+                override fun submitTranslation(request: TranslationRequest): SubmitAck? {
+                  calls.incrementAndGet()
+                  return real.submitTranslation(request)
+                }
+              })
+              ready = true
+            }
+          }
+          ready
+        }
+        val next = insert(recipient, threadId, now, "Buenas tardes.")
+        messages += next
+        val original = allOf(withId(R.id.conversation_item_body), withText("Buenas tardes."))
+        scrollToDescendant(R.id.conversation_item_recycler, original, timeoutMs = 20_000)
+        waitUntil("The incoming message was not evaluated", 15_000) {
+          var done = false
+          scenario.onActivity { activity ->
+            val rows = inlineRows(activity)
+            val visibleRows = rows.testField("rows").get(rows) as Map<*, *>
+            val row = visibleRows.values.filterNotNull().firstOrNull {
+              (it.testField("message").get(it) as InlineTranslationMessage).id == next
+            }
+            done = (row?.testField("job")?.get(row) as? Job)?.isCompleted == true
+          }
+          done
+        }
+        assertEquals("A saved pivot with a missing leg cannot submit text", 0, calls.get())
+        onView(allOf<View>(withId(R.id.conversation_item_translation), hasSibling(original))).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        onView(original).check(matches(isDisplayed()))
+      }
+    } finally {
+      messages.forEach { SignalDatabase.messages.deleteMessage(it) }
+    }
+  }
+
+  private fun replyCallback(completion: CompletableDeferred<Pair<Int, TranslationResult>>, onResult: () -> Unit = {}) = object : ITranslationCallback.Stub() {
+    override fun onTranslationResult(result: TranslationResult?) {
+      if (result != null) {
+        onResult()
+        completion.complete(Binder.getCallingUid() to result)
+      }
+    }
+
+    override fun onCapabilitiesChanged(event: CapabilityChangeEvent?) = Unit
+  }
+
+  private fun syntheticRequest(session: String, request: String, target: String) = TranslationRequest().apply {
+    sessionToken = session
+    requestToken = request
+    detectionMode = TranslationContract.DETECTION_FIXED_SOURCE
+    sourceTag = "es"
+    targetTag = target
+    text = "Buenos días."
+  }
+
+  private fun TranslationRequest.asV2(mode: Int) = TranslationRequestV2().apply {
+    request = this@asV2
+    routeMode = mode
+  }
+
+  private suspend fun assertSuccessfulReply(
+    completion: CompletableDeferred<Pair<Int, TranslationResult>>,
+    endpoint: VerifiedTranslationService,
+    capabilities: InlineTranslationCapabilities,
+    session: String,
+    request: String,
+    expected: String
+  ) {
+    val (uid, result) = withTimeout(35_000L) { completion.await() }
+    assertEquals(endpoint.uid, uid)
+    assertTrue(capabilities.isReplyTo(result, session, request))
+    assertTrue("Expect a successful final translation", capabilities.output(result)?.contains(expected) == true)
   }
 
   @Test
@@ -412,16 +687,14 @@ class InlineTranslationDeviceTest {
     val locale = context.resources.configuration.locales[0]
     val source = Locale.forLanguageTag(pair.source).getDisplayName(locale)
     val target = Locale.forLanguageTag(pair.target).getDisplayName(locale)
-    val direction = By.text("$source → $target")
+    val viaEnglish = pair.mode == TranslationMode.VIA_ENGLISH
+    val direction = By.text(if (viaEnglish) context.getString(R.string.InlineTranslation__via_english) else "$source → $target")
     ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
       checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)) {
         "The beta conversation settings did not expose incoming translation"
       }.click()
 
-      val ready = device.wait(Until.findObject(direction), 5_000L)
-      if (ready != null) {
-        ready.click()
-      } else {
+      val ready = device.wait(Until.findObject(direction), 5_000L) ?: run {
         checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__set_up))), 10_000L)) {
           "The approved provider could not be opened for pairing"
         }.click()
@@ -431,7 +704,12 @@ class InlineTranslationDeviceTest {
         }.click()
         checkNotNull(device.wait(Until.findObject(direction), 15_000L)) {
           "Collieglot did not expose ${pair.source} to ${pair.target} after pairing"
-        }.click()
+        }
+      }
+      ready.click()
+      if (viaEnglish) {
+        checkNotNull(device.wait(Until.findObject(By.text(source)), 15_000L)).click()
+        checkNotNull(device.wait(Until.findObject(By.text(target)), 15_000L)).click()
       }
     }
   }
@@ -439,6 +717,7 @@ class InlineTranslationDeviceTest {
   private data class RouteFixture(val direction: TranslationDirection, val original: String, val expected: String)
 
   private fun routeFixture(): RouteFixture = when (val name = InstrumentationRegistry.getArguments().getString("collieglotDirectionFixture", "es-en")) {
+    "es-de-via-en" -> RouteFixture(TranslationDirection("es", "de", TranslationMode.VIA_ENGLISH), "Buenos días.", "Guten Morgen")
     "es-en" -> RouteFixture(TranslationDirection("es", "en"), "Buenos días.", "Good morning")
     "en-de" -> RouteFixture(TranslationDirection("en", "de"), "Good morning.", "Guten Morgen")
     "de-en" -> RouteFixture(TranslationDirection("de", "en"), "Guten Morgen.", "Good morning")

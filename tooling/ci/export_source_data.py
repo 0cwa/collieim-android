@@ -12,7 +12,9 @@ from pathlib import Path
 SOURCE_PATHS = (
     "app/build.gradle.kts",
     "app/src/main/aidl/org/collie/translation/ipc/v1/",
+    "app/src/main/aidl/org/collie/translation/ipc/v2/",
     "docs/translation/translation-provider-ipc-v1.sha256",
+    "docs/translation/translation-provider-ipc-v2.sha256",
     "fastlane/metadata/android/",
     "gradle.properties",
 )

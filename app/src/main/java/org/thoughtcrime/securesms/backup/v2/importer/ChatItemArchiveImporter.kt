@@ -114,6 +114,7 @@ class ChatItemArchiveImporter(
       MessageTable.MISMATCHED_IDENTITIES,
       MessageTable.EXPIRES_IN,
       MessageTable.EXPIRE_STARTED,
+      MessageTable.LOCAL_EVENT_EXPIRES_AT,
       MessageTable.UNIDENTIFIED,
       MessageTable.NETWORK_FAILURES,
       MessageTable.QUOTE_ID,
@@ -658,6 +659,7 @@ class ChatItemArchiveImporter(
     contentValues.put(MessageTable.REVISION_NUMBER, 0)
     contentValues.put(MessageTable.EXPIRES_IN, this.expiresInMs ?: 0)
     contentValues.put(MessageTable.EXPIRE_STARTED, this.expireStartDate ?: 0)
+    contentValues.put(MessageTable.LOCAL_EVENT_EXPIRES_AT, 0L)
 
     when {
       outgoing != null -> {
@@ -716,7 +718,18 @@ class ChatItemArchiveImporter(
     when {
       itemStandardMessage != null -> contentValues.addStandardMessage(itemStandardMessage)
       itemRemoteDeletedMessage != null -> contentValues.put(MessageTable.DELETED_BY, fromRecipientId.toLong())
-      itemUpdateMessage != null -> contentValues.addUpdateMessage(itemUpdateMessage, fromRecipientId, toRecipientId, chatRecipientId)
+      itemUpdateMessage != null -> {
+        if (itemUpdateMessage.expirationTimerChange != null || itemUpdateMessage.groupChange != null) {
+          val start = expireStartDate ?: 0L
+          val duration = expiresInMs ?: 0L
+          if (start > 0 && duration > 0 && start <= Long.MAX_VALUE - duration) {
+            contentValues.put(MessageTable.LOCAL_EVENT_EXPIRES_AT, start + duration)
+            contentValues.put(MessageTable.EXPIRE_STARTED, 0)
+            contentValues.put(MessageTable.EXPIRES_IN, 0)
+          }
+        }
+        contentValues.addUpdateMessage(itemUpdateMessage, fromRecipientId, toRecipientId, chatRecipientId)
+      }
       itemGiftBadge != null -> contentValues.addGiftBadge(itemGiftBadge)
       itemViewOnceMessage != null -> contentValues.addViewOnce(itemViewOnceMessage)
       itemDirectStoryReplyMessage != null -> contentValues.addDirectStoryReply(itemDirectStoryReplyMessage, toRecipientId)

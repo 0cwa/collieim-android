@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.difflib.DiffUtils
 import com.github.difflib.UnifiedDiffUtils
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,6 +56,66 @@ class ArchiveImportExportTests {
   @Test fun shard1() = runShard(1)
   @Test fun shard2() = runShard(2)
   @Test fun shard3() = runShard(3)
+
+  @Test
+  fun timerOffNoticeKeepsItsLocalDeadlineThroughNativeBackupRestore() {
+    resetAllData()
+    val asset = "$TESTS_FOLDER/chat_item_expiration_timer_update_00.binproto"
+    val fixture = InstrumentationRegistry.getInstrumentation().context.assets.open(asset).readFully(true)
+    val input = ByteArrayOutputStream()
+    val (backupTime, deadline, noticeDate) = PlainTextBackupReader(fixture.inputStream(), fixture.size.toLong()).use { reader ->
+      val header = requireNotNull(reader.backupInfo).copy(backupTimeMs = System.currentTimeMillis())
+      val frames = reader.asSequence().toList()
+      val position = frames.indexOfFirst { it.chatItem?.updateMessage?.expirationTimerChange != null }
+      val frame = frames[position]
+      val item = requireNotNull(frame.chatItem)
+      val update = requireNotNull(item.updateMessage)
+      val timer = requireNotNull(update.expirationTimerChange)
+      val expiry = header.backupTimeMs + 259_200_000L
+      PlainTextBackupWriter(input).use { writer ->
+        writer.write(header)
+        for ((index, original) in frames.withIndex()) {
+          writer.write(
+            if (index == position) {
+              frame.copy(
+                chatItem = item.copy(
+                  expireStartDate = header.backupTimeMs,
+                  expiresInMs = expiry - header.backupTimeMs,
+                  updateMessage = update.copy(expirationTimerChange = timer.copy(expiresInMs = 0))
+                )
+              )
+            } else {
+              original
+            }
+          )
+        }
+      }
+      Triple(header.backupTimeMs, expiry, item.dateSent)
+    }
+
+    assertTrue(import(input.toByteArray()) is ImportResult.Success)
+    val key = SignalStore.backup.messageBackupKey
+    val encrypted = BackupRepository.exportInMemoryForTests(plaintext = false, currentTime = backupTime)
+
+    resetAllData()
+    assertTrue(
+      BackupRepository.importForDebugging(
+        length = encrypted.size.toLong(),
+        inputStreamFactory = { encrypted.inputStream() },
+        selfData = BackupRepository.SelfData(SELF_ACI, SELF_PNI, SELF_E164, ProfileKey(SELF_PROFILE_KEY)),
+        backupKey = key
+      ) is ImportResult.Success
+    )
+
+    val exported = BackupRepository.exportInMemoryForTests(plaintext = true, currentTime = backupTime)
+    ComparableBackup.readUnencrypted(MessageBackup.Purpose.REMOTE_BACKUP, exported.inputStream(), exported.size.toLong())
+    val restored = exported.toFrames().mapNotNull { it.chatItem }.single { it.dateSent == noticeDate && it.updateMessage?.expirationTimerChange != null }
+    assertEquals(0L, restored.updateMessage!!.expirationTimerChange!!.expiresInMs)
+    assertEquals(deadline, requireNotNull(restored.expireStartDate) + requireNotNull(restored.expiresInMs))
+
+    val nearExpiry = BackupRepository.exportInMemoryForTests(plaintext = true, currentTime = deadline - 1_000).toFrames()
+    assertTrue(nearExpiry.none { it.chatItem?.dateSent == noticeDate && it.chatItem?.updateMessage?.expirationTimerChange != null })
+  }
 
   private fun runShard(shard: Int) {
     runTests { Math.floorMod(it.hashCode(), 4) == shard }

@@ -10,4 +10,9 @@
     <string name="InlineTranslation__selected_unavailable">This chat’s selected direction is unavailable.</string>
     <string name="InlineTranslation__set_up">Set up Collieglot</string>
     <string name="InlineTranslation__translated_message">Translation: %1$s</string>
+    <string name="InlineTranslation__via_english">Translate via English</string>
+    <string name="InlineTranslation__via_english_pair">%1$s via English</string>
+    <string name="InlineTranslation__choose_source">Choose a source language</string>
+    <string name="InlineTranslation__choose_target">Choose a target language for %1$s</string>
+    <string name="InlineTranslation__back">Back</string>
 </resources>

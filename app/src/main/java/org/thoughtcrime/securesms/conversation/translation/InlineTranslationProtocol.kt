@@ -8,9 +8,12 @@ package org.thoughtcrime.securesms.conversation.translation
 import org.collie.translation.ipc.v1.CapabilitySnapshot
 import org.collie.translation.ipc.v1.TranslationContract
 import org.collie.translation.ipc.v1.TranslationResult
+import org.collie.translation.ipc.v2.CapabilitySnapshotV2
 import java.util.Locale
 
-internal data class TranslationDirection(val source: String, val target: String)
+internal enum class TranslationMode { DIRECT, VIA_ENGLISH }
+
+internal data class TranslationDirection(val source: String, val target: String, val mode: TranslationMode = TranslationMode.DIRECT)
 
 internal data class InlineTranslationCapabilities(
   val capabilityEpoch: Long,
@@ -19,8 +22,31 @@ internal data class InlineTranslationCapabilities(
   val maxInputUtf8: Int,
   val maxOutputUtf16: Int,
   val maxOutputUtf8: Int,
-  val readyDirections: Set<TranslationDirection>
+  val readyDirections: Set<TranslationDirection>,
+  val englishPivot: Boolean
 ) {
+  private val englishTargets = if (englishPivot) {
+    readyDirections.filter { it.source == ENGLISH }.map { it.target }.sorted()
+  } else emptyList()
+
+  fun supports(direction: TranslationDirection): Boolean = when (direction.mode) {
+    TranslationMode.DIRECT -> direction in readyDirections
+    TranslationMode.VIA_ENGLISH -> direction.source != direction.target &&
+      direction.target in englishTargets && canPivotFrom(direction.source)
+  }
+
+  fun pivotSources(): List<String> = readyDirections.asSequence()
+    .filter { it.target == ENGLISH && englishTargets.any { target -> target != it.source } }
+    .map { it.source }
+    .sorted()
+    .toList()
+
+  fun pivotTargets(source: String): List<String> =
+    if (canPivotFrom(source)) englishTargets.filter { it != source } else emptyList()
+
+  private fun canPivotFrom(source: String): Boolean =
+    englishPivot && source != ENGLISH && TranslationDirection(source, ENGLISH) in readyDirections
+
   fun acceptsInput(text: String): Boolean = validText(text, maxInputUtf16, maxInputUtf8)
 
   fun isReplyTo(reply: TranslationResult, session: String, request: String): Boolean =
@@ -36,13 +62,24 @@ internal data class InlineTranslationCapabilities(
 
   companion object {
     const val VERSION = 1
+    const val PIVOT_VERSION = 2
+    private const val ENGLISH = "en"
     val sessionToken = Regex("[A-Za-z0-9_-]{16,128}")
     private val languageTag = Regex("[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?(-([a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*")
 
     fun parse(snapshot: CapabilitySnapshot): InlineTranslationCapabilities? {
+      if (snapshot.protocolVersion < VERSION || snapshot.minSupportedClientVersion != VERSION) return null
+      return parseDirectRoutes(snapshot, englishPivot = false)
+    }
+
+    fun parse(snapshot: CapabilitySnapshotV2): InlineTranslationCapabilities? {
+      val capabilities = snapshot.capabilities ?: return null
+      if (capabilities.protocolVersion != PIVOT_VERSION || capabilities.minSupportedClientVersion != PIVOT_VERSION) return null
+      return parseDirectRoutes(capabilities, englishPivot = snapshot.pivotTag == ENGLISH)
+    }
+
+    private fun parseDirectRoutes(snapshot: CapabilitySnapshot, englishPivot: Boolean): InlineTranslationCapabilities? {
       if (snapshot.statusCode != TranslationContract.STATUS_OK ||
-        snapshot.protocolVersion < VERSION ||
-        snapshot.minSupportedClientVersion !in 1..VERSION ||
         snapshot.capabilityEpoch <= 0 ||
         snapshot.grantEpoch <= 0 ||
         snapshot.providerFlags and TranslationContract.FLAG_SUPPORTS_PAIR_SETUP_INTENT.inv() != 0 ||
@@ -80,7 +117,8 @@ internal data class InlineTranslationCapabilities(
         snapshot.maxInputUtf8,
         snapshot.maxOutputUtf16,
         snapshot.maxOutputUtf8,
-        ready
+        ready,
+        englishPivot
       )
     }
 

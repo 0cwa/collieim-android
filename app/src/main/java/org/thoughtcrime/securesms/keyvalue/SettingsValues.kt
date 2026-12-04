@@ -96,6 +96,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     private const val USE_COMPACT_NAVIGATION_BAR = "settings.useCompactNavigationBar"
     private const val SWIPE_TO_REPLY_TOWARD_START = "settings.swipeToReplyTowardStart"
     private const val THREAD_TRIM_SYNC_TO_LINKED_DEVICES = "settings.storage.syncThreadTrimDeletes"
+    private const val EXPIRE_TIMER_NOTICES = "settings.storage.expire_timer_notices"
     private const val PASSPHRASE_TIMEOUT_ENABLED = "settings.passphrase.timeout.enabled"
     private const val PASSPHRASE_TIMEOUT = "settings.passphrase.timeout"
     private const val SCREEN_LOCK_ENABLED = "settings.screen.lock.enabled"
@@ -231,6 +232,28 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var isTrimByLengthEnabled: Boolean by booleanValue(THREAD_TRIM_ENABLED, false)
 
   var threadTrimLength: Int by integerValue(THREAD_TRIM_LENGTH, 500)
+
+  var expireTimerNotices: Boolean by booleanValue(EXPIRE_TIMER_NOTICES, false)
+
+  fun getExpireTimerNoticesOverride(recipientId: Long): Boolean? {
+    val key = "$EXPIRE_TIMER_NOTICES.$recipientId"
+    return when (getInteger(key, 0)) {
+      1 -> false
+      2 -> true
+      else -> null
+    }
+  }
+
+  fun setExpireTimerNoticesOverride(recipientId: Long, enabled: Boolean?) {
+    putInteger("$EXPIRE_TIMER_NOTICES.$recipientId", when (enabled) {
+      false -> 1
+      true -> 2
+      null -> 0
+    })
+  }
+
+  fun shouldExpireTimerNotices(recipientId: Long): Boolean =
+    getExpireTimerNoticesOverride(recipientId) ?: expireTimerNotices
 
   var syncThreadTrimDeletes: Boolean
     get() {

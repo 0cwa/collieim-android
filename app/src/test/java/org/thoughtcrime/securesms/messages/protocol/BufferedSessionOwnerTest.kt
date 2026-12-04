@@ -14,6 +14,26 @@ import org.whispersystems.signalservice.api.SignalServiceAccountDataStore
 
 class BufferedSessionOwnerTest {
   @Test
+  fun `existing session lookup preserves order across cached and database records`() {
+    val id = mockk<ServiceId>()
+    val cachedAddress = mockk<SignalProtocolAddress>()
+    val databaseAddress = mockk<SignalProtocolAddress>()
+    val cached = mockk<SessionRecord>()
+    val database = mockk<SessionRecord>()
+    val table = mockk<SessionTable> {
+      every { load(id, listOf(databaseAddress)) } returns listOf(database)
+    }
+    val buffer = BufferedSessionStore(id, table)
+    buffer.storeSession(cachedAddress, cached)
+
+    val result = buffer.loadExistingSessions(mutableListOf(databaseAddress, cachedAddress))
+
+    assertSame(database, result[0])
+    assertSame(cached, result[1])
+    verify(exactly = 1) { table.load(id, listOf(databaseAddress)) }
+  }
+
+  @Test
   fun `overlapping identifiers read from supplied tables and flush to supplied stores`() {
     val id = mockk<ServiceId>()
     val address = mockk<SignalProtocolAddress>()

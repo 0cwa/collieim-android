@@ -41,7 +41,7 @@ class BufferedSessionStore private constructor(
 
   @Throws(NoSessionException::class)
   override fun loadExistingSessions(addresses: MutableList<SignalProtocolAddress>): List<SessionRecord> {
-    val found: MutableList<SessionRecord?> = ArrayList(addresses.size)
+    val found: MutableList<SessionRecord?> = MutableList(addresses.size) { null }
     val needsDatabaseLookup: MutableList<Pair<Int, SignalProtocolAddress>> = mutableListOf()
 
     addresses.forEachIndexed { index, address ->

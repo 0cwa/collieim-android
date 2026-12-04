@@ -84,11 +84,13 @@ class CollieSmartChatTabsDeviceTest {
   private var directThread = 0L
   private var extraThread = 0L
   private var screenSecurity = true
+  private var previousOverlay: String? = null
   private lateinit var smallId: ChatFolderId
   private lateinit var unreadId: ChatFolderId
 
   @Before
   fun seed() {
+    previousOverlay = org.thoughtcrime.securesms.keyvalue.SignalStore.collieChatFolders.overlayJson
     screenSecurity = org.thoughtcrime.securesms.keyvalue.SignalStore.settings.isScreenSecurityEnabled
     org.thoughtcrime.securesms.keyvalue.SignalStore.settings.isScreenSecurityEnabled = false
     val others = harness.others
@@ -112,7 +114,7 @@ class CollieSmartChatTabsDeviceTest {
   fun resetRules() {
     SignalDatabase.chatFolders.getCurrentChatFolders().filter { (::smallId.isInitialized && it.chatFolderId == smallId) || (::unreadId.isInitialized && it.chatFolderId == unreadId) }.forEach { ChatFoldersRepository.deleteFolder(it) }
     SignalDatabase.threads.deleteConversations(setOf(bookClubThread, familyThread, workThread, nightShiftThread, directThread, extraThread).filter { it > 0 }.toSet(), syncThreadDeletes = false)
-    CollieChatFolderRulesStore.setCatchAll(CollieCatchAllConfig())
+    org.thoughtcrime.securesms.keyvalue.SignalStore.collieChatFolders.overlayJson = previousOverlay
     org.thoughtcrime.securesms.keyvalue.SignalStore.settings.isScreenSecurityEnabled = screenSecurity
   }
 

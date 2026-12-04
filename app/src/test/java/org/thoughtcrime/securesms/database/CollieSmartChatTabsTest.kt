@@ -82,6 +82,31 @@ class CollieSmartChatTabsTest {
   }
 
   @Test
+  fun laterOptInPreservesManuallyReorderedAllChats() {
+    createFolder(ChatFolderRecord(name = "Small", showGroupChats = true))
+    val other = CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED)
+    ChatFoldersRepository.saveCatchAll(other)
+    assertEquals(ChatFolderRecord.FolderType.ALL, folders().last().folderType)
+
+    ChatFoldersRepository.saveCatchAll(CollieCatchAllConfig())
+    val all = allChats()
+    ChatFoldersRepository.updatePositions((listOf(all) + folders().filterNot { it.id == all.id }).mapIndexed { index, folder -> folder.copy(position = index) })
+    ChatFoldersRepository.saveCatchAll(other)
+    assertEquals(ChatFolderRecord.FolderType.ALL, folders().first().folderType)
+  }
+
+  @Test
+  fun firstOptInWithoutFoldersStillPreservesLaterOrder() {
+    val other = CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED)
+    ChatFoldersRepository.saveCatchAll(other)
+    ChatFoldersRepository.saveCatchAll(CollieCatchAllConfig())
+    createFolder(ChatFolderRecord(name = "Small", showGroupChats = true))
+
+    ChatFoldersRepository.saveCatchAll(other)
+    assertEquals(ChatFolderRecord.FolderType.ALL, folders().first().folderType)
+  }
+
+  @Test
   fun sharedAcceptanceExample() {
     val small = createSmallFromConflictingRecord()
     val unread = createFolder(ChatFolderRecord(name = "Unread", showUnread = true, showIndividualChats = true, showGroupChats = true, showMutedChats = true))

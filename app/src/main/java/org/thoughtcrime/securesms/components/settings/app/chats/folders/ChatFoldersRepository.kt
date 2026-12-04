@@ -66,8 +66,8 @@ object ChatFoldersRepository {
    * still sits first, so the person's own tabs lead.
    */
   fun saveCatchAll(config: CollieCatchAllConfig) {
-    val previous = CollieChatFolderRulesStore.catchAll()
-    if (!previous.isUncategorized && config.isUncategorized) {
+    val overlay = CollieChatFolderRulesStore.overlay()
+    if (!overlay.hasUsedUncategorized && !overlay.catchAll.isUncategorized && config.isUncategorized) {
       val folders = getCurrentFolders()
       val allChats = folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }
       if (allChats != null && folders.size > 1 && folders.first() == allChats) {

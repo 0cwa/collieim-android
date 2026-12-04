@@ -31,6 +31,7 @@ object CollieChatFolderRulesStore {
   @Serializable
   data class Overlay(
     val catchAll: CollieCatchAllConfig = CollieCatchAllConfig(),
+    val hasUsedUncategorized: Boolean = false,
     val folders: Map<String, FolderRules> = emptyMap()
   )
 
@@ -65,7 +66,7 @@ object CollieChatFolderRulesStore {
 
   fun setCatchAll(config: CollieCatchAllConfig) {
     val sanitized = config.copy(customName = CollieCatchAllConfig.capCatchAllName(config.customName.trim()))
-    update { it.copy(catchAll = sanitized) }
+    update { it.copy(catchAll = sanitized, hasUsedUncategorized = it.hasUsedUncategorized || it.catchAll.isUncategorized || sanitized.isUncategorized) }
   }
 
   /** Stores [rule] for the folder, or forgets the folder's rule when null. */

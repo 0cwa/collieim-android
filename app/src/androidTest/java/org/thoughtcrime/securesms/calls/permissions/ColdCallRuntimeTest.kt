@@ -523,6 +523,6 @@ class ColdCallRuntimeTest {
   private fun record(name: String, onDemand: Boolean, disabled: Boolean) {
     val proof = JSONObject().put("schema", 1).put("pid", Process.myPid()).put("onDemandAtStart", onDemand)
       .put("allDisabledAtStart", disabled).put("checkpoints", checkpoints).put("realCallTimingSamples", 0)
-    instrumentation.sendStatus(0, Bundle().apply { putString("call-runtime-proof-$name", proof.toString()) })
+    instrumentation.addResults(Bundle().apply { putString("call-runtime-proof-$name", proof.toString()) })
   }
 }

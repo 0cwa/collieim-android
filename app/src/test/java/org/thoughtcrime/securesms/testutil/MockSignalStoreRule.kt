@@ -26,6 +26,7 @@ import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmissionValues
 import org.thoughtcrime.securesms.keyvalue.AccountValues
 import org.thoughtcrime.securesms.keyvalue.BackupValues
 import org.thoughtcrime.securesms.keyvalue.CallPermissionValues
+import org.thoughtcrime.securesms.keyvalue.CollieChatFolderValues
 import org.thoughtcrime.securesms.keyvalue.InAppPaymentValues
 import org.thoughtcrime.securesms.keyvalue.InternalValues
 import org.thoughtcrime.securesms.keyvalue.MiscellaneousValues
@@ -107,6 +108,10 @@ class MockSignalStoreRule(private val relaxed: Set<KClass<*>> = emptySet()) : Ex
 
   private lateinit var callPermissionDirectory: File
 
+  /** Real local smart chat tab rules, starting from stock behavior. */
+  lateinit var collieChatFolders: CollieChatFolderValues
+    private set
+
   override fun before() {
     account = mockk(relaxed = relaxed.contains(AccountValues::class), relaxUnitFun = true)
     phoneNumberPrivacy = mockk(relaxed = relaxed.contains(PhoneNumberPrivacyValues::class), relaxUnitFun = true)
@@ -129,6 +134,7 @@ class MockSignalStoreRule(private val relaxed: Set<KClass<*>> = emptySet()) : Ex
     callPermissions = CallPermissionValues(localStore, callPermissionDirectory)
     remoteConfig = RemoteConfigValues(localStore)
     val groupAdmission = GroupAdmissionValues(localStore)
+    collieChatFolders = CollieChatFolderValues(localStore)
 
     mockkObject(SignalStore)
     RemoteConfig.initDependencies(AppRemoteConfigDependencies)
@@ -152,6 +158,7 @@ class MockSignalStoreRule(private val relaxed: Set<KClass<*>> = emptySet()) : Ex
     every { SignalStore.isInitialized } returns true
     every { SignalStore.callPermissions } returns callPermissions
     every { SignalStore.groupAdmission } returns groupAdmission
+    every { SignalStore.collieChatFolders } returns collieChatFolders
   }
 
   override fun after() {

@@ -10,6 +10,7 @@ import com.google.android.material.R as MaterialR
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderContextMenu
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
+import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCatchAllConfig
 import org.thoughtcrime.securesms.util.adapter.mapping.LayoutFactory
 import org.thoughtcrime.securesms.util.adapter.mapping.MappingAdapter
 import org.thoughtcrime.securesms.util.adapter.mapping.MappingViewHolder
@@ -33,7 +34,7 @@ class ChatFolderAdapter(val callbacks: Callbacks) : MappingAdapter() {
       itemView.isSelected = model.isSelected
 
       val folder = model.chatFolder
-      name.text = getName(itemView.context, folder)
+      name.text = model.catchAllName?.let { CollieCatchAllConfig(customName = it).displayName(itemView.context.getString(R.string.CollieSmartTabs__other)) } ?: getName(itemView.context, folder)
       unreadCount.visible = model.unreadCount > 0
       unreadCount.text = if (model.unreadCount > 99) itemView.context.getString(R.string.ChatFolderAdapter__99p) else model.unreadCount.toString()
       itemView.setOnClickListener {
@@ -51,7 +52,8 @@ class ChatFolderAdapter(val callbacks: Callbacks) : MappingAdapter() {
           onMuteAll = { callbacks.onMuteAll(model.chatFolder) },
           onUnmuteAll = { callbacks.onUnmuteAll(model.chatFolder) },
           onReadAll = { callbacks.onReadAll(model.chatFolder) },
-          onFolderSettings = { callbacks.onFolderSettings() }
+          onFolderSettings = { callbacks.onFolderSettings() },
+          onEditCatchAll = { callbacks.onEditCatchAll() }
         )
         true
       }
@@ -84,6 +86,7 @@ class ChatFolderAdapter(val callbacks: Callbacks) : MappingAdapter() {
     fun onUnmuteAll(chatFolder: ChatFolderRecord)
     fun onReadAll(chatFolder: ChatFolderRecord)
     fun onFolderSettings()
+    fun onEditCatchAll()
     fun isScrolled(): Boolean
   }
 }

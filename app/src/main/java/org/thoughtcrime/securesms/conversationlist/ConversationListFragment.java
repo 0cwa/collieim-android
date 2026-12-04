@@ -110,6 +110,8 @@ import org.thoughtcrime.securesms.components.menu.SignalBottomActionBar;
 import org.thoughtcrime.securesms.components.menu.SignalContextMenu;
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity;
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord;
+import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCatchAllTabEditorSheet;
+import org.thoughtcrime.securesms.database.CollieChatFolderSql;
 import org.thoughtcrime.securesms.components.snackbars.SnackbarState;
 import org.thoughtcrime.securesms.components.spoiler.SpoilerAnnotation;
 import org.thoughtcrime.securesms.components.voice.VoiceNoteMediaControllerOwner;
@@ -1703,7 +1705,7 @@ public class ConversationListFragment extends MainFragment implements Conversati
 
   @Override
   public void onReadAll(@NonNull ChatFolderRecord chatFolder) {
-    if (chatFolder.getFolderType() == ChatFolderRecord.FolderType.ALL) {
+    if (chatFolder.getFolderType() == ChatFolderRecord.FolderType.ALL && !CollieChatFolderSql.isUncategorizedCatchAll(chatFolder)) {
       mainToolbarViewModel.markAllMessagesRead();
     } else {
       viewModel.markChatFolderRead(chatFolder);
@@ -1713,6 +1715,11 @@ public class ConversationListFragment extends MainFragment implements Conversati
   @Override
   public void onFolderSettings() {
     startActivity(AppSettingsActivity.chatFolders(requireContext()));
+  }
+
+  @Override
+  public void onEditCatchAll() {
+    CollieCatchAllTabEditorSheet.show(getChildFragmentManager());
   }
 
   @Override

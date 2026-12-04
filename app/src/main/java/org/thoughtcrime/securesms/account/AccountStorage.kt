@@ -59,7 +59,7 @@ class AccountStorage private constructor(private val context: Context) {
     }
 
     @Synchronized
-    private fun getLegacyOwner(context: Context): OwnedPreferences =
+    internal fun getLegacyOwner(context: Context): OwnedPreferences =
       legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }
 
     private fun createLegacyOwner(context: Context): OwnedPreferences {
@@ -108,7 +108,12 @@ class AccountStorage private constructor(private val context: Context) {
 }
 
 /** The lifetime always reads the preferences held by this same owner. */
-internal class OwnedPreferences(val preferences: SharedPreferences, sealer: DatabaseSecretSealer, private val ownerDatabaseExists: () -> Boolean = { false }) {
+internal class OwnedPreferences(
+  val preferences: SharedPreferences,
+  sealer: DatabaseSecretSealer,
+  private val keyValueFactory: (Application) -> KeyValueDatabase = KeyValueDatabase::getInstance,
+  private val ownerDatabaseExists: () -> Boolean = { false }
+) {
   val secretLifetime = DatabaseSecretLifetime(PreferenceDatabaseSecretStore(preferences), { error("Context required") }, sealer)
 
   private var attachment: AttachmentSecretProvider? = null
@@ -116,7 +121,7 @@ internal class OwnedPreferences(val preferences: SharedPreferences, sealer: Data
 
   @Synchronized
   fun keyValueDatabase(context: Application): KeyValueDatabase =
-    keyValue ?: KeyValueDatabase.getInstance(context).also { keyValue = it }
+    keyValue ?: keyValueFactory(context).also { keyValue = it }
   private val attachmentDatabaseChecks = mutableMapOf<String, () -> Boolean>()
   private val attachmentStore = PreferenceAttachmentSecretStore(preferences) {
     ownerDatabaseExists() || attachmentDatabaseChecks.values.any { it() }

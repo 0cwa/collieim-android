@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.signal.storage.keyvalue.KeyValueDatabase
 import org.thoughtcrime.securesms.account.AccountStorage
+import org.thoughtcrime.securesms.account.OwnedPreferences
 
 /** Storage accessed while upgrading a main database. Access is lazy to preserve migration ordering. */
 interface MigrationDependencies {
@@ -18,3 +19,15 @@ object LegacyMigrationDependencies : MigrationDependencies {
   override fun keyValueExists(context: Application): Boolean = KeyValueDatabase.exists(context)
   override fun keyValueDatabase(context: Application): SQLiteDatabase = AccountStorage.getLegacyKeyValueDatabase(context).readableDatabase
 }
+
+/** One migration lifetime retains the owner selected on its first storage access. */
+internal class OwnerMigrationDependencies(private val owner: () -> OwnedPreferences) : MigrationDependencies {
+  private val boundOwner: OwnedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED, owner)
+
+  override fun preferences(context: Application): SharedPreferences = boundOwner.preferences
+  override fun keyValueExists(context: Application): Boolean = KeyValueDatabase.exists(context)
+  override fun keyValueDatabase(context: Application): SQLiteDatabase = boundOwner.keyValueDatabase(context).readableDatabase
+}
+
+internal fun legacyMigrationDependencies(context: Application): MigrationDependencies =
+  OwnerMigrationDependencies { AccountStorage.getLegacyOwner(context) }

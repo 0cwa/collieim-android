@@ -6,8 +6,8 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.SpannableString;
-import android.text.Spanned;
+import android.text.Html;
+import android.text.method.LinkMovementMethod;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -19,9 +19,7 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.appcompat.app.AlertDialog;
 import androidx.core.app.ActivityCompat;
-import androidx.core.app.ShareCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -29,7 +27,6 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-import org.signal.core.util.Linkifier;
 import org.signal.core.util.ThreadUtil;
 import org.signal.debuglogsviewer.DebugLogsViewer;
 import org.thoughtcrime.securesms.BaseActivity;
@@ -37,15 +34,14 @@ import org.thoughtcrime.securesms.R;
 import org.thoughtcrime.securesms.components.ConversationSearchBottomBar;
 import org.thoughtcrime.securesms.components.ProgressCard;
 import org.thoughtcrime.securesms.components.SearchView;
-import org.thoughtcrime.securesms.service.KeyCachingService;
 import org.thoughtcrime.securesms.util.BackupUtil;
 import org.thoughtcrime.securesms.util.DynamicTheme;
-import org.thoughtcrime.securesms.util.LongClickCopySpan;
-import org.thoughtcrime.securesms.util.LongClickMovementMethod;
-import org.thoughtcrime.securesms.util.SupportEmailUtil;
 import org.signal.core.ui.util.ThemeUtil;
-import org.signal.core.ui.util.ViewUtil;
 import org.thoughtcrime.securesms.util.views.CircularProgressMaterialButton;
+
+import java.io.File;
+import java.io.IOException;
+import org.thoughtcrime.securesms.util.FileProviderUtil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +62,7 @@ public class SubmitDebugLogActivity extends BaseActivity {
 
   private View                           warningBanner;
   private CircularProgressMaterialButton submitButton;
+  private CircularProgressMaterialButton shareButton;
   private ConversationSearchBottomBar    searchNav;
   private View                           scrollToBottomButton;
   private View                           scrollToTopButton;
@@ -225,6 +222,7 @@ public class SubmitDebugLogActivity extends BaseActivity {
       public boolean onMenuItemActionExpand(MenuItem item) {
         searchNav.setVisibility(View.VISIBLE);
         submitButton.setVisibility(View.GONE);
+        shareButton.setVisibility(View.GONE);
         searchView.setOnQueryTextListener(queryListener);
         return true;
       }
@@ -234,6 +232,7 @@ public class SubmitDebugLogActivity extends BaseActivity {
         onFilterLevelClose();
         searchNav.setVisibility(View.GONE);
         submitButton.setVisibility(View.VISIBLE);
+        if (!getIntent().getBooleanExtra(ARG_VIEW_ONLY, false)) shareButton.setVisibility(View.VISIBLE);
         DebugLogsViewer.onSearchClose(logWebView);
         DebugLogsViewer.onFilterClose(logWebView);
         DebugLogsViewer.getSearchPosition(logWebView, position -> searchPosition.setText(position));
@@ -338,6 +337,35 @@ public class SubmitDebugLogActivity extends BaseActivity {
     startActivityForResult(intent, CODE_SAVE);
   }
 
+  private void onShareClicked() {
+    try {
+      File directory = new File(getCacheDir(), "debug-log-shares");
+      if (!directory.exists() && !directory.mkdirs()) throw new IOException("Cannot create share directory");
+      File[] oldFiles = directory.listFiles();
+      if (oldFiles != null) {
+        for (File oldFile : oldFiles) {
+          if (oldFile.lastModified() < System.currentTimeMillis() - 24 * 60 * 60 * 1000L) oldFile.delete();
+        }
+      }
+      File file = File.createTempFile("debug-log-", ".zip", directory);
+      Uri uri = FileProviderUtil.getUriFor(this, file);
+      shareButton.setEnabled(false);
+      new SubmitDebugLogRepository().writeLogToDisk(uri, viewModel.getFirstViewTime(), success -> runOnUiThread(() -> {
+        shareButton.setEnabled(true);
+        if (success) {
+          Intent intent = new Intent(Intent.ACTION_SEND).setType("application/zip")
+              .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+          startActivity(Intent.createChooser(intent, getString(R.string.SubmitDebugLogActivity_share)));
+        } else {
+          file.delete();
+          Toast.makeText(this, R.string.SubmitDebugLogActivity_failed_to_save, Toast.LENGTH_SHORT).show();
+        }
+      }));
+    } catch (IOException e) {
+      Toast.makeText(this, R.string.SubmitDebugLogActivity_failed_to_save, Toast.LENGTH_SHORT).show();
+    }
+  }
+
   @Override
   protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
     super.onActivityResult(requestCode, resultCode, data);
@@ -355,6 +383,10 @@ public class SubmitDebugLogActivity extends BaseActivity {
     this.logWebView           = findViewById(R.id.debug_log_lines);
     this.warningBanner        = findViewById(R.id.debug_log_warning_banner);
     this.submitButton         = findViewById(R.id.debug_log_submit_button);
+    this.shareButton          = findViewById(R.id.debug_log_share_button);
+    TextView helper = findViewById(R.id.debug_log_warning_banner);
+    helper.setText(Html.fromHtml(getString(R.string.collie_debug_log_helper), Html.FROM_HTML_MODE_COMPACT));
+    helper.setMovementMethod(LinkMovementMethod.getInstance());
     this.scrollToBottomButton = findViewById(R.id.debug_log_scroll_to_bottom);
     this.scrollToTopButton    = findViewById(R.id.debug_log_scroll_to_top);
     this.progressCard         = findViewById(R.id.debug_log_progress_card);
@@ -369,12 +401,9 @@ public class SubmitDebugLogActivity extends BaseActivity {
       submitButton.setText(R.string.SubmitDebugLogActivity_close);
       submitButton.setOnClickListener(v -> ActivityCompat.finishAfterTransition(this));
     } else {
-      if (KeyCachingService.isLocked()) {
-        submitButton.setText(R.string.SubmitDebugLogActivity_save);
-        submitButton.setOnClickListener(v -> onSaveClicked());
-      } else {
-        submitButton.setOnClickListener(v -> onSubmitClicked());
-      }
+      submitButton.setText(R.string.SubmitDebugLogActivity_save);
+      submitButton.setOnClickListener(v -> onSaveClicked());
+      shareButton.setOnClickListener(v -> onShareClicked());
     }
 
     scrollToTopButton.setOnClickListener(v -> DebugLogsViewer.scrollToTop(logWebView));
@@ -414,6 +443,7 @@ public class SubmitDebugLogActivity extends BaseActivity {
     ThreadUtil.runOnMain(() -> {
       warningBanner.setVisibility(View.VISIBLE);
       submitButton.setVisibility(View.VISIBLE);
+      if (!getIntent().getBooleanExtra(ARG_VIEW_ONLY, false)) shareButton.setVisibility(View.VISIBLE);
     });
 
     StringBuilder lineBuilder = new StringBuilder();
@@ -437,6 +467,7 @@ public class SubmitDebugLogActivity extends BaseActivity {
         searchMenuItem.setVisible(false);
         progressCard.setVisibility(View.VISIBLE);
         submitButton.setEnabled(false);
+        shareButton.setEnabled(false);
         logWebView.setAlpha(0.25f);
         break;
       case NORMAL:
@@ -445,16 +476,10 @@ public class SubmitDebugLogActivity extends BaseActivity {
         searchMenuItem.setVisible(true);
         progressCard.setVisibility(View.GONE);
         submitButton.setEnabled(true);
+        shareButton.setEnabled(true);
         logWebView.setAlpha(1f);
         break;
-      case SUBMITTING:
-        searchNav.setVisibility(View.GONE);
-        saveMenuItem.setVisible(false);
-        searchMenuItem.setVisible(false);
-        progressCard.setVisibility(View.GONE);
-        submitButton.setSpinning();
-        logWebView.setAlpha(1f);
-        break;
+
     }
   }
 
@@ -467,54 +492,10 @@ public class SubmitDebugLogActivity extends BaseActivity {
         }
         break;
       case FILE_SAVE_ERROR:
+        if (progressCard != null) progressCard.setVisibility(View.GONE);
         Toast.makeText(this, R.string.SubmitDebugLogActivity_failed_to_save, Toast.LENGTH_SHORT).show();
         break;
     }
-  }
-
-  private void presentResultDialog(@NonNull String url) {
-    AlertDialog.Builder builder = new MaterialAlertDialogBuilder(this)
-        .setTitle(R.string.SubmitDebugLogActivity_success)
-        .setCancelable(false)
-        .setNeutralButton(android.R.string.ok, (d, w) -> finish())
-        .setPositiveButton(R.string.SubmitDebugLogActivity_share, (d, w) -> {
-          ShareCompat.IntentBuilder.from(this)
-                                   .setText(url)
-                                   .setType("text/plain")
-                                   .addEmailTo(SupportEmailUtil.getSupportEmailAddress(this))
-                                   .startChooser();
-        });
-
-    String            dialogText          = getResources().getString(R.string.SubmitDebugLogActivity_copy_this_url_and_add_it_to_your_issue, url);
-    SpannableString   spannableDialogText = new SpannableString(dialogText);
-    TextView          dialogView          = new TextView(builder.getContext());
-    LongClickCopySpan longClickUrl        = new LongClickCopySpan(url);
-
-    for (Linkifier.DetectedLink link : Linkifier.findLinks(dialogText)) {
-      spannableDialogText.setSpan(longClickUrl, link.getStart(), link.getEnd(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-    }
-
-    dialogView.setText(spannableDialogText);
-    dialogView.setMovementMethod(LongClickMovementMethod.getInstance(this));
-
-    ViewUtil.setPadding(dialogView, (int) ThemeUtil.getThemedDimen(this, androidx.appcompat.R.attr.dialogPreferredPadding));
-
-    builder.setView(dialogView);
-    builder.show();
-  }
-
-  private void onSubmitClicked() {
-    submitButton.setSpinning();
-
-    viewModel.onSubmitClicked(DebugLogsViewer.readLogs(logWebView)).observe(this, result -> {
-      if (result.isPresent()) {
-        presentResultDialog(result.get());
-      } else {
-        Toast.makeText(this, R.string.SubmitDebugLogActivity_failed_to_submit_logs, Toast.LENGTH_LONG).show();
-      }
-
-      submitButton.cancelSpinning();
-    });
   }
 
   @Override

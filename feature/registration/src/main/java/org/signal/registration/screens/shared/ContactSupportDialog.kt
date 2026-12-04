@@ -31,11 +31,11 @@ fun ContactSupportDialog(
     Dialogs.IndeterminateProgressDialog()
   } else {
     Dialogs.AdvancedAlertDialog(
-      title = stringResource(R.string.ContactSupportDialog__submit_debug_log),
-      body = stringResource(R.string.ContactSupportDialog__your_debug_logs),
-      positive = stringResource(R.string.ContactSupportDialog__submit_with_debug_log),
+      title = stringResource(R.string.collie_debug_support_title),
+      body = stringResource(R.string.collie_debug_support_body),
+      positive = stringResource(R.string.collie_debug_support_open),
       onPositive = { onEvent(ContactSupportEvents.SubmitWithDebugLog) },
-      neutral = stringResource(R.string.ContactSupportDialog__submit_without_debug_log),
+      neutral = stringResource(R.string.collie_debug_support_continue),
       onNeutral = { onEvent(ContactSupportEvents.SubmitWithoutDebugLog) },
       negative = stringResource(android.R.string.cancel),
       onNegative = { onEvent(ContactSupportEvents.Cancel) }
@@ -68,7 +68,11 @@ fun ContactSupportDialog(
   ContactSupportDialog(
     state = state,
     onEvent = { event ->
-      if (event is ContactSupportEvents.Cancel) {
+      if (event is ContactSupportEvents.SubmitWithDebugLog) {
+        controller.openDebugLog(context)
+        viewModel.onEvent(ContactSupportEvents.Cancel)
+        onDismiss()
+      } else if (event is ContactSupportEvents.Cancel) {
         viewModel.onEvent(ContactSupportEvents.Cancel)
         onDismiss()
       } else {

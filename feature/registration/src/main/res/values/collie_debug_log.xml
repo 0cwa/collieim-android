@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collie_debug_support_title">Contact support</string>
+    <string name="collie_debug_support_body">You can save or share a debug log separately if you choose.</string>
+    <string name="collie_debug_support_open">View debug log</string>
+    <string name="collie_debug_support_continue">Continue to email</string>
+</resources>

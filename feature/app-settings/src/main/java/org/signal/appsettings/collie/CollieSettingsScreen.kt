@@ -72,7 +72,8 @@ fun CollieSettingsScreen(
   onKeepMusicPlayingWhileRecordingChanged: (Boolean) -> Unit = {},
   swipeToArchive: Boolean = true,
   onSwipeToArchiveChanged: (Boolean) -> Unit = {},
-  onUsbLockClicked: () -> Unit = {}
+  onUsbLockClicked: () -> Unit = {},
+  onTextFiltersClick: (() -> Unit)? = null
 ) {
   Scaffolds.Settings(
     title = stringResource(R.string.CollieSettings__title),
@@ -112,6 +113,15 @@ fun CollieSettingsScreen(
             icon = SignalIcons.Calendar.painter,
             onClick = onAppUpdatesClick,
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_APP_UPDATES)
+          )
+        }
+      }
+
+      if (onTextFiltersClick != null) {
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.CollieSettings__text_filters),
+            onClick = onTextFiltersClick
           )
         }
       }

@@ -26,37 +26,39 @@ import java.io.File
  * This does not isolate preferences, secrets, or process state. Do not use it to
  * select another account until those dependencies are account-bound as well.
  */
-class AccountStorage private constructor(private val context: Context) {
+class AccountStorage private constructor(internal val root: AccountRoot) {
   val databaseName: String = SignalDatabase.DATABASE_NAME
 
-  fun databaseFile(): File = context.getDatabasePath(databaseName)
+  fun databaseFile(): File = root.databaseFile(databaseName)
 
-  fun attachmentDirectory(): File = context.getDir("parts", Context.MODE_PRIVATE)
+  fun attachmentDirectory(): File = root.attachmentDirectory
 
   companion object {
-    fun legacy(context: Context): AccountStorage = AccountStorage(context)
+    @Synchronized
+    fun legacy(context: Context): AccountStorage {
+      val root = legacyOwner?.root ?: AccountRoot(context)
+      root.requireSame(context)
+      return AccountStorage(root)
+    }
 
     private var legacyOwner: OwnedPreferences? = null
 
     @JvmStatic
     @Synchronized
     fun getLegacySecurePreferences(context: Context): SharedPreferences {
-      return (legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }).preferences
+      return getLegacyOwner(context).preferences
     }
 
     @JvmStatic
     fun getLegacyAttachmentSecretProvider(context: Context): AttachmentSecretProvider {
       val owner = getLegacyOwner(context)
-      val appContext = context.applicationContext ?: context
-      val files = listOf(context, appContext).flatMap { root ->
-        listOf(root.getDatabasePath(SignalDatabase.DATABASE_NAME), root.getDatabasePath(KeyValueDatabase.DATABASE_NAME))
-      }
+      val files = listOf(context.getDatabasePath(SignalDatabase.DATABASE_NAME), context.getDatabasePath(KeyValueDatabase.DATABASE_NAME))
       return owner.attachmentProvider(context, { files.any(File::exists) })
     }
 
     @Synchronized
     private fun getLegacyOwner(context: Context): OwnedPreferences =
-      legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }
+      (legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }).also { it.requireRoot(context) }
 
     private fun createLegacyOwner(context: Context): OwnedPreferences {
       val preferences = EncryptedPreferences.create(context, BuildConfig.APPLICATION_ID).apply {
@@ -78,15 +80,11 @@ class AccountStorage private constructor(private val context: Context) {
           }
         }
       }
-      return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer) {
-        attachmentDatabaseExists(context) || attachmentDatabaseExists(context.applicationContext ?: context)
-      }.also { owner ->
+      val root = AccountRoot(context)
+      return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer, root) { root.attachmentDatabaseExists() }.also { owner ->
         DatabaseSecretProvider.bindLegacyOwner { caller ->
-          owner.secretLifetime.getOrCreateDatabaseSecret {
-            protectedDatabaseExists(context) || protectedDatabaseExists(context.applicationContext ?: context) ||
-              protectedDatabaseExists(caller) || protectedDatabaseExists(caller.applicationContext ?: caller) ||
-              DatabaseSecretProvider.existingDatabaseCheck(caller)
-          }
+          owner.requireRoot(caller)
+          owner.secretLifetime.getOrCreateDatabaseSecret { root.protectedDatabaseExists() || DatabaseSecretProvider.existingDatabaseCheck(caller) }
         }
       }
     }
@@ -103,8 +101,30 @@ class AccountStorage private constructor(private val context: Context) {
   }
 }
 
+/** Immutable physical locations owned by one account. The process-wide legacy owner
+ * rejects callers from another root rather than sharing its cached secrets with them. */
+internal class AccountRoot(context: Context) {
+  private val databaseDirectory = context.getDatabasePath(SignalDatabase.DATABASE_NAME).absoluteFile.parentFile!!.canonicalFile
+  val attachmentDirectory: File = context.getDir("parts", Context.MODE_PRIVATE).canonicalFile
+
+  fun databaseFile(name: String): File = File(databaseDirectory, name)
+
+  fun requireSame(context: Context) {
+    val candidate = context.getDatabasePath(SignalDatabase.DATABASE_NAME).absoluteFile.parentFile!!.canonicalFile
+    require(candidate == databaseDirectory && context.getDir("parts", Context.MODE_PRIVATE).canonicalFile == attachmentDirectory) {
+      "Storage context does not belong to the initialized account root"
+    }
+  }
+
+  fun attachmentDatabaseExists(): Boolean = listOf(SignalDatabase.DATABASE_NAME, KeyValueDatabase.DATABASE_NAME).any { databaseFile(it).exists() }
+  fun protectedDatabaseExists(): Boolean = attachmentDatabaseExists() || listOf(
+    JobDatabase.DATABASE_NAME, LocalMetricsDatabase.DATABASE_NAME, LogDatabase.DATABASE_NAME, MegaphoneDatabase.DATABASE_NAME
+  ).any { databaseFile(it).exists() }
+}
+
 /** The lifetime always reads the preferences held by this same owner. */
-internal class OwnedPreferences(val preferences: SharedPreferences, sealer: DatabaseSecretSealer, private val ownerDatabaseExists: () -> Boolean = { false }) {
+internal class OwnedPreferences(val preferences: SharedPreferences, sealer: DatabaseSecretSealer, internal val root: AccountRoot? = null, private val ownerDatabaseExists: () -> Boolean = { false }) {
+  fun requireRoot(context: Context) { root?.requireSame(context) }
   val secretLifetime = DatabaseSecretLifetime(PreferenceDatabaseSecretStore(preferences), { error("Context required") }, sealer)
 
   private var attachment: AttachmentSecretProvider? = null
@@ -115,9 +135,11 @@ internal class OwnedPreferences(val preferences: SharedPreferences, sealer: Data
 
   @Synchronized
   fun attachmentProvider(context: Context, existingDatabase: () -> Boolean, sealer: AttachmentSecretProvider.Sealer = AttachmentSecretProvider.KEYSTORE_SEALER): AttachmentSecretProvider {
+    requireRoot(context)
     synchronized(attachmentStore) {
       val appContext = context.applicationContext ?: context
-      val roots = listOf(context, appContext).flatMap { root ->
+      val contexts = if (root == null) listOf(context, appContext) else listOf(context)
+      val roots = contexts.flatMap { root ->
         listOf(root.getDatabasePath(SignalDatabase.DATABASE_NAME).absolutePath, root.getDatabasePath(KeyValueDatabase.DATABASE_NAME).absolutePath)
       }.joinToString("|")
       attachmentDatabaseChecks[roots] = existingDatabase

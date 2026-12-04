@@ -31,6 +31,46 @@ class AccountStorageTest {
   val temporaryFolder = TemporaryFolder()
 
   @Test
+  fun rootsBindLocationsAndSecretsAndRejectConcurrentForeignCallers() {
+    val app = ApplicationProvider.getApplicationContext<Context>()
+    fun contextFor(root: File) = object : ContextWrapper(app) {
+      override fun getDatabasePath(name: String): File = File(root, "databases/$name")
+      override fun getDir(name: String, mode: Int): File = File(root, name)
+    }
+    val a = contextFor(temporaryFolder.newFolder())
+    val b = contextFor(temporaryFolder.newFolder())
+    val rootA = AccountRoot(a)
+    val rootB = AccountRoot(b)
+    val sealer = object : DatabaseSecretSealer {
+      override fun seal(secret: ByteArray) = DatabaseSecret.fromBytes(secret).asHex()
+      override fun unseal(sealed: String) = DatabaseSecret.fromHex(sealed).asBytes()
+    }
+    val prefsA = app.getSharedPreferences("root-a", Context.MODE_PRIVATE).also { it.edit().clear().commit() }
+    val prefsB = app.getSharedPreferences("root-b", Context.MODE_PRIVATE).also { it.edit().clear().commit() }
+    val ownerA = OwnedPreferences(prefsA, sealer, rootA) { rootA.attachmentDatabaseExists() }
+    val ownerB = OwnedPreferences(prefsB, sealer, rootB) { rootB.attachmentDatabaseExists() }
+    val secretA = ownerA.secretLifetime.getOrCreateDatabaseSecret { rootA.protectedDatabaseExists() }
+    val secretB = ownerB.secretLifetime.getOrCreateDatabaseSecret { rootB.protectedDatabaseExists() }
+    assertNotEquals(secretA.asHex(), secretB.asHex())
+    assertNotEquals(rootA.databaseFile("signal.db"), rootB.databaseFile("signal.db"))
+    assertNotEquals(rootA.attachmentDirectory, rootB.attachmentDirectory)
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+    val start = java.util.concurrent.CountDownLatch(1)
+    try {
+      val calls = listOf(a, b).map { caller -> pool.submit<Boolean> {
+        start.await()
+        try { ownerA.requireRoot(caller); true } catch (_: IllegalArgumentException) { false }
+      } }
+      start.countDown()
+      assertTrue(calls[0].get())
+      assertFalse(calls[1].get())
+      assertThrows(IllegalArgumentException::class.java) { ownerB.requireRoot(a) }
+      assertEquals(secretA.asHex(), ownerA.secretLifetime.getOrCreateDatabaseSecret { true }.asHex())
+      assertEquals(secretB.asHex(), ownerB.secretLifetime.getOrCreateDatabaseSecret { true }.asHex())
+    } finally { pool.shutdownNow() }
+  }
+
+  @Test
   fun ownersBindSecretsToTheirOwnPreferencesAndRetry() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val a = context.getSharedPreferences("owner-a", Context.MODE_PRIVATE)

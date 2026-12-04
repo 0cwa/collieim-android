@@ -45,9 +45,10 @@ class AccountStorage private constructor(private val context: Context) {
     fun getLegacyAttachmentSecretProvider(context: Context): AttachmentSecretProvider {
       val owner = legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }
       val appContext = context.applicationContext ?: context
-      return owner.attachmentProvider(appContext, {
-        SignalDatabase.databaseFileExists(appContext) || KeyValueDatabase.exists(appContext)
-      })
+      val files = listOf(context, appContext).flatMap { root ->
+        listOf(root.getDatabasePath(SignalDatabase.DATABASE_NAME), root.getDatabasePath(KeyValueDatabase.DATABASE_NAME))
+      }
+      return owner.attachmentProvider(context, { files.any(File::exists) })
     }
 
     private fun createLegacyOwner(context: Context): OwnedPreferences {
@@ -70,7 +71,9 @@ class AccountStorage private constructor(private val context: Context) {
           }
         }
       }
-      return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer).also { owner ->
+      return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer) {
+        SignalDatabase.databaseFileExists(context) || KeyValueDatabase.exists(context)
+      }.also { owner ->
         DatabaseSecretProvider.bindLegacyOwner { caller ->
           owner.secretLifetime.getOrCreateDatabaseSecret {
             SignalDatabase.databaseFileExists(context) || KeyValueDatabase.exists(context) ||
@@ -84,14 +87,26 @@ class AccountStorage private constructor(private val context: Context) {
 }
 
 /** The lifetime always reads the preferences held by this same owner. */
-internal class OwnedPreferences(val preferences: SharedPreferences, sealer: DatabaseSecretSealer) {
+internal class OwnedPreferences(val preferences: SharedPreferences, sealer: DatabaseSecretSealer, private val ownerDatabaseExists: () -> Boolean = { false }) {
   val secretLifetime = DatabaseSecretLifetime(PreferenceDatabaseSecretStore(preferences), { error("Context required") }, sealer)
 
   private var attachment: AttachmentSecretProvider? = null
+  private val attachmentDatabaseChecks = mutableMapOf<String, () -> Boolean>()
+  private val attachmentStore = PreferenceAttachmentSecretStore(preferences) {
+    ownerDatabaseExists() || attachmentDatabaseChecks.values.any { it() }
+  }
 
   @Synchronized
   fun attachmentProvider(context: Context, existingDatabase: () -> Boolean, sealer: AttachmentSecretProvider.Sealer = AttachmentSecretProvider.KEYSTORE_SEALER): AttachmentSecretProvider {
-    return attachment ?: AttachmentSecretProvider(context, PreferenceAttachmentSecretStore(preferences, existingDatabase), sealer).also { attachment = it }
+    synchronized(attachmentStore) {
+      val appContext = context.applicationContext ?: context
+      val roots = listOf(context, appContext).flatMap { root ->
+        listOf(root.getDatabasePath(SignalDatabase.DATABASE_NAME).absolutePath, root.getDatabasePath(KeyValueDatabase.DATABASE_NAME).absolutePath)
+      }.joinToString("|")
+      attachmentDatabaseChecks[roots] = existingDatabase
+      attachmentStore.getAttachmentEncryptedSecret(context)
+      return attachment ?: AttachmentSecretProvider(context, attachmentStore, sealer).also { attachment = it }
+    }
   }
 }
 

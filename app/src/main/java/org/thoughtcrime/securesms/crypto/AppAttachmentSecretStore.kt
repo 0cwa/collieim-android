@@ -13,7 +13,7 @@ import org.signal.storage.keyvalue.KeyValueDatabase
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 
-object AppAttachmentSecretStore : AttachmentSecretStore {
+object AppAttachmentSecretStore : AttachmentSecretStore, AttachmentSecretProvider.ProviderOwner {
   override fun getAttachmentSecretProvider(context: Context): AttachmentSecretProvider = AccountStorage.getLegacyAttachmentSecretProvider(context)
 
   override fun getAttachmentUnencryptedSecret(context: Context): String? {

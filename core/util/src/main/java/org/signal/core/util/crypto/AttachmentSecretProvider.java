@@ -11,6 +11,8 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 
 import java.security.SecureRandom;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * A provider that is responsible for creating or retrieving the AttachmentSecret model.
@@ -20,8 +22,25 @@ import java.security.SecureRandom;
  */
 public class AttachmentSecretProvider {
 
+  private static final Map<AttachmentSecretStore, AttachmentSecretProvider> PROVIDERS = new IdentityHashMap<>();
+
   public static AttachmentSecretProvider getInstance(@NonNull Context context, @NonNull AttachmentSecretStore secretStore) {
-    return secretStore.getAttachmentSecretProvider(context);
+    if (secretStore instanceof ProviderOwner) {
+      return ((ProviderOwner) secretStore).getAttachmentSecretProvider(context);
+    }
+    synchronized (PROVIDERS) {
+      AttachmentSecretProvider provider = PROVIDERS.get(secretStore);
+      if (provider == null) {
+        Context appContext = context.getApplicationContext();
+        provider = new AttachmentSecretProvider(appContext != null ? appContext : context, secretStore, KEYSTORE_SEALER);
+        PROVIDERS.put(secretStore, provider);
+      }
+      return provider;
+    }
+  }
+
+  public interface ProviderOwner {
+    AttachmentSecretProvider getAttachmentSecretProvider(@NonNull Context context);
   }
 
   public interface Sealer {
@@ -52,17 +71,19 @@ public class AttachmentSecretProvider {
    * Because we need this store when we initialize the database, we have a separate method here to allow the app to pass in the concrete [AttachmentSecretStore]
    * so that we don't need to reply on [CoreUtilDependencies] which isn't initialized at the time.
    */
-  public synchronized AttachmentSecret getOrCreateAttachmentSecret() {
-    if (attachmentSecret != null) return attachmentSecret;
+  public AttachmentSecret getOrCreateAttachmentSecret() {
+    synchronized (secretStore) {
+      if (attachmentSecret != null) return attachmentSecret;
 
-    String unencryptedSecret = secretStore.getAttachmentUnencryptedSecret(context);
-    String encryptedSecret   = secretStore.getAttachmentEncryptedSecret(context);
+      String unencryptedSecret = secretStore.getAttachmentUnencryptedSecret(context);
+      String encryptedSecret   = secretStore.getAttachmentEncryptedSecret(context);
 
-    if      (unencryptedSecret != null) attachmentSecret = getUnencryptedAttachmentSecret(context, unencryptedSecret);
-    else if (encryptedSecret != null)   attachmentSecret = getEncryptedAttachmentSecret(encryptedSecret);
-    else                                attachmentSecret = createAndStoreAttachmentSecret(context);
+      if      (unencryptedSecret != null) attachmentSecret = getUnencryptedAttachmentSecret(context, unencryptedSecret);
+      else if (encryptedSecret != null)   attachmentSecret = getEncryptedAttachmentSecret(encryptedSecret);
+      else                                attachmentSecret = createAndStoreAttachmentSecret(context);
 
-    return attachmentSecret;
+      return attachmentSecret;
+    }
   }
 
   private AttachmentSecret getUnencryptedAttachmentSecret(@NonNull Context context, @NonNull String unencryptedSecret)

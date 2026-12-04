@@ -3,6 +3,7 @@ package org.thoughtcrime.securesms.account
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -102,22 +103,98 @@ class AccountStorageTest {
   }
 
   @Test
+  fun genericStoreKeepsOneProviderForConcurrentCallers() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("generic-attachment-provider", Context.MODE_PRIVATE)
+    val store = PreferenceAttachmentSecretStore(prefs) { false }
+    val start = java.util.concurrent.CountDownLatch(1)
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+    try {
+      val calls = (1..2).map { pool.submit<AttachmentSecretProvider> {
+        start.await()
+        AttachmentSecretProvider.getInstance(context, store)
+      } }
+      start.countDown()
+      assertSame(calls[0].get(), calls[1].get())
+    } finally {
+      pool.shutdownNow()
+    }
+  }
+
+  @Test
+  fun concurrentAttachmentCallersCheckPreferenceOwnerBeforeWritingAndCanRetry() {
+    val app = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = app.getSharedPreferences("attachment-owner-concurrent", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+    val ownerRoot = temporaryFolder.newFolder()
+    val ownerDb = File(ownerRoot, SignalDatabase.DATABASE_NAME)
+    assertTrue(ownerDb.createNewFile())
+    val databaseSealer = object : DatabaseSecretSealer {
+      override fun seal(secret: ByteArray): String = error("unused")
+      override fun unseal(sealed: String): ByteArray = error("unused")
+    }
+    val sealer = object : AttachmentSecretProvider.Sealer {
+      override fun seal(secret: ByteArray) = String(secret)
+      override fun unseal(secret: String) = secret.toByteArray()
+    }
+    val owner = OwnedPreferences(prefs, databaseSealer) { ownerDb.exists() }
+    val store = object : org.signal.core.util.crypto.AttachmentSecretStore, AttachmentSecretProvider.ProviderOwner {
+      override fun getAttachmentSecretProvider(context: Context) = owner.attachmentProvider(context, { SignalDatabase.databaseFileExists(context) }, sealer)
+      override fun getAttachmentUnencryptedSecret(context: Context): String? = error("unused")
+      override fun getAttachmentEncryptedSecret(context: Context): String? = error("unused")
+      override fun setAttachmentEncryptedSecret(context: Context, secret: String) = error("unused")
+      override fun setAttachmentUnencryptedSecret(context: Context, secret: String?) = error("unused")
+    }
+    val contexts = (1..2).map {
+      val root = temporaryFolder.newFolder()
+      object : ContextWrapper(app) {
+        override fun getDatabasePath(name: String): File = File(root, name)
+      }
+    }
+    val start = java.util.concurrent.CountDownLatch(1)
+    val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+    try {
+      val attempts = contexts.map { context -> pool.submit<Boolean> {
+        start.await()
+        try { AttachmentSecretProvider.getInstance(context, store).orCreateAttachmentSecret; false }
+        catch (_: IllegalStateException) { true }
+      } }
+      start.countDown()
+      assertTrue(attempts.all { it.get() })
+      assertFalse(prefs.contains("pref_attachment_encrypted_secret"))
+      assertTrue(ownerDb.delete())
+      val first = AttachmentSecretProvider.getInstance(contexts[0], store).orCreateAttachmentSecret.serialize()
+      assertEquals(first, AttachmentSecretProvider.getInstance(contexts[1], store).orCreateAttachmentSecret.serialize())
+      assertTrue(prefs.contains("pref_attachment_encrypted_secret"))
+    } finally {
+      pool.shutdownNow()
+    }
+  }
+
+  @Test
   fun attachmentProviderRetriesFailedMigrationWrite() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefs = context.getSharedPreferences("attachment-retry", Context.MODE_PRIVATE)
     val legacy = AttachmentSecret(null, null, ByteArray(32) { 8 }).serialize()
     prefs.edit().clear().putString("pref_attachment_unencrypted_secret", legacy).commit()
     var fail = true
-    val store = object : org.signal.core.util.crypto.AttachmentSecretStore {
-      val delegate = PreferenceAttachmentSecretStore(prefs) { true }
-      override fun getAttachmentUnencryptedSecret(context: Context) = delegate.getAttachmentUnencryptedSecret(context)
-      override fun getAttachmentEncryptedSecret(context: Context) = delegate.getAttachmentEncryptedSecret(context)
-      override fun setAttachmentEncryptedSecret(context: Context, secret: String) {
-        delegate.setAttachmentEncryptedSecret(context, secret)
-        if (fail) { fail = false; error("simulated failed commit") }
+    val failingPreferences = object : SharedPreferences by prefs {
+      override fun edit(): SharedPreferences.Editor {
+        val editor = prefs.edit()
+        return object : SharedPreferences.Editor by editor {
+          override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+            editor.putString(key, value)
+            return this
+          }
+          override fun commit(): Boolean {
+            val result = editor.commit()
+            if (fail) { fail = false; return false }
+            return result
+          }
+        }
       }
-      override fun setAttachmentUnencryptedSecret(context: Context, secret: String?) = delegate.setAttachmentUnencryptedSecret(context, secret)
     }
+    val store = PreferenceAttachmentSecretStore(failingPreferences) { true }
     val sealer = object : AttachmentSecretProvider.Sealer {
       override fun seal(secret: ByteArray) = String(secret)
       override fun unseal(secret: String) = secret.toByteArray()
@@ -127,6 +204,7 @@ class AccountStorageTest {
     assertEquals(legacy, prefs.getString("pref_attachment_unencrypted_secret", null))
     assertEquals(legacy, provider.orCreateAttachmentSecret.serialize())
     assertFalse(prefs.contains("pref_attachment_unencrypted_secret"))
+    assertEquals(legacy, AttachmentSecretProvider(context, PreferenceAttachmentSecretStore(prefs) { true }, sealer).orCreateAttachmentSecret.serialize())
   }
 
   @Test

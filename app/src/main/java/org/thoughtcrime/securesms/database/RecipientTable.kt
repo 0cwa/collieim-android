@@ -4657,7 +4657,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
     val db = writableDatabase
     val primaryRecord = getRecord(primaryId)
     val secondaryRecord = getRecord(secondaryId)
-    SignalDatabase.remappedRecords.deleteStaleRecipientMapping(secondaryId)
+    databaseHelper.remappedRecordTables.deleteStaleRecipientMapping(secondaryId)
 
     org.thoughtcrime.securesms.calls.permissions.CallPermissions.onRecipientMerge(primaryId, secondaryId)
 
@@ -4667,6 +4667,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
     }
 
     // Threads
+    val threads = databaseHelper.threadTable
     val threadMerge: ThreadTable.MergeResult = threads.merge(primaryId, secondaryId)
     threads.setLastScrolled(threadMerge.threadId, 0)
     threads.update(threadMerge.threadId, false, false)
@@ -4684,13 +4685,13 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
         mergeEvent.previousE164 = secondaryRecord.e164
       }
 
-      SignalDatabase.messages.insertThreadMergeEvent(primaryRecord.id, threadMerge.threadId, mergeEvent.build())
+      databaseHelper.messageTable.insertThreadMergeEvent(primaryRecord.id, threadMerge.threadId, mergeEvent.build())
     }
 
     // Recipient
     Log.w(TAG, "Deleting recipient $secondaryId", true)
     db.delete(TABLE_NAME, ID_WHERE, SqlUtil.buildArgs(secondaryId))
-    RemappedRecords.getInstance().addRecipient(secondaryId, primaryId)
+    RemappedRecords.getInstance().addRecipient(databaseHelper, secondaryId, primaryId)
 
     val uuidValues = contentValuesOf(
       E164 to (secondaryRecord.e164 ?: primaryRecord.e164),

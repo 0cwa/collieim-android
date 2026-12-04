@@ -73,18 +73,26 @@ class RemappedRecords {
 
   /** Can only be called inside of a transaction. */
   void addRecipient(@NonNull RecipientId oldId, @NonNull RecipientId newId) {
+    addRecipient(SignalDatabase.getInstance(), oldId, newId);
+  }
+
+  void addRecipient(@NonNull SignalDatabase database, @NonNull RecipientId oldId, @NonNull RecipientId newId) {
     Log.w(TAG, "[Recipient] Remapping " + oldId + " to " + newId);
     Preconditions.checkArgument(!oldId.equals(newId), "Cannot remap an ID to the same thing!");
-    ensureInTransaction();
-    SignalDatabase.remappedRecords().addRecipientMapping(oldId, newId);
+    ensureInTransaction(database);
+    database.getRemappedRecordTables().addRecipientMapping(oldId, newId);
   }
 
   /** Can only be called inside of a transaction. */
   void addThread(long oldId, long newId) {
+    addThread(SignalDatabase.getInstance(), oldId, newId);
+  }
+
+  void addThread(@NonNull SignalDatabase database, long oldId, long newId) {
     Log.w(TAG, "[Thread] Remapping " + oldId + " to " + newId);
     Preconditions.checkArgument(oldId != newId, "Cannot remap an ID to the same thing!");
-    ensureInTransaction();
-    SignalDatabase.remappedRecords().addThreadMapping(oldId, newId);
+    ensureInTransaction(database);
+    database.getRemappedRecordTables().addThreadMapping(oldId, newId);
   }
 
   private void scheduleStaleTrimIfNeeded(boolean hasMappings) {
@@ -109,6 +117,12 @@ class RemappedRecords {
 
   private void ensureInTransaction() {
     if (!SignalDatabase.inTransaction()) {
+      throw new IllegalStateException("Must be in a transaction!");
+    }
+  }
+
+  private void ensureInTransaction(@NonNull SignalDatabase database) {
+    if (!database.getSignalWritableDatabase().inTransaction()) {
       throw new IllegalStateException("Must be in a transaction!");
     }
   }

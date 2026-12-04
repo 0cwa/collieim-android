@@ -93,6 +93,47 @@ class DatabaseTableTest {
     }
   }
 
+  @Test
+  fun threadMergeUsesOriginatingConnectionAndRollsBack() {
+    val first = createDatabase(SignalDatabase.DATABASE_NAME)
+    val second = createDatabase(SignalDatabase.DATABASE_NAME)
+    try {
+      for (helper in listOf(first, second)) {
+        helper.threadIdDatabaseTables.clear()
+        helper.signalWritableDatabase.execSQL(ThreadTable.CREATE_TABLE)
+        RemappedRecordTables.CREATE_TABLE.forEach { helper.signalWritableDatabase.execSQL(it) }
+        helper.signalWritableDatabase.execSQL("CREATE TABLE dependent (recipient INTEGER, thread INTEGER)")
+        helper.signalWritableDatabase.execSQL("INSERT INTO dependent VALUES (2, 20)")
+        helper.signalWritableDatabase.execSQL("INSERT INTO thread (_id, recipient_id, expires_in) VALUES (10, 1, 0), (20, 2, 0)")
+        TestReference(helper)
+      }
+      fun merge(commit: Boolean) {
+        val db = first.signalWritableDatabase
+        db.beginTransaction()
+        try {
+          first.threadTable.merge(RecipientId.from(1), RecipientId.from(2))
+          if (commit) db.setTransactionSuccessful()
+        } finally {
+          db.endTransaction()
+        }
+      }
+      fun state(helper: TestSignalDatabase): List<Long> =
+        helper.signalReadableDatabase.rawQuery("SELECT (SELECT count(*) FROM thread), thread, (SELECT count(*) FROM remapped_threads) FROM dependent", null).use {
+          check(it.moveToFirst())
+          listOf(it.getLong(0), it.getLong(1), it.getLong(2))
+        }
+      merge(false)
+      assertEquals(listOf(2L, 20L, 0L), state(first))
+      assertEquals(listOf(2L, 20L, 0L), state(second))
+      merge(true)
+      assertEquals(listOf(1L, 10L, 1L), state(first))
+      assertEquals(listOf(2L, 20L, 0L), state(second))
+    } finally {
+      first.close()
+      second.close()
+    }
+  }
+
   private class TestReference(helper: SignalDatabase) : DatabaseTable(ApplicationProvider.getApplicationContext(), helper), RecipientIdDatabaseReference, ThreadIdDatabaseReference {
     override fun remapRecipient(fromId: RecipientId, toId: RecipientId) {
       writableDatabase.execSQL("UPDATE dependent SET recipient = ${toId.toLong()} WHERE recipient = ${fromId.toLong()}")

@@ -8,6 +8,8 @@ package org.thoughtcrime.securesms.database
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
+import org.signal.core.models.recipients.RecipientId
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -25,17 +27,83 @@ class DatabaseTableTest {
     val second = createDatabase(SignalDatabase.DATABASE_NAME)
     val snapshot = createDatabase("remote-signal-snapshot.db")
 
-    assertTrue(first.recipientIdDatabaseTables.isNotEmpty())
-    assertTrue(first.threadIdDatabaseTables.isNotEmpty())
-    assertTrue(second.recipientIdDatabaseTables.isNotEmpty())
-    assertTrue(second.threadIdDatabaseTables.isNotEmpty())
-    assertTrue(first.recipientIdDatabaseTables.intersect(second.recipientIdDatabaseTables).isEmpty())
-    assertTrue(first.threadIdDatabaseTables.intersect(second.threadIdDatabaseTables).isEmpty())
-    assertTrue(snapshot.recipientIdDatabaseTables.isEmpty())
-    assertTrue(snapshot.threadIdDatabaseTables.isEmpty())
-    first.close()
-    second.close()
-    snapshot.close()
+    try {
+      assertTrue(first.recipientIdDatabaseTables.isNotEmpty())
+      assertTrue(first.threadIdDatabaseTables.isNotEmpty())
+      assertTrue(second.recipientIdDatabaseTables.isNotEmpty())
+      assertTrue(second.threadIdDatabaseTables.isNotEmpty())
+      assertTrue(first.recipientIdDatabaseTables.intersect(second.recipientIdDatabaseTables).isEmpty())
+      assertTrue(first.threadIdDatabaseTables.intersect(second.threadIdDatabaseTables).isEmpty())
+      assertTrue(snapshot.recipientIdDatabaseTables.isEmpty())
+      assertTrue(snapshot.threadIdDatabaseTables.isEmpty())
+    } finally {
+      first.close()
+      second.close()
+      snapshot.close()
+    }
+  }
+
+  @Test
+  fun registryRewritesStayOnTheirConnectionAndRollBackTogether() {
+    val first = createDatabase(SignalDatabase.DATABASE_NAME)
+    val second = createDatabase(SignalDatabase.DATABASE_NAME)
+    try {
+      for (helper in listOf(first, second)) {
+        // Use small real SQLite tables so this exercises dispatch and transaction ownership
+        // without relying on application globals used by the full merge flow.
+        helper.recipientIdDatabaseTables.clear()
+        helper.threadIdDatabaseTables.clear()
+        helper.signalWritableDatabase.execSQL("CREATE TABLE initiating (id INTEGER)")
+        helper.signalWritableDatabase.execSQL("CREATE TABLE dependent (recipient INTEGER, thread INTEGER)")
+        helper.signalWritableDatabase.execSQL("INSERT INTO initiating VALUES (1)")
+        helper.signalWritableDatabase.execSQL("INSERT INTO dependent VALUES (1, 1)")
+        TestReference(helper)
+      }
+
+      fun rewrite(helper: TestSignalDatabase, target: Long, commit: Boolean) {
+        val db = helper.signalWritableDatabase
+        db.beginTransaction()
+        try {
+          db.execSQL("UPDATE initiating SET id = $target WHERE id = 1")
+          helper.recipientIdDatabaseTables.forEach { it.remapRecipient(RecipientId.from(1), RecipientId.from(target)) }
+          helper.threadIdDatabaseTables.forEach { it.remapThread(1, target) }
+          if (commit) db.setTransactionSuccessful()
+        } finally {
+          db.endTransaction()
+        }
+      }
+      fun values(helper: TestSignalDatabase): List<Long> =
+        helper.signalReadableDatabase.rawQuery("SELECT initiating.id, dependent.recipient, dependent.thread FROM initiating, dependent", null).use {
+          check(it.moveToFirst())
+          listOf(it.getLong(0), it.getLong(1), it.getLong(2))
+        }
+
+      rewrite(first, 2, false)
+      assertEquals(listOf(1L, 1L, 1L), values(first))
+      assertEquals(listOf(1L, 1L, 1L), values(second))
+      rewrite(first, 2, true)
+      assertEquals(listOf(2L, 2L, 2L), values(first))
+      assertEquals(listOf(1L, 1L, 1L), values(second))
+      rewrite(second, 3, true)
+      assertEquals(listOf(2L, 2L, 2L), values(first))
+      assertEquals(listOf(3L, 3L, 3L), values(second))
+    } finally {
+      first.close()
+      second.close()
+    }
+  }
+
+  private class TestReference(helper: SignalDatabase) : DatabaseTable(ApplicationProvider.getApplicationContext(), helper), RecipientIdDatabaseReference, ThreadIdDatabaseReference {
+    override fun remapRecipient(fromId: RecipientId, toId: RecipientId) {
+      writableDatabase.execSQL("UPDATE dependent SET recipient = ${toId.toLong()} WHERE recipient = ${fromId.toLong()}")
+    }
+
+    override fun remapThread(fromId: Long, toId: Long) {
+      writableDatabase.execSQL("UPDATE dependent SET thread = $toId WHERE thread = $fromId")
+    }
+
+    override fun onDeletedRecipient(recipientId: RecipientId) = Unit
+    override fun onDeletedGroupThread(threadId: Long) = Unit
   }
 
   private fun createDatabase(name: String): TestSignalDatabase {

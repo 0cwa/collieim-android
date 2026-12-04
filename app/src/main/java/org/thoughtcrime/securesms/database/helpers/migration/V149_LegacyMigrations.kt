@@ -18,7 +18,6 @@ import org.signal.core.util.Stopwatch
 import org.signal.core.util.Util
 import org.signal.core.util.logging.Log
 import org.signal.core.util.requireString
-import org.signal.storage.keyvalue.KeyValueDatabase
 import org.thoughtcrime.securesms.color.MaterialColor
 import org.thoughtcrime.securesms.contacts.avatars.ContactColorsLegacy
 import org.thoughtcrime.securesms.conversation.colors.AvatarColor
@@ -31,7 +30,6 @@ import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.profiles.ProfileName
 import org.thoughtcrime.securesms.storage.StorageSyncHelper
 import org.thoughtcrime.securesms.util.FileUtils
-import org.thoughtcrime.securesms.util.SecurePreferenceManager
 import org.whispersystems.signalservice.api.push.DistributionId
 import java.io.File
 import java.io.IOException
@@ -44,121 +42,123 @@ import java.util.UUID
  * MSL table so can be resent with the correct urgency.
  */
 @Suppress("ClassName")
-object V149_LegacyMigrations : SignalDatabaseMigration {
+class V149_LegacyMigrations(private val dependencies: MigrationDependencies) : SignalDatabaseMigration {
 
   private val TAG: String = SignalDatabaseMigrations.TAG
 
-  private const val REACTIONS_UNREAD_INDEX = 39
-  private const val RESUMABLE_DOWNLOADS = 40
-  private const val KEY_VALUE_STORE = 41
-  private const val ATTACHMENT_DISPLAY_ORDER = 42
-  private const val SPLIT_PROFILE_NAMES = 43
-  private const val STICKER_PACK_ORDER = 44
-  private const val MEGAPHONES = 45
-  private const val MEGAPHONE_FIRST_APPEARANCE = 46
-  private const val PROFILE_KEY_TO_DB = 47
-  private const val PROFILE_KEY_CREDENTIALS = 48
-  private const val ATTACHMENT_FILE_INDEX = 49
-  private const val STORAGE_SERVICE_ACTIVE = 50
-  private const val GROUPS_V2_RECIPIENT_CAPABILITY = 51
-  private const val TRANSFER_FILE_CLEANUP = 52
-  private const val PROFILE_DATA_MIGRATION = 53
-  private const val AVATAR_LOCATION_MIGRATION = 54
-  private const val GROUPS_V2 = 55
-  private const val ATTACHMENT_UPLOAD_TIMESTAMP = 56
-  private const val ATTACHMENT_CDN_NUMBER = 57
-  private const val JOB_INPUT_DATA = 58
-  private const val SERVER_TIMESTAMP = 59
-  private const val REMOTE_DELETE = 60
-  private const val COLOR_MIGRATION = 61
-  private const val LAST_SCROLLED = 62
-  private const val LAST_PROFILE_FETCH = 63
-  private const val SERVER_DELIVERED_TIMESTAMP = 64
-  private const val QUOTE_CLEANUP = 65
-  private const val BORDERLESS = 66
-  private const val REMAPPED_RECORDS = 67
-  private const val MENTIONS = 68
-  private const val PINNED_CONVERSATIONS = 69
-  private const val MENTION_GLOBAL_SETTING_MIGRATION = 70
-  private const val UNKNOWN_STORAGE_FIELDS = 71
-  private const val STICKER_CONTENT_TYPE = 72
-  private const val STICKER_EMOJI_IN_NOTIFICATIONS = 73
-  private const val THUMBNAIL_CLEANUP = 74
-  private const val STICKER_CONTENT_TYPE_CLEANUP = 75
-  private const val MENTION_CLEANUP = 76
-  private const val MENTION_CLEANUP_V2 = 77
-  private const val REACTION_CLEANUP = 78
-  private const val CAPABILITIES_REFACTOR = 79
-  private const val GV1_MIGRATION = 80
-  private const val NOTIFIED_TIMESTAMP = 81
-  private const val GV1_MIGRATION_LAST_SEEN = 82
-  private const val VIEWED_RECEIPTS = 83
-  private const val CLEAN_UP_GV1_IDS = 84
-  private const val GV1_MIGRATION_REFACTOR = 85
-  private const val CLEAR_PROFILE_KEY_CREDENTIALS = 86
-  private const val LAST_RESET_SESSION_TIME = 87
-  private const val WALLPAPER = 88
-  private const val ABOUT = 89
-  private const val SPLIT_SYSTEM_NAMES = 90
-  private const val PAYMENTS = 91
-  private const val CLEAN_STORAGE_IDS = 92
-  private const val MP4_GIF_SUPPORT = 93
-  private const val BLUR_AVATARS = 94
-  private const val CLEAN_STORAGE_IDS_WITHOUT_INFO = 95
-  private const val CLEAN_REACTION_NOTIFICATIONS = 96
-  private const val STORAGE_SERVICE_REFACTOR = 97
-  private const val CLEAR_MMS_STORAGE_IDS = 98
-  private const val SERVER_GUID = 99
-  private const val CHAT_COLORS = 100
-  private const val AVATAR_COLORS = 101
-  private const val EMOJI_SEARCH = 102
-  private const val SENDER_KEY = 103
-  private const val MESSAGE_DUPE_INDEX = 104
-  private const val MESSAGE_LOG = 105
-  private const val MESSAGE_LOG_2 = 106
-  private const val ABANDONED_MESSAGE_CLEANUP = 107
-  private const val THREAD_AUTOINCREMENT = 108
-  private const val MMS_AUTOINCREMENT = 109
-  private const val ABANDONED_ATTACHMENT_CLEANUP = 110
-  private const val AVATAR_PICKER = 111
-  private const val THREAD_CLEANUP = 112
-  private const val SESSION_MIGRATION = 113
-  private const val IDENTITY_MIGRATION = 114
-  private const val GROUP_CALL_RING_TABLE = 115
-  private const val CLEANUP_SESSION_MIGRATION = 116
-  private const val RECEIPT_TIMESTAMP = 117
-  private const val BADGES = 118
-  private const val SENDER_KEY_UUID = 119
-  private const val SENDER_KEY_SHARED_TIMESTAMP = 120
-  private const val REACTION_REFACTOR = 121
-  private const val PNI = 122
-  private const val NOTIFICATION_PROFILES = 123
-  private const val NOTIFICATION_PROFILES_END_FIX = 124
-  private const val REACTION_BACKUP_CLEANUP = 125
-  private const val REACTION_REMOTE_DELETE_CLEANUP = 126
-  private const val PNI_CLEANUP = 127
-  private const val MESSAGE_RANGES = 128
-  private const val REACTION_TRIGGER_FIX = 129
-  private const val PNI_STORES = 130
-  private const val DONATION_RECEIPTS = 131
-  private const val STORIES = 132
-  private const val ALLOW_STORY_REPLIES = 133
-  private const val GROUP_STORIES = 134
-  private const val MMS_COUNT_INDEX = 135
-  private const val STORY_SENDS = 136
-  private const val STORY_TYPE_AND_DISTRIBUTION = 137
-  private const val CLEAN_DELETED_DISTRIBUTION_LISTS = 138
-  private const val REMOVE_KNOWN_UNKNOWNS = 139
-  private const val CDS_V2 = 140
-  private const val GROUP_SERVICE_ID = 141
-  private const val QUOTE_TYPE = 142
-  private const val STORY_SYNCS = 143
-  private const val GROUP_STORY_NOTIFICATIONS = 144
-  private const val GROUP_STORY_REPLY_CLEANUP = 145
-  private const val REMOTE_MEGAPHONE = 146
-  private const val QUOTE_INDEX = 147
-  private const val MY_STORY_PRIVACY_MODE = 148
-  private const val EXPIRING_PROFILE_CREDENTIALS = 149
+  companion object {
+    private const val REACTIONS_UNREAD_INDEX = 39
+    private const val RESUMABLE_DOWNLOADS = 40
+    private const val KEY_VALUE_STORE = 41
+    private const val ATTACHMENT_DISPLAY_ORDER = 42
+    private const val SPLIT_PROFILE_NAMES = 43
+    private const val STICKER_PACK_ORDER = 44
+    private const val MEGAPHONES = 45
+    private const val MEGAPHONE_FIRST_APPEARANCE = 46
+    private const val PROFILE_KEY_TO_DB = 47
+    private const val PROFILE_KEY_CREDENTIALS = 48
+    private const val ATTACHMENT_FILE_INDEX = 49
+    private const val STORAGE_SERVICE_ACTIVE = 50
+    private const val GROUPS_V2_RECIPIENT_CAPABILITY = 51
+    private const val TRANSFER_FILE_CLEANUP = 52
+    private const val PROFILE_DATA_MIGRATION = 53
+    private const val AVATAR_LOCATION_MIGRATION = 54
+    private const val GROUPS_V2 = 55
+    private const val ATTACHMENT_UPLOAD_TIMESTAMP = 56
+    private const val ATTACHMENT_CDN_NUMBER = 57
+    private const val JOB_INPUT_DATA = 58
+    private const val SERVER_TIMESTAMP = 59
+    private const val REMOTE_DELETE = 60
+    private const val COLOR_MIGRATION = 61
+    private const val LAST_SCROLLED = 62
+    private const val LAST_PROFILE_FETCH = 63
+    private const val SERVER_DELIVERED_TIMESTAMP = 64
+    private const val QUOTE_CLEANUP = 65
+    private const val BORDERLESS = 66
+    private const val REMAPPED_RECORDS = 67
+    private const val MENTIONS = 68
+    private const val PINNED_CONVERSATIONS = 69
+    private const val MENTION_GLOBAL_SETTING_MIGRATION = 70
+    private const val UNKNOWN_STORAGE_FIELDS = 71
+    private const val STICKER_CONTENT_TYPE = 72
+    private const val STICKER_EMOJI_IN_NOTIFICATIONS = 73
+    private const val THUMBNAIL_CLEANUP = 74
+    private const val STICKER_CONTENT_TYPE_CLEANUP = 75
+    private const val MENTION_CLEANUP = 76
+    private const val MENTION_CLEANUP_V2 = 77
+    private const val REACTION_CLEANUP = 78
+    private const val CAPABILITIES_REFACTOR = 79
+    private const val GV1_MIGRATION = 80
+    private const val NOTIFIED_TIMESTAMP = 81
+    private const val GV1_MIGRATION_LAST_SEEN = 82
+    private const val VIEWED_RECEIPTS = 83
+    private const val CLEAN_UP_GV1_IDS = 84
+    private const val GV1_MIGRATION_REFACTOR = 85
+    private const val CLEAR_PROFILE_KEY_CREDENTIALS = 86
+    private const val LAST_RESET_SESSION_TIME = 87
+    private const val WALLPAPER = 88
+    private const val ABOUT = 89
+    private const val SPLIT_SYSTEM_NAMES = 90
+    private const val PAYMENTS = 91
+    private const val CLEAN_STORAGE_IDS = 92
+    private const val MP4_GIF_SUPPORT = 93
+    private const val BLUR_AVATARS = 94
+    private const val CLEAN_STORAGE_IDS_WITHOUT_INFO = 95
+    private const val CLEAN_REACTION_NOTIFICATIONS = 96
+    private const val STORAGE_SERVICE_REFACTOR = 97
+    private const val CLEAR_MMS_STORAGE_IDS = 98
+    private const val SERVER_GUID = 99
+    private const val CHAT_COLORS = 100
+    private const val AVATAR_COLORS = 101
+    private const val EMOJI_SEARCH = 102
+    private const val SENDER_KEY = 103
+    private const val MESSAGE_DUPE_INDEX = 104
+    private const val MESSAGE_LOG = 105
+    private const val MESSAGE_LOG_2 = 106
+    private const val ABANDONED_MESSAGE_CLEANUP = 107
+    private const val THREAD_AUTOINCREMENT = 108
+    private const val MMS_AUTOINCREMENT = 109
+    private const val ABANDONED_ATTACHMENT_CLEANUP = 110
+    private const val AVATAR_PICKER = 111
+    private const val THREAD_CLEANUP = 112
+    private const val SESSION_MIGRATION = 113
+    private const val IDENTITY_MIGRATION = 114
+    private const val GROUP_CALL_RING_TABLE = 115
+    private const val CLEANUP_SESSION_MIGRATION = 116
+    private const val RECEIPT_TIMESTAMP = 117
+    private const val BADGES = 118
+    private const val SENDER_KEY_UUID = 119
+    private const val SENDER_KEY_SHARED_TIMESTAMP = 120
+    private const val REACTION_REFACTOR = 121
+    private const val PNI = 122
+    private const val NOTIFICATION_PROFILES = 123
+    private const val NOTIFICATION_PROFILES_END_FIX = 124
+    private const val REACTION_BACKUP_CLEANUP = 125
+    private const val REACTION_REMOTE_DELETE_CLEANUP = 126
+    private const val PNI_CLEANUP = 127
+    private const val MESSAGE_RANGES = 128
+    private const val REACTION_TRIGGER_FIX = 129
+    private const val PNI_STORES = 130
+    private const val DONATION_RECEIPTS = 131
+    private const val STORIES = 132
+    private const val ALLOW_STORY_REPLIES = 133
+    private const val GROUP_STORIES = 134
+    private const val MMS_COUNT_INDEX = 135
+    private const val STORY_SENDS = 136
+    private const val STORY_TYPE_AND_DISTRIBUTION = 137
+    private const val CLEAN_DELETED_DISTRIBUTION_LISTS = 138
+    private const val REMOVE_KNOWN_UNKNOWNS = 139
+    private const val CDS_V2 = 140
+    private const val GROUP_SERVICE_ID = 141
+    private const val QUOTE_TYPE = 142
+    private const val STORY_SYNCS = 143
+    private const val GROUP_STORY_NOTIFICATIONS = 144
+    private const val GROUP_STORY_REPLY_CLEANUP = 145
+    private const val REMOTE_MEGAPHONE = 146
+    private const val QUOTE_INDEX = 147
+    private const val MY_STORY_PRIVACY_MODE = 148
+    private const val EXPIRING_PROFILE_CREDENTIALS = 149
+  }
 
   override fun migrate(context: Application, db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
     if (oldVersion < REACTIONS_UNREAD_INDEX) {
@@ -216,9 +216,9 @@ object V149_LegacyMigrations : SignalDatabaseMigration {
     }
 
     if (oldVersion < PROFILE_KEY_TO_DB) {
-      val localNumber = SecurePreferenceManager.getSecurePreferences(context).getString("pref_local_number", null)
+      val localNumber = dependencies.preferences(context).getString("pref_local_number", null)
       if (!TextUtils.isEmpty(localNumber)) {
-        val encodedProfileKey = SecurePreferenceManager.getSecurePreferences(context).getString("pref_profile_key", null)
+        val encodedProfileKey = dependencies.preferences(context).getString("pref_profile_key", null)
         val profileKey = if (encodedProfileKey != null) Base64.decodeOrThrow(encodedProfileKey) else Util.getSecretBytes(32)
         val values = ContentValues(1).apply {
           put("profile_key", Base64.encodeWithPadding(profileKey))
@@ -277,9 +277,9 @@ object V149_LegacyMigrations : SignalDatabaseMigration {
     }
 
     if (oldVersion < PROFILE_DATA_MIGRATION) {
-      val localNumber = SecurePreferenceManager.getSecurePreferences(context).getString("pref_local_number", null)
+      val localNumber = dependencies.preferences(context).getString("pref_local_number", null)
       if (localNumber != null) {
-        val encodedProfileName = SecurePreferenceManager.getSecurePreferences(context).getString("pref_profile_name", null)
+        val encodedProfileName = dependencies.preferences(context).getString("pref_profile_name", null)
         val profileName = ProfileName.fromSerialized(encodedProfileName)
         db.execSQL("UPDATE recipient SET signal_profile_name = ?, profile_family_name = ?, profile_joined_name = ? WHERE phone = ?", arrayOf(profileName.givenName, profileName.familyName, profileName.toString(), localNumber))
       }
@@ -2096,8 +2096,8 @@ object V149_LegacyMigrations : SignalDatabaseMigration {
    * Important: You can't change this method, or you risk breaking existing migrations. If you need to change this, make a new method.
    */
   private fun getLocalAci(context: Application): ACI? {
-    if (KeyValueDatabase.exists(context)) {
-      val keyValueDatabase = KeyValueDatabase.getInstance(context).readableDatabase
+    if (dependencies.keyValueExists(context)) {
+      val keyValueDatabase = dependencies.keyValueDatabase(context)
       keyValueDatabase.query("key_value", arrayOf("value"), "key IN (?, ?)", SqlUtil.buildArgs("account.aci", "account.1.aci"), null, null, null).use { cursor ->
         return if (cursor.moveToFirst()) {
           ACI.parseOrNull(cursor.requireString("value"))
@@ -2106,7 +2106,7 @@ object V149_LegacyMigrations : SignalDatabaseMigration {
         }
       }
     } else {
-      return ACI.parseOrNull(SecurePreferenceManager.getSecurePreferences(context).getString("pref_local_uuid", null))
+      return ACI.parseOrNull(dependencies.preferences(context).getString("pref_local_uuid", null))
     }
   }
 }

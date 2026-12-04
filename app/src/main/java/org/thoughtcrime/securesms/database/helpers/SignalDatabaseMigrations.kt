@@ -7,6 +7,8 @@ import org.signal.core.database.areForeignKeyConstraintsEnabled
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.helpers.migration.SignalDatabaseMigration
+import org.thoughtcrime.securesms.database.helpers.migration.MigrationDependencies
+import org.thoughtcrime.securesms.database.helpers.migration.LegacyMigrationDependencies
 import org.thoughtcrime.securesms.database.helpers.migration.V149_LegacyMigrations
 import org.thoughtcrime.securesms.database.helpers.migration.V150_UrgentMslFlagMigration
 import org.thoughtcrime.securesms.database.helpers.migration.V151_MyStoryMigration
@@ -199,8 +201,8 @@ object SignalDatabaseMigrations {
 
   val TAG: String = Log.tag(SignalDatabaseMigrations.javaClass)
 
-  private val signalMigrations: List<Pair<Int, SignalDatabaseMigration>> = listOf(
-    149 to V149_LegacyMigrations,
+  private fun signalMigrations(dependencies: MigrationDependencies): List<Pair<Int, SignalDatabaseMigration>> = listOf(
+    149 to V149_LegacyMigrations(dependencies),
     150 to V150_UrgentMslFlagMigration,
     151 to V151_MyStoryMigration,
     152 to V152_StoryGroupTypesMigration,
@@ -236,10 +238,10 @@ object SignalDatabaseMigrations {
     182 to V182_CallTableMigration,
     183 to V183_CallLinkTableMigration,
     184 to V184_CallLinkReplaceIndexMigration,
-    185 to V185_MessageRecipientsAndEditMessageMigration,
+    185 to V185_MessageRecipientsAndEditMessageMigration(dependencies),
     186 to V186_ForeignKeyIndicesMigration,
     187 to V187_MoreForeignKeyIndexesMigration,
-    188 to V188_FixMessageRecipientsAndEditMessageMigration,
+    188 to V188_FixMessageRecipientsAndEditMessageMigration(dependencies),
     189 to V189_CreateCallLinkTableColumnsAndRebuildFKReference,
     191 to V191_UniqueMessageMigrationV2,
     192 to V192_CallLinkTableNullableRootKeys,
@@ -260,7 +262,7 @@ object SignalDatabaseMigrations {
     207 to V207_AddChunkSizeColumn,
     // 208 was a bad migration that only manipulated data and did not change schema, replaced by 209
     209 to V209_ClearRecipientPniFromAciColumn,
-    210 to V210_FixPniPossibleColumns,
+    210 to V210_FixPniPossibleColumns(dependencies),
     211 to V211_ReceiptColumnRenames,
     212 to V212_RemoveDistributionListUniqueConstraint,
     213 to V213_FixUsernameInE164Column,
@@ -347,7 +349,7 @@ object SignalDatabaseMigrations {
     295 to V295_AddLastRestoreKeyTypeTableIfMissingMigration,
     296 to V296_RemovePollVoteConstraint,
     297 to V297_AddPinnedMessageColumns,
-    298 to V298_DoNotBackupReleaseNotes,
+    298 to V298_DoNotBackupReleaseNotes(dependencies),
     299 to V299_AddAttachmentMetadataTable,
     300 to V300_AddKeyTransparencyColumn,
     301 to V301_RemoveCallLinkEpoch,
@@ -390,25 +392,25 @@ object SignalDatabaseMigrations {
   const val DATABASE_VERSION = 335
 
   // MOLLY: Optional additional migrations specific to Molly
-  private val extraMigrations: List<Pair<Int, SignalDatabaseMigration>> = listOf(
-    190 to V190_UpdatePendingSelfDataMigration,
+  private fun extraMigrations(dependencies: MigrationDependencies): List<Pair<Int, SignalDatabaseMigration>> = listOf(
+    190 to V190_UpdatePendingSelfDataMigration(dependencies),
     238 to V238_FixAttachmentIdJsonSerialization,
     268 to V268_RestorePaymentTable,
   )
 
   @JvmStatic
-  fun migrate(context: Application, db: SignalSqliteDatabase, oldVersion: Int, newVersion: Int) {
+  fun migrate(context: Application, db: SignalSqliteDatabase, oldVersion: Int, newVersion: Int, dependencies: MigrationDependencies = LegacyMigrationDependencies) {
     val initialForeignKeyState = db.areForeignKeyConstraintsEnabled()
 
     // Merge migrations by version, with `signalMigrations` first
     val migrations = mutableMapOf<Int, MutableList<SignalDatabaseMigration>>()
       .apply {
-        for ((v, migration) in signalMigrations) {
+        for ((v, migration) in signalMigrations(dependencies)) {
           require(putIfAbsent(v, mutableListOf(migration)) == null) {
             "Duplicated migration for version $v"
           }
         }
-        for ((v, migration) in extraMigrations) {
+        for ((v, migration) in extraMigrations(dependencies)) {
           getOrPut(v) { mutableListOf() }.add(migration)
         }
       }

@@ -16,12 +16,14 @@ import org.signal.storage.database.SqlCipherErrorHandler
 import org.thoughtcrime.securesms.account.AccountStorage
 import org.thoughtcrime.securesms.database.SignalDatabase.Companion.runInTransaction
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
+import org.thoughtcrime.securesms.database.helpers.migration.MigrationDependencies
+import org.thoughtcrime.securesms.database.helpers.migration.LegacyMigrationDependencies
 import org.thoughtcrime.securesms.database.model.AvatarPickerDatabase
 import java.io.File
 import java.util.function.BinaryOperator
 import org.thoughtcrime.securesms.database.SQLiteDatabase as SignalSQLiteDatabase
 
-open class SignalDatabase(private val context: Application, databaseSecret: DatabaseSecret, attachmentSecret: AttachmentSecret, name: String = DATABASE_NAME) :
+open class SignalDatabase(private val context: Application, databaseSecret: DatabaseSecret, attachmentSecret: AttachmentSecret, name: String = DATABASE_NAME, private val migrationDependencies: MigrationDependencies = LegacyMigrationDependencies) :
   SQLiteOpenHelper(
     context,
     name,
@@ -180,7 +182,7 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
     db.setForeignKeyConstraintsEnabled(false)
     try {
       // Transactions and version bumps are handled in the migrate method
-      SignalDatabaseMigrations.migrate(context, SignalSQLiteDatabase(db), oldVersion, newVersion)
+      SignalDatabaseMigrations.migrate(context, SignalSQLiteDatabase(db), oldVersion, newVersion, migrationDependencies)
     } finally {
       db.setForeignKeyConstraintsEnabled(true)
 

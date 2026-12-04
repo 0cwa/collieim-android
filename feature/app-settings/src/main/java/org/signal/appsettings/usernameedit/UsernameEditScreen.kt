@@ -166,6 +166,7 @@ fun UsernameEditScreen(
 
         TextButton(
           onClick = { onEvent(UsernameEditEvent.GenerateNicknameClicked) },
+          enabled = state.inputEnabled,
           modifier = Modifier.align(Alignment.Start).horizontalGutters()
         ) {
           Text(stringResource(R.string.UsernameEditScreen__generate_nickname))

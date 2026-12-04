@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import androidx.test.runner.AndroidJUnitRunner
 import org.thoughtcrime.securesms.SignalInstrumentationApplicationContext
+import org.thoughtcrime.securesms.calls.permissions.CallStartupTestConfiguration
 
 /**
  * Custom runner that replaces application with [SignalInstrumentationApplicationContext].
@@ -16,6 +17,7 @@ import org.thoughtcrime.securesms.SignalInstrumentationApplicationContext
 @Suppress("unused")
 class SignalTestRunner : AndroidJUnitRunner() {
   override fun onCreate(arguments: Bundle?) {
+    CallStartupTestConfiguration.stage(arguments?.getString("class"), javaClass.classLoader!!)
     TestRemoteConfig.pending = parseRemoteConfig(arguments?.getString("class"))
     super.onCreate(arguments)
   }

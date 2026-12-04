@@ -37,6 +37,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.CallBa
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatColorAndWallpaperRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationHeader
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
+import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatTextFiltersRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
@@ -142,6 +143,10 @@ fun IndividualSettingsScreen(
 
     item {
       TimerNoticeRetentionRow(state.recipient.id.toLong())
+    }
+
+    item {
+      ChatTextFiltersRow(state.recipient.id.toLong())
     }
 
     item {

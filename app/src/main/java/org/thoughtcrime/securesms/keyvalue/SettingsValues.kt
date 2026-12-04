@@ -47,6 +47,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     const val LINK_PREVIEWS = "settings.link_previews"
     const val WEB_LINK_PREVIEW_IMAGES = "settings.web_link_preview_images"
     const val KEEP_MESSAGES_DURATION = "settings.keep_messages_duration"
+    private const val TEXT_FILTERS = "settings.text_filters"
     const val KEEP_MESSAGES_CUSTOM_DAYS = "settings.keep_messages_custom_days"
 
     const val PREFER_SYSTEM_CONTACT_PHOTOS = "settings.prefer.system.contact.photos"
@@ -206,6 +207,14 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var isWebLinkPreviewImagesEnabled: Boolean by booleanValue(WEB_LINK_PREVIEW_IMAGES, true)
 
   var isAutoplayStickersAndGifsEnabled: Boolean by booleanValue(AUTOPLAY_STICKERS_AND_GIFS, true)
+
+  var globalTextFilters: String by stringValue(TEXT_FILTERS, "")
+
+  fun getChatTextFilters(recipientId: Long): String = getString("$TEXT_FILTERS.$recipientId", "").orEmpty()
+
+  fun setChatTextFilters(recipientId: Long, rules: String) {
+    putString("$TEXT_FILTERS.$recipientId", rules)
+  }
 
   var keepMessagesDuration: KeepMessagesDuration
     get() {

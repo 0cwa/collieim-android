@@ -18,6 +18,9 @@ sealed interface UsernameEditEvent {
     override fun toString(): String = "NicknameChanged(length=${nickname.length})"
   }
 
+  /** The user asked for a randomly generated nickname. */
+  data object GenerateNicknameClicked : UsernameEditEvent
+
   /** The user edited the digits after the dot. */
   data class DiscriminatorChanged(val discriminator: String) : UsernameEditEvent {
     override fun toString(): String = "DiscriminatorChanged(length=${discriminator.length})"

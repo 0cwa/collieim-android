@@ -8,6 +8,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -16,7 +17,6 @@ import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SignalProtocolAddress
 import org.signal.libsignal.protocol.ecc.ECKeyPair
-import org.signal.libsignal.protocol.ecc.ECPublicKey
 import org.signal.libsignal.protocol.state.IdentityKeyStore
 import org.thoughtcrime.securesms.database.IdentityTable
 import org.thoughtcrime.securesms.database.model.IdentityStoreRecord
@@ -36,37 +36,23 @@ class SignalBaseIdentityKeyStoreTest {
   }
 
   @Test
-  fun `getIdentity() hits disk on first retrieve but not the second`() {
-    val mockDb = mockk<IdentityTable>()
-    val subject = SignalBaseIdentityKeyStore(mockk<Context>(), mockDb)
-    val identityKey = IdentityKey(ECPublicKey.fromPublicKeyBytes(ByteArray(32)))
-    val record = mockRecord(ADDRESS, identityKey)
+  fun `getIdentity returns the current database view on every read`() {
+    val identityTable = mockk<IdentityTable>()
+    val subject = SignalBaseIdentityKeyStore(mockk<Context>(), identityTable)
+    val address = SignalProtocolAddress(ADDRESS, 1)
+    val original = IdentityKeyPair.generate().publicKey
+    val current = IdentityKeyPair.generate().publicKey
 
-    every { mockDb.getIdentityStoreRecord(ADDRESS) } returns record
+    every { identityTable.getIdentityStoreRecord(ADDRESS) } returnsMany listOf(
+      mockRecord(ADDRESS, original),
+      mockRecord(ADDRESS, current),
+      null
+    )
 
-    assertEquals(identityKey, subject.getIdentity(SignalProtocolAddress(ADDRESS, 1)))
-    verify(exactly = 1) { mockDb.getIdentityStoreRecord(ADDRESS) }
-
-    assertEquals(identityKey, subject.getIdentity(SignalProtocolAddress(ADDRESS, 1)))
-    verify(exactly = 1) { mockDb.getIdentityStoreRecord(ADDRESS) }
-  }
-
-  @Test
-  fun `invalidate() evicts cache entry`() {
-    val mockDb = mockk<IdentityTable>()
-    val subject = SignalBaseIdentityKeyStore(mockk<Context>(), mockDb)
-    val identityKey = IdentityKey(ECPublicKey.fromPublicKeyBytes(ByteArray(32)))
-    val record = mockRecord(ADDRESS, identityKey)
-
-    every { mockDb.getIdentityStoreRecord(ADDRESS) } returns record
-
-    assertEquals(identityKey, subject.getIdentity(SignalProtocolAddress(ADDRESS, 1)))
-    verify(exactly = 1) { mockDb.getIdentityStoreRecord(ADDRESS) }
-
-    subject.invalidate(ADDRESS)
-
-    assertEquals(identityKey, subject.getIdentity(SignalProtocolAddress(ADDRESS, 1)))
-    verify(exactly = 2) { mockDb.getIdentityStoreRecord(ADDRESS) }
+    assertEquals(original, subject.getIdentity(address))
+    assertEquals(current, subject.getIdentity(address))
+    assertNull(subject.getIdentity(address))
+    verify(exactly = 3) { identityTable.getIdentityStoreRecord(ADDRESS) }
   }
 
   @Test

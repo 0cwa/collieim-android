@@ -6,6 +6,8 @@ import android.content.SharedPreferences
 import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.components.KeyboardAwareLinearLayout
 import org.thoughtcrime.securesms.crypto.EncryptedPreferences
+import org.signal.storage.keyvalue.KeyValueStore
+import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.signal.storage.keyvalue.KeyValueDatabase
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.signal.storage.database.DatabaseSecretSealer
@@ -118,6 +120,11 @@ internal class OwnedPreferences(
 
   private var attachment: AttachmentSecretProvider? = null
   private var keyValue: KeyValueDatabase? = null
+  private var signalStore: SignalStore? = null
+
+  @Synchronized
+  fun signalStore(context: Application): SignalStore =
+    signalStore ?: SignalStore(context, KeyValueStore(keyValueDatabase(context))).also { signalStore = it }
 
   @Synchronized
   fun keyValueDatabase(context: Application): KeyValueDatabase =

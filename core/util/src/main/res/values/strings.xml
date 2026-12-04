@@ -4,8 +4,8 @@
   ~ SPDX-License-Identifier: AGPL-3.0-only
   -->
 <resources>
-    <!-- Link to the Signal install page used in invite flows. -->
-    <string name="install_url" translatable="false">https://molly.im/install</string>
+    <!-- Link to the Collie install page used in invite flows. -->
+    <string name="install_url" translatable="false">https://collie.im/#get</string>
 
     <!-- Title of the system share sheet shown when sharing an invite -->
     <string mollyify="true" name="Invite__invite_to_signal">Invite to Collie</string>

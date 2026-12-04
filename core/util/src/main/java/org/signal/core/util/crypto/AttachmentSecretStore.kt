@@ -8,6 +8,9 @@ package org.signal.core.util.crypto
 import android.content.Context
 
 interface AttachmentSecretStore {
+  fun getAttachmentSecretProvider(context: Context): AttachmentSecretProvider =
+    AttachmentSecretProvider(context.applicationContext, this, AttachmentSecretProvider.KEYSTORE_SEALER)
+
   fun getAttachmentUnencryptedSecret(context: Context): String?
   fun getAttachmentEncryptedSecret(context: Context): String?
   fun setAttachmentEncryptedSecret(context: Context, secret: String)

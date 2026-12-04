@@ -13,6 +13,8 @@ import org.signal.storage.database.DatabaseSecretProvider
 import org.signal.storage.database.KeystoreDatabaseSecretSealer
 import org.signal.storage.database.PreferenceDatabaseSecretStore
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.signal.core.util.crypto.AttachmentSecretProvider
+import org.signal.core.util.crypto.AttachmentSecretStore
 import java.io.File
 
 /** Storage locations for the currently supported, legacy account only.
@@ -36,6 +38,16 @@ class AccountStorage private constructor(private val context: Context) {
     @Synchronized
     fun getLegacySecurePreferences(context: Context): SharedPreferences {
       return (legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }).preferences
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun getLegacyAttachmentSecretProvider(context: Context): AttachmentSecretProvider {
+      val owner = legacyOwner ?: createLegacyOwner(context).also { legacyOwner = it }
+      val appContext = context.applicationContext ?: context
+      return owner.attachmentProvider(appContext, {
+        SignalDatabase.databaseFileExists(appContext) || KeyValueDatabase.exists(appContext)
+      })
     }
 
     private fun createLegacyOwner(context: Context): OwnedPreferences {
@@ -74,4 +86,34 @@ class AccountStorage private constructor(private val context: Context) {
 /** The lifetime always reads the preferences held by this same owner. */
 internal class OwnedPreferences(val preferences: SharedPreferences, sealer: DatabaseSecretSealer) {
   val secretLifetime = DatabaseSecretLifetime(PreferenceDatabaseSecretStore(preferences), { error("Context required") }, sealer)
+
+  private var attachment: AttachmentSecretProvider? = null
+
+  @Synchronized
+  fun attachmentProvider(context: Context, existingDatabase: () -> Boolean, sealer: AttachmentSecretProvider.Sealer = AttachmentSecretProvider.KEYSTORE_SEALER): AttachmentSecretProvider {
+    return attachment ?: AttachmentSecretProvider(context, PreferenceAttachmentSecretStore(preferences, existingDatabase), sealer).also { attachment = it }
+  }
+}
+
+/** Attachment keys and their database existence check belong to the same preferences owner. */
+internal class PreferenceAttachmentSecretStore(private val preferences: SharedPreferences, private val existingDatabase: () -> Boolean) : AttachmentSecretStore {
+  private val legacy = "pref_attachment_unencrypted_secret"
+  private val encrypted = "pref_attachment_encrypted_secret"
+
+  private fun read(key: String): String? {
+    val value = preferences.getString(key, null)
+    if (value == null && preferences.getString(legacy, null) == null && preferences.getString(encrypted, null) == null && existingDatabase()) {
+      throw IllegalStateException("Attachment secret is missing for an existing protected database")
+    }
+    return value
+  }
+
+  override fun getAttachmentUnencryptedSecret(context: Context): String? = read(legacy)
+  override fun getAttachmentEncryptedSecret(context: Context): String? = read(encrypted)
+  override fun setAttachmentEncryptedSecret(context: Context, secret: String) {
+    check(preferences.edit().putString(encrypted, secret).commit()) { "Failed to persist attachment secret" }
+  }
+  override fun setAttachmentUnencryptedSecret(context: Context, secret: String?) {
+    check(preferences.edit().putString(legacy, secret).commit()) { "Failed to persist legacy attachment secret" }
+  }
 }

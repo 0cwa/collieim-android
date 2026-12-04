@@ -20,21 +20,32 @@ import java.security.SecureRandom;
  */
 public class AttachmentSecretProvider {
 
-  private static AttachmentSecretProvider provider;
-
-  public static synchronized AttachmentSecretProvider getInstance(@NonNull Context context,@NonNull AttachmentSecretStore secretStore) {
-    if (provider == null) provider = new AttachmentSecretProvider(context.getApplicationContext(), secretStore);
-    return provider;
+  public static AttachmentSecretProvider getInstance(@NonNull Context context, @NonNull AttachmentSecretStore secretStore) {
+    return secretStore.getAttachmentSecretProvider(context);
   }
+
+  public interface Sealer {
+    String seal(byte[] secret);
+    byte[] unseal(String secret);
+  }
+
+  public static final Sealer KEYSTORE_SEALER = new Sealer() {
+    public String seal(byte[] secret) { return KeyStoreHelper.seal(secret).serialize(); }
+    public byte[] unseal(String secret) { return KeyStoreHelper.unseal(KeyStoreHelper.SealedData.fromString(secret)); }
+  };
 
   private final Context               context;
   private final AttachmentSecretStore secretStore;
 
   private AttachmentSecret attachmentSecret;
+  private final Sealer sealer;
+  private boolean pendingEncryptedCommit;
+  private boolean pendingLegacyClear;
 
-  private AttachmentSecretProvider(@NonNull Context context, @NonNull AttachmentSecretStore secretStore) {
-    this.context     = context.getApplicationContext();
+  public AttachmentSecretProvider(@NonNull Context context, @NonNull AttachmentSecretStore secretStore, @NonNull Sealer sealer) {
+    this.context = context;
     this.secretStore = secretStore;
+    this.sealer = sealer;
   }
 
   /**
@@ -58,17 +69,22 @@ public class AttachmentSecretProvider {
   {
     AttachmentSecret attachmentSecret = AttachmentSecret.fromString(unencryptedSecret);
 
-    KeyStoreHelper.SealedData encryptedSecret = KeyStoreHelper.seal(attachmentSecret.serialize().getBytes());
-
-    secretStore.setAttachmentEncryptedSecret(context, encryptedSecret.serialize());
+    writeEncryptedSecret(sealer.seal(attachmentSecret.serialize().getBytes()));
+    pendingLegacyClear = true;
     secretStore.setAttachmentUnencryptedSecret(context, null);
+    pendingLegacyClear = false;
 
     return attachmentSecret;
   }
 
   private AttachmentSecret getEncryptedAttachmentSecret(@NonNull String serializedEncryptedSecret) {
-    KeyStoreHelper.SealedData encryptedSecret = KeyStoreHelper.SealedData.fromString(serializedEncryptedSecret);
-    return AttachmentSecret.fromString(new String(KeyStoreHelper.unseal(encryptedSecret)));
+    AttachmentSecret secret = AttachmentSecret.fromString(new String(sealer.unseal(serializedEncryptedSecret)));
+    if (pendingEncryptedCommit) writeEncryptedSecret(serializedEncryptedSecret);
+    if (pendingLegacyClear) {
+      secretStore.setAttachmentUnencryptedSecret(context, null);
+      pendingLegacyClear = false;
+    }
+    return secret;
   }
 
   private AttachmentSecret createAndStoreAttachmentSecret(@NonNull Context context) {
@@ -83,7 +99,12 @@ public class AttachmentSecretProvider {
   }
 
   private void storeAttachmentSecret(@NonNull Context context, @NonNull AttachmentSecret attachmentSecret) {
-    KeyStoreHelper.SealedData encryptedSecret = KeyStoreHelper.seal(attachmentSecret.serialize().getBytes());
-    secretStore.setAttachmentEncryptedSecret(context, encryptedSecret.serialize());
+    writeEncryptedSecret(sealer.seal(attachmentSecret.serialize().getBytes()));
+  }
+
+  private void writeEncryptedSecret(@NonNull String secret) {
+    pendingEncryptedCommit = true;
+    secretStore.setAttachmentEncryptedSecret(context, secret);
+    pendingEncryptedCommit = false;
   }
 }

@@ -1,7 +1,8 @@
 package org.thoughtcrime.securesms.verify
 
 import android.content.DialogInterface
-import android.widget.Toast
+import android.content.Intent
+import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,13 +16,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.LinkAnnotation
@@ -45,7 +44,6 @@ import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.util.CommunicationActions
-import org.thoughtcrime.securesms.util.SupportEmailUtil
 import org.signal.core.ui.R as CoreUiR
 
 /**
@@ -75,20 +73,6 @@ class SelfVerificationFailureSheet : ComposeBottomSheetDialogFragment() {
   @Composable
   override fun SheetContent() {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-
-    LaunchedEffect(state.sendEmail) {
-      if (state.sendEmail && state.debugLogUrl != null) {
-        val subject = getString(R.string.SelfVerificationFailureSheet__email_subject)
-        val prefix = "\n${getString(R.string.HelpFragment__debug_log)} ${state.debugLogUrl}\n\n"
-        val body = SupportEmailUtil.generateSupportEmailBody(context, R.string.SelfVerificationFailureSheet__email_filter, prefix, null)
-        CommunicationActions.openEmail(context, SupportEmailUtil.getSupportEmailAddress(context), subject, body)
-        dismissAllowingStateLoss()
-      } else if (state.sendEmail) {
-        Toast.makeText(requireContext(), getString(R.string.HelpFragment__could_not_upload_logs), Toast.LENGTH_LONG).show()
-        dismissAllowingStateLoss()
-      }
-    }
 
     VerifyFailureSheet(
       state,
@@ -99,7 +83,8 @@ class SelfVerificationFailureSheet : ComposeBottomSheetDialogFragment() {
         dismissAllowingStateLoss()
       },
       onSubmit = {
-        viewModel.submitLogs()
+        startActivity(Intent(requireContext(), SubmitDebugLogActivity::class.java))
+        dismissAllowingStateLoss()
       }
     )
   }
@@ -131,7 +116,7 @@ fun VerifyFailureSheet(
     )
 
     Text(
-      text = stringResource(R.string.SelfVerificationFailureSheet__title),
+      text = stringResource(R.string.collie_debug_log_verification_title),
       style = MaterialTheme.typography.headlineSmall,
       textAlign = TextAlign.Center,
       modifier = Modifier.padding(vertical = 12.dp),
@@ -140,7 +125,7 @@ fun VerifyFailureSheet(
 
     Text(
       text = buildAnnotatedString {
-        append(stringResource(id = R.string.SelfVerificationFailureSheet__body))
+        append(stringResource(id = R.string.collie_debug_log_support_body))
         append(" ")
 
         withLink(
@@ -183,7 +168,7 @@ fun VerifyFailureSheet(
             modifier = Modifier.size(24.dp)
           )
         } else {
-          Text(stringResource(id = R.string.SelfVerificationFailureSheet__submit))
+          Text(stringResource(id = R.string.collie_debug_log_open))
         }
       }
     }

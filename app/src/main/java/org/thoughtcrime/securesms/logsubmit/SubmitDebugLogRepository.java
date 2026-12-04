@@ -4,57 +4,36 @@ import android.app.Application;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
-import android.os.ParcelFileDescriptor;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.WorkerThread;
 
-import org.json.JSONException;
-import org.json.JSONObject;
-import org.signal.core.util.Stopwatch;
-import org.signal.core.util.StreamUtil;
 import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.core.util.logging.Log;
 import org.signal.core.util.logging.Scrubber;
-import org.signal.debuglogsviewer.DebugLogsViewer;
 import org.signal.remoteconfig.RemoteConfig;
 import org.thoughtcrime.securesms.database.LogDatabase;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.service.KeyCachingService;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-import okhttp3.MediaType;
-import okhttp3.MultipartBody;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
-import okhttp3.ResponseBody;
-import okio.BufferedSink;
-import okio.Okio;
-import okio.Source;
 
 /**
- * Handles retrieving, scrubbing, and uploading of all debug logs.
+ * Handles retrieving, scrubbing, and exporting debug logs.
  *
  * Adding a new log section:
  * - Create a new {@link LogSection}.
@@ -67,7 +46,6 @@ public class SubmitDebugLogRepository {
   private static final char   TITLE_DECORATION = '=';
   private static final int    MIN_DECORATIONS  = 5;
   private static final int    SECTION_SPACING  = 3;
-  private static final String API_ENDPOINT     = "https://debuglogs.org";
 
   /** Ordered list of log sections. */
   private static final List<LogSection> SECTIONS = new ArrayList<LogSection>() {{
@@ -120,18 +98,6 @@ public class SubmitDebugLogRepository {
     executor.execute(() -> callback.accept(getPrefixLogLinesInternal()));
   }
 
-  public void buildAndSubmitLog(@NonNull Consumer<Optional<String>> callback) {
-    SignalExecutors.UNBOUNDED.execute(() -> {
-      Log.blockUntilAllWritesFinished();
-      LogDatabase.getInstance(context).logs().trimToSize();
-      callback.accept(submitLogInternal(System.currentTimeMillis(), getPrefixLogLinesInternal(), new byte[0]));
-    });
-  }
-
-  public void submitLogFromReader(DebugLogsViewer.LogReader logReader, @Nullable byte[] trace, Consumer<Optional<String>> callback) {
-    SignalExecutors.UNBOUNDED.execute(() -> callback.accept(submitLogFromReaderInternal(logReader, trace)));
-  }
-
   public void writeLogToDisk(@NonNull Uri uri, long untilTime, Consumer<Boolean> callback) {
     SignalExecutors.UNBOUNDED.execute(() -> {
       try (ZipOutputStream outputStream = new ZipOutputStream(context.getContentResolver().openOutputStream(uri))) {
@@ -142,14 +108,13 @@ public class SubmitDebugLogRepository {
 
         try (LogDatabase.LogTable.Reader reader = LogDatabase.getInstance(context).logs().getAllBeforeTime(untilTime)) {
           while (reader.hasNext()) {
-            outputStream.write(reader.next().getBytes());
+            outputStream.write(Scrubber.scrub(reader.next()).toString().getBytes(StandardCharsets.UTF_8));
             outputStream.write("\n".getBytes());
           }
         } catch (IllegalStateException e) {
           if (!KeyCachingService.isLocked()) {
             Log.e(TAG, "Failed to read row!", e);
-            callback.accept(false);
-            return;
+            throw new IOException("Failed to read log", e);
           }
         }
 
@@ -158,205 +123,13 @@ public class SubmitDebugLogRepository {
         outputStream.putNextEntry(new ZipEntry("signal.trace"));
         outputStream.closeEntry();
 
-        callback.accept(true);
-      } catch (IOException e) {
+      } catch (IOException | RuntimeException e) {
+        Log.w(TAG, "Failed to save debug log", e);
         callback.accept(false);
+        return;
       }
+      callback.accept(true);
     });
-  }
-
-  @WorkerThread
-  private @NonNull Optional<String> submitLogFromReaderInternal(DebugLogsViewer.LogReader logReader, @Nullable byte[] trace) {
-    Stopwatch stopwatch = new Stopwatch("log-upload");
-    String traceUrl = null;
-    if (trace != null) {
-      try {
-        traceUrl = uploadContent("application/octet-stream", RequestBody.create(MediaType.get("application/octet-stream"), trace));
-      } catch (IOException e) {
-        Log.w(TAG, "Error during trace upload.", e);
-        return Optional.empty();
-      }
-    }
-    stopwatch.split("trace");
-
-    try {
-
-      ParcelFileDescriptor[] fds        = ParcelFileDescriptor.createPipe();
-      Future<Uri>            futureUri  = AppDependencies.getBlobs()
-                                                         .forData(new ParcelFileDescriptor.AutoCloseInputStream(fds[0]), 0)
-                                                         .withMimeType("application/gzip")
-                                                         .createForSingleSessionOnDiskAsync(context);
-
-      OutputStream gzipOutput = new GZIPOutputStream(new ParcelFileDescriptor.AutoCloseOutputStream(fds[1]));
-
-      boolean traceFound = trace == null;
-      String next;
-      while ((next = logReader.nextChunk(10_000)) != null) {
-        if (!traceFound) {
-          int traceIndex = next.indexOf("<binary trace data>");
-          if (traceIndex != -1) {
-            next = next.replace("<binary trace data>", traceUrl);
-            traceFound = true;
-          }
-        }
-
-        gzipOutput.write(next.getBytes());
-        gzipOutput.write("\n".getBytes());
-      }
-
-      StreamUtil.close(gzipOutput);
-      Uri gzipUri = futureUri.get();
-
-      stopwatch.split("body");
-
-      String logUrl = uploadContent("application/gzip", new RequestBody() {
-        @Override
-        public @NonNull MediaType contentType() {
-          return MediaType.get("application/gzip");
-        }
-
-        @Override public long contentLength() {
-          return AppDependencies.getBlobs().calculateFileSize(context, gzipUri);
-        }
-
-        @Override
-        public void writeTo(@NonNull BufferedSink sink) throws IOException {
-          Source source = Okio.source(AppDependencies.getBlobs().getStream(context, gzipUri));
-          sink.writeAll(source);
-        }
-      });
-
-      stopwatch.split("upload");
-      stopwatch.stop(TAG);
-
-      AppDependencies.getBlobs().delete(context, gzipUri);
-
-      return Optional.of(logUrl);
-    } catch (IOException | RuntimeException | ExecutionException | InterruptedException e) {
-      Log.w(TAG, "Error during log upload.", e);
-      return Optional.empty();
-    }
-  }
-
-  @WorkerThread
-  private @NonNull Optional<String> submitLogInternal(long untilTime, @NonNull List<LogLine> prefixLines, @Nullable byte[] trace) {
-    String traceUrl = null;
-    if (trace != null && trace.length > 0) {
-      try {
-        traceUrl = uploadContent("application/octet-stream", RequestBody.create(MediaType.get("application/octet-stream"), trace));
-      } catch (IOException e) {
-        Log.w(TAG, "Error during trace upload.", e);
-        return Optional.empty();
-      }
-    }
-
-    StringBuilder prefixStringBuilder = linesToStringBuilder(prefixLines, traceUrl);
-
-    try {
-      Stopwatch stopwatch = new Stopwatch("log-upload");
-
-      ParcelFileDescriptor[] fds        = ParcelFileDescriptor.createPipe();
-      Future<Uri>            futureUri  = AppDependencies.getBlobs()
-                                                         .forData(new ParcelFileDescriptor.AutoCloseInputStream(fds[0]), 0)
-                                                         .withMimeType("application/gzip")
-                                                         .createForSingleSessionOnDiskAsync(context);
-
-      OutputStream gzipOutput = new GZIPOutputStream(new ParcelFileDescriptor.AutoCloseOutputStream(fds[1]));
-
-      gzipOutput.write(prefixStringBuilder.toString().getBytes());
-
-      stopwatch.split("front-matter");
-
-      try (LogDatabase.LogTable.Reader reader = LogDatabase.getInstance(context).logs().getAllBeforeTime(untilTime)) {
-        while (reader.hasNext()) {
-          gzipOutput.write(reader.next().getBytes());
-          gzipOutput.write("\n".getBytes());
-        }
-      } catch (IllegalStateException e) {
-        Log.e(TAG, "Failed to read row!", e);
-        return Optional.empty();
-      }
-
-      StreamUtil.close(gzipOutput);
-      Uri gzipUri = futureUri.get();
-
-      stopwatch.split("body");
-
-      String logUrl = uploadContent("application/gzip", new RequestBody() {
-        @Override
-        public @NonNull MediaType contentType() {
-          return MediaType.get("application/gzip");
-        }
-
-        @Override public long contentLength() {
-          return AppDependencies.getBlobs().calculateFileSize(context, gzipUri);
-        }
-
-        @Override
-        public void writeTo(@NonNull BufferedSink sink) throws IOException {
-          Source source = Okio.source(AppDependencies.getBlobs().getStream(context, gzipUri));
-          sink.writeAll(source);
-        }
-      });
-
-      stopwatch.split("upload");
-      stopwatch.stop(TAG);
-
-      AppDependencies.getBlobs().delete(context, gzipUri);
-
-      return Optional.of(logUrl);
-    } catch (IOException | RuntimeException | ExecutionException | InterruptedException e) {
-      Log.w(TAG, "Error during log upload.", e);
-      return Optional.empty();
-    }
-  }
-
-  @WorkerThread
-  private @NonNull String uploadContent(@NonNull String contentType, @NonNull RequestBody requestBody) throws IOException {
-    OkHttpClient client = AppDependencies.getOkHttpClient().newBuilder()
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build();
-
-    try (Response response = client.newCall(new Request.Builder().url(API_ENDPOINT).get().build()).execute()) {
-      ResponseBody body = response.body();
-
-      if (!response.isSuccessful()) {
-        throw new IOException("Unsuccessful response: " + response);
-      }
-
-      JSONObject            json   = new JSONObject(body.string());
-      String                url    = json.getString("url");
-      JSONObject            fields = json.getJSONObject("fields");
-      String                item   = fields.getString("key");
-      MultipartBody.Builder post   = new MultipartBody.Builder();
-      Iterator<String>      keys   = fields.keys();
-
-      post.addFormDataPart("Content-Type", contentType);
-
-      while (keys.hasNext()) {
-        String key = keys.next();
-        post.addFormDataPart(key, fields.getString(key));
-      }
-
-      post.addFormDataPart("file", "file", requestBody);
-
-      try (Response postResponse = client.newCall(new Request.Builder().url(url).post(post.build()).build()).execute()) {
-        if (!postResponse.isSuccessful()) {
-          if (RemoteConfig.internalUser()) {
-            Log.w(TAG, "Internal user failed to upload log: " + postResponse + ", body: " + postResponse.body().string());
-            Log.w(TAG, "debuglogs.org response: " + json.toString(2));
-            Log.w(TAG, "RequestBody length: " + requestBody.contentLength());
-          }
-          throw new IOException("Bad response: " + postResponse);
-        }
-      }
-
-      return API_ENDPOINT + "/" + item;
-    } catch (JSONException e) {
-      Log.w(TAG, "Error during upload.", e);
-      throw new IOException(e);
-    }
   }
 
   @WorkerThread

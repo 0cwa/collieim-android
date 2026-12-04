@@ -12,7 +12,7 @@ import android.content.Context
  */
 interface ContactSupportController {
 
-  suspend fun uploadDebugLog(): String?
+  fun openDebugLog(context: Context)
 
   fun sendSupportEmail(context: Context, subject: String, filter: String, debugLogUrl: String?)
 }

@@ -1,5 +1,8 @@
 package org.thoughtcrime.securesms.linkdevice
 
+import android.content.Intent
+import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity
+
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
@@ -240,8 +243,8 @@ class LinkDeviceFragment : ComposeFragment() {
           navController.safeNavigate(R.id.action_linkDeviceFragment_to_editDeviceNameFragment)
         },
         onDialogDismissed = { viewModel.onDialogDismissed() },
-        onContactWithLogs = { viewModel.onContactSupport(includeLogs = true) },
-        onContactWithoutLogs = { viewModel.onContactSupport(includeLogs = false) }
+        onContactWithLogs = { viewModel.onDialogDismissed(); startActivity(Intent(requireContext(), SubmitDebugLogActivity::class.java)) },
+        onContactWithoutLogs = { viewModel.onContactSupport() }
       )
     }
   }
@@ -394,11 +397,11 @@ fun DeviceListScreen(
       DialogState.LoadingDebugLog -> { Dialogs.IndeterminateProgressDialog() }
       DialogState.ContactSupport -> {
         Dialogs.AdvancedAlertDialog(
-          title = stringResource(R.string.LinkDeviceFragment__submit_debug_log),
-          body = stringResource(R.string.LinkDeviceFragment__your_debug_logs),
-          positive = stringResource(R.string.LinkDeviceFragment__submit_with_debug),
+          title = stringResource(R.string.collie_debug_log_support_title),
+          body = stringResource(R.string.collie_debug_log_support_body),
+          positive = stringResource(R.string.collie_debug_log_open),
           onPositive = onContactWithLogs,
-          neutral = stringResource(R.string.LinkDeviceFragment__submit_without_debug),
+          neutral = stringResource(R.string.collie_debug_log_contact),
           onNeutral = onContactWithoutLogs,
           negative = stringResource(R.string.LinkDeviceFragment__cancel),
           onNegative = onDialogDismissed

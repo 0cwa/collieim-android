@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collie_debug_log_open">View debug log</string>
+    <string name="collie_debug_log_support_title">Contact support</string>
+    <string name="collie_debug_log_support_body">You can save or share a debug log separately if you choose.</string>
+    <string name="collie_debug_log_contact">Continue to email</string>
+    <string name="collie_debug_log_verification_title">Automatic Key Verification is currently unavailable for your device.</string>
+    <string name="collie_debug_log_helper">Save a copy of your debug log. You can share it with &lt;a href="https://collie.im/support">Collie support&lt;/a> if you choose.</string>
+</resources>

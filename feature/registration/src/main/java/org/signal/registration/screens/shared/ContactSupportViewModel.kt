@@ -23,18 +23,10 @@ class ContactSupportViewModel(
 
   override suspend fun processEvent(event: ContactSupportEvents) {
     when (event) {
-      is ContactSupportEvents.SubmitWithDebugLog -> submitWithLogs()
+      is ContactSupportEvents.SubmitWithDebugLog -> Unit
       is ContactSupportEvents.SubmitWithoutDebugLog -> _state.value = ContactSupportState(sendEmail = true)
       is ContactSupportEvents.Cancel -> _state.value = ContactSupportState()
     }
   }
 
-  private suspend fun submitWithLogs() {
-    _state.value = _state.value.copy(showAsProgress = true)
-    val debugLogUrl = controller.uploadDebugLog()
-    if (debugLogUrl == null) {
-      Log.w(TAG, "Failed to upload a debug log. Continuing without one.")
-    }
-    _state.value = ContactSupportState(sendEmail = true, debugLogUrl = debugLogUrl)
-  }
 }

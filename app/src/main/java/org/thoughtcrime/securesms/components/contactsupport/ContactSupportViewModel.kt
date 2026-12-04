@@ -6,14 +6,10 @@
 package org.thoughtcrime.securesms.components.contactsupport
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import org.signal.core.util.orNull
-import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
 
 /**
  * Intended to be used to drive [ContactSupportDialog].
@@ -24,7 +20,6 @@ import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
 class ContactSupportViewModel<Reason>(
   val showInitially: Boolean = false
 ) : ViewModel(), ContactSupportCallbacks {
-  private val submitDebugLogRepository: SubmitDebugLogRepository = SubmitDebugLogRepository()
 
   private val store: MutableStateFlow<ContactSupportState<Reason>> = MutableStateFlow(ContactSupportState(show = showInitially))
 
@@ -38,25 +33,12 @@ class ContactSupportViewModel<Reason>(
     store.update { ContactSupportState() }
   }
 
-  fun contactSupport(includeLogs: Boolean) {
-    viewModelScope.launch {
-      if (includeLogs) {
-        store.update { it.copy(showAsProgress = true) }
-        submitDebugLogRepository.buildAndSubmitLog { result ->
-          store.update { ContactSupportState(sendEmail = true, debugLogUrl = result.orNull()) }
-        }
-      } else {
-        store.update { ContactSupportState(sendEmail = true) }
-      }
-    }
-  }
-
-  override fun submitWithDebuglog() {
-    contactSupport(true)
+  fun contactSupport() {
+    store.update { it.copy(sendEmail = true) }
   }
 
   override fun submitWithoutDebuglog() {
-    contactSupport(false)
+    contactSupport()
   }
 
   override fun cancel() {

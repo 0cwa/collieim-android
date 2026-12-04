@@ -5,6 +5,8 @@
 
 package org.thoughtcrime.securesms.components.contactsupport
 
+import android.content.Intent
+import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,12 +20,10 @@ import org.thoughtcrime.securesms.util.CommunicationActions
 import org.thoughtcrime.securesms.util.SupportEmailUtil
 
 interface ContactSupportCallbacks {
-  fun submitWithDebuglog()
   fun submitWithoutDebuglog()
   fun cancel()
 
   object Empty : ContactSupportCallbacks {
-    override fun submitWithDebuglog() = Unit
     override fun submitWithoutDebuglog() = Unit
     override fun cancel() = Unit
   }
@@ -42,15 +42,16 @@ fun ContactSupportDialog(
   showInProgress: Boolean,
   callbacks: ContactSupportCallbacks
 ) {
+  val context = LocalContext.current
   if (showInProgress) {
     Dialogs.IndeterminateProgressDialog()
   } else {
     Dialogs.AdvancedAlertDialog(
-      title = stringResource(R.string.ContactSupportDialog_submit_debug_log),
-      body = stringResource(R.string.ContactSupportDialog_your_debug_logs),
-      positive = stringResource(R.string.ContactSupportDialog_submit_with_debug),
-      onPositive = { callbacks.submitWithDebuglog() },
-      neutral = stringResource(R.string.ContactSupportDialog_submit_without_debug),
+      title = stringResource(R.string.collie_debug_log_support_title),
+      body = stringResource(R.string.collie_debug_log_support_body),
+      positive = stringResource(R.string.collie_debug_log_open),
+      onPositive = { callbacks.cancel(); context.startActivity(Intent(context, SubmitDebugLogActivity::class.java)) },
+      neutral = stringResource(R.string.collie_debug_log_contact),
       onNeutral = { callbacks.submitWithoutDebuglog() },
       negative = stringResource(android.R.string.cancel),
       onNegative = { callbacks.cancel() }

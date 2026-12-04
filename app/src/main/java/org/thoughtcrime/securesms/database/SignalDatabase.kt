@@ -307,30 +307,36 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
     @JvmStatic
     fun runPostBackupRestoreTasks(database: net.zetetic.database.sqlcipher.SQLiteDatabase) {
       synchronized(SignalDatabase::class.java) {
-        database.setForeignKeyConstraintsEnabled(false)
-        database.beginTransaction()
+        val resolver = instance!!.remappedRecordsResolver
+        resolver.pauseAndDrain()
         try {
-          instance!!.onUpgrade(database, database.version, -1)
-          instance!!.markCurrent(database)
-          instance!!.messageTable.deleteAbandonedMessages()
-          instance!!.messageTable.trimEntriesForExpiredMessages()
-          instance!!.reactionTable.deleteAbandonedReactions()
-          instance!!.searchTable.fullyResetTables(useTransaction = false)
-          instance!!.recipientTable.clearFileWallpapersPostBackupRestore()
-          instance!!.recipientTable.clearSelfKeyTransparencyData()
-          instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS key_value")
-          instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS megaphone")
-          instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS job_spec")
-          instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS constraint_spec")
-          instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS dependency_spec")
-          database.setTransactionSuccessful()
-        } finally {
-          database.endTransaction()
-          database.setForeignKeyConstraintsEnabled(true)
-        }
+          database.setForeignKeyConstraintsEnabled(false)
+          database.beginTransaction()
+          try {
+            instance!!.onUpgrade(database, database.version, -1)
+            instance!!.markCurrent(database)
+            instance!!.messageTable.deleteAbandonedMessages()
+            instance!!.messageTable.trimEntriesForExpiredMessages()
+            instance!!.reactionTable.deleteAbandonedReactions()
+            instance!!.searchTable.fullyResetTables(useTransaction = false)
+            instance!!.recipientTable.clearFileWallpapersPostBackupRestore()
+            instance!!.recipientTable.clearSelfKeyTransparencyData()
+            instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS key_value")
+            instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS megaphone")
+            instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS job_spec")
+            instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS constraint_spec")
+            instance!!.rawWritableDatabase.execSQL("DROP TABLE IF EXISTS dependency_spec")
+            database.setTransactionSuccessful()
+          } finally {
+            database.endTransaction()
+            database.setForeignKeyConstraintsEnabled(true)
+          }
 
-        instance!!.rawWritableDatabase.close()
-        triggerDatabaseAccess()
+          instance!!.rawWritableDatabase.close()
+          triggerDatabaseAccess()
+        } finally {
+          resolver.resumeAfterClose()
+        }
       }
     }
 

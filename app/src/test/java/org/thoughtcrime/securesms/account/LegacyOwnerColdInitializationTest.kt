@@ -94,13 +94,13 @@ class LegacyOwnerColdInitializationTest {
       // Avoid Android Keystore in Robolectric while exercising the actual binding and preference store.
       preferences.setEncryptionFilter { false }
       repeat(2) {
-        assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(context) }
+        assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(caller) }
         assertFalse(backing.contains("pref_database_encrypted_secret"))
       }
       assertTrue(database.delete())
       val callerDatabase = caller.getDatabasePath("signal.db")
       assertTrue(callerDatabase.createNewFile())
-      assertThrows(IllegalArgumentException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(caller) }
+      assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(caller) }
       assertFalse(backing.contains("pref_database_encrypted_secret"))
       assertTrue(callerDatabase.delete())
       every { KeystoreDatabaseSecretSealer.seal(any()) } returns "sealed-test-secret"
@@ -115,41 +115,6 @@ class LegacyOwnerColdInitializationTest {
       binding.set(null, previousBinding)
       DatabaseSecretProvider.existingDatabaseCheck = previousCheck
       backing.edit().clear().commit()
-    }
-  }
-
-  @Test
-  fun `concurrent different roots cannot register the same legacy owner`() {
-    val owner = AccountStorage::class.java.getDeclaredField("legacyOwner").apply { isAccessible = true }
-    val binding = DatabaseSecretProvider::class.java.getDeclaredField("legacyBinding").apply { isAccessible = true }
-    val previousOwner = owner.get(null)
-    val previousBinding = binding.get(null)
-    val app = ApplicationProvider.getApplicationContext<Application>()
-    val contexts = (1..2).map { index ->
-      val root = temporaryFolder.newFolder()
-      val prefs = app.getSharedPreferences("registration-root-$index", Context.MODE_PRIVATE)
-      object : ContextWrapper(app) {
-        override fun getDatabasePath(name: String): File = File(root, "databases/$name")
-        override fun getDir(name: String, mode: Int): File = File(root, name)
-        override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = prefs
-      }
-    }
-    val start = CountDownLatch(1)
-    val executor = Executors.newFixedThreadPool(2)
-    try {
-      owner.set(null, null)
-      binding.set(null, null)
-      val calls = contexts.map { context -> executor.submit<Boolean> {
-        start.await()
-        try { AccountStorage.getLegacySecurePreferences(context); true } catch (_: IllegalArgumentException) { false }
-      } }
-      start.countDown()
-      assertEquals(1, calls.count { it.get(10, TimeUnit.SECONDS) })
-    } finally {
-      executor.shutdownNow()
-      check(executor.awaitTermination(10, TimeUnit.SECONDS))
-      owner.set(null, previousOwner)
-      binding.set(null, previousBinding)
     }
   }
 

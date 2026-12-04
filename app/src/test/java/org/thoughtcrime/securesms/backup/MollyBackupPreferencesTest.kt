@@ -115,6 +115,17 @@ class MollyBackupPreferencesTest {
   }
 
   @Test
+  fun `restore does not replace local database secrets`() {
+    val keys = listOf("pref_database_encrypted_secret", "pref_database_unencrypted_secret")
+    keys.forEach { preferences.edit().putString(it, "local").commit() }
+    keys.forEach { key ->
+      val record = SharedPreference.Builder().file_(BuildConfig.APPLICATION_ID + "_preferences").key(key).value_("foreign").build()
+      FullBackupImporter.processPreference(context, record, keyValueStorage)
+      assertEquals("local", preferences.getString(key, null))
+    }
+  }
+
+  @Test
   fun `literal Molly file preserves timeout triggers and long and historical integer timeouts`() {
     val trigger = SharedPreference.Builder()
       .file_("im.molly.app")

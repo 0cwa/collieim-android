@@ -12,7 +12,9 @@ import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import java.io.IOException
 import java.security.SecureRandom
 
-/** Persistence for one database secret. Implementations must keep legacy and sealed values separate. */
+/** Persistence for one database secret. Setters must synchronously confirm durable writes or throw.
+ * Implementations must keep legacy and sealed values separate. A failed write may change in-memory state.
+ */
 interface DatabaseSecretStore {
   var legacyUnencryptedSecret: String?
   var encryptedSecret: String?
@@ -30,6 +32,8 @@ class DatabaseSecretLifetime(
   private val existingDatabaseCheck: () -> Boolean,
   private val sealer: DatabaseSecretSealer
 ) {
+  private var pendingLegacyClear = false
+
   @Volatile
   private var instance: DatabaseSecret? = null
 
@@ -53,15 +57,28 @@ class DatabaseSecretLifetime(
     return when {
       unencryptedSecret != null -> {
         try {
+          require(unencryptedSecret.isNotEmpty() && unencryptedSecret.length % 2 == 0 && unencryptedSecret.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) { "Malformed legacy database secret" }
           val secret = DatabaseSecret.fromHex(unencryptedSecret)
           store.encryptedSecret = sealer.seal(secret.asBytes())
+          pendingLegacyClear = true
           store.legacyUnencryptedSecret = null
+          pendingLegacyClear = false
           secret
         } catch (e: IOException) {
           throw AssertionError(e)
         }
       }
-      encryptedSecret != null -> DatabaseSecret.fromBytes(sealer.unseal(encryptedSecret))
+      encryptedSecret != null -> {
+        val secret = DatabaseSecret.fromBytes(sealer.unseal(encryptedSecret))
+        // A failed SharedPreferences commit may still have changed its in-memory value.
+        // Confirm persistence before allowing a retry to open a database with that value.
+        store.encryptedSecret = encryptedSecret
+        if (pendingLegacyClear) {
+          store.legacyUnencryptedSecret = null
+          pendingLegacyClear = false
+        }
+        secret
+      }
       check() -> throw IllegalStateException("Database secret is missing for an existing protected database")
       else -> {
         val secret = ByteArray(32)

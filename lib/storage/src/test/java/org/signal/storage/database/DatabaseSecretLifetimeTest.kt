@@ -6,6 +6,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class DatabaseSecretLifetimeTest {
   private class Store : DatabaseSecretStore {
@@ -56,4 +59,79 @@ class DatabaseSecretLifetimeTest {
     assertEquals("a:0102", store.encryptedSecret)
     assertNull(store.legacyUnencryptedSecret)
   }
+  @Test
+  fun `concurrent callers share one initialized secret`() {
+    val store = Store()
+    val lifetime = DatabaseSecretLifetime(store, { false }, Sealer("a:"))
+    val executor = Executors.newFixedThreadPool(8)
+    val start = CountDownLatch(1)
+    try {
+      val calls = (1..8).map { executor.submit<DatabaseSecret> { start.await(); lifetime.getOrCreateDatabaseSecret() } }
+      start.countDown()
+      val first = calls.first().get(10, TimeUnit.SECONDS)
+      calls.forEach { assertSame(first, it.get(10, TimeUnit.SECONDS)) }
+      assertEquals("a:" + first.asHex(), store.encryptedSecret)
+    } finally {
+      executor.shutdownNow()
+    }
+  }
+
+  @Test
+  fun `failed initial write is confirmed on retry before returning`() {
+    val store = FailingStore().apply { failEncrypted = true }
+    val lifetime = DatabaseSecretLifetime(store, { false }, Sealer("a:"))
+    assertThrows(IllegalStateException::class.java) { lifetime.getOrCreateDatabaseSecret() }
+    val pending = store.encryptedSecret
+    assertNull(store.persistedEncrypted)
+    store.failEncrypted = false
+    assertEquals(pending, "a:" + lifetime.getOrCreateDatabaseSecret().asHex())
+    assertEquals(pending, store.persistedEncrypted)
+  }
+
+  @Test
+  fun `failed migration writes and clears can be retried`() {
+    val store = FailingStore().apply { legacyUnencryptedSecret = "0102"; failEncrypted = true }
+    val lifetime = DatabaseSecretLifetime(store, { true }, Sealer("a:"))
+    assertThrows(IllegalStateException::class.java) { lifetime.getOrCreateDatabaseSecret() }
+    assertEquals("0102", store.persistedLegacy)
+    store.failEncrypted = false
+    store.failClear = true
+    assertThrows(IllegalStateException::class.java) { lifetime.getOrCreateDatabaseSecret() }
+    assertEquals("a:0102", store.persistedEncrypted)
+    store.failClear = false
+    assertEquals("0102", lifetime.getOrCreateDatabaseSecret().asHex())
+    assertEquals("a:0102", store.persistedEncrypted)
+    assertNull(store.persistedLegacy)
+  }
+
+  @Test
+  fun `malformed secrets never cause replacement`() {
+    val legacy = Store().apply { legacyUnencryptedSecret = "zz" }
+    assertThrows(IllegalArgumentException::class.java) { DatabaseSecretLifetime(legacy, { false }, Sealer("a:")).getOrCreateDatabaseSecret() }
+    assertEquals("zz", legacy.legacyUnencryptedSecret)
+    assertNull(legacy.encryptedSecret)
+    val sealed = Store().apply { encryptedSecret = "wrong" }
+    assertThrows(IllegalArgumentException::class.java) { DatabaseSecretLifetime(sealed, { false }, Sealer("a:")).getOrCreateDatabaseSecret() }
+    assertEquals("wrong", sealed.encryptedSecret)
+  }
+
+  private class FailingStore : DatabaseSecretStore {
+    var failEncrypted = false
+    var failClear = false
+    var persistedEncrypted: String? = null
+    var persistedLegacy: String? = null
+    override var encryptedSecret: String? = null
+      set(value) {
+        field = value
+        check(!failEncrypted)
+        persistedEncrypted = value
+      }
+    override var legacyUnencryptedSecret: String? = null
+      set(value) {
+        field = value
+        check(value != null || !failClear)
+        persistedLegacy = value
+      }
+  }
+
 }

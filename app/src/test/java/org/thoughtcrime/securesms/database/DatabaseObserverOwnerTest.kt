@@ -19,6 +19,9 @@ class DatabaseObserverOwnerTest {
   private class Connection {
     private var depth = 0
     private var successful = mutableListOf<Boolean>()
+    private var childFailed = mutableListOf<Boolean>()
+    var failBegin = false
+    var failEnd = false
     private lateinit var listener: SQLiteTransactionListener
     private val cipher = mockk<CipherDatabase>()
     val db = SQLiteDatabase(cipher)
@@ -27,22 +30,78 @@ class DatabaseObserverOwnerTest {
     init {
       every { cipher.inTransaction() } answers { depth > 0 }
       every { cipher.beginTransactionWithListener(any<SQLiteTransactionListener>()) } answers {
+        if (failBegin) throw IllegalStateException("begin")
         listener = firstArg()
         depth++
         successful.add(false)
+        childFailed.add(false)
         listener.onBegin()
       }
-      every { cipher.beginTransaction() } answers { depth++; successful.add(false) }
+      every { cipher.beginTransaction() } answers { depth++; successful.add(false); childFailed.add(false) }
       every { cipher.setTransactionSuccessful() } answers { successful[depth - 1] = true }
       every { cipher.endTransaction() } answers {
-        val success = successful.removeAt(depth - 1)
+        val marked = successful.removeAt(depth - 1)
+        val success = marked && !childFailed.removeAt(depth - 1)
         depth--
-        if (depth > 0 && !success) successful[depth - 1] = false
+        if (depth > 0 && !success) childFailed[depth - 1] = true
         if (depth == 0) {
           if (success) listener.onCommit() else listener.onRollback()
+          if (failEnd) throw IllegalStateException("end")
         }
       }
     }
+  }
+
+  @Test
+  fun transactionEdgesAndQueueCleanup() {
+    val a = Connection()
+    val b = Connection()
+    val events = mutableListOf<String>()
+    a.db.runPostSuccessfulTransaction("outside") { events.add("outside") }
+    a.db.beginTransaction()
+    a.db.beginTransaction()
+    a.anotherWrapper.runPostSuccessfulTransaction("key") { events.add("rollback") }
+    a.db.setTransactionSuccessful()
+    a.db.endTransaction()
+    a.db.endTransaction()
+    a.db.beginTransaction()
+    a.db.beginTransaction()
+    a.db.runPostSuccessfulTransaction("key") { events.add("child failure") }
+    a.db.endTransaction()
+    a.db.setTransactionSuccessful()
+    a.db.endTransaction()
+    a.db.beginTransaction()
+    a.db.runPostSuccessfulTransaction("key") { events.add("a") }
+    a.anotherWrapper.runPostSuccessfulTransaction("key") { events.add("duplicate") }
+    b.failBegin = true
+    try { b.db.beginTransaction() } catch (_: IllegalStateException) { }
+    b.failBegin = false
+    b.db.beginTransaction()
+    b.db.runPostSuccessfulTransaction("key") { events.add("b") }
+    b.db.setTransactionSuccessful()
+    b.db.endTransaction()
+    a.db.setTransactionSuccessful()
+    a.db.endTransaction()
+    a.failEnd = true
+    a.db.beginTransaction()
+    a.db.runPostSuccessfulTransaction { events.add("failed end") }
+    a.db.setTransactionSuccessful()
+    try { a.db.endTransaction() } catch (_: IllegalStateException) { }
+    a.failEnd = false
+    a.db.beginTransaction()
+    a.db.runPostSuccessfulTransaction { events.add("next") }
+    a.db.setTransactionSuccessful()
+    a.db.endTransaction()
+    a.db.beginTransaction()
+    a.db.runPostSuccessfulTransaction { throw IllegalStateException("callback") }
+    a.db.runPostSuccessfulTransaction { events.add("after exception") }
+    a.db.setTransactionSuccessful()
+    try { a.db.endTransaction() } catch (_: IllegalStateException) { }
+    a.db.beginTransaction()
+    a.db.runPostSuccessfulTransaction { events.add("clean") }
+    a.db.setTransactionSuccessful()
+    a.db.endTransaction()
+    assertEquals(listOf("outside", "b", "a", "next", "clean"), events)
   }
 
   @Test

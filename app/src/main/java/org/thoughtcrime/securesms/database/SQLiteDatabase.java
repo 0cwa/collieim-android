@@ -52,13 +52,13 @@ public class SQLiteDatabase implements SupportSQLiteDatabase {
 
   private final net.zetetic.database.sqlcipher.SQLiteDatabase wrapped;
 
-  private static final ThreadLocal<Long>          TRANSACTION_HOLD_START_NS = new ThreadLocal<>();
   // SignalDatabase creates a new wrapper on each access. Share queues between wrappers for
   // the same connection, but never between different connections on the same thread.
   private static final ThreadLocal<Map<net.zetetic.database.sqlcipher.SQLiteDatabase, TransactionTasks>> TRANSACTION_TASKS =
       ThreadLocal.withInitial(IdentityHashMap::new);
 
   private static final class TransactionTasks {
+    Long holdStartNs;
     final Set<Runnable> pending = new LinkedHashSet<>();
     final Set<Runnable> committed = new LinkedHashSet<>();
   }
@@ -333,13 +333,14 @@ public class SQLiteDatabase implements SupportSQLiteDatabase {
           Log.w(TAG, "Slow write-lock acquire: waited " + waitMs + "ms to BEGIN", throwable);
           IssueReporter.noteSlowDatabaseLockAcquire(waitMs, throwable);
         }
-        TRANSACTION_HOLD_START_NS.set(System.nanoTime());
+        TRANSACTION_TASKS.get().computeIfAbsent(wrapped, ignored -> new TransactionTasks()).holdStartNs = System.nanoTime();
       });
     }
   }
 
   public void endTransaction() {
-    Long holdStartNs = TRANSACTION_HOLD_START_NS.get();
+    TransactionTasks transactionTasks = TRANSACTION_TASKS.get().get(wrapped);
+    Long holdStartNs = transactionTasks != null ? transactionTasks.holdStartNs : null;
     try {
       trace("endTransaction()", wrapped::endTransaction);
     } catch (RuntimeException e) {
@@ -347,7 +348,6 @@ public class SQLiteDatabase implements SupportSQLiteDatabase {
         getPendingPostSuccessfulTransactionTasks().clear();
         getPostSuccessfulTransactionTasks().clear();
         TRANSACTION_TASKS.get().remove(wrapped);
-        TRANSACTION_HOLD_START_NS.remove();
       }
       throw e;
     } finally {
@@ -357,7 +357,6 @@ public class SQLiteDatabase implements SupportSQLiteDatabase {
       return;
     }
     if (holdStartNs != null) {
-      TRANSACTION_HOLD_START_NS.remove();
       long holdMs = (System.nanoTime() - holdStartNs) / 1_000_000L;
       if (holdMs >= IssueReporter.SLOW_WRITE_LOW_PRIORITY_MS) {
         Throwable throwable = new Throwable();

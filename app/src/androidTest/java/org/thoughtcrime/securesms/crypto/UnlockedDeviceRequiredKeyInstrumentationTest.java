@@ -64,6 +64,8 @@ public final class UnlockedDeviceRequiredKeyInstrumentationTest {
       Log.i(TAG, "LOCKED_KEY_FAILURE: " + causeChain(lockedFailure));
       assertTrue("Expected Android to report a locked-device denial, got " + lockedFailure,
                  requiresDeviceUnlock(lockedFailure));
+      assertTrue("PassphraseKey creation and use must share the typed lock-denial classifier",
+                 MasterSecretUtil.requiresDeviceUnlock(lockedFailure));
       assertArrayEquals(genericBeforeLock, hmac(genericKey));
 
       Log.i(TAG, "LOCKED_DEVICE_DENIAL_CONFIRMED");

@@ -2064,6 +2064,8 @@
     <string name="PassphrasePromptActivity_invalid_passphrase_exclamation">Invalid passphrase!</string>
     <string name="PassphrasePromptActivity_device_must_be_unlocked">Unlock your device, then try again.</string>
     <string name="PassphrasePromptActivity_key_unavailable">Could not access the passphrase key. Try again.</string>
+    <string name="PassphrasePromptActivity_persistence_uncertain">Collie could not confirm the passphrase state. Close and reopen the app before trying again.</string>
+    <string name="PassphrasePromptActivity_persistence_failed">Collie could not save the passphrase change. Your previous passphrase setting is unchanged; try again.</string>
     <string mollyify="true" name="PassphrasePromptActivity_unlock_signal">Unlock Collie</string>
     <!-- This is the subject line for the email that is sent to support -->
     <string mollyify="true" name="PassphrasePromptActivity_signal_android_lock_screen">Collie Android - Lock Screen</string>

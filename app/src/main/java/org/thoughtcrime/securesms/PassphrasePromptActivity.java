@@ -52,8 +52,11 @@ import org.thoughtcrime.securesms.biometric.BiometricDialogFragment;
 import org.thoughtcrime.securesms.crypto.InvalidPassphraseException;
 import org.thoughtcrime.securesms.crypto.UnrecoverableKeyException;
 import org.thoughtcrime.securesms.crypto.DeviceLockedException;
+import org.thoughtcrime.securesms.crypto.PassphraseAttempt;
 import org.thoughtcrime.securesms.crypto.MasterSecret;
 import org.thoughtcrime.securesms.crypto.MasterSecretUtil;
+import org.thoughtcrime.securesms.crypto.PassphrasePersistenceUncertainException;
+import org.thoughtcrime.securesms.crypto.PassphraseStorageException;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
 import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity;
 import org.thoughtcrime.securesms.util.CommunicationActions;
@@ -64,6 +67,7 @@ import org.thoughtcrime.securesms.util.text.AfterTextChanged;
 import org.thoughtcrime.securesms.util.views.CircularProgressMaterialButton;
 
 import java.util.Arrays;
+import java.util.concurrent.CancellationException;
 
 import static com.google.android.material.textfield.TextInputLayout.END_ICON_NONE;
 import static com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE;
@@ -144,9 +148,11 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
   @Override
   protected void onDestroy() {
-    if (activeUnlockTask != null) {
-      activeUnlockTask.cancel(true);
-      activeUnlockTask = null;
+    SetMasterSecretTask task = activeUnlockTask;
+    activeUnlockTask = null;
+    if (task != null) {
+      task.cancelAttempt();
+      task.destroyPendingMasterSecret();
     }
     super.onDestroy();
   }
@@ -248,6 +254,9 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   }
 
   private void handlePassphrase(char[] passphrase) {
+    if (activeUnlockTask != null) {
+      activeUnlockTask.cancelAttempt();
+    }
     SetMasterSecretTask task = new SetMasterSecretTask(passphrase);
     activeUnlockTask = task;
     task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
@@ -388,7 +397,8 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     passphraseLayout.setError(getString(R.string.PassphrasePromptActivity_invalid_passphrase_exclamation));
   }
 
-  private void onSuccessfulPassphrase(MasterSecret masterSecret) {
+  private void onSuccessfulPassphrase(SetMasterSecretTask task, MasterSecret masterSecret) {
+    task.setPendingMasterSecret(masterSecret);
     int shortAnimationDuration = getResources().getInteger(android.R.integer.config_shortAnimTime);
 
     successView.setAlpha(0f);
@@ -399,6 +409,15 @@ public class PassphrasePromptActivity extends PassphraseActivity {
       @Override
       public void onAnimationEnd(Animator animation) {
         ThreadUtil.postToMain(() -> {
+          if (!task.canPublishResult()) {
+            task.destroyPendingMasterSecret();
+            if (activeUnlockTask == task) {
+              activeUnlockTask = null;
+            }
+            return;
+          }
+          task.clearPendingMasterSecret();
+          activeUnlockTask = null;
           setMasterSecret(masterSecret);
           launchRoutedActivity();
         });
@@ -412,9 +431,11 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   private class SetMasterSecretTask extends AsyncTask<Void, Float, MasterSecret> {
 
     private final char[] passphrase;
+    private final PassphraseAttempt attempt = new PassphraseAttempt();
 
     private CountDownTimer progressTimer;
     private Exception failure;
+    private MasterSecret pendingMasterSecret;
 
     SetMasterSecretTask(char[] passphrase) {
       this.passphrase = passphrase;
@@ -431,10 +452,13 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
       MasterSecret masterSecret = null;
       try {
-        masterSecret = MasterSecretUtil.getMasterSecret(getApplicationContext(), passphrase, this::isCancelled);
-      } catch (InvalidPassphraseException | UnrecoverableKeyException | DeviceLockedException e) {
+        masterSecret = MasterSecretUtil.getMasterSecret(getApplicationContext(), passphrase, attempt);
+      } catch (InvalidPassphraseException | UnrecoverableKeyException | DeviceLockedException |
+               PassphrasePersistenceUncertainException | PassphraseStorageException e) {
         failure = e;
         Log.d(TAG, e);
+      } catch (CancellationException e) {
+        failure = e;
       } finally {
         Arrays.fill(passphrase, (char) 0);
         progressTimer.cancel();
@@ -445,32 +469,58 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
     @Override
     protected void onProgressUpdate(Float... values) {
-      showProgress(values[0]);
+      if (canPublishResult()) {
+        showProgress(values[0]);
+      }
     }
 
     @Override
     protected void onPostExecute(MasterSecret masterSecret) {
-      activeUnlockTask = null;
+      if (!canPublishResult()) {
+        if (masterSecret != null) {
+          masterSecret.destroy();
+        }
+        if (activeUnlockTask == this) {
+          activeUnlockTask = null;
+        }
+        return;
+      }
+
       if (masterSecret != null) {
-        onSuccessfulPassphrase(masterSecret);
-      } else if (failure instanceof DeviceLockedException) {
-        showDeviceLockedAndEnableInput();
-      } else if (failure instanceof UnrecoverableKeyException) {
-        showKeyUnavailableAndEnableInput();
+        onSuccessfulPassphrase(this, masterSecret);
       } else {
-        showProgress(0f);
-        showInvalidPassphraseAndEnableInput();
+        activeUnlockTask = null;
+        if (!(failure instanceof CancellationException)) {
+          if (failure != null) {
+            showPassphraseFailure(failure);
+          } else {
+            showProgress(0f);
+            showInvalidPassphraseAndEnableInput();
+          }
+        }
       }
     }
 
-    @Override
-    protected void onCancelled(MasterSecret masterSecret) {
-      Arrays.fill(passphrase, (char) 0);
-      if (masterSecret != null) {
-        masterSecret.destroy();
-      }
-      if (activeUnlockTask == this) {
-        activeUnlockTask = null;
+    private boolean canPublishResult() {
+      return activeUnlockTask == this && !attempt.isCancelled() && !isFinishing() && !isDestroyed();
+    }
+
+    private void cancelAttempt() {
+      attempt.cancel();
+    }
+
+    private void setPendingMasterSecret(MasterSecret masterSecret) {
+      pendingMasterSecret = masterSecret;
+    }
+
+    private void clearPendingMasterSecret() {
+      pendingMasterSecret = null;
+    }
+
+    private void destroyPendingMasterSecret() {
+      if (pendingMasterSecret != null) {
+        pendingMasterSecret.destroy();
+        pendingMasterSecret = null;
       }
     }
 
@@ -500,5 +550,30 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   private void showKeyUnavailableAndEnableInput() {
     setInputEnabled(true);
     Toast.makeText(this, R.string.PassphrasePromptActivity_key_unavailable, Toast.LENGTH_LONG).show();
+  }
+
+  void showPassphraseFailure(Exception failure) {
+    if (failure instanceof DeviceLockedException) {
+      showDeviceLockedAndEnableInput();
+    } else if (failure instanceof UnrecoverableKeyException) {
+      showKeyUnavailableAndEnableInput();
+    } else if (failure instanceof PassphrasePersistenceUncertainException) {
+      showPersistenceUncertainAndEnableInput();
+    } else if (failure instanceof PassphraseStorageException) {
+      showPersistenceFailedAndEnableInput();
+    } else {
+      showProgress(0f);
+      showInvalidPassphraseAndEnableInput();
+    }
+  }
+
+  private void showPersistenceUncertainAndEnableInput() {
+    setInputEnabled(true);
+    passphraseLayout.setError(getString(R.string.PassphrasePromptActivity_persistence_uncertain));
+  }
+
+  private void showPersistenceFailedAndEnableInput() {
+    setInputEnabled(true);
+    passphraseLayout.setError(getString(R.string.PassphrasePromptActivity_persistence_failed));
   }
 }

@@ -27,12 +27,16 @@ import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.crypto.InvalidPassphraseException;
 import org.thoughtcrime.securesms.crypto.DeviceLockedException;
+import org.thoughtcrime.securesms.crypto.PassphraseAttempt;
+import org.thoughtcrime.securesms.crypto.PassphrasePersistenceUncertainException;
+import org.thoughtcrime.securesms.crypto.PassphraseStorageException;
 import org.thoughtcrime.securesms.crypto.MasterSecret;
 import org.thoughtcrime.securesms.crypto.MasterSecretUtil;
 import org.thoughtcrime.securesms.crypto.PassphraseValidator;
 import org.thoughtcrime.securesms.crypto.UnrecoverableKeyException;
 
 import java.util.Arrays;
+import java.util.concurrent.CancellationException;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 
@@ -61,7 +65,7 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
   private EditText        repeatPassphraseInput;
   private View            contentView;
   private View            progressView;
-  private AsyncTask       masterSecretTask;
+  private ChangeMasterSecretTask masterSecretTask;
 
   private int titleResId = R.string.AndroidManifest__change_passphrase;
 
@@ -130,6 +134,7 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
 
   @Override
   public void onDetach() {
+    cancelMasterSecretTask();
     super.onDetach();
     listener = null;
   }
@@ -138,8 +143,14 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
   public void onCancel(@NonNull DialogInterface dialog) {
     super.onCancel(dialog);
 
-    if (masterSecretTask != null) {
-      masterSecretTask.cancel(false);
+    cancelMasterSecretTask();
+  }
+
+  private void cancelMasterSecretTask() {
+    ChangeMasterSecretTask task = masterSecretTask;
+    masterSecretTask = null;
+    if (task != null) {
+      task.cancelAttempt();
     }
   }
 
@@ -307,7 +318,8 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
 
   private void changeMasterSecret(char[] newPassphrase, char[] oldPassphrase) {
     ChangeMasterSecretTask task = new ChangeMasterSecretTask(newPassphrase, oldPassphrase);
-    masterSecretTask = task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+    masterSecretTask = task;
+    task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
   }
 
   private char[] getEnteredPassphrase(final EditText editText) {
@@ -329,8 +341,12 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
     private final Context context;
     private final char[]  newPassphrase;
     private final char[]  oldPassphrase;
+    private final PassphraseAttempt attempt = new PassphraseAttempt();
     private boolean deviceLockedFailure;
     private boolean keyUnavailableFailure;
+    private boolean persistenceUncertainFailure;
+    private boolean persistenceFailure;
+    private boolean cancellationFailure;
 
     ChangeMasterSecretTask(char[] newPassphrase, char[] oldPassphrase) {
       this.context       = requireContext().getApplicationContext();
@@ -348,7 +364,7 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
     protected MasterSecret doInBackground(Void... voids) {
       setCancelable(false);
 
-      if (isCancelled()) {
+      if (attempt.isCancelled()) {
         Log.d(TAG, "ChangeMasterSecretTask was canceled");
         Arrays.fill(oldPassphrase, (char) 0);
         Arrays.fill(newPassphrase, (char) 0);
@@ -359,9 +375,12 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
 
       try {
         if (!MasterSecretUtil.isPassphraseInitialized(context)) {
-          masterSecret = MasterSecretUtil.generateMasterSecret(context, newPassphrase);
+          masterSecret = MasterSecretUtil.generateMasterSecret(context, newPassphrase, attempt);
         } else {
-          masterSecret = MasterSecretUtil.changeMasterSecretPassphrase(context, oldPassphrase, newPassphrase);
+          masterSecret = MasterSecretUtil.changeMasterSecretPassphrase(context,
+                                                                      oldPassphrase,
+                                                                      newPassphrase,
+                                                                      attempt);
         }
       } catch (InvalidPassphraseException e) {
         Log.d(TAG, e);
@@ -371,6 +390,14 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
       } catch (DeviceLockedException e) {
         deviceLockedFailure = true;
         Log.d(TAG, e);
+      } catch (PassphrasePersistenceUncertainException e) {
+        persistenceUncertainFailure = true;
+        Log.d(TAG, e);
+      } catch (PassphraseStorageException e) {
+        persistenceFailure = true;
+        Log.d(TAG, e);
+      } catch (CancellationException e) {
+        cancellationFailure = true;
       } finally {
         Arrays.fill(oldPassphrase, (char) 0);
         Arrays.fill(newPassphrase, (char) 0);
@@ -381,22 +408,44 @@ public class ChangePassphraseDialogFragment extends DialogFragment {
 
     @Override
     protected void onPostExecute(MasterSecret masterSecret) {
+      if (masterSecretTask != this || attempt.isCancelled() || !isAdded()) {
+        if (masterSecret != null) {
+          masterSecret.destroy();
+        }
+        if (masterSecretTask == this) {
+          masterSecretTask = null;
+        }
+        return;
+      }
+
+      masterSecretTask = null;
       if (masterSecret != null) {
         if (listener != null) {
           listener.onMasterSecretChanged(masterSecret);
         }
         dismissAllowingStateLoss();
       } else {
+        if (cancellationFailure) {
+          return;
+        }
         showProgress(false);
         setCancelable(true);
         if (deviceLockedFailure) {
           setError(R.string.PassphrasePromptActivity_device_must_be_unlocked, passphraseLayout);
         } else if (keyUnavailableFailure) {
           setError(R.string.PassphrasePromptActivity_key_unavailable, passphraseLayout);
+        } else if (persistenceUncertainFailure) {
+          setError(R.string.PassphrasePromptActivity_persistence_uncertain, passphraseLayout);
+        } else if (persistenceFailure) {
+          setError(R.string.PassphrasePromptActivity_persistence_failed, passphraseLayout);
         } else {
           setError(R.string.PassphrasePromptActivity_invalid_passphrase_exclamation, passphraseLayout);
         }
       }
+    }
+
+    private void cancelAttempt() {
+      attempt.cancel();
     }
   }
 }

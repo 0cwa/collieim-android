@@ -48,7 +48,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
-import java.util.function.BooleanSupplier;
 
 import javax.crypto.BadPaddingException;
 import javax.crypto.Cipher;
@@ -81,39 +80,46 @@ public class MasterSecretUtil {
                                                                MasterSecret masterSecret,
                                                                char[] newPassphrase)
   {
-    retirePreviousKeyStoreAlias(context);
+    changeMasterSecretPassphrase(context, masterSecret, newPassphrase, null);
+  }
+
+  public static synchronized void changeMasterSecretPassphrase(Context context,
+                                                               MasterSecret masterSecret,
+                                                               char[] newPassphrase,
+                                                               PassphraseAttempt attempt)
+  {
     SharedPreferences preferences = getSharedPreferences(context);
     Map<String, ?> previousPreferences = snapshotPassphrasePreferences(preferences);
-    SharedPreferences.Editor prefs = preferences.edit();
-
-    String keyStoreAlias = null;
     String savedKeyStoreAlias = retrieve(context, "keystore_alias", KEY_ALIAS_DEFAULT);
-
-    SecureSecretKeySpec secretKey;
-    boolean commitAttempted = false;
+    String keyStoreAlias = null;
+    byte[] passphraseSalt = null;
+    String serializedKdfParameters = null;
+    long kdfElapsedMillis = 0;
+    boolean keyStoreKeyCreated = false;
+    boolean switchAuthorized = false;
+    SecureSecretKeySpec secretKey = null;
 
     try {
+      checkCancelled(attempt);
       if (isUnencryptedPassphrase(newPassphrase)) {
         secretKey = getUnencryptedKey();
       } else {
         PassphraseBasedKdf kdf = new PassphraseBasedKdf();
 
         System.gc();
-
         kdf.findParameters(Util.getSystemAvailableMemory(context) / 2);
 
         keyStoreAlias = UUID.randomUUID().toString();
-        kdf.setHmacKey(KeyStoreHelper.createKeyStoreEntryHmac(keyStoreAlias,
-                                                              hasStrongBox(context),
-                                                              supportsUnlockedDeviceRequirement()));
+        stageAliasForRetirement(preferences, keyStoreAlias);
+        checkCancelled(attempt);
+        kdf.setHmacKey(createPassphraseHmacKey(keyStoreAlias, hasStrongBox(context)));
+        keyStoreKeyCreated = true;
+        checkCancelled(attempt);
         configureHmacLockCheck(context, kdf);
 
-        byte[] passphraseSalt = generateSalt();
-
-        prefs.putString("passphrase_salt", Base64.encodeWithPadding(passphraseSalt));
-        prefs.putString("kdf_parameters", kdf.getParameters());
-        prefs.putLong("kdf_elapsed", kdf.getElapsedTimeMillis());
-
+        passphraseSalt = generateSalt();
+        serializedKdfParameters = kdf.getParameters();
+        kdfElapsedMillis = kdf.getElapsedTimeMillis();
         secretKey = derivePassphraseKey(context, kdf, newPassphrase, passphraseSalt);
       }
 
@@ -126,50 +132,87 @@ public class MasterSecretUtil {
       } finally {
         Arrays.fill(combinedSecrets, (byte) 0);
         secretKey.destroy();
+        secretKey = null;
       }
 
+      checkCancelled(attempt);
+      SharedPreferences.Editor prefs = preferences.edit();
       prefs.putString("encryption_iv", Base64.encodeWithPadding(encryptionIV));
       prefs.putString("master_secret", Base64.encodeWithPadding(encryptedMasterSecret));
       prefs.putBoolean("passphrase_initialized", true);
       prefs.putBoolean("keystore_initialized", keyStoreAlias != null);
       prefs.putString("keystore_alias", keyStoreAlias);
       prefs.putBoolean(KEYSTORE_UNLOCKED_DEVICE_REQUIRED, keyStoreAlias != null && supportsUnlockedDeviceRequirement());
+      if (passphraseSalt != null) {
+        prefs.putString("passphrase_salt", Base64.encodeWithPadding(passphraseSalt));
+        prefs.putString("kdf_parameters", serializedKdfParameters);
+        prefs.putLong("kdf_elapsed", kdfElapsedMillis);
+      }
+
       Set<String> aliasesToRetire = retrieveAliasesToRetire(preferences);
+      if (keyStoreAlias != null) {
+        aliasesToRetire.remove(keyStoreAlias);
+      }
       if (savedKeyStoreAlias != null && !savedKeyStoreAlias.equals(keyStoreAlias)) {
         aliasesToRetire.add(savedKeyStoreAlias);
       }
       writeAliasesToRetire(prefs, aliasesToRetire);
 
-      commitAttempted = true;
+      Runnable deviceUnlockGate = deviceUnlockGate(context, keyStoreAlias);
+      if (attempt != null) {
+        if (!attempt.authorizeDurableSwitch(deviceUnlockGate)) {
+          throw new CancellationException("Passphrase attempt was cancelled before save");
+        }
+      } else if (deviceUnlockGate != null) {
+        deviceUnlockGate.run();
+      }
+      switchAuthorized = true;
       if (!prefs.commit()) {
-        restorePreferencesInMemory(preferences, previousPreferences);
-        throw new AssertionError("failed to save preferences in MasterSecretUtil");
+        boolean restored = restorePreferencesSynchronously(preferences, previousPreferences, keyStoreAlias);
+        if (restored) {
+          throw new PassphraseStorageException("Passphrase wrapper was not saved; the previous wrapper was restored");
+        }
+        throw new PassphrasePersistenceUncertainException("Passphrase save could not be durably reconciled");
       }
 
       retirePreviousKeyStoreAlias(context);
     } catch (RuntimeException | Error e) {
-      // On a failed commit the disk may have switched despite SharedPreferences returning false.
-      // Keep the candidate key until the persisted preference state can be observed again.
-      if (!commitAttempted && keyStoreAlias != null) {
-        try {
-          KeyStoreHelper.deleteKeyStoreEntry(keyStoreAlias);
-        } catch (AssertionError cleanupError) {
-          Log.w(TAG, "Could not remove an unused passphrase key", cleanupError);
-        }
+      if (!switchAuthorized && keyStoreKeyCreated) {
+        deleteKeyStoreEntryBestEffort(keyStoreAlias);
       }
       throw e;
+    } finally {
+      if (secretKey != null) {
+        secretKey.destroy();
+      }
     }
   }
 
-  public static MasterSecret changeMasterSecretPassphrase(Context context,
-                                                          char[] originalPassphrase,
-                                                          char[] newPassphrase)
+  public static synchronized MasterSecret changeMasterSecretPassphrase(Context context,
+                                                                       char[] originalPassphrase,
+                                                                       char[] newPassphrase)
       throws InvalidPassphraseException, UnrecoverableKeyException
   {
-    MasterSecret masterSecret = getMasterSecret(context, originalPassphrase);
+    return changeMasterSecretPassphrase(context, originalPassphrase, newPassphrase, new PassphraseAttempt());
+  }
+
+  public static synchronized MasterSecret changeMasterSecretPassphrase(Context context,
+                                                                       char[] originalPassphrase,
+                                                                       char[] newPassphrase,
+                                                                       PassphraseAttempt attempt)
+      throws InvalidPassphraseException, UnrecoverableKeyException
+  {
+    if (attempt == null) {
+      attempt = new PassphraseAttempt();
+    }
+    MasterSecret masterSecret = getMasterSecretInternal(context,
+                                                        originalPassphrase,
+                                                        false,
+                                                        attempt);
     boolean changed = false;
     try {
-      changeMasterSecretPassphrase(context, masterSecret, newPassphrase);
+      changeMasterSecretPassphrase(context, masterSecret, newPassphrase, attempt);
+      checkCancelled(attempt);
       changed = true;
       return masterSecret;
     } finally {
@@ -182,15 +225,33 @@ public class MasterSecretUtil {
   public static MasterSecret getMasterSecret(Context context, char[] passphrase)
       throws InvalidPassphraseException, UnrecoverableKeyException
   {
-    return getMasterSecret(context, passphrase, () -> false);
+    return getMasterSecret(context, passphrase, new PassphraseAttempt());
   }
 
   public static synchronized MasterSecret getMasterSecret(Context context,
                                                           char[] passphrase,
-                                                          BooleanSupplier isCancelled)
+                                                          PassphraseAttempt attempt)
       throws InvalidPassphraseException, UnrecoverableKeyException
   {
-    retirePreviousKeyStoreAlias(context);
+    return getMasterSecretInternal(context,
+                                   passphrase,
+                                   true,
+                                   attempt == null ? new PassphraseAttempt() : attempt);
+  }
+
+  private static MasterSecret getMasterSecretInternal(Context context,
+                                                      char[] passphrase,
+                                                      boolean allowMigration,
+                                                      PassphraseAttempt attempt)
+      throws InvalidPassphraseException, UnrecoverableKeyException
+  {
+    if (attempt == null) {
+      attempt = new PassphraseAttempt();
+    }
+    checkCancelled(attempt);
+    if (allowMigration) {
+      retirePreviousKeyStoreAlias(context);
+    }
 
     SecureSecretKeySpec secretKey;
 
@@ -238,7 +299,7 @@ public class MasterSecretUtil {
     }
 
     try {
-      checkCancelled(isCancelled);
+      checkCancelled(attempt);
       byte[] combinedSecrets  = decrypt(encryptionIV, encryptedMasterSecret, secretKey);
       byte[] encryptionSecret = Util.split(combinedSecrets, 32, 32)[0];
       byte[] macSecret        = Util.split(combinedSecrets, 32, 32)[1];
@@ -252,16 +313,16 @@ public class MasterSecretUtil {
 
       boolean returned = false;
       try {
-        if (!hasKeyStoreSecret && !isUnencryptedPassphrase(passphrase)) {
+        if (allowMigration && !hasKeyStoreSecret && !isUnencryptedPassphrase(passphrase)) {
           // OS upgraded to API 23 or above
           Log.i(TAG, "KeyStore is available. Forcing master secret re-encryption to use it.");
-          changeMasterSecretPassphrase(context, masterSecret, passphrase);
-        } else if (hasKeyStoreSecret && !hasUnlockedDeviceRequiredKey &&
+          changeMasterSecretPassphrase(context, masterSecret, passphrase, attempt);
+        } else if (allowMigration && hasKeyStoreSecret && !hasUnlockedDeviceRequiredKey &&
                    supportsUnlockedDeviceRequirement() && !isUnencryptedPassphrase(passphrase)) {
-          migratePassphraseKey(context, masterSecret, passphrase, passphraseSalt, serializedParams, isCancelled);
+          migratePassphraseKey(context, masterSecret, passphrase, passphraseSalt, serializedParams, attempt);
         }
 
-        checkCancelled(isCancelled);
+        checkCancelled(attempt);
         returned = true;
         return masterSecret;
       } finally {
@@ -281,9 +342,9 @@ public class MasterSecretUtil {
                                            char[] passphrase,
                                            byte[] passphraseSalt,
                                            String serializedParams,
-                                           BooleanSupplier isCancelled)
+                                           PassphraseAttempt attempt)
   {
-    checkCancelled(isCancelled);
+    checkCancelled(attempt);
     if (isDeviceLocked(context)) {
       throw new DeviceLockedException();
     }
@@ -292,18 +353,22 @@ public class MasterSecretUtil {
     Map<String, ?> previousPreferences = snapshotPassphrasePreferences(preferences);
     String previousAlias = retrieve(context, "keystore_alias", KEY_ALIAS_DEFAULT);
     String replacementAlias = UUID.randomUUID().toString();
-    boolean commitAttempted = false;
+    boolean keyStoreKeyCreated = false;
+    boolean switchAuthorized = false;
     SecureSecretKeySpec replacementKey = null;
 
     try {
+      stageAliasForRetirement(preferences, replacementAlias);
+      checkCancelled(attempt);
+
       PassphraseBasedKdf kdf = new PassphraseBasedKdf();
       kdf.setParameters(serializedParams);
-      kdf.setHmacKey(KeyStoreHelper.createKeyStoreEntryHmac(replacementAlias,
-                                                            hasStrongBox(context),
-                                                            true));
+      kdf.setHmacKey(createPassphraseHmacKey(replacementAlias, hasStrongBox(context)));
+      keyStoreKeyCreated = true;
+      checkCancelled(attempt);
       configureHmacLockCheck(context, kdf);
       replacementKey = derivePassphraseKey(context, kdf, passphrase, passphraseSalt);
-      checkCancelled(isCancelled);
+      checkCancelled(attempt);
 
       byte[] encryptionIV = generateIV();
       byte[] encryptionSecret = masterSecret.getEncryptionKey().getEncoded().clone();
@@ -332,7 +397,7 @@ public class MasterSecretUtil {
       if (isDeviceLocked(context)) {
         throw new DeviceLockedException();
       }
-      checkCancelled(isCancelled);
+      checkCancelled(attempt);
 
       SharedPreferences.Editor editor = preferences.edit();
       editor.putString("encryption_iv", Base64.encodeWithPadding(encryptionIV));
@@ -342,6 +407,7 @@ public class MasterSecretUtil {
       editor.putString("keystore_alias", replacementAlias);
       editor.putBoolean(KEYSTORE_UNLOCKED_DEVICE_REQUIRED, true);
       Set<String> aliasesToRetire = retrieveAliasesToRetire(preferences);
+      aliasesToRetire.remove(replacementAlias);
       if (previousAlias != null && !previousAlias.equals(replacementAlias)) {
         aliasesToRetire.add(previousAlias);
       }
@@ -350,22 +416,24 @@ public class MasterSecretUtil {
       if (isDeviceLocked(context)) {
         throw new DeviceLockedException();
       }
-      commitAttempted = true;
+      if (!attempt.authorizeDurableSwitch(deviceUnlockGate(context, replacementAlias))) {
+        throw new CancellationException("Passphrase attempt was cancelled before save");
+      }
+      switchAuthorized = true;
       if (!editor.commit()) {
-        restorePreferencesInMemory(preferences, previousPreferences);
-        throw new AssertionError("failed to save migrated passphrase wrapper");
+        boolean restored = restorePreferencesSynchronously(preferences, previousPreferences, replacementAlias);
+        if (restored) {
+          throw new PassphraseStorageException("Passphrase migration was not saved; the previous wrapper was restored");
+        }
+        throw new PassphrasePersistenceUncertainException("Passphrase migration could not be durably reconciled");
       }
 
       // The alias is recorded with the wrapper switch. If this process stops here, the next
       // explicit unlock retries deletion without falling back to the old key.
       retirePreviousKeyStoreAlias(context);
     } catch (RuntimeException | Error e) {
-      if (!commitAttempted) {
-        try {
-          KeyStoreHelper.deleteKeyStoreEntry(replacementAlias);
-        } catch (AssertionError cleanupError) {
-          Log.w(TAG, "Could not remove an unused replacement passphrase key", cleanupError);
-        }
+      if (!switchAuthorized && keyStoreKeyCreated) {
+        deleteKeyStoreEntryBestEffort(replacementAlias);
       }
       throw e;
     } finally {
@@ -378,6 +446,30 @@ public class MasterSecretUtil {
   private static void configureHmacLockCheck(Context context, PassphraseBasedKdf kdf) {
     if (kdf.getHmacKey() != null && supportsUnlockedDeviceRequirement()) {
       kdf.setHmacKeyUseDenied(failure -> failure == null ? isDeviceLocked(context) : requiresDeviceUnlock(failure));
+    }
+  }
+
+  private static Runnable deviceUnlockGate(Context context, @Nullable String alias) {
+    if (alias == null || !supportsUnlockedDeviceRequirement()) {
+      return null;
+    }
+    return () -> {
+      if (isDeviceLocked(context)) {
+        throw new DeviceLockedException();
+      }
+    };
+  }
+
+  private static SecretKey createPassphraseHmacKey(String alias, boolean useStrongBox) {
+    try {
+      return KeyStoreHelper.createKeyStoreEntryHmac(alias,
+                                                    useStrongBox,
+                                                    supportsUnlockedDeviceRequirement());
+    } catch (RuntimeException | AssertionError failure) {
+      if (supportsUnlockedDeviceRequirement() && requiresDeviceUnlock(failure)) {
+        throw new DeviceLockedException(failure);
+      }
+      throw failure;
     }
   }
 
@@ -398,7 +490,7 @@ public class MasterSecretUtil {
     }
   }
 
-  private static boolean requiresDeviceUnlock(Throwable failure) {
+  static boolean requiresDeviceUnlock(Throwable failure) {
     if (failure == null || Build.VERSION.SDK_INT < 33) {
       return false;
     }
@@ -421,10 +513,17 @@ public class MasterSecretUtil {
     return keyguardManager != null && keyguardManager.isDeviceLocked();
   }
 
-  private static void checkCancelled(BooleanSupplier isCancelled) {
-    if (isCancelled.getAsBoolean()) {
+  private static void checkCancelled(PassphraseAttempt attempt) {
+    if (attempt != null && attempt.isCancelled()) {
       throw new CancellationException("Passphrase attempt was cancelled");
     }
+  }
+
+  private static String getActiveKeyStoreAlias(SharedPreferences preferences) {
+    if (!preferences.getBoolean("keystore_initialized", false)) {
+      return null;
+    }
+    return preferences.getString("keystore_alias", KEY_ALIAS_DEFAULT);
   }
 
   private static Set<String> retrieveAliasesToRetire(SharedPreferences preferences) {
@@ -440,18 +539,38 @@ public class MasterSecretUtil {
     }
   }
 
+  private static void stageAliasForRetirement(SharedPreferences preferences, String alias) {
+    Set<String> aliases = retrieveAliasesToRetire(preferences);
+    aliases.add(alias);
+    if (!preferences.edit().putStringSet(KEYSTORE_ALIASES_TO_RETIRE, aliases).commit()) {
+      throw new PassphraseStorageException("Could not stage a passphrase key alias");
+    }
+  }
+
   private static void retirePreviousKeyStoreAlias(Context context) {
+    try {
+      retirePreviousKeyStoreAliasInternal(context);
+    } catch (RuntimeException | AssertionError e) {
+      Log.w(TAG, "Could not reconcile passphrase key aliases", e);
+    }
+  }
+
+  private static void retirePreviousKeyStoreAliasInternal(Context context) {
     SharedPreferences preferences = getSharedPreferences(context);
     Set<String> aliases = retrieveAliasesToRetire(preferences);
     if (aliases.isEmpty()) {
       return;
     }
 
+    String activeAlias = getActiveKeyStoreAlias(preferences);
     Set<String> remaining = new HashSet<>();
     for (String alias : aliases) {
+      if (alias.equals(activeAlias)) {
+        continue;
+      }
       try {
         KeyStoreHelper.deleteKeyStoreEntry(alias);
-      } catch (AssertionError e) {
+      } catch (RuntimeException | AssertionError e) {
         Log.w(TAG, "Could not retire an old passphrase key", e);
         remaining.add(alias);
       }
@@ -464,12 +583,22 @@ public class MasterSecretUtil {
     }
   }
 
-  private static void restorePreferencesInMemory(SharedPreferences preferences, Map<String, ?> previous) {
+  private static boolean restorePreferencesSynchronously(SharedPreferences preferences,
+                                                         Map<String, ?> previous,
+                                                         @Nullable String stagedAlias)
+  {
+    Map<String, Object> expected = copyPassphrasePreferences(previous);
+    if (stagedAlias != null) {
+      Set<String> aliases = stringSetValue(expected.get(KEYSTORE_ALIASES_TO_RETIRE));
+      aliases.add(stagedAlias);
+      expected.put(KEYSTORE_ALIASES_TO_RETIRE, aliases);
+    }
+
     SharedPreferences.Editor editor = preferences.edit();
     for (String key : passphrasePreferenceKeys()) {
       editor.remove(key);
     }
-    for (Map.Entry<String, ?> entry : previous.entrySet()) {
+    for (Map.Entry<String, Object> entry : expected.entrySet()) {
       Object value = entry.getValue();
       if (value instanceof String) {
         editor.putString(entry.getKey(), (String) value);
@@ -486,7 +615,8 @@ public class MasterSecretUtil {
         editor.putStringSet(entry.getKey(), new HashSet<>(strings));
       }
     }
-    editor.apply();
+    boolean restored = editor.commit();
+    return restored && expected.equals(snapshotPassphrasePreferences(preferences));
   }
 
   private static Map<String, ?> snapshotPassphrasePreferences(SharedPreferences preferences) {
@@ -494,10 +624,33 @@ public class MasterSecretUtil {
     Map<String, Object> snapshot = new HashMap<>();
     for (String key : passphrasePreferenceKeys()) {
       if (allPreferences.containsKey(key)) {
-        snapshot.put(key, allPreferences.get(key));
+        Object value = allPreferences.get(key);
+        snapshot.put(key, value instanceof Set<?> ? new HashSet<>((Set<?>) value) : value);
       }
     }
     return snapshot;
+  }
+
+  private static Map<String, Object> copyPassphrasePreferences(Map<String, ?> preferences) {
+    Map<String, Object> copy = new HashMap<>();
+    for (Map.Entry<String, ?> entry : preferences.entrySet()) {
+      Object value = entry.getValue();
+      copy.put(entry.getKey(), value instanceof Set<?> ? new HashSet<>((Set<?>) value) : value);
+    }
+    return copy;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Set<String> stringSetValue(Object value) {
+    return value instanceof Set<?> ? new HashSet<>((Set<String>) value) : new HashSet<>();
+  }
+
+  private static void deleteKeyStoreEntryBestEffort(String alias) {
+    try {
+      KeyStoreHelper.deleteKeyStoreEntry(alias);
+    } catch (RuntimeException | AssertionError cleanupError) {
+      Log.w(TAG, "Could not remove an unused passphrase key", cleanupError);
+    }
   }
 
   private static String[] passphrasePreferenceKeys() {
@@ -549,6 +702,13 @@ public class MasterSecretUtil {
   }
 
   public static MasterSecret generateMasterSecret(Context context, char[] passphrase) {
+    return generateMasterSecret(context, passphrase, null);
+  }
+
+  public static MasterSecret generateMasterSecret(Context context,
+                                                  char[] passphrase,
+                                                  PassphraseAttempt attempt)
+  {
     byte[]       encryptionSecret = generateEncryptionSecret();
     byte[]       macSecret        = generateMacSecret();
     MasterSecret masterSecret     = new MasterSecret(encryptionSecret, macSecret);
@@ -558,7 +718,8 @@ public class MasterSecretUtil {
 
     boolean stored = false;
     try {
-      changeMasterSecretPassphrase(context, masterSecret, passphrase);
+      changeMasterSecretPassphrase(context, masterSecret, passphrase, attempt);
+      checkCancelled(attempt);
       stored = true;
       return masterSecret;
     } finally {

@@ -357,7 +357,7 @@ public class SignalBaseIdentityKeyStore {
      * To prevent this, writes should first acquire the DB lock before getting the cache lock to ensure we always acquire locks in the same order.
      */
     private void withWriteLock(Runnable runnable) {
-      SQLiteDatabase db = SignalDatabase.identities().getWritableDatabase();
+      SQLiteDatabase db = identityDatabase.getWritableDatabase();
       db.beginTransaction();
       try {
         synchronized (this) {

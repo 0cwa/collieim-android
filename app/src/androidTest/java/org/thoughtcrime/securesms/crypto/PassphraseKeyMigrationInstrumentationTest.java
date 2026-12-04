@@ -26,8 +26,11 @@ import org.signal.core.util.crypto.KeyStoreHelper;
 import org.signal.core.util.Util;
 import org.xmlpull.v1.XmlPullParser;
 
+import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -64,15 +67,17 @@ public final class PassphraseKeyMigrationInstrumentationTest {
   }
 
   private Context context;
+  private Context appContext;
   private SharedPreferences preferences;
   private String preferenceName;
   private final Set<String> aliases = new HashSet<>();
+  private final Set<String> extraPreferenceNames = new HashSet<>();
 
   @Before
   public void setUp() {
     Assume.assumeTrue("The migration contract is API 35+", Build.VERSION.SDK_INT >= 35);
     preferenceName = "MasterKeys-passphrase-migration-test-" + UUID.randomUUID();
-    Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
     context = new ContextWrapper(appContext) {
       @Override
       public SharedPreferences getSharedPreferences(String name, int mode) {
@@ -99,6 +104,24 @@ public final class PassphraseKeyMigrationInstrumentationTest {
     preferences.edit().clear().commit();
     for (String alias : aliases) {
       KeyStoreHelper.deleteKeyStoreEntry(alias);
+    }
+    for (String name : extraPreferenceNames) {
+      SharedPreferences extraPreferences = appContext.getSharedPreferences(name, Context.MODE_PRIVATE);
+      String extraActiveAlias = extraPreferences.getString("keystore_alias", null);
+      Set<String> extraPendingAliases = extraPreferences.getStringSet(RETIRE_ALIASES, null);
+      if (extraActiveAlias != null) {
+        KeyStoreHelper.deleteKeyStoreEntry(extraActiveAlias);
+      }
+      if (extraPendingAliases != null) {
+        for (String alias : extraPendingAliases) {
+          KeyStoreHelper.deleteKeyStoreEntry(alias);
+        }
+      }
+      extraPreferences.edit().clear().commit();
+      File file = persistedPreferencesFile(name);
+      file.delete();
+      new File(file.getPath() + ".bak").delete();
+      new File(file.getPath() + ".new").delete();
     }
   }
 
@@ -405,9 +428,10 @@ public final class PassphraseKeyMigrationInstrumentationTest {
                                                               setOf(2),
                                                               setOf(3),
                                                               commitCount);
+    Context ambiguousContext = contextWithPreferences(ambiguousPreferences);
 
     assertThrows(PassphrasePersistenceUncertainException.class,
-                 () -> MasterSecretUtil.getMasterSecret(contextWithPreferences(ambiguousPreferences),
+                 () -> MasterSecretUtil.getMasterSecret(ambiguousContext,
                                                        PASSPHRASE.clone()));
 
     assertEquals(3, commitCount.get());
@@ -416,11 +440,19 @@ public final class PassphraseKeyMigrationInstrumentationTest {
     assertTrue(keyExists(fixture.alias));
     assertTrue(keyExists(switchedAlias));
 
-    MasterSecret recovered = MasterSecretUtil.getMasterSecret(context, PASSPHRASE.clone());
+    assertThrows(PassphrasePersistenceUncertainException.class,
+                 () -> MasterSecretUtil.getMasterSecret(ambiguousContext, PASSPHRASE.clone()));
+    assertEquals("Same-process retry must stop before another commit", 3, commitCount.get());
+    assertTrue(keyExists(fixture.alias));
+    assertTrue(keyExists(switchedAlias));
+
+    SharedPreferences restartedPreferences = restartPreferencesFromXml(readPersistedPreferences());
+    MasterSecret recovered = MasterSecretUtil.getMasterSecret(contextWithPreferences(restartedPreferences),
+                                                              PASSPHRASE.clone());
     try {
       assertArrayEquals(ENCRYPTION_SECRET, recovered.getEncryptionKey().getEncoded());
       assertFalse(keyExists(fixture.alias));
-      assertFalse(preferences.contains(RETIRE_ALIASES));
+      assertFalse(restartedPreferences.contains(RETIRE_ALIASES));
     } finally {
       recovered.destroy();
     }
@@ -446,11 +478,85 @@ public final class PassphraseKeyMigrationInstrumentationTest {
     assertTrue(keyExists(fixture.alias));
     assertTrue(keyExists(staged.iterator().next()));
 
-    MasterSecret recovered = MasterSecretUtil.getMasterSecret(context, PASSPHRASE.clone());
+    Context ambiguousContext = contextWithPreferences(ambiguousPreferences);
+    assertThrows(PassphrasePersistenceUncertainException.class,
+                 () -> MasterSecretUtil.getMasterSecret(ambiguousContext, PASSPHRASE.clone()));
+    assertEquals(3, commitCount.get());
+    assertTrue(keyExists(fixture.alias));
+    assertTrue(keyExists(staged.iterator().next()));
+
+    SharedPreferences restartedPreferences = restartPreferencesFromXml(readPersistedPreferences());
+    MasterSecret recovered = MasterSecretUtil.getMasterSecret(contextWithPreferences(restartedPreferences),
+                                                              PASSPHRASE.clone());
     try {
       assertArrayEquals(ENCRYPTION_SECRET, recovered.getEncryptionKey().getEncoded());
-      assertTrue(preferences.getBoolean(UNLOCKED_REQUIRED, false));
-      assertFalse(preferences.contains(RETIRE_ALIASES));
+      assertTrue(restartedPreferences.getBoolean(UNLOCKED_REQUIRED, false));
+      assertFalse(restartedPreferences.contains(RETIRE_ALIASES));
+      assertFalse(keyExists(fixture.alias));
+    } finally {
+      recovered.destroy();
+    }
+  }
+
+  @Test
+  public void ambiguousRollbackCannotRetireCandidateUntilRestartLoadsDurableWrapper() throws Exception {
+    Fixture fixture = installFixture(false);
+    AtomicInteger commitCount = new AtomicInteger();
+    AtomicReference<byte[]> switchedPreferencesXml = new AtomicReference<>();
+    AtomicReference<String> switchedAlias = new AtomicReference<>();
+    SharedPreferences ambiguousPreferences = interceptCommits(preferences,
+                                                              setOf(2, 3),
+                                                              new HashSet<>(),
+                                                              commitCount,
+                                                              ordinal -> {
+                                                                if (ordinal == 2) {
+                                                                  switchedAlias.set(preferences.getString("keystore_alias", null));
+                                                                  switchedPreferencesXml.set(readPersistedPreferences());
+                                                                } else if (ordinal == 3) {
+                                                                  writePersistedPreferences(switchedPreferencesXml.get());
+                                                                }
+                                                              });
+    Context ambiguousContext = contextWithPreferences(ambiguousPreferences);
+
+    assertThrows(PassphrasePersistenceUncertainException.class,
+                 () -> MasterSecretUtil.getMasterSecret(ambiguousContext, PASSPHRASE.clone()));
+
+    assertEquals(3, commitCount.get());
+    assertNotEquals(fixture.alias, switchedAlias.get());
+    assertEquals("In-memory rollback restored the previous wrapper", fixture.alias,
+                 preferences.getString("keystore_alias", null));
+    assertEquals("Disk retains the candidate wrapper", switchedAlias.get(),
+                 readPersistedPreferenceString("keystore_alias"));
+    assertTrue(keyExists(fixture.alias));
+    assertTrue(keyExists(switchedAlias.get()));
+
+    assertThrows(PassphrasePersistenceUncertainException.class,
+                 () -> MasterSecretUtil.getMasterSecret(ambiguousContext, PASSPHRASE.clone()));
+    assertEquals("Same-process retry must not commit or retire either alias", 3, commitCount.get());
+    assertTrue(keyExists(fixture.alias));
+    assertTrue(keyExists(switchedAlias.get()));
+
+    MasterSecret replacementSecret = new MasterSecret(ENCRYPTION_SECRET.clone(), MAC_SECRET.clone());
+    try {
+      assertThrows(PassphrasePersistenceUncertainException.class,
+                   () -> MasterSecretUtil.changeMasterSecretPassphrase(ambiguousContext,
+                                                                       replacementSecret,
+                                                                       "blocked change passphrase".toCharArray()));
+    } finally {
+      replacementSecret.destroy();
+    }
+    assertEquals("Same-process passphrase change must not write", 3, commitCount.get());
+    assertTrue(keyExists(fixture.alias));
+    assertTrue(keyExists(switchedAlias.get()));
+
+    SharedPreferences restartedPreferences = restartPreferencesFromXml(switchedPreferencesXml.get());
+    assertEquals(switchedAlias.get(), restartedPreferences.getString("keystore_alias", null));
+    MasterSecret recovered = MasterSecretUtil.getMasterSecret(contextWithPreferences(restartedPreferences),
+                                                              PASSPHRASE.clone());
+    try {
+      assertArrayEquals(ENCRYPTION_SECRET, recovered.getEncryptionKey().getEncoded());
+      assertArrayEquals(MAC_SECRET, recovered.getMacKey().getEncoded());
+      assertEquals(switchedAlias.get(), restartedPreferences.getString("keystore_alias", null));
       assertFalse(keyExists(fixture.alias));
     } finally {
       recovered.destroy();
@@ -630,6 +736,15 @@ public final class PassphraseKeyMigrationInstrumentationTest {
                                                     Set<Integer> returnFalseBeforeWrite,
                                                     AtomicInteger commitCount)
   {
+    return interceptCommits(delegate, returnFalseAfterWrite, returnFalseBeforeWrite, commitCount, null);
+  }
+
+  private static SharedPreferences interceptCommits(SharedPreferences delegate,
+                                                    Set<Integer> returnFalseAfterWrite,
+                                                    Set<Integer> returnFalseBeforeWrite,
+                                                    AtomicInteger commitCount,
+                                                    CommitHook commitHook)
+  {
     return (SharedPreferences) Proxy.newProxyInstance(
         SharedPreferences.class.getClassLoader(),
         new Class<?>[] {SharedPreferences.class},
@@ -647,6 +762,13 @@ public final class PassphraseKeyMigrationInstrumentationTest {
                       return false;
                     }
                     Object result = invoke(editorMethod, editor, editorArgs);
+                    if (commitHook != null) {
+                      try {
+                        commitHook.afterCommit(ordinal);
+                      } catch (Exception e) {
+                        throw new AssertionError("Could not apply the test commit hook", e);
+                      }
+                    }
                     return returnFalseAfterWrite.contains(ordinal) ? false : result;
                   }
                   Object result = invoke(editorMethod, editor, editorArgs);
@@ -656,6 +778,10 @@ public final class PassphraseKeyMigrationInstrumentationTest {
           }
           return invoke(method, delegate, args);
         });
+  }
+
+  private interface CommitHook {
+    void afterCommit(int ordinal) throws Exception;
   }
 
   private static Object invoke(java.lang.reflect.Method method, Object target, Object[] args) throws Throwable {
@@ -724,7 +850,44 @@ public final class PassphraseKeyMigrationInstrumentationTest {
   }
 
   private File persistedPreferencesFile() {
-    return new File(context.getApplicationInfo().dataDir, "shared_prefs/" + preferenceName + ".xml");
+    return persistedPreferencesFile(preferenceName);
+  }
+
+  private File persistedPreferencesFile(String name) {
+    return new File(appContext.getApplicationInfo().dataDir, "shared_prefs/" + name + ".xml");
+  }
+
+  private byte[] readPersistedPreferences() throws IOException {
+    try (InputStream input = new FileInputStream(persistedPreferencesFile());
+         ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+      byte[] buffer = new byte[4096];
+      int count;
+      while ((count = input.read(buffer)) != -1) {
+        output.write(buffer, 0, count);
+      }
+      return output.toByteArray();
+    }
+  }
+
+  private void writePersistedPreferences(byte[] contents) throws IOException {
+    File file = persistedPreferencesFile();
+    try (FileOutputStream output = new FileOutputStream(file)) {
+      output.write(contents);
+      output.flush();
+      output.getFD().sync();
+    }
+  }
+
+  private SharedPreferences restartPreferencesFromXml(byte[] contents) throws IOException {
+    String name = preferenceName + "-restart-" + UUID.randomUUID();
+    extraPreferenceNames.add(name);
+    File file = persistedPreferencesFile(name);
+    try (FileOutputStream output = new FileOutputStream(file)) {
+      output.write(contents);
+      output.flush();
+      output.getFD().sync();
+    }
+    return appContext.getSharedPreferences(name, Context.MODE_PRIVATE);
   }
 
   private static boolean keyExists(String alias) throws Exception {

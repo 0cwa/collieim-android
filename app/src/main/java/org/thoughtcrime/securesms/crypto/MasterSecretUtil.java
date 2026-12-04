@@ -42,11 +42,13 @@ import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableEntryException;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.concurrent.CancellationException;
 
 import javax.crypto.BadPaddingException;
@@ -73,6 +75,9 @@ public class MasterSecretUtil {
   private static final String KEYSTORE_ALIASES_TO_RETIRE = "keystore_aliases_to_retire";
   private static final String KEYSTORE_UNLOCKED_DEVICE_REQUIRED = "keystore_unlocked_device_required";
 
+  private static final Set<SharedPreferences> UNCERTAIN_PREFERENCES =
+      Collections.newSetFromMap(new WeakHashMap<>());
+
   private static final String ASYMMETRIC_LOCAL_PUBLIC_DJB   = "asymmetric_master_secret_curve25519_public";
   private static final String ASYMMETRIC_LOCAL_PRIVATE_DJB  = "asymmetric_master_secret_curve25519_private";
 
@@ -89,6 +94,7 @@ public class MasterSecretUtil {
                                                                PassphraseAttempt attempt)
   {
     SharedPreferences preferences = getSharedPreferences(context);
+    ensurePassphrasePersistenceCertain(preferences);
     Map<String, ?> previousPreferences = snapshotPassphrasePreferences(preferences);
     String savedKeyStoreAlias = retrieve(context, "keystore_alias", KEY_ALIAS_DEFAULT);
     String keyStoreAlias = null;
@@ -245,6 +251,9 @@ public class MasterSecretUtil {
                                                       PassphraseAttempt attempt)
       throws InvalidPassphraseException, UnrecoverableKeyException
   {
+    SharedPreferences preferences = getSharedPreferences(context);
+    ensurePassphrasePersistenceCertain(preferences);
+
     if (attempt == null) {
       attempt = new PassphraseAttempt();
     }
@@ -616,7 +625,26 @@ public class MasterSecretUtil {
       }
     }
     boolean restored = editor.commit();
-    return restored && expected.equals(snapshotPassphrasePreferences(preferences));
+    boolean restorationConfirmed = restored && expected.equals(snapshotPassphrasePreferences(preferences));
+    if (!restorationConfirmed) {
+      markPassphrasePersistenceUncertain(preferences);
+    }
+    return restorationConfirmed;
+  }
+
+  private static void ensurePassphrasePersistenceCertain(SharedPreferences preferences) {
+    synchronized (UNCERTAIN_PREFERENCES) {
+      if (UNCERTAIN_PREFERENCES.contains(preferences)) {
+        throw new PassphrasePersistenceUncertainException(
+            "Passphrase persistence remains uncertain until preferences are reloaded after restart");
+      }
+    }
+  }
+
+  private static void markPassphrasePersistenceUncertain(SharedPreferences preferences) {
+    synchronized (UNCERTAIN_PREFERENCES) {
+      UNCERTAIN_PREFERENCES.add(preferences);
+    }
   }
 
   private static Map<String, ?> snapshotPassphrasePreferences(SharedPreferences preferences) {

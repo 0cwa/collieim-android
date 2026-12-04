@@ -56,6 +56,36 @@ class SignalBaseIdentityKeyStoreTest {
   }
 
   @Test
+  fun `sending trust follows current verification status for the same key`() {
+    val selfAci = ServiceId.ACI.from(UUID.randomUUID())
+    val account = mockk<AccountValues> {
+      every { requireAci() } returns selfAci
+      every { pni } returns null
+      every { e164 } returns null
+    }
+    val identityTable = mockk<IdentityTable>()
+    val subject = SignalBaseIdentityKeyStore(mockk<Context>(), identityTable)
+    val address = SignalProtocolAddress(ADDRESS, 1)
+    val key = IdentityKeyPair.generate().publicKey
+    val approved = mockRecord(ADDRESS, key).copy(verifiedStatus = IdentityTable.VerifiedStatus.VERIFIED)
+
+    every { identityTable.getIdentityStoreRecord(ADDRESS) } returnsMany listOf(
+      approved,
+      approved.copy(verifiedStatus = IdentityTable.VerifiedStatus.UNVERIFIED),
+      approved
+    )
+    mockkObject(SignalStore)
+    try {
+      every { SignalStore.account } returns account
+      assertTrue(subject.isTrustedIdentity(address, key, IdentityKeyStore.Direction.SENDING))
+      assertFalse(subject.isTrustedIdentity(address, key, IdentityKeyStore.Direction.SENDING))
+      assertTrue(subject.isTrustedIdentity(address, key, IdentityKeyStore.Direction.SENDING))
+    } finally {
+      unmockkObject(SignalStore)
+    }
+  }
+
+  @Test
   fun `isTrustedIdentity() treats any casing of the self aci as self`() {
     val selfAci = ServiceId.ACI.from(UUID.randomUUID())
     val selfIdentityKey = IdentityKeyPair.generate()

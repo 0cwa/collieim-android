@@ -40,7 +40,7 @@ import java.util.concurrent.atomic.AtomicReference
 class IsolatedThumbnailDecoder(private val context: Context) {
   companion object {
     private const val MAX_INPUT_BYTES = 12L * 1024 * 1024
-    private const val BIND_TIMEOUT_MS = 2_000L
+    private const val BIND_TIMEOUT_MS = 5_000L
     private const val DECODE_TIMEOUT_MS = 8_000L
 
     private val activeRequest = Semaphore(1)

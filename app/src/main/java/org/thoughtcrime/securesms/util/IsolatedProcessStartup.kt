@@ -15,7 +15,7 @@ object IsolatedProcessStartup {
   fun isIsolatedProcess(context: Context): Boolean {
     // Android supplies the owning app's UID with the application context.
     val uidIsIsolated = Process.myUid() != context.applicationInfo.uid
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && Process.isIsolated() != uidIsIsolated) {
+    if (Build.VERSION.SDK_INT >= 28 && Process.isIsolated() != uidIsIsolated) {
       throw IllegalStateException("Android isolated-process identity checks disagree")
     }
 

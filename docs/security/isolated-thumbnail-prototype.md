@@ -1,6 +1,6 @@
 # Isolated incoming thumbnail prototype
 
-This is a TrailBlazer Beta prototype for the V2 conversation thumbnail request in `V2ConversationItemThumbnail.presentThumbnail`. It routes advertised `image/jpeg` and `image/png` thumbnails through an Android isolated service. It does not isolate other image paths.
+This is a TrailBlazer Beta prototype for the internal, opt-in V2 media renderer's conversation thumbnail request in `V2ConversationItemThumbnail.presentThumbnail`. It routes advertised `image/jpeg` and `image/png` thumbnails through an Android isolated service. It does not isolate other image paths.
 
 ## Protected path
 
@@ -20,9 +20,11 @@ Stable does not use this route. Beta requests without an exact JPEG/PNG content 
 
 `ThumbnailPixelContractTest` covers accepted JPEG/PNG metadata and rejects malformed dimensions, wrong stride or length, unsupported formats, oversized results, and output exceeding the requested dimensions. All five tests passed on the JVM after compiling the contract and its test with Kotlin 2.3.21 and running JUnit 4.13.2 via `org.junit.runner.JUnitCore org.thoughtcrime.securesms.glide.isolated.ThumbnailPixelContractTest`. The worker, generated Binder stub, startup helper, and `IsolatedThumbnailServiceInstrumentedTest` also compiled separately against Android SDK 37. The Java 21 Gradle build completed `:app:assembleProdWebsiteBeta :app:assembleProdWebsiteBetaAndroidTest` with `-PcollieBetaInstrumentation=true`. The two APKs from that build were installed together on API 27 and API 35. `IsolatedThumbnailServiceInstrumentedTest` ran one test successfully on each device, including transparent PNG pixels and PNG bytes rejected under advertised JPEG. ActivityManager reported the app and worker UIDs as `u0a59` and `u0i0` on API 27, and `u0a209` and `u0i1` on API 35.
 
-Further runtime validation remains necessary for app-private file/database and socket denial, real JPEG/PNG orientation/transparency/color output, malformed and oversized inputs, mismatch rejection, worker crash/hang/cancellation, lock teardown, repeated scrolling, and cold/warm latency and memory comparisons. API 35 app screenshots are also pending. No runtime or performance claims are made by this note.
+Further runtime validation remains necessary for app-private file/database and socket denial, real JPEG/PNG orientation/transparency/color output, malformed and oversized inputs, mismatch rejection, worker crash/hang/cancellation, lock teardown, repeated scrolling, and baseline comparisons for latency and memory. API 35 app screenshots are also pending. No runtime or performance claims are made by this note.
 
 Current Signal Android registers `DecryptableUri` as an `InputStreamFactory` model and decodes that stream through Glide; it has no isolated thumbnail model or isolated decoder in that registration. Adoption would need the typed no-fallback path, worker IPC/output validation, early application startup gate, API 27 identity check, and measured lifecycle/performance evidence. See [Signal's current Glide registrations](https://github.com/signalapp/Signal-Android/blob/main/app/src/main/java/org/thoughtcrime/securesms/glide/SignalGlideComponents.java).
+
+The API 35 conversation fixture used a stored synthetic 160 × 160 PNG and the internal V2 renderer. With a two-second bind deadline, both diagnostic runs expired before `onServiceConnected` at 2,015 and 2,019 ms. With a five-second bind deadline, both fixtures rendered the expected pixel. The bind took 1,884 and 2,138 ms, Binder decode took 42 and 39 ms, and the drawable was observed 1,962 and 2,224 ms after requesting the bind. Each run started a fresh app and worker. The second started on the already-running emulator. These measurements do not compare cache hits, memory use, or scroll performance against the existing decoder.
 
 ## Proposed Signal design summary for review
 

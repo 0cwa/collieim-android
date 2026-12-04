@@ -2,6 +2,10 @@ package org.thoughtcrime.securesms.conversationlist
 
 import android.app.Application
 import android.database.Cursor
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -22,6 +26,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.paging.PagedDataSource
 import org.signal.remoteconfig.RemoteConfig
+import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
 import org.thoughtcrime.securesms.conversationlist.ConversationListDataSource.UnarchivedConversationListDataSource
 import org.thoughtcrime.securesms.conversationlist.model.Conversation
@@ -112,6 +117,14 @@ class UnarchivedConversationListDataSourceTest {
     val firstPage = testSubject.load(0, 1, 2, PagedDataSource.CancellationSignal { false }).single()
     assertEquals(Conversation.Type.CHAT_FOLDER_EMPTY, firstPage.type)
     assertEquals(CollieChatFolderSql.ORGANIZED_EMPTY_MARKER, firstPage.threadRecord.unreadCount)
+    val context = ApplicationProvider.getApplicationContext<Application>()
+    val root = LinearLayout(context)
+    val message = TextView(context).apply { id = R.id.folder_empty_message }
+    root.addView(message)
+    root.addView(View(context).apply { id = R.id.folder_settings })
+    val holder = ConversationListAdapter.EmptyFolderViewHolder(root) { }
+    holder.bind(firstPage.threadRecord.unreadCount == CollieChatFolderSql.ORGANIZED_EMPTY_MARKER)
+    assertEquals(context.getString(R.string.CollieSmartTabs__all_chats_organized), message.text.toString())
     val secondPage = testSubject.load(1, 1, 2, PagedDataSource.CancellationSignal { false }).single()
     assertEquals(Conversation.Type.ARCHIVED_FOOTER, secondPage.type)
     assertEquals(3, secondPage.threadRecord.unreadCount)

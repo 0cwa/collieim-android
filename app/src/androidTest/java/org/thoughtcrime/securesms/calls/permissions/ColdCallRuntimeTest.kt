@@ -5,13 +5,17 @@
 package org.thoughtcrime.securesms.calls.permissions
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -32,7 +36,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.services.storage.TestStorage
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
@@ -311,8 +314,21 @@ class ColdCallRuntimeTest {
     assertTrue("The starting-call frame must commit before capture", committed.await(5, TimeUnit.SECONDS))
     val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
     try {
-      TestStorage().openOutputFile("call-permissions-proof/13-call-starting-after-rotation.png").use { output ->
-        assertTrue(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output))
+      val resolver = harness.context.contentResolver
+      val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, "13-call-starting-after-rotation.png")
+        put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/call-permissions-proof/")
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+      }))
+      try {
+        checkNotNull(resolver.openOutputStream(uri)).use { output ->
+          check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, output))
+        }
+        check(resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+      } catch (failure: Exception) {
+        resolver.delete(uri, null, null)
+        throw failure
       }
     } finally {
       screenshot.recycle()
@@ -507,6 +523,6 @@ class ColdCallRuntimeTest {
   private fun record(name: String, onDemand: Boolean, disabled: Boolean) {
     val proof = JSONObject().put("schema", 1).put("pid", Process.myPid()).put("onDemandAtStart", onDemand)
       .put("allDisabledAtStart", disabled).put("checkpoints", checkpoints).put("realCallTimingSamples", 0)
-    TestStorage().openOutputFile("call-runtime-proof/$name.json").bufferedWriter().use { it.write(proof.toString(2)) }
+    instrumentation.sendStatus(0, Bundle().apply { putString("call-runtime-proof-$name", proof.toString()) })
   }
 }

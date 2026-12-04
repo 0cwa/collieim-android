@@ -14,6 +14,7 @@ import org.signal.core.util.logging.Log;
 import org.signal.paging.PagedDataSource;
 import org.signal.remoteconfig.RemoteConfig;
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord;
+import org.thoughtcrime.securesms.database.CollieChatFolderSql;
 import org.thoughtcrime.securesms.conversationlist.model.Conversation;
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter;
 import org.thoughtcrime.securesms.conversationlist.model.ConversationReader;
@@ -120,6 +121,8 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
         return Collections.singletonList(new Conversation(ConversationReader.buildThreadRecordForType(Conversation.Type.ARCHIVED_EMPTY, 0, false)));
       } else if (chatFolder.getFolderType() != ChatFolderRecord.FolderType.ALL) {
         return Collections.singletonList(new Conversation(ConversationReader.buildThreadRecordForType(Conversation.Type.CHAT_FOLDER_EMPTY, 0, false)));
+      } else if (CollieChatFolderSql.isUncategorizedCatchAll(chatFolder) && threadTable.getUnarchivedConversationListCount(ConversationFilter.OFF, null) > 0) {
+        return Collections.singletonList(new Conversation(ConversationReader.buildThreadRecordForType(Conversation.Type.CHAT_FOLDER_EMPTY, CollieChatFolderSql.ORGANIZED_EMPTY_MARKER, false)));
       } else {
         return Collections.singletonList(new Conversation(ConversationReader.buildThreadRecordForType(Conversation.Type.EMPTY, 0, false)));
       }

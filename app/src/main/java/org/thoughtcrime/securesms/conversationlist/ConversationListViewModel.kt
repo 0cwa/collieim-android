@@ -27,6 +27,7 @@ import org.signal.paging.PagedData
 import org.signal.paging.PagingConfig
 import org.signal.paging.ProxyPagingController
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
+import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFoldersRepository
 import org.thoughtcrime.securesms.conversationlist.chatfilter.ConversationFilterRequest
 import org.thoughtcrime.securesms.conversationlist.chatfilter.ConversationFilterSource
@@ -125,6 +126,13 @@ sealed class ConversationListViewModel(
 
     RxDatabaseObserver
       .conversationList
+      .throttleLatest(500, TimeUnit.MILLISECONDS)
+      .subscribe { controller.onDataInvalidated() }
+      .addTo(disposables)
+
+    // Collie: an uncategorized catch-all tab depends on every other folder's rules.
+    RxDatabaseObserver
+      .chatFolders
       .throttleLatest(500, TimeUnit.MILLISECONDS)
       .subscribe { controller.onDataInvalidated() }
       .addTo(disposables)
@@ -238,18 +246,22 @@ sealed class ConversationListViewModel(
       emptyMap()
     }
 
+    val catchAll = CollieChatFolderRulesStore.catchAll()
+    val visibleFolders = CollieChatFolderTabs.visibleFolders(folders, catchAll)
+
     val selectedFolderId = if (currentFolder.id == -1L) {
-      folders.firstOrNull()?.id
+      visibleFolders.firstOrNull()?.id
     } else {
-      currentFolder.id
+      CollieChatFolderTabs.selectedFolderId(visibleFolders, folders, currentFolder.id)
     }
-    val chatFolders = folders.map { folder ->
+    val chatFolders = visibleFolders.map { folder ->
       ChatFolderMappingModel(
         chatFolder = folder,
         unreadCount = unreadCountAndEmptyAndMutedStatus[folder.id]?.first ?: 0,
         isEmpty = unreadCountAndEmptyAndMutedStatus[folder.id]?.second ?: false,
         isMuted = unreadCountAndEmptyAndMutedStatus[folder.id]?.third ?: false,
-        isSelected = selectedFolderId == folder.id
+        isSelected = selectedFolderId == folder.id,
+        catchAllName = CollieChatFolderTabs.catchAllName(folder, catchAll)
       )
     }
 

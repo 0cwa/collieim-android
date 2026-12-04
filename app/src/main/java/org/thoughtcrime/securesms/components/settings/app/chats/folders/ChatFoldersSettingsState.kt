@@ -15,5 +15,12 @@ data class ChatFoldersSettingsState(
   val showConfirmationDialog: Boolean = false,
   val pendingIncludedRecipients: Set<RecipientId> = emptySet(),
   val pendingExcludedRecipients: Set<RecipientId> = emptySet(),
-  val pendingChatTypes: Set<ChatType> = emptySet()
+  val pendingChatTypes: Set<ChatType> = emptySet(),
+  /** Collie: the group chat choice being edited for [currentFolder]. */
+  val collieGroupRuleDraft: CollieGroupRuleDraft = CollieGroupRuleDraft(),
+  /** Collie: the chats the conversation list shows, for the live match count. */
+  val collieChatFacts: List<CollieChatFacts> = emptyList(),
+  /** Collie: the built-in tab's settings and how many chats it would show while uncategorized. */
+  val collieCatchAll: CollieCatchAllConfig = CollieCatchAllConfig(),
+  val collieUncategorizedCount: Int = 0
 )

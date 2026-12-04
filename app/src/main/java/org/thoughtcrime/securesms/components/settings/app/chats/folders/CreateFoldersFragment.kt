@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.fragment.findNavController
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.appsettings.routes.beginEditSession
@@ -143,6 +144,7 @@ fun CreateFoldersEntry(
       viewModel.setCurrentFolderId(folderId)
       viewModel.addThreadsToFolder(threadIds)
     }
+    viewModel.loadCollieChatFacts()
   }
 
   LaunchedEffect(Unit) {
@@ -184,6 +186,8 @@ fun CreateFoldersEntry(
       onNameChange = { viewModel.updateName(it) },
       onToggleShowUnread = { viewModel.toggleShowUnread(it) },
       onToggleShowMuted = { viewModel.toggleShowMutedChats(it) },
+      onToggleDirectMessages = { viewModel.setShowIndividualChats(it) },
+      onGroupRuleChange = { viewModel.updateCollieGroupRule(it) },
       onDeleteClicked = { viewModel.showDeleteDialog(true) },
       onDeleteConfirmed = {
         viewModel.deleteFolder(context)
@@ -194,6 +198,9 @@ fun CreateFoldersEntry(
         viewModel.showDeleteDialog(false)
       },
       onCreateConfirmed = {
+        if (viewModel.hasCollieRuleProblem()) {
+          return@CreateFolderScreen
+        }
         if (isNewFolder) {
           viewModel.createFolder(context)
         } else {
@@ -228,6 +235,8 @@ fun CreateFolderScreen(
   onNameChange: (String) -> Unit = {},
   onToggleShowUnread: (Boolean) -> Unit = {},
   onToggleShowMuted: (Boolean) -> Unit = {},
+  onToggleDirectMessages: (Boolean) -> Unit = {},
+  onGroupRuleChange: (CollieGroupRuleDraft) -> Unit = {},
   onDeleteClicked: () -> Unit = {},
   onDeleteConfirmed: () -> Unit = {},
   onDeleteDismissed: () -> Unit = {},
@@ -276,32 +285,41 @@ fun CreateFolderScreen(
       }
 
       item {
-        Text(
-          text = stringResource(id = R.string.CreateFoldersFragment__included_chats),
-          style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.padding(top = 16.dp, bottom = 12.dp, start = 24.dp)
+        CollieAutomaticRulesSection(
+          state = state,
+          onToggleDirectMessages = onToggleDirectMessages,
+          onGroupRuleChange = onGroupRuleChange
         )
+        Dividers.Default()
+      }
+
+      item {
+        // Collie: the automatic rules above replace the chat type rows, and the sections are named as exceptions to them.
+        val hasRules = state.currentFolder.folderRecord.showIndividualChats || state.currentFolder.folderRecord.showGroupChats
+        if (hasRules) {
+          Text(
+            text = stringResource(id = R.string.CollieSmartTabs__always_include).asCollieSettingTitle(),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp, start = 24.dp)
+          )
+          Text(
+            text = stringResource(id = R.string.CollieSmartTabs__always_include_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 12.dp, start = 24.dp, end = 24.dp)
+          )
+        } else {
+          Text(
+            text = stringResource(id = R.string.CreateFoldersFragment__included_chats),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 16.dp, bottom = 12.dp, start = 24.dp)
+          )
+        }
         FolderRow(
           icon = R.drawable.symbol_plus_compact_16,
           title = stringResource(R.string.CreateFoldersFragment__add_chats),
           onClick = onAddChat
         )
-
-        if (state.currentFolder.folderRecord.showIndividualChats) {
-          FolderRow(
-            icon = R.drawable.symbol_person_light_24,
-            title = stringResource(R.string.ChatFoldersFragment__one_on_one_chats),
-            onClick = onAddChat
-          )
-        }
-
-        if (state.currentFolder.folderRecord.showGroupChats) {
-          FolderRow(
-            icon = R.drawable.symbol_group_light_20,
-            title = stringResource(R.string.ChatFoldersFragment__groups),
-            onClick = onAddChat
-          )
-        }
       }
 
       if (!expandIncluded && state.currentFolder.includedRecipients.size > MAX_CHAT_COUNT) {
@@ -338,9 +356,15 @@ fun CreateFolderScreen(
 
       item {
         Text(
-          text = stringResource(id = R.string.CreateFoldersFragment__exceptions),
+          text = stringResource(id = R.string.CollieSmartTabs__always_exclude).asCollieSettingTitle(),
           style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.padding(top = 24.dp, bottom = 12.dp, end = 12.dp, start = 24.dp)
+          modifier = Modifier.padding(top = 24.dp, bottom = 4.dp, end = 12.dp, start = 24.dp)
+        )
+        Text(
+          text = stringResource(id = R.string.CollieSmartTabs__always_exclude_description),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(bottom = 12.dp, start = 24.dp, end = 24.dp)
         )
         FolderRow(
           icon = R.drawable.symbol_plus_compact_16,
@@ -383,6 +407,11 @@ fun CreateFolderScreen(
 
       item {
         Dividers.Default()
+        Text(
+          text = stringResource(id = R.string.CollieSmartTabs__filters).asCollieSettingTitle(),
+          style = MaterialTheme.typography.titleMedium,
+          modifier = Modifier.padding(top = 16.dp, start = 24.dp)
+        )
         ShowUnreadSection(state, onToggleShowUnread)
         ShowMutedSection(state, onToggleShowMuted)
 
@@ -420,6 +449,9 @@ fun CreateFolderScreen(
       ),
       enabled = hasChanges,
       onClick = {
+        if (state.collieGroupRuleDraft.problem != null) {
+          return@MediumTonal
+        }
         if (state.currentFolder.folderRecord.name.isBlank()) {
           onShowToast()
         } else {

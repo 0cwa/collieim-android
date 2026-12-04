@@ -5,10 +5,14 @@
 
 package org.signal.network.api
 
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.signal.core.util.logging.Log
 import org.signal.libsignal.net.BadRequestError
 import org.signal.libsignal.net.RequestResult
+import org.signal.libsignal.net.S3UploadForm
 import org.signal.libsignal.net.ServerSideErrorException
 import org.signal.network.rest.RequestSpec
 import org.signal.network.rest.RestResponse
@@ -287,6 +291,42 @@ class CdnApi(private val restClient: SignalRestClient) {
       is RequestResult.NonSuccess -> result.error.toNonSuccessResult(mapError)
       is RequestResult.RetryableNetworkError -> result
       is RequestResult.ApplicationError -> result
+    }
+  }
+
+  /** Uploads an encrypted sticker to CDN0 using the S3 form returned by the authenticated chat service. */
+  suspend fun uploadSticker(form: S3UploadForm, encryptedData: ByteArray): RequestResult<Unit, UploadError> {
+    val binaryType = "application/octet-stream".toMediaType()
+    val body = MultipartBody.Builder()
+      .setType(MultipartBody.FORM)
+      .addFormDataPart("key", form.key)
+      .addFormDataPart("x-amz-credential", form.credential)
+      .addFormDataPart("acl", form.acl)
+      .addFormDataPart("x-amz-algorithm", form.algorithm)
+      .addFormDataPart("x-amz-date", form.date)
+      .addFormDataPart("policy", form.policy)
+      .addFormDataPart("x-amz-signature", form.signature)
+      .addFormDataPart("Content-Type", binaryType.toString())
+      .addFormDataPart("file", null, encryptedData.toRequestBody(binaryType))
+      .build()
+
+    return when (val result = restClient.request(RequestSpec(
+      method = RequestSpec.Method.POST,
+      host = RequestSpec.Host.Cdn(0),
+      path = "/",
+      body = body
+    ))) {
+      is RequestResult.Success -> RequestResult.Success(Unit)
+      is RequestResult.NonSuccess -> result.error.toNonSuccessResult { status ->
+        when (status.statusCode) {
+          400 -> UploadError.InvalidRequest
+          413 -> UploadError.TooLarge
+          429 -> UploadError.RateLimited(status.retryAfter())
+          else -> null
+        }
+      }
+      is RequestResult.RetryableNetworkError -> RequestResult.RetryableNetworkError(result.networkError)
+      is RequestResult.ApplicationError -> RequestResult.ApplicationError(result.cause)
     }
   }
 

@@ -8,6 +8,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import androidx.test.core.app.ApplicationProvider
+import org.signal.core.util.crypto.AttachmentSecret
+import org.signal.storage.database.DatabaseSecret
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherDatabase
 import net.zetetic.database.sqlcipher.SQLiteTransactionListener
 
@@ -49,6 +56,67 @@ class DatabaseObserverOwnerTest {
           if (failEnd) throw IllegalStateException("end")
         }
       }
+    }
+  }
+
+  private fun helper(connection: Connection): SignalDatabase = object : SignalDatabase(
+    ApplicationProvider.getApplicationContext(),
+    DatabaseSecret.fromBytes(ByteArray(32)),
+    AttachmentSecret(null, null, ByteArray(32))
+  ) {
+    override val signalWritableDatabase: SQLiteDatabase get() = connection.anotherWrapper
+  }
+
+  @Test
+  fun concurrentHelperTransactionsKeepCallbacksSeparate() {
+    val first = helper(Connection())
+    val second = helper(Connection())
+    val ready = CountDownLatch(2)
+    val callbacks = AtomicInteger()
+    val executor = Executors.newFixedThreadPool(2)
+    try {
+      val jobs = listOf(first, second).map { owner ->
+        executor.submit {
+          owner.withTransaction { db ->
+            db.runPostSuccessfulTransaction("same") { callbacks.incrementAndGet() }
+            ready.countDown()
+            check(ready.await(10, TimeUnit.SECONDS))
+          }
+        }
+      }
+      jobs.forEach { it.get(20, TimeUnit.SECONDS) }
+      assertEquals(2, callbacks.get())
+    } finally {
+      executor.shutdownNow()
+    }
+  }
+
+  @Test
+  fun helperTransactionUsesItsOwnConnectionAndLegacyFacadeUsesGlobal() {
+    val a = Connection()
+    val b = Connection()
+    val global = helper(a)
+    val target = helper(b)
+    val field = SignalDatabase::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    val previous = field.get(null)
+    SignalDatabase.setSignalDatabaseInstanceForTesting(global)
+    val events = mutableListOf<String>()
+    try {
+      target.withTransaction { db ->
+        db.runPostSuccessfulTransaction("same") { events.add("target") }
+        target.withTransaction { b.db.runPostSuccessfulTransaction("same") { events.add("duplicate") } }
+        SignalDatabase.runInTransaction { it.runPostSuccessfulTransaction("same") { events.add("global") } }
+        assertEquals(listOf("global"), events)
+      }
+      try {
+        target.withTransaction { db ->
+          db.runPostSuccessfulTransaction { events.add("rolled back") }
+          throw IllegalStateException("rollback")
+        }
+      } catch (_: IllegalStateException) { }
+      assertEquals(listOf("global", "target"), events)
+    } finally {
+      field.set(null, previous)
     }
   }
 

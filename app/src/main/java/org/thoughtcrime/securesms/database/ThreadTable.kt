@@ -1837,7 +1837,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
       return false
     }
 
-    return writableDatabase.withinTransaction {
+    return databaseHelper.withTransaction { db ->
       val meaningfulMessages = messages.hasMeaningfulMessage(threadId)
 
       val isPinned by lazy { getPinnedThreadIds().contains(threadId) }
@@ -1848,9 +1848,9 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
         if (shouldDelete) {
           Log.d(TAG, "Deleting thread $threadId because it has no meaningful messages.")
           deleteConversation(threadId, syncThreadDelete = syncThreadDelete)
-          return@withinTransaction true
+          return@withTransaction true
         } else if (!clearSnippetWhenEmpty) {
-          return@withinTransaction false
+          return@withTransaction false
         }
       }
 
@@ -1891,11 +1891,11 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
             messageExtras = null
           )
         }
-        return@withinTransaction shouldDelete
+        return@withTransaction shouldDelete
       }
 
       if (hasMoreRecentDraft(threadId, record.timestamp)) {
-        return@withinTransaction false
+        return@withTransaction false
       }
 
       val threadBody: ThreadBody = ThreadBodyUtil.getFormattedBodyFor(context, record)
@@ -1923,9 +1923,9 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
       )
 
       if (notifyListeners) {
-        AppDependencies.databaseObserver.notifyConversationListListeners(writableDatabase)
+        AppDependencies.databaseObserver.notifyConversationListListeners(db)
       }
-      return@withinTransaction false
+      return@withTransaction false
     }
   }
 

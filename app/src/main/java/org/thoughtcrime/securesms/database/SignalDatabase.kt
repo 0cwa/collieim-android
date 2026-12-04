@@ -14,7 +14,6 @@ import org.signal.storage.database.SignalDatabaseOpenHelper
 import org.signal.storage.database.SqlCipherDatabaseHook
 import org.signal.storage.database.SqlCipherErrorHandler
 import org.thoughtcrime.securesms.account.AccountStorage
-import org.thoughtcrime.securesms.database.SignalDatabase.Companion.runInTransaction
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.migration.MigrationDependencies
 import org.thoughtcrime.securesms.database.helpers.migration.OwnerMigrationDependencies
@@ -38,6 +37,9 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
   SignalDatabaseOpenHelper {
 
   val isPrimaryDatabase: Boolean = name == DATABASE_NAME
+
+  /** Executes against this helper's connection; this does not manage helper lifetime. */
+  fun <T> withTransaction(block: (SignalSQLiteDatabase) -> T): T = signalWritableDatabase.withinTransaction(block)
 
   @JvmField internal val recipientIdDatabaseTables = mutableSetOf<RecipientIdDatabaseReference>()
   @JvmField internal val threadIdDatabaseTables = mutableSetOf<ThreadIdDatabaseReference>()
@@ -346,9 +348,7 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
 
     @JvmStatic
     fun <T> runInTransaction(block: (SignalSQLiteDatabase) -> T): T {
-      return instance!!.signalWritableDatabase.withinTransaction {
-        block(it)
-      }
+      return instance!!.withTransaction(block)
     }
 
     /**
@@ -359,7 +359,7 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
     fun tryRunInTransaction(block: (SignalSQLiteDatabase) -> Unit): Boolean {
       var committed = false
 
-      instance!!.signalWritableDatabase.withinTransaction {
+      instance!!.withTransaction {
         block(it)
         it.runPostSuccessfulTransaction { committed = true }
       }

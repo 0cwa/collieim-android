@@ -38,7 +38,7 @@ class LocalMetricsDatabase private constructor(
     null,
     DATABASE_VERSION,
     0,
-    SqlCipherDeletingErrorHandler(DATABASE_NAME),
+    SqlCipherDeletingErrorHandler(application, DATABASE_NAME),
     SqlCipherDatabaseHook(),
     true
   ),

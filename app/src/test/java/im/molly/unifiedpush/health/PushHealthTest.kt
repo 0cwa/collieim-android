@@ -22,6 +22,32 @@ class PushHealthTest {
   private val t0 = 1_800_000_000_000L
 
   @Test
+  fun `periodic checks require a registered selected enabled confirmed v4 route`() {
+    assertTrue(PushHealth.isPeriodicCheckEligible(true, true, true, true, true))
+    assertFalse(PushHealth.isPeriodicCheckEligible(false, true, true, true, true))
+    assertFalse(PushHealth.isPeriodicCheckEligible(true, false, true, true, true))
+    assertFalse(PushHealth.isPeriodicCheckEligible(true, true, false, true, true))
+    assertFalse(PushHealth.isPeriodicCheckEligible(true, true, true, false, true))
+    assertFalse(PushHealth.isPeriodicCheckEligible(true, true, true, true, false))
+  }
+
+  @Test
+  fun `persistent alarm keeps overdue checks due and advances after an alarm`() {
+    assertEquals(t0 + PushHealth.PERIODIC_CHECK_INTERVAL_MS, PushHealth.resolveNextPeriodicCheckAt(0, t0))
+    assertEquals(t0 - 1, PushHealth.resolveNextPeriodicCheckAt(t0 - 1, t0))
+    assertEquals(t0 + 1, PushHealth.resolveNextPeriodicCheckAt(t0 + 1, t0))
+    assertEquals(t0 + PushHealth.PERIODIC_CHECK_INTERVAL_MS, PushHealth.nextPeriodicCheckAt(t0))
+  }
+
+  @Test
+  fun `scheduled v4 health checks never fall through to a legacy route`() {
+    assertFalse(PushHealth.shouldUseLegacyProbe(v4Only = true, v4ProbeApplicable = false))
+    assertFalse(PushHealth.shouldUseLegacyProbe(v4Only = true, v4ProbeApplicable = true))
+    assertTrue(PushHealth.shouldUseLegacyProbe(v4Only = false, v4ProbeApplicable = false))
+    assertFalse(PushHealth.shouldUseLegacyProbe(v4Only = false, v4ProbeApplicable = true))
+  }
+
+  @Test
   fun `an urgent message over two minutes old with no push after it arrived is a miss`() {
     assertTrue(PushHealth.isMiss(true, t0, t0 + 2 * minute + 1, lastPushMs = t0 - minute))
     assertFalse("exactly two minutes", PushHealth.isMiss(true, t0, t0 + 2 * minute, t0 - minute))

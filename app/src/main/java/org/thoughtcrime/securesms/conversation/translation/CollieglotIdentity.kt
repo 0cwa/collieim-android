@@ -19,7 +19,7 @@ import java.security.MessageDigest
 
 internal data class VerifiedTranslationService(val component: ComponentName, val uid: Int)
 
-/** Approval is for one reviewed monolithic development APK and its current signer. */
+/** Approval is for one reviewed monolithic APK and its current signer. */
 internal class CollieglotIdentity(context: Context) {
   private val packageManager = context.packageManager
 
@@ -88,10 +88,11 @@ internal class CollieglotIdentity(context: Context) {
     val configured: Boolean
       get() = Build.VERSION.SDK_INT >= 28 &&
         BuildConfig.TRAILBLAZER_BETA &&
+        PACKAGE.isNotEmpty() &&
         BuildConfig.COLLIEGLOT_SIGNER_SHA256.isNotEmpty() &&
         BuildConfig.COLLIEGLOT_APK_SHA256.isNotEmpty()
 
-    const val PACKAGE = "org.collieglot.translator.dev"
+    const val PACKAGE = BuildConfig.COLLIEGLOT_PACKAGE
     private val SERVICE = ComponentName(PACKAGE, "dev.davidv.translator.ipc.TranslationProviderService")
     private val ONBOARDING = ComponentName(PACKAGE, "dev.davidv.translator.ipc.ProviderOnboardingActivity")
   }

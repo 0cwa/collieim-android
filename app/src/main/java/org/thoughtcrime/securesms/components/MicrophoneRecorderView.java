@@ -32,7 +32,8 @@ public final class MicrophoneRecorderView extends FrameLayout implements View.On
   enum State {
     NOT_RUNNING,
     RUNNING_HELD,
-    RUNNING_LOCKED
+    RUNNING_LOCKED,
+    PAUSED_LOCKED
   }
 
   public static final int ANIMATION_DURATION = 200;
@@ -88,7 +89,11 @@ public final class MicrophoneRecorderView extends FrameLayout implements View.On
   }
 
   public boolean isRecordingLocked() {
-    return state == State.RUNNING_LOCKED;
+    return state == State.RUNNING_LOCKED || state == State.PAUSED_LOCKED;
+  }
+
+  public boolean isRecordingPaused() {
+    return state == State.PAUSED_LOCKED;
   }
 
   public boolean isRecording() {
@@ -105,11 +110,25 @@ public final class MicrophoneRecorderView extends FrameLayout implements View.On
   }
 
   public void unlockAction() {
-    if (state == State.RUNNING_LOCKED) {
+    if (isRecordingLocked()) {
       state = State.NOT_RUNNING;
       hideUi();
 
       if (handler != null) handler.onRecordReleased();
+    }
+  }
+
+  public void pauseAction() {
+    if (state == State.RUNNING_LOCKED) {
+      state = State.PAUSED_LOCKED;
+      if (handler != null) handler.onRecordPaused();
+    }
+  }
+
+  public void resumeAction() {
+    if (state == State.PAUSED_LOCKED) {
+      state = State.RUNNING_LOCKED;
+      if (handler != null) handler.onRecordResumed();
     }
   }
 

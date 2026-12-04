@@ -16,7 +16,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -37,6 +40,8 @@ import org.junit.runner.RunWith
 import org.signal.appsettings.account.AccountSettingsTestTags
 import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.collie.CollieSettingsTestTags
+import org.signal.appsettings.collie.UsbLockMode
+import org.signal.appsettings.collie.UsbLockSettingsTestTags
 import org.signal.appsettings.help.HelpSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
 import org.signal.appsettings.privacy.PrivacySettingsTestTags
@@ -66,6 +71,7 @@ import org.junit.Assert.assertEquals
 import org.signal.mediaviewer.MediaViewerScreenTestTags
 import org.signal.core.models.media.TransformProperties
 import org.thoughtcrime.securesms.attachments.UriAttachment
+import org.thoughtcrime.securesms.components.settings.conversation.ConversationSettingsActivity
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.MmsHelper
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -229,6 +235,31 @@ class AppSettingsNavigationDeviceTest {
   }
 
   @Test
+  fun timerNoticeRetentionControlsCaptureApi35Evidence() {
+    ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.manageStorage(harness.context)).use { scenario ->
+      compose.waitUntil(15_000) {
+        compose.onAllNodesWithText("Auto-delete timer-change notices").fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithText("Auto-delete timer-change notices").assertIsDisplayed()
+      withScreenSecurityTemporarilyDisabled(scenario) {
+        captureScreenshot(scenario, "event-expiry-storage")
+      }
+    }
+
+    val intent = ConversationSettingsActivity.forRecipient(harness.context, harness.self)
+    ActivityScenario.launch<ConversationSettingsActivity>(intent).use { scenario ->
+      compose.waitUntil(15_000) {
+        compose.onAllNodesWithText("Timer-change notices").fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithText("Timer-change notices").assertIsDisplayed()
+      compose.onNodeWithText("Use device default").assertIsDisplayed()
+      withScreenSecurityTemporarilyDisabled(scenario) {
+        captureScreenshot(scenario, "event-expiry-chat")
+      }
+    }
+  }
+
+  @Test
   fun navigationOpensNotificationsStorageAndLinkedDevices() {
     assertTrue(RemoteConfig.useAppSettingsNavigation)
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use {
@@ -246,6 +277,69 @@ class AppSettingsNavigationDeviceTest {
       awaitNode(AccountSettingsTestTags.ROW_LINKED_DEVICES)
       compose.onNodeWithTag(AccountSettingsTestTags.ROW_LINKED_DEVICES).performClick()
       captureLegacyDestination(R.id.linkDeviceFragment, "linked-devices")
+    }
+  }
+
+  @Test
+  fun usbLockInHardeningShowsDefaultsAndPersistsIndependentSelections() {
+    val context = harness.context
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val molly = SignalStore.molly
+    val originalPassphrase = PlainTextKeyValueStore.passphraseLockEnabled
+    val originalTrigger = molly.passphraseLockTrigger
+    val originalSelection = molly.usbLockModes
+    val selectedModes = setOf(UsbLockMode.MTP, UsbLockMode.PTP)
+
+    fun openUsbLock() {
+      awaitNode(AppSettingsTestTags.SCROLLER)
+      compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_COLLIE))
+      compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
+      awaitNode(CollieSettingsTestTags.SCROLLER)
+      compose.onNodeWithTag(CollieSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(CollieSettingsTestTags.ROW_USB_LOCK))
+      compose.onNodeWithTag(CollieSettingsTestTags.ROW_USB_LOCK).performClick()
+      awaitNode(UsbLockSettingsTestTags.SCROLLER)
+    }
+
+    fun option(mode: UsbLockMode): SemanticsNodeInteraction {
+      val tag = UsbLockSettingsTestTags.option(mode)
+      compose.onNodeWithTag(UsbLockSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(tag))
+      return compose.onNodeWithTag(tag)
+    }
+
+    try {
+      instrumentation.runOnMainSync {
+        PlainTextKeyValueStore.passphraseLockEnabled = true
+        molly.passphraseLockTrigger = originalTrigger.withScreenOffTimeoutEnabled(false)
+        molly.usbLockModes = 0
+      }
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        openUsbLock()
+        UsbLockMode.entries.forEach { option(it).assertIsOff() }
+        option(UsbLockMode.POWER)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "usb-lock-defaults")
+        }
+        selectedModes.forEach { option(it).performClick().assertIsOn() }
+        assertEquals(UsbLockMode.MTP.mask or UsbLockMode.PTP.mask, molly.usbLockModes)
+      }
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        openUsbLock()
+        UsbLockMode.entries.forEach { mode ->
+          if (mode in selectedModes) option(mode).assertIsOn() else option(mode).assertIsOff()
+        }
+        option(UsbLockMode.MTP)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "usb-lock-selected")
+        }
+      }
+    } finally {
+      instrumentation.runOnMainSync {
+        molly.usbLockModes = originalSelection
+        molly.passphraseLockTrigger = originalTrigger
+        PlainTextKeyValueStore.passphraseLockEnabled = originalPassphrase
+      }
     }
   }
 

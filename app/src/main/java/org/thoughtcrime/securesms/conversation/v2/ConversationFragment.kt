@@ -113,6 +113,8 @@ import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.kotlin.subscribeBy
 import io.reactivex.rxjava3.schedulers.Schedulers
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -601,6 +603,7 @@ class ConversationFragment :
   private lateinit var addToContactsLauncher: ActivityResultLauncher<Intent>
   private lateinit var conversationActivityResultContracts: ConversationActivityResultContracts
   private lateinit var scrollToPositionDelegate: ScrollToPositionDelegate
+  private lateinit var conversationHistoryScrubber: ConversationHistoryScrubber
   private lateinit var adapter: ConversationAdapterV2
   private lateinit var typingIndicatorAdapter: ConversationTypingIndicatorAdapter
   private lateinit var recyclerViewColorizer: RecyclerViewColorizer
@@ -1317,8 +1320,11 @@ class ConversationFragment :
     }
   }
 
+  private var externalGalleryValidation: Job? = null
+
   override fun onPause() {
     super.onPause()
+    externalGalleryValidation?.cancel()
 
     adapter.playInlineContent(null)
 
@@ -2807,6 +2813,27 @@ class ConversationFragment :
     viewModel.recipientSnapshot?.chatColors?.let { recyclerViewColorizer.setChatColors(it) }
 
     binding.conversationItemRecycler.adapter = ConcatAdapter(typingIndicatorAdapter, adapter)
+    conversationHistoryScrubber = ConversationHistoryScrubber(requireContext()).apply {
+      onCommitTimestamp = { timestamp ->
+        viewModel.moveToDate(timestamp)
+          .observeOn(AndroidSchedulers.mainThread())
+          .subscribeBy(onSuccess = { position ->
+            if (position >= 0) scrollToPositionDelegate.requestScrollPosition(position, smooth = false)
+          })
+          .addTo(disposables)
+      }
+      onCancelScrub = { updateFromScroll() }
+    }
+    binding.conversationItemRecyclerFrame.addView(
+      conversationHistoryScrubber,
+      FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    )
+    viewModel.observeHistoryTimestampRange()
+      .observeOn(AndroidSchedulers.mainThread())
+      .subscribeBy(onNext = { range ->
+        conversationHistoryScrubber.attachTo(binding.conversationItemRecycler, range.orElse(null))
+      })
+      .addTo(disposables)
     multiselectItemDecoration = MultiselectItemDecoration(
       requireContext()
     ) { viewModel.wallpaperSnapshot }
@@ -3974,6 +4001,7 @@ class ConversationFragment :
     private val scrollDateHeaderHelper = ScrollDateHeaderHelper()
 
     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+      conversationHistoryScrubber.updateFromScroll()
       if (isScrolledToBottom()) {
         viewModel.setShowScrollButtonsForScrollPosition(showScrollButtons = false, willScrollToBottomOnNewMessage = true)
       } else if (isScrolledPastButtonThreshold()) {
@@ -5183,6 +5211,61 @@ class ConversationFragment :
       }
     }
 
+    override fun onExternalMediaSelected(uris: List<Uri>, recipientId: RecipientId, text: CharSequence?, isReply: Boolean) {
+      if (recipientId != viewModel.recipientId) {
+        Toast.makeText(requireContext(), R.string.ConversationGallery_could_not_open_selected_media, Toast.LENGTH_LONG).show()
+        return
+      }
+
+      val context = requireContext().applicationContext
+      val transform = TransformProperties.forSentMediaQuality(SignalStore.settings.sentMediaQuality.code)
+      val limit = RemoteConfig.maxAttachmentCount.coerceAtLeast(0)
+      externalGalleryValidation?.cancel()
+      externalGalleryValidation = viewLifecycleOwner.lifecycleScope.launch {
+        val media = withContext(Dispatchers.IO) {
+          uris.asSequence().mapNotNull { uri ->
+            ensureActive()
+            if (uri.scheme != android.content.ContentResolver.SCHEME_CONTENT || !UriUtil.isValidExternalUri(context, uri)) {
+              return@mapNotNull null
+            }
+            val mimeType = try {
+              val type = MediaUtil.getMimeType(context, uri) ?: return@mapNotNull null
+              if (!MediaUtil.isImageType(type) && !MediaUtil.isVideoType(type)) return@mapNotNull null
+              context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { type } ?: return@mapNotNull null
+            } catch (_: java.io.IOException) {
+              Log.w(TAG, "Unable to open a gallery item")
+              return@mapNotNull null
+            } catch (_: RuntimeException) {
+              Log.w(TAG, "Unable to access a gallery provider")
+              return@mapNotNull null
+            }
+
+            Media(
+              uri = uri,
+              contentType = mimeType,
+              date = 0,
+              width = 0,
+              height = 0,
+              size = 0,
+              duration = 0,
+              isBorderless = false,
+              isVideoGif = false,
+              bucketId = null,
+              caption = null,
+              transformProperties = transform,
+              fileName = null
+            )
+          }.take(limit).toList()
+        }
+
+        if (media.isEmpty() || recipientId != viewModel.recipientId) {
+          Toast.makeText(requireContext(), R.string.ConversationGallery_could_not_open_selected_media, Toast.LENGTH_LONG).show()
+          return@launch
+        }
+        conversationActivityResultContracts.launchMediaEditor(media, recipientId, text, isReply, grantReadAccess = true)
+      }
+    }
+
     private fun sendPreUploadMediaMessage(result: MediaSendActivityResult, restoreDraft: Boolean) {
       sendMessage(
         body = result.body,
@@ -5497,6 +5580,7 @@ class ConversationFragment :
     }
 
     override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+      externalGalleryValidation?.cancel()
       if (composeText.hasFocus() && composeText.hasWindowFocus()) {
         // Soft keyboard edits reach the focused editor without an Activity key event.
         KeyCachingService.onAppInteraction()
@@ -5570,6 +5654,14 @@ class ConversationFragment :
       voiceMessageRecordingDelegate.onRecorderLocked()
     }
 
+    override fun onRecorderPaused() {
+      voiceMessageRecordingDelegate.onRecorderPaused()
+    }
+
+    override fun onRecorderResumed() {
+      voiceMessageRecordingDelegate.onRecorderResumed()
+    }
+
     override fun onRecorderFinished() {
       updateToggleButtonState()
       voiceMessageRecordingDelegate.onRecorderFinished()
@@ -5621,10 +5713,12 @@ class ConversationFragment :
     }
 
     override fun onQuoteChanged(id: Long, author: RecipientId) {
+      externalGalleryValidation?.cancel()
       draftViewModel.setQuoteDraft(id, author)
     }
 
     override fun onQuoteCleared() {
+      externalGalleryValidation?.cancel()
       draftViewModel.clearQuoteDraft()
     }
 
@@ -5720,6 +5814,7 @@ class ConversationFragment :
   private inner class AttachmentKeyboardFragmentListener : FragmentResultListener {
     @Suppress("DEPRECATION")
     override fun onFragmentResult(requestKey: String, result: Bundle) {
+      externalGalleryValidation?.cancel()
       val recipient = viewModel.recipientSnapshot ?: return
       val button: AttachmentKeyboardButton? = result.getSerializable(AttachmentKeyboardFragment.BUTTON_RESULT) as? AttachmentKeyboardButton
       val media: Media? = result.getParcelable(AttachmentKeyboardFragment.MEDIA_RESULT)

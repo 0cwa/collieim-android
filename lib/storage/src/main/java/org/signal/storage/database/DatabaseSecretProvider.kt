@@ -116,6 +116,7 @@ object KeystoreDatabaseSecretSealer : DatabaseSecretSealer {
 
 /** Compatibility entry point bound by the application before database access. */
 object DatabaseSecretProvider {
+  /** Optional additional protection retained for callers of the legacy API. */
   @JvmStatic
   @Volatile
   var existingDatabaseCheck: (Context) -> Boolean = { KeyValueDatabase.exists(it) }

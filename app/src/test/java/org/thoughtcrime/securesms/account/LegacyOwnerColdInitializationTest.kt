@@ -7,6 +7,13 @@ import android.content.SharedPreferences
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import org.signal.storage.database.KeystoreDatabaseSecretSealer
+import java.io.File
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -22,6 +29,54 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, application = Application::class)
 class LegacyOwnerColdInitializationTest {
+  @get:Rule
+  val temporaryFolder = TemporaryFolder()
+
+  @Test
+  fun `production binding rejects missing secret and retries with the same owner`() {
+    val owner = AccountStorage::class.java.getDeclaredField("legacyOwner").apply { isAccessible = true }
+    val binding = DatabaseSecretProvider::class.java.getDeclaredField("legacyBinding").apply { isAccessible = true }
+    val previousOwner = owner.get(null)
+    val previousBinding = binding.get(null)
+    val previousCheck = DatabaseSecretProvider.existingDatabaseCheck
+    val application = ApplicationProvider.getApplicationContext<Application>()
+    val root = temporaryFolder.newFolder()
+    val backing = application.getSharedPreferences("binding-retry-test", Context.MODE_PRIVATE)
+    backing.edit().clear().commit()
+    val context = object : ContextWrapper(application) {
+      override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = backing
+      override fun getDatabasePath(name: String): File = File(root, name)
+    }
+    val database = context.getDatabasePath("signal.db")
+    check(database.createNewFile())
+    mockkObject(KeystoreDatabaseSecretSealer)
+    try {
+      owner.set(null, null)
+      binding.set(null, null)
+      DatabaseSecretProvider.existingDatabaseCheck = { false }
+      val preferences = AccountStorage.getLegacySecurePreferences(context) as EncryptedPreferences
+      // Avoid Android Keystore in Robolectric while exercising the actual binding and preference store.
+      preferences.setEncryptionFilter { false }
+      repeat(2) {
+        assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(context) }
+        assertFalse(backing.contains("pref_database_encrypted_secret"))
+      }
+      assertTrue(database.delete())
+      every { KeystoreDatabaseSecretSealer.seal(any()) } returns "sealed-test-secret"
+      val secret = DatabaseSecretProvider.getOrCreateDatabaseSecret(context)
+      assertSame(secret, DatabaseSecretProvider.getOrCreateDatabaseSecret(context))
+      assertSame(preferences, AccountStorage.getLegacySecurePreferences(context))
+      assertEquals("sealed-test-secret", backing.getString("pref_database_encrypted_secret", null))
+      preferences.edit().remove("pref_database_encrypted_secret").remove("pref_database_unencrypted_secret").commit()
+    } finally {
+      unmockkObject(KeystoreDatabaseSecretSealer)
+      owner.set(null, previousOwner)
+      binding.set(null, previousBinding)
+      DatabaseSecretProvider.existingDatabaseCheck = previousCheck
+      backing.edit().clear().commit()
+    }
+  }
+
   @Test
   fun `cold concurrent callers publish one configured wrapper`() {
     val owner = AccountStorage::class.java.getDeclaredField("legacyOwner").apply { isAccessible = true }

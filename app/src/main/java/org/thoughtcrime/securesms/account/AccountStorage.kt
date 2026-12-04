@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.components.KeyboardAwareLinearLayout
 import org.thoughtcrime.securesms.crypto.EncryptedPreferences
+import org.signal.storage.keyvalue.KeyValueDatabase
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.signal.storage.database.DatabaseSecretSealer
 import org.signal.storage.database.DatabaseSecretLifetime
@@ -59,7 +60,7 @@ class AccountStorage private constructor(private val context: Context) {
       }
       return OwnedPreferences(preferences, KeystoreDatabaseSecretSealer).also { owner ->
         DatabaseSecretProvider.bindLegacyOwner { caller ->
-          owner.secretLifetime.getOrCreateDatabaseSecret { DatabaseSecretProvider.existingDatabaseCheck(caller) }
+          owner.secretLifetime.getOrCreateDatabaseSecret { SignalDatabase.databaseFileExists(caller) || KeyValueDatabase.exists(caller) || DatabaseSecretProvider.existingDatabaseCheck(caller) }
         }
       }
     }

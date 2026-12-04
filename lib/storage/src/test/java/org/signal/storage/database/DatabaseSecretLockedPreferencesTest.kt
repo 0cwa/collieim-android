@@ -21,19 +21,21 @@ class DatabaseSecretLockedPreferencesTest {
     val prefs = context.getSharedPreferences("corrupt-database-secret-test", 0)
     val key = "pref_database_encrypted_secret"
     prefs.edit().clear().putString(key, "not valid JSON").commit()
-    val instanceField = DatabaseSecretProvider::class.java.getDeclaredField("instance").apply { isAccessible = true }
-    val previousInstance = instanceField.get(null)
+    val lifetimeField = DatabaseSecretProvider::class.java.getDeclaredField("legacyLifetime").apply { isAccessible = true }
+    val lifetime = lifetimeField.get(null)
+    val instanceField = DatabaseSecretLifetime::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    val previousInstance = instanceField.get(lifetime)
     val prefsField = PlainTextKeyValueStore::class.java.getDeclaredField("sharedPrefs").apply { isAccessible = true }
     val previousPrefs = prefsField.get(null) as SharedPreferences?
     val versionField = PlainTextKeyValueStore::class.java.getDeclaredField("currentVersionCode").apply { isAccessible = true }
     val previousVersion = versionField.getInt(null)
     try {
-      instanceField.set(null, null)
+      instanceField.set(lifetime, null)
       PlainTextKeyValueStore.init(prefs, 123)
       assertThrows(AssertionError::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(context) }
       assertEquals("not valid JSON", prefs.getString(key, null))
     } finally {
-      instanceField.set(null, previousInstance)
+      instanceField.set(lifetime, previousInstance)
       prefsField.set(null, previousPrefs)
       versionField.setInt(null, previousVersion)
       prefs.edit().clear().commit()
@@ -43,8 +45,10 @@ class DatabaseSecretLockedPreferencesTest {
   @Test
   fun `locked preferences cannot cause a replacement database secret to be stored`() {
     val context = ApplicationProvider.getApplicationContext<Application>()
-    val instanceField = DatabaseSecretProvider::class.java.getDeclaredField("instance").apply { isAccessible = true }
-    val previousInstance = instanceField.get(null)
+    val lifetimeField = DatabaseSecretProvider::class.java.getDeclaredField("legacyLifetime").apply { isAccessible = true }
+    val lifetime = lifetimeField.get(null)
+    val instanceField = DatabaseSecretLifetime::class.java.getDeclaredField("instance").apply { isAccessible = true }
+    val previousInstance = instanceField.get(lifetime)
     val prefsField = PlainTextKeyValueStore::class.java.getDeclaredField("sharedPrefs").apply { isAccessible = true }
     val previousPrefs = prefsField.get(null) as SharedPreferences?
     val versionField = PlainTextKeyValueStore::class.java.getDeclaredField("currentVersionCode").apply { isAccessible = true }
@@ -59,12 +63,12 @@ class DatabaseSecretLockedPreferencesTest {
     } as SharedPreferences
 
     try {
-      instanceField.set(null, null)
+      instanceField.set(lifetime, null)
       PlainTextKeyValueStore.init(lockedPrefs, 123)
       assertThrows(IllegalStateException::class.java) { DatabaseSecretProvider.getOrCreateDatabaseSecret(context) }
       assertEquals(0, writes)
     } finally {
-      instanceField.set(null, previousInstance)
+      instanceField.set(lifetime, previousInstance)
       prefsField.set(null, previousPrefs)
       versionField.setInt(null, previousVersion)
     }

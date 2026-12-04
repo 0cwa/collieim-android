@@ -10,9 +10,6 @@ import org.signal.storage.keyvalue.KeyValueStore
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.signal.storage.keyvalue.KeyValueDatabase
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
-import org.signal.storage.database.DatabaseSecret
-import org.signal.core.util.crypto.AttachmentSecret
-import org.thoughtcrime.securesms.database.helpers.migration.OwnerMigrationDependencies
 import org.signal.storage.database.DatabaseSecretSealer
 import org.signal.storage.database.DatabaseSecretLifetime
 import org.signal.storage.database.DatabaseSecretProvider
@@ -120,27 +117,6 @@ internal class OwnedPreferences(
   private val ownerDatabaseExists: () -> Boolean = { false }
 ) {
   val secretLifetime = DatabaseSecretLifetime(PreferenceDatabaseSecretStore(preferences), { error("Context required") }, sealer)
-
-  // Separate from the preferences/key-value monitor: opening a database can enter migrations.
-  private val mainDatabaseLock = Any()
-  private var mainDatabase: SignalDatabase? = null
-  private var mainDatabasePath: String? = null
-
-  internal fun mainDatabase(
-    context: Application,
-    databaseSecret: DatabaseSecret,
-    attachmentSecret: AttachmentSecret,
-    factory: (Application, DatabaseSecret, AttachmentSecret, String, OwnerMigrationDependencies) -> SignalDatabase =
-      { app, secret, attachment, name, migrations -> SignalDatabase(app, secret, attachment, name, migrations) }
-  ): SignalDatabase = synchronized(mainDatabaseLock) {
-    val name = SignalDatabase.DATABASE_NAME
-    val path = context.getDatabasePath(name).canonicalPath
-    check(mainDatabasePath == null || mainDatabasePath == path) { "Owner already bound to another main database" }
-    mainDatabase ?: factory(context, databaseSecret, attachmentSecret, name, OwnerMigrationDependencies { this }).also {
-      mainDatabasePath = path
-      mainDatabase = it
-    }
-  }
 
   private var attachment: AttachmentSecretProvider? = null
   private var keyValue: KeyValueDatabase? = null

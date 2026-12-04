@@ -235,11 +235,9 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
     @JvmStatic
     fun init(application: Application, databaseSecret: DatabaseSecret, attachmentSecret: AttachmentSecret) {
       if (instance == null) {
-        // Select the owner before taking the facade lock; owner creation can bind secret providers.
-        val owner = AccountStorage.getLegacyOwner(application)
         synchronized(SignalDatabase::class.java) {
           if (instance == null) {
-            instance = owner.mainDatabase(application, databaseSecret, attachmentSecret)
+            instance = SignalDatabase(application, databaseSecret, attachmentSecret, AccountStorage.legacy(application).databaseName)
           }
         }
       }

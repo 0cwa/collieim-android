@@ -31,4 +31,5 @@ message CompleteMessage {
   optional string           callQueueProcess         = 5;
   optional int64            callQueueGeneration      = 6;
   optional int64            callQueueReceivedAt      = 7;
+  optional string           localAccountId           = 8;
 }

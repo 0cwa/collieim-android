@@ -9,6 +9,7 @@ import org.signal.core.util.logging.Log
 import org.signal.libsignal.protocol.message.CiphertextMessage
 import org.signal.network.exceptions.PushNetworkException
 import org.thoughtcrime.securesms.calls.permissions.CallMessageQueueReceipt
+import org.thoughtcrime.securesms.account.AccountStorage
 import org.thoughtcrime.securesms.database.SignalDatabase.Companion.groups
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobmanager.Job
@@ -39,7 +40,8 @@ class PushProcessMessageJob private constructor(
   private val content: Content,
   private val metadata: EnvelopeMetadata,
   private val serverDeliveredTimestamp: Long,
-  private val callQueueReceipt: CallMessageQueueReceipt? = null
+  private val callQueueReceipt: CallMessageQueueReceipt? = null,
+  private val localAccountId: String? = null
 ) : BaseJob(parameters) {
 
   override fun shouldTrace() = true
@@ -60,7 +62,8 @@ class PushProcessMessageJob private constructor(
       serverDeliveredTimestamp = serverDeliveredTimestamp,
       callQueueProcess = callQueueReceipt?.process,
       callQueueGeneration = callQueueReceipt?.generation,
-      callQueueReceivedAt = callQueueReceipt?.receivedAt
+      callQueueReceivedAt = callQueueReceipt?.receivedAt,
+      localAccountId = localAccountId
     ).encode()
   }
 
@@ -69,6 +72,10 @@ class PushProcessMessageJob private constructor(
   }
 
   public override fun onRun() {
+    if (!AccountStorage.getLegacyRuntime(context).acceptsMessage(AppDependencies.application, localAccountId, metadata.destinationServiceId.toString())) {
+      Log.w(TAG, "Rejecting deferred message for an unavailable or mismatched account.")
+      return
+    }
     if (isCallingMessage(content) && callQueueReceipt?.queueDelayMillis() == null) {
       Log.i(TAG, "Dropping unstamped, expired or revoked deferred calling message.")
       return
@@ -111,7 +118,8 @@ class PushProcessMessageJob private constructor(
             ciphertextMessageType = completeMessage.metadata.ciphertextMessageType ?: CiphertextMessage.WHISPER_TYPE
           ),
           serverDeliveredTimestamp = completeMessage.serverDeliveredTimestamp,
-          callQueueReceipt = CallMessageQueueReceipt.fromPersisted(completeMessage.callQueueProcess, completeMessage.callQueueGeneration, completeMessage.callQueueReceivedAt)
+          callQueueReceipt = CallMessageQueueReceipt.fromPersisted(completeMessage.callQueueProcess, completeMessage.callQueueGeneration, completeMessage.callQueueReceivedAt),
+          localAccountId = completeMessage.localAccountId
         )
       } catch (e: IOException) {
         throw AssertionError(e)
@@ -176,7 +184,7 @@ class PushProcessMessageJob private constructor(
           builder.addConstraint(NetworkConstraint.KEY).setLifespan(TimeUnit.DAYS.toMillis(30))
         }
         batchCache.groupQueueEmptyCache.remove(queueName)
-        PushProcessMessageJob(builder.build(), result.envelope.newBuilder().content(null).build(), result.content, result.metadata, result.serverDeliveredTimestamp, callQueueReceipt)
+        PushProcessMessageJob(builder.build(), result.envelope.newBuilder().content(null).build(), result.content, result.metadata, result.serverDeliveredTimestamp, callQueueReceipt, AccountStorage.getLegacyRuntime(AppDependencies.application).id)
       } else {
         try {
           messageProcessor.process(result.envelope, result.content, result.metadata, result.serverDeliveredTimestamp, localMetric = localReceiveMetric, batchCache = batchCache, callQueueReceipt = callQueueReceipt)

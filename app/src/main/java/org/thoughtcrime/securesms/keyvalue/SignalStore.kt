@@ -91,7 +91,7 @@ class SignalStore(context: Application, private val store: KeyValueStore) {
       if (instance == null) {
         synchronized(SignalStore::class.java) {
           if (instance == null) {
-            instance = AccountStorage.getLegacyOwner(context).signalStore(context)
+            instance = AccountStorage.getLegacyRuntime(context).signalStore(context)
           }
         }
       }

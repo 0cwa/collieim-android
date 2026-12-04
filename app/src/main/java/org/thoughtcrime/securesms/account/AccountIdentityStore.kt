@@ -20,6 +20,7 @@ internal class AccountIdentityStore(private val db: SupportSQLiteDatabase) {
     } else {
       val created = expected ?: UUID.randomUUID()
       db.execSQL("INSERT INTO $TABLE (slot, account_id) VALUES (1, ?)", arrayOf(created.toString()))
+      check(readRow() == created) { "Account identity was not stored" }
       created
     }
   }
@@ -29,9 +30,18 @@ internal class AccountIdentityStore(private val db: SupportSQLiteDatabase) {
     if (exists) readRow() else null
   }
 
-  private fun readRow(): UUID? = db.query("SELECT slot, account_id FROM $TABLE").use { cursor ->
+  /** Verify an established identity without initializing an empty database. */
+  fun requireExisting(expected: UUID): UUID = transaction {
+    val exists = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", arrayOf(TABLE)).use { it.moveToFirst() }
+    check(exists) { "Account identity is missing" }
+    val actual = checkNotNull(readRow()) { "Account identity is missing" }
+    check(actual == expected) { "Account identity mismatch" }
+    actual
+  }
+
+  private fun readRow(): UUID? = db.query("SELECT slot, account_id, typeof(slot) FROM $TABLE").use { cursor ->
     if (!cursor.moveToFirst()) return@use null
-    check(cursor.getInt(0) == 1 && !cursor.isNull(1)) { "Invalid account identity row" }
+    check(cursor.getString(2) == "integer" && cursor.getInt(0) == 1 && !cursor.isNull(1)) { "Invalid account identity row" }
     val value = cursor.getString(1)
     val id = try { UUID.fromString(value) } catch (e: IllegalArgumentException) { throw IllegalStateException("Invalid account identity", e) }
     check(id.toString() == value && !cursor.moveToNext()) { "Invalid account identity row" }

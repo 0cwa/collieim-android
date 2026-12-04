@@ -35,6 +35,28 @@ class AccountIdentityStoreTest {
     assertThrows(IllegalStateException::class.java) { store.getOrCreate() }
   }
 
+  @Test fun `validation does not initialize a missing identity`() {
+    val expected = UUID.randomUUID()
+    assertThrows(IllegalStateException::class.java) { store.requireExisting(expected) }
+    assertNull(store.read())
+    assertEquals(expected, store.getOrCreate(expected))
+    assertEquals(expected, store.requireExisting(expected))
+    assertThrows(IllegalStateException::class.java) { store.requireExisting(UUID.randomUUID()) }
+  }
+
+  @Test fun `suppressed identity insertion fails closed`() {
+    db.execSQL("CREATE TABLE collie_account_identity (slot INTEGER PRIMARY KEY, account_id TEXT NOT NULL)")
+    db.execSQL("CREATE TRIGGER suppress_identity BEFORE INSERT ON collie_account_identity BEGIN SELECT RAISE(IGNORE); END")
+    assertThrows(IllegalStateException::class.java) { store.getOrCreate() }
+    assertNull(store.read())
+  }
+
+  @Test fun `noninteger slot is rejected`() {
+    db.execSQL("CREATE TABLE collie_account_identity (slot TEXT, account_id TEXT)")
+    db.execSQL("INSERT INTO collie_account_identity VALUES ('1', ?)", arrayOf(UUID.randomUUID().toString()))
+    assertThrows(IllegalStateException::class.java) { store.read() }
+  }
+
   @Test fun `nested transaction cannot publish an uncommitted id`() {
     db.beginTransaction()
     try {

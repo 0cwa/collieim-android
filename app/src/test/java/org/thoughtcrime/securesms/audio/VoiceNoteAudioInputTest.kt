@@ -129,7 +129,7 @@ class VoiceNoteAudioInputTest {
     every { routing.setPreferredDevice(headset) } returns true
     every { routing.setPreferredDevice(null) } returnsMany listOf(false, true, true)
 
-    requireNotNull(VoiceNoteAudioInput.preferBluetoothInput(routing, audioManager)).use { input ->
+    requireNotNull(VoiceNoteAudioInput.preferBluetoothInput(routing, audioManager, true)).use { input ->
       inputs = arrayOf(phone)
       input.refreshPreferredInput()
       input.refreshPreferredInput()

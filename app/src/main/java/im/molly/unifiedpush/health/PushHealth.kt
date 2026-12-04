@@ -10,6 +10,26 @@ import im.molly.unifiedpush.control.ControlUpdate
  */
 object PushHealth {
 
+  const val PERIODIC_CHECK_INTERVAL_MS = 60 * 60 * 1000L
+
+  /** A periodic server check is supported only for an active, confirmed v4 receiver on the selected UP route. */
+  fun isPeriodicCheckEligible(
+    accountRegistered: Boolean,
+    unifiedPushSelected: Boolean,
+    unifiedPushEnabled: Boolean,
+    confirmedV4Receiver: Boolean,
+    endpointAvailable: Boolean,
+  ): Boolean = accountRegistered && unifiedPushSelected && unifiedPushEnabled && confirmedV4Receiver && endpointAvailable
+
+  /** Keep an overdue timestamp overdue so startup can run a missed alarm immediately. */
+  fun resolveNextPeriodicCheckAt(savedAtMs: Long, nowMs: Long): Long =
+    if (savedAtMs > 0) savedAtMs else nowMs + PERIODIC_CHECK_INTERVAL_MS
+
+  fun nextPeriodicCheckAt(nowMs: Long): Long = nowMs + PERIODIC_CHECK_INTERVAL_MS
+
+  /** Scheduled probes are v4-only; manual health checks may retain the legacy route behavior. */
+  fun shouldUseLegacyProbe(v4Only: Boolean, v4ProbeApplicable: Boolean): Boolean = !v4Only && !v4ProbeApplicable
+
   /** An urgent message older than this when it reaches the app, with no wake after it arrived, counts as a miss. */
   const val MISS_AFTER_MS = 2 * 60 * 1000L
 

@@ -39,6 +39,7 @@ import org.thoughtcrime.securesms.PushContactSelectionActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.calls.YouAreAlreadyInACallSnackbar
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
+import org.thoughtcrime.securesms.components.settings.app.collie.CallPermissionOverrideEntry
 import org.thoughtcrime.securesms.components.settings.conversation.group.GroupSettingsEvent
 import org.thoughtcrime.securesms.components.settings.conversation.group.GroupSettingsScreen
 import org.thoughtcrime.securesms.components.settings.conversation.group.GroupSettingsViewModel
@@ -204,7 +205,8 @@ class ConversationSettingsFragment : ComposeFragment() {
       onEvent = individualViewModel::onEvent,
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
       onAvatarViewCreated = { avatarView = it },
-      inlineTranslation = translationSetting(state.recipient.id)
+      inlineTranslation = translationSetting(state.recipient.id),
+      callPermissionContent = { CallPermissionOverrideEntry(state.recipient) }
     )
   }
 
@@ -256,7 +258,12 @@ class ConversationSettingsFragment : ComposeFragment() {
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
       onAvatarViewCreated = { avatarView = it },
       onGroupHubClick = { startActivity(GroupHubActivity.forGeneral(requireContext(), state.groupId)) },
-      inlineTranslation = translationSetting(state.recipient.id)
+      inlineTranslation = translationSetting(state.recipient.id),
+      callPermissionContent = if (state.recipient.isPushV2Group) {
+        { CallPermissionOverrideEntry(state.recipient) }
+      } else {
+        null
+      }
     )
   }
 

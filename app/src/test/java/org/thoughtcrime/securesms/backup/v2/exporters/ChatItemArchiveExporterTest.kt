@@ -320,6 +320,7 @@ class ChatItemArchiveExporterTest {
       MessageTable.TO_RECIPIENT_ID,
       MessageTable.EXPIRES_IN,
       MessageTable.EXPIRE_STARTED,
+      MessageTable.LOCAL_EVENT_EXPIRES_AT,
       MessageTable.UNIDENTIFIED,
       MessageTable.LINK_PREVIEWS,
       MessageTable.SHARED_CONTACTS,

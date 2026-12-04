@@ -1,0 +1,7 @@
+version: 8.37.3-2-beta1
+date: 2026-12-04
+tag: trailblazer-v8.37.3-2-beta1
+
+topic: privacy
+pr: 231
+Choose who can call you, set group-call permissions, or disable all calling in Collie's Hardening settings.

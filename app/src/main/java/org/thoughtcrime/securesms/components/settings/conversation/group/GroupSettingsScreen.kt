@@ -52,6 +52,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.Conver
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DeleteChatRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
+import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.GroupMember
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeIconRow
@@ -82,7 +83,8 @@ fun GroupSettingsScreen(
   onAvatarViewCreated: (View) -> Unit,
   modifier: Modifier = Modifier,
   onGroupHubClick: (() -> Unit)? = null,
-  inlineTranslation: (@Composable () -> Unit)? = null
+  inlineTranslation: (@Composable () -> Unit)? = null,
+  callPermissionContent: (@Composable () -> Unit)? = null
 ) {
   ConversationSettingsScaffold(
     title = state.title,
@@ -197,6 +199,10 @@ fun GroupSettingsScreen(
     }
 
     item {
+      TimerNoticeRetentionRow(state.recipient.id.toLong())
+    }
+
+    item {
       ChatColorAndWallpaperRow(onClick = { onEvent(GroupSettingsEvent.ChatColorAndWallpaperClicked) })
     }
 
@@ -206,6 +212,8 @@ fun GroupSettingsScreen(
         onClick = { onEvent(GroupSettingsEvent.SoundsAndNotificationsClicked) }
       )
     }
+
+    callPermissionContent?.let { content -> item { content() } }
 
     if (state.starredMessagesEnabled) {
       item {

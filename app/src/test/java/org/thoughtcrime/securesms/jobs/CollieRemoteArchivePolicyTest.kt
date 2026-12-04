@@ -11,11 +11,47 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.thoughtcrime.securesms.backup.v2.drainBackupQueues
 import org.thoughtcrime.securesms.components.settings.app.backups.local.LocalBackupsSettingsState
+import org.thoughtcrime.securesms.jobmanager.Job
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class CollieRemoteArchivePolicyTest {
+  @Test
+  fun manualAdmissionWaitsForRotationAndScheduledReplay() {
+    val gate = BarkupQueueGate()
+    assertTrue(gate.acceptsManualRequests())
+
+    val emptyBarrier = gate.beginBarrier()
+    assertFalse(gate.acceptsManualRequests())
+    assertEquals(null, gate.endBarrier(emptyBarrier))
+    assertTrue(gate.acceptsManualRequests())
+
+    val scheduledBarrier = gate.beginBarrier()
+    assertFalse(gate.acceptsManualRequests())
+    assertEquals(null, gate.beginExternalRequest())
+    val replay = checkNotNull(gate.endBarrier(scheduledBarrier))
+    assertFalse(gate.acceptsManualRequests())
+    var scheduled = 0
+    assertTrue(gate.schedule(replay, replay = true) { scheduled++ })
+    assertEquals(1, scheduled)
+    assertTrue(gate.acceptsManualRequests())
+  }
+
+  @Test
+  fun selectiveJobPreservesItsPolicyAcrossPersistenceAndLegacyJobsStayFull() {
+    val factory = CollieRemoteArchiveJob.Factory()
+    val parameters = Job.Parameters.Builder().build()
+    for (state in listOf("Eold-enrollment", "Told-enrollment", "Eselected-enrollment:0", "Eselected-enrollment:5", "Eselected-enrollment:15")) {
+      val restored = factory.create(parameters, state.toByteArray(Charsets.US_ASCII))
+      assertEquals(state, restored.serialize().toString(Charsets.US_ASCII))
+    }
+    val localFactory = LocalArchiveJob.Factory()
+    assertEquals(15, localFactory.create(parameters, null).serialize()!!.single().toInt())
+    assertEquals(0, localFactory.create(parameters, byteArrayOf(0)).serialize()!!.single().toInt())
+    assertEquals(5, localFactory.create(parameters, byteArrayOf(5)).serialize()!!.single().toInt())
+  }
+
   @Test
   fun delayedFreshWorkerDoesNotDuplicateDeferredReplay() {
     val gate = BarkupQueueGate()
@@ -203,10 +239,11 @@ class CollieRemoteArchivePolicyTest {
   }
 
   @Test
-  fun rotationWaitsForBothCanceledBarkupQueuesBeforeWritingKeys() = runBlocking {
+  fun rotationWaitsForAllCanceledBarkupQueuesBeforeWritingKeys() = runBlocking {
     val preparation = CollieRemoteArchiveJob.PREPARATION_QUEUE
     val transfer = CollieRemoteArchiveJob.TRANSFER_QUEUE
-    val activeJobs = mutableSetOf(preparation, transfer)
+    val manual = CollieRemoteArchiveJob.MANUAL_QUEUE
+    val activeJobs = linkedSetOf(preparation, transfer, manual)
     val writes = mutableListOf<String>()
     var canceled: Set<String> = emptySet()
 
@@ -215,13 +252,13 @@ class CollieRemoteArchivePolicyTest {
       isEmpty = { queues -> activeJobs.none { it in queues } },
       wait = {
         assertTrue(writes.isEmpty())
-        if (!activeJobs.remove(preparation)) activeJobs.remove(transfer)
+        activeJobs.remove(activeJobs.first())
       }
     )
     writes += "account entropy pool"
     writes += "media root key"
 
-    assertEquals(setOf(LocalBackupJob.QUEUE, preparation, transfer), canceled)
+    assertEquals(setOf(LocalBackupJob.QUEUE, preparation, transfer, manual), canceled)
     assertTrue(activeJobs.isEmpty())
     assertEquals(listOf("account entropy pool", "media root key"), writes)
   }

@@ -57,7 +57,7 @@ object LocalArchiver {
   /**
    * Export archive to the provided [snapshotFileSystem] and store new files in [filesFileSystem].
    */
-  fun export(snapshotFileSystem: SnapshotFileSystem, filesFileSystem: FilesFileSystem, stopwatch: Stopwatch, cancellationSignal: () -> Boolean = { false }): ArchiveResult {
+  fun export(snapshotFileSystem: SnapshotFileSystem, filesFileSystem: FilesFileSystem, stopwatch: Stopwatch, mediaSelection: BackupMediaSelection = BackupMediaSelection.ALL, cancellationSignal: () -> Boolean = { false }): ArchiveResult {
     Log.i(TAG, "Starting export")
 
     var metadataStream: OutputStream? = null
@@ -84,7 +84,7 @@ object LocalArchiver {
       val mediaNames: MutableSet<MediaName> = Collections.synchronizedSet(HashSet())
 
       Log.i(TAG, "Starting frame export")
-      BackupRepository.exportForLocalBackup(mainStream, LocalExportProgressListener(), cancellationSignal) { attachment, source ->
+      BackupRepository.exportForLocalBackup(mainStream, LocalExportProgressListener(), cancellationSignal, mediaSelection = mediaSelection) { attachment, source ->
         if (cancellationSignal() || createFailures.size > MAX_CREATE_FAILURES) {
           return@exportForLocalBackup
         }

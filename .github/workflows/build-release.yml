@@ -2,16 +2,8 @@ name: Build unsigned release APK
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.edition == 'beta' && 'Build TrailBlazer Beta' || 'Build unsigned release APK' }}
 # Builds a tag with the same script local releases use. Called by promote.yml to verify a
 # locally built release, and run by hand when GitHub should make the release build.
-# On PRs that change the recipe it builds both editions twice and checks reproducibility.
+# The PR-only reproducibility workflow calls this workflow for both editions.
 on:
-  pull_request:
-    paths:
-      - tooling/reproducible-builds/**
-      - tooling/collie-log/stamp.py
-      - tooling/collie-log/test_*.py
-      - tooling/gradle.properties.docker
-      - .github/workflows/build-release.yml
-      - .github/workflows/pr.yml
   workflow_dispatch:
     inputs:
       ref:

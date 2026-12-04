@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
@@ -149,12 +150,13 @@ class CollieSettingsScreenTest {
     setContent(LabsSettingsState())
 
     composeTestRule.onNodeWithText("Hardening").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_USB_LOCK).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_PROTECT_BACKUP_KEY).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_RECOVERY_PIN_GUARD).assertDoesNotExist()
   }
 
   @Test
-  fun `Hardening shows both controls and lets the caller authorize updates`() {
+  fun `Hardening lets the caller authorize recovery protection updates`() {
     val pinChanges = mutableListOf<Boolean>()
     val backupChanges = mutableListOf<Boolean>()
     composeTestRule.setContent {
@@ -179,9 +181,50 @@ class CollieSettingsScreenTest {
     val backup = CollieSettingsTestTags.ROW_PROTECT_BACKUP_KEY
     scrollTo(backup)
     switchIn(backup).assertIsOn()
-    composeTestRule.onNodeWithTag(backup).performClick()
+    composeTestRule.onNodeWithTag(backup).performSemanticsAction(SemanticsActions.OnClick)
     switchIn(backup).assertIsOn()
     assertThat(backupChanges).containsExactly(false)
+  }
+
+  @Test
+  fun `USB lock row opens its settings from Hardening`() {
+    var opened = false
+    composeTestRule.setContent {
+      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, showHardening = true, onUsbLockClicked = { opened = true })
+    }
+
+    val tag = CollieSettingsTestTags.ROW_USB_LOCK
+    scrollTo(tag)
+    composeTestRule.onNodeWithTag(tag).performClick()
+    assertThat(opened).isTrue()
+  }
+
+  @Test
+  fun `USB lock starts with every option unchecked and only enables choices with a passphrase`() {
+    var passphraseConfigured by mutableStateOf(false)
+    var selectedModes by mutableStateOf(0)
+    composeTestRule.setContent {
+      UsbLockSettingsScreen(
+        selectedModes = selectedModes,
+        passphraseConfigured = passphraseConfigured,
+        onModeChanged = { mode, selected ->
+          selectedModes = if (selected) selectedModes or mode.mask else selectedModes and mode.mask.inv()
+        },
+        onBack = {}
+      )
+    }
+
+    fun option(mode: UsbLockMode) = composeTestRule.onNodeWithTag(UsbLockSettingsTestTags.option(mode))
+    UsbLockMode.entries.forEach { mode ->
+      composeTestRule.onNodeWithTag(UsbLockSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(UsbLockSettingsTestTags.option(mode)))
+      option(mode).assertIsOff().assertIsNotEnabled()
+    }
+    composeTestRule.runOnIdle { passphraseConfigured = true }
+    composeTestRule.onNodeWithTag(UsbLockSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(UsbLockSettingsTestTags.option(UsbLockMode.MTP)))
+    option(UsbLockMode.MTP).performClick().assertIsOn()
+    option(UsbLockMode.PTP).performClick().assertIsOn()
+    option(UsbLockMode.MTP).performClick().assertIsOff()
+    option(UsbLockMode.PTP).assertIsOn()
   }
 
   @Test

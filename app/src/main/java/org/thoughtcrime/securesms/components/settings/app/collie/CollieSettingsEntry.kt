@@ -57,6 +57,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
       swipeToArchive = desired
     },
     onGroupPrivacyClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.GroupPrivacy) },
+    onCallsClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieCalls) },
     recoveryPinGuardEnabled = recoveryPinGuardEnabled,
     onRecoveryPinGuardChanged = { desired ->
       RecoveryPinGuard.verify(context) {
@@ -64,6 +65,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
         recoveryPinGuardEnabled = desired
       }
     },
+    onUsbLockClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.UsbLock) },
     protectBackupKey = protectBackupKey,
     onProtectBackupKeyChanged = { desired ->
       authenticate {

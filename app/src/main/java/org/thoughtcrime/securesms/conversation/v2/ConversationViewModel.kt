@@ -552,6 +552,8 @@ class ConversationViewModel(
     return repository.getMessageResultPosition(threadId, receivedTimestamp)
   }
 
+  fun observeHistoryTimestampRange() = repository.observeHistoryTimestampRange(threadId)
+
   fun getNextMentionPosition(): Single<Int> {
     return repository.getNextMentionPosition(threadId)
   }

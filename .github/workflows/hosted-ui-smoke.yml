@@ -146,7 +146,7 @@ jobs:
           cores: 2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -feature -HardwareDecoder -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python3 tooling/ci/run_ui_smoke.py --edition stable --output-dir build/ui-smoke --selector "$TEST_CLASS" --allow-unlisted-classes --source-identity-file "$RUNNER_TEMP/producer/checkout-sha.txt"
+          script: python3 tooling/ci/run_ui_smoke.py --edition stable --output-dir build/ui-smoke --recover-pixel-launcher-anr --selector "$TEST_CLASS" --allow-unlisted-classes --source-identity-file "$RUNNER_TEMP/producer/checkout-sha.txt"
       - name: Require passing selected class and matching producer source
         if: always() && !cancelled()
         env:

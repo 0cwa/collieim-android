@@ -5,11 +5,12 @@
 
 package org.thoughtcrime.securesms.conversation.translation
 
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -52,6 +53,8 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
   var showDialog by remember { mutableStateOf(false) }
   var refresh by remember { mutableIntStateOf(0) }
   var choices by remember { mutableStateOf<ProviderChoices?>(null) }
+  var choosingPivot by remember { mutableStateOf(false) }
+  var pivotSource by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
   val onboarding = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
   val off = stringResource(R.string.InlineTranslation__off)
@@ -62,6 +65,8 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
     label = AnnotatedString(selected?.label(locale) ?: off),
     onClick = {
       choices = null
+      choosingPivot = false
+      pivotSource = null
       showDialog = true
     }
   )
@@ -80,30 +85,57 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
     showDialog = false
   }
 
+  fun selectReady(direction: TranslationDirection) {
+    if (choices?.supports(direction) == true && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) select(direction)
+  }
+
   AlertDialog(
     onDismissRequest = { showDialog = false },
     title = { Text(stringResource(R.string.InlineTranslation__title)) },
     text = {
-      Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+      val scroll = remember(choosingPivot, pivotSource) { ScrollState(0) }
+      Column(Modifier.heightIn(max = 360.dp).verticalScroll(scroll)) {
         Text(stringResource(R.string.InlineTranslation__explanation))
         Rows.TextRow(text = off, onClick = { select(null) })
         val snapshot = choices
         if (snapshot == null) {
           Text(stringResource(R.string.InlineTranslation__checking))
         } else {
-          for (direction in snapshot.ready) {
-            Rows.TextRow(text = direction.label(locale), onClick = {
-              if (direction in choices?.ready.orEmpty() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) select(direction)
+          if (choosingPivot) {
+            val source = pivotSource
+            Rows.TextRow(text = stringResource(R.string.InlineTranslation__back), onClick = {
+              if (source == null) choosingPivot = false else pivotSource = null
             })
+            if (source == null) {
+              Text(stringResource(R.string.InlineTranslation__choose_source))
+              for (tag in snapshot.pivotSources) {
+                Rows.TextRow(text = languageName(tag, locale), onClick = {
+                  if (tag in choices?.pivotSources.orEmpty()) pivotSource = tag
+                })
+              }
+            } else {
+              Text(stringResource(R.string.InlineTranslation__choose_target, languageName(source, locale)))
+              for (target in snapshot.pivot?.pivotTargets(source).orEmpty()) {
+                val direction = TranslationDirection(source, target, TranslationMode.VIA_ENGLISH)
+                Rows.TextRow(text = languageName(target, locale), onClick = { selectReady(direction) })
+              }
+            }
+          } else {
+            if (snapshot.pivotSources.isNotEmpty()) {
+              Rows.TextRow(text = stringResource(R.string.InlineTranslation__via_english), onClick = { choosingPivot = true })
+            }
+            for (direction in snapshot.ready) {
+              Rows.TextRow(text = direction.label(locale), onClick = { selectReady(direction) })
+            }
           }
-          if (snapshot.ready.isEmpty()) {
+          if (snapshot.ready.isEmpty() && snapshot.pivotSources.isEmpty()) {
             Text(
               stringResource(
                 if (snapshot.setupAvailable) R.string.InlineTranslation__no_directions else R.string.InlineTranslation__unavailable
               )
             )
           }
-          if (selected?.let { it !in snapshot.ready } == true) {
+          if (selected?.let { !snapshot.supports(it) } == true) {
             Text(stringResource(R.string.InlineTranslation__selected_unavailable))
           }
           if (snapshot.setupAvailable) {
@@ -132,21 +164,45 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
   )
 }
 
-private data class ProviderChoices(val ready: List<TranslationDirection>, val setupAvailable: Boolean)
+private data class ProviderChoices(
+  val ready: List<TranslationDirection>,
+  val setupAvailable: Boolean,
+  val pivot: InlineTranslationCapabilities? = null
+) {
+  val pivotSources = pivot?.pivotSources().orEmpty()
 
-private suspend fun CollieglotIdentity.loadChoices(context: android.content.Context): ProviderChoices {
-  val (endpoint, onboarding) = withContext(Dispatchers.IO) { service() to (onboardingIntent() != null) }
-  if (endpoint == null) return ProviderChoices(emptyList(), onboarding)
-  return CollieglotBinding(context, endpoint).use { binding ->
-    val provider = binding.open() ?: return@use ProviderChoices(emptyList(), onboarding)
-    val caps = TranslationRpc.call { active ->
-      if (service() != endpoint || !active()) null else provider.getCapabilities(InlineTranslationCapabilities.VERSION)
-    }
-    val routes = caps?.let(InlineTranslationCapabilities::parse)?.readyDirections.orEmpty()
-    val canSetUp = onboarding && (routes.isNotEmpty() || caps?.statusCode in setOf(TranslationContract.STATUS_OK, TranslationContract.STATUS_GRANT_REQUIRED))
-    ProviderChoices(routes.sortedWith(compareBy(TranslationDirection::source, TranslationDirection::target)), canSetUp)
+  fun supports(direction: TranslationDirection): Boolean = when (direction.mode) {
+    TranslationMode.DIRECT -> direction in ready
+    TranslationMode.VIA_ENGLISH -> pivot?.supports(direction) == true
   }
 }
 
-private fun TranslationDirection.label(locale: Locale): String =
-  "${Locale.forLanguageTag(source).getDisplayName(locale)} → ${Locale.forLanguageTag(target).getDisplayName(locale)}"
+private suspend fun CollieglotIdentity.loadChoices(context: Context): ProviderChoices {
+  val (endpoint, onboarding) = withContext(Dispatchers.IO) { service() to (onboardingIntent() != null) }
+  if (endpoint == null) return ProviderChoices(emptyList(), onboarding)
+  val caps = CollieglotBinding(context, endpoint).use { binding ->
+    val provider = binding.open() ?: return@use null
+    TranslationRpc.call { active ->
+      if (service() != endpoint || !active()) null else provider.getCapabilities(InlineTranslationCapabilities.VERSION)
+    }
+  }
+  val routes = caps?.let(InlineTranslationCapabilities::parse)?.readyDirections.orEmpty()
+  val canSetUp = onboarding && (routes.isNotEmpty() || caps?.statusCode in setOf(TranslationContract.STATUS_OK, TranslationContract.STATUS_GRANT_REQUIRED))
+  val pivot = if (caps?.statusCode == TranslationContract.STATUS_OK) {
+    CollieglotBinding(context, endpoint).use { binding ->
+      val provider = binding.open(TranslationMode.VIA_ENGLISH) ?: return@use null
+      TranslationRpc.call { active ->
+        if (service() != endpoint || !active()) null else provider.capabilities()
+      }
+    }
+  } else null
+  return ProviderChoices(routes.sortedWith(compareBy(TranslationDirection::source, TranslationDirection::target)), canSetUp, pivot)
+}
+
+@Composable
+private fun TranslationDirection.label(locale: Locale): String {
+  val pair = "${languageName(source, locale)} → ${languageName(target, locale)}"
+  return if (mode == TranslationMode.VIA_ENGLISH) stringResource(R.string.InlineTranslation__via_english_pair, pair) else pair
+}
+
+private fun languageName(tag: String, locale: Locale): String = Locale.forLanguageTag(tag).getDisplayName(locale)

@@ -217,8 +217,8 @@ public class WebRtcInteractor {
     AndroidTelecomUtil.addOutgoingCall(recipientId, callId, isVideoCall, preferredEndpoint);
   }
 
-  public void requestGroupMembershipProof(GroupId.V2 groupId, int groupCallHashCode) {
-    signalCallManager.requestGroupMembershipToken(groupId, groupCallHashCode);
+  public void requestGroupMembershipProof(GroupId.V2 groupId, GroupCall groupCall) {
+    signalCallManager.requestGroupMembershipToken(groupId, groupCall);
   }
 
   public void sendAcceptedCallEventSyncMessage(@NonNull RemotePeer remotePeer, boolean isOutgoing, boolean isVideoCall) {

@@ -38,6 +38,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatCo
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationHeader
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
+import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeIconRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.RecipientRow
@@ -62,7 +63,8 @@ fun IndividualSettingsScreen(
   onNavigationClick: () -> Unit,
   onAvatarViewCreated: (View) -> Unit,
   modifier: Modifier = Modifier,
-  inlineTranslation: (@Composable () -> Unit)? = null
+  inlineTranslation: (@Composable () -> Unit)? = null,
+  callPermissionContent: (@Composable () -> Unit)? = null
 ) {
   val context = LocalContext.current
 
@@ -139,6 +141,10 @@ fun IndividualSettingsScreen(
     }
 
     item {
+      TimerNoticeRetentionRow(state.recipient.id.toLong())
+    }
+
+    item {
       Rows.TextRow(
         text = stringResource(R.string.NicknameActivity__nickname),
         icon = painterResource(CoreUiR.drawable.symbol_edit_24),
@@ -156,6 +162,8 @@ fun IndividualSettingsScreen(
         onClick = { onEvent(IndividualSettingsEvent.SoundsAndNotificationsClicked) }
       )
     }
+
+    callPermissionContent?.let { content -> item { content() } }
 
     if (state.starredMessagesEnabled) {
       item {

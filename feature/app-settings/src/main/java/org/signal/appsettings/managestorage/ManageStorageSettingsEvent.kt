@@ -36,6 +36,7 @@ sealed interface ManageStorageSettingsEvent {
 
   /** The user flipped the toggle that applies chat limits to linked devices. */
   data class SyncTrimDeletesToggled(val enabled: Boolean) : ManageStorageSettingsEvent
+  data class ExpireTimerNoticesToggled(val enabled: Boolean) : ManageStorageSettingsEvent
 
   /** The user tapped the delete message history row, which asks them to confirm twice. */
   data object DeleteChatHistoryClicked : ManageStorageSettingsEvent

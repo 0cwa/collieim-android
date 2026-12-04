@@ -286,8 +286,15 @@ def execute(args):
                 run(['bash', 'tooling/ci/recover-pixel-launcher-anr.sh', str(focus_log), args.serial or ''],
                     timeout=20)
             instrumentation_args = edition.get('instrumentation_args', {}).get(classname, {})
-            runner_class = shlex.quote(f'{classname}#{selected_method}' if selected_method else classname)
-            command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', runner_class]
+            expected_tests = None if allow_unlisted else edition['methods'].get(classname)
+            if selected_method:
+                expected_tests = [selected_method]
+            runner_class = classname
+            if selected_method or (not allow_unlisted and classname in edition.get('method_filtered_classes', ())):
+                if not expected_tests:
+                    raise ValueError(f'no test methods configured for {classname}')
+                runner_class = ','.join(f'{classname}#{method}' for method in expected_tests)
+            command = ['adb', 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', shlex.quote(runner_class)]
             for key, value in sorted(instrumentation_args.items()):
                 command.extend(['-e', key, value])
             command.append(f'{edition["test_application_id"]}/{edition["runner"]}')
@@ -295,9 +302,6 @@ def execute(args):
             raw = result.stdout or ''
             log.write_text(raw)
             passing_tests = parse_instrumentation(result.stdout or '', classname)
-            expected_tests = None if allow_unlisted else edition['methods'].get(classname)
-            if selected_method:
-                expected_tests = [selected_method]
             if expected_tests is not None and sorted(passing_tests) != sorted(expected_tests):
                 raise ValueError(f'expected test methods {expected_tests}; observed {passing_tests}')
             if result.returncode != 0:
@@ -359,7 +363,7 @@ def main(argv=None):
     parser.add_argument('--classes', nargs='+')
     parser.add_argument('--selector', help='one fully qualified class or class#method')
     parser.add_argument('--allow-unlisted-classes', action='store_true',
-                        help='allow any fully qualified class instead of only manifest classes')
+                        help='allow any fully qualified class and bypass the manifest method list')
     parser.add_argument('--expected-api-level', type=int)
     parser.add_argument('--source-sha', help='record the Git SHA proven for the supplied APKs')
     parser.add_argument('--source-tree', help='record the Git tree proven for the supplied APKs')

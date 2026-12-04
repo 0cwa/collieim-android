@@ -44,6 +44,7 @@ fun MessageTable.getMessagesForBackup(db: SignalDatabase, backupTime: Long, self
       ${MessageTable.FROM_RECIPIENT_ID},
       ${MessageTable.TO_RECIPIENT_ID},
       ${MessageTable.EXPIRE_STARTED},
+      ${MessageTable.LOCAL_EVENT_EXPIRES_AT},
       ${MessageTable.UNIDENTIFIED},
       ${MessageTable.LINK_PREVIEWS},
       ${MessageTable.SHARED_CONTACTS},
@@ -136,6 +137,7 @@ fun MessageTable.getMessagesForBackup(db: SignalDatabase, backupTime: Long, self
           MessageTable.TO_RECIPIENT_ID,
           EXPIRES_IN,
           MessageTable.EXPIRE_STARTED,
+          MessageTable.LOCAL_EVENT_EXPIRES_AT,
           MessageTable.UNIDENTIFIED,
           MessageTable.LINK_PREVIEWS,
           MessageTable.SHARED_CONTACTS,
@@ -170,7 +172,8 @@ fun MessageTable.getMessagesForBackup(db: SignalDatabase, backupTime: Long, self
             if (exportState.backupMode.isPlaintextExport) {
               append("$EXPIRES_IN == 0")
             } else {
-              append("($EXPIRES_IN == 0 OR $EXPIRES_IN > ${1.days.inWholeMilliseconds})")
+              // Timer notices store the announced duration separately from the local expiry deadline.
+              append("($EXPIRES_IN == 0 OR $EXPIRES_IN > ${1.days.inWholeMilliseconds} OR ${MessageTable.LOCAL_EVENT_EXPIRES_AT} > 0)")
             }
             append(" AND $DATE_RECEIVED >= $lastSeenReceivedTime $cutoffQuery")
           }

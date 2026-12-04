@@ -6,6 +6,13 @@
 package org.thoughtcrime.securesms.mediapreview
 
 import android.app.Activity
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.ViewTreeObserver
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -28,10 +35,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.shape.MaterialShapeDrawable
 import org.junit.After
@@ -65,6 +77,9 @@ import org.thoughtcrime.securesms.testing.DisableAnimationsRule
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.DynamicTheme
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 import org.signal.core.ui.R as CoreUiR
 import org.signal.uicomponents.R as UiComponentsR
@@ -95,6 +110,7 @@ class MediaThemeRuntimeTest {
   private var previousLockAtStart = false
   private var previousNightMode = AppCompatDelegate.MODE_NIGHT_UNSPECIFIED
   private var pausedVideo: VideoPlayer? = null
+  private var videoTrace: VideoTrace? = null
 
   @Before
   fun setUp() {
@@ -134,7 +150,22 @@ class MediaThemeRuntimeTest {
 
   @Test
   fun composeVideoUpdatesItsDarkPaletteWithoutRestarting() {
-    assertComposePaletteRoundTrip(Sample.VIDEO, SettingsValues.Theme.DARK)
+    val trace = VideoTrace()
+    val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+    videoTrace = trace
+    instrumentation.runOnMainSync { monitor.addLifecycleCallback(trace) }
+    try {
+      assertComposePaletteRoundTrip(Sample.VIDEO, SettingsValues.Theme.DARK)
+    } finally {
+      instrumentation.runOnMainSync {
+        monitor.removeLifecycleCallback(trace)
+        trace.close()
+      }
+      videoTrace = null
+      instrumentation.addResults(Bundle().apply {
+        putString("mediaSurfaceTrace", "\nMedia surface trace (elapsed realtime ns)\n${trace.output()}\n")
+      })
+    }
   }
 
   private fun assertComposePaletteRoundTrip(sample: Sample, appTheme: SettingsValues.Theme) {
@@ -179,6 +210,76 @@ class MediaThemeRuntimeTest {
         previousActivity = activity
       }
     }
+  }
+
+  @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+  private inner class VideoTrace : ActivityLifecycleCallback {
+    private val events = mutableListOf<String>()
+    private val observers = mutableMapOf<Activity, ViewTreeObserver.OnPreDrawListener>()
+    private var player: ExoPlayer? = null
+    private var observedOutput: String? = null
+    private val firstFrame = object : AnalyticsListener {
+      override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+        record("first-frame output=${surfaceIdentity(output)} rendererElapsedMs=$renderTimeMs")
+      }
+    }
+
+    override fun onActivityLifecycleChanged(activity: Activity, stage: Stage) {
+      if (activity !is MediaViewerActivity) return
+      record("activity=${System.identityHashCode(activity)} stage=$stage")
+      when (stage) {
+        Stage.CREATED -> {
+          val listener = ViewTreeObserver.OnPreDrawListener {
+            observe(activity)
+            true
+          }
+          observers[activity] = listener
+          activity.window.decorView.viewTreeObserver.addOnPreDrawListener(listener)
+        }
+        Stage.DESTROYED -> removeObserver(activity)
+        else -> Unit
+      }
+    }
+
+    fun observe(activity: Activity): String {
+      val video = findVideoPlayer(activity)
+      val view = video?.findViewById<PlayerView>(VideoR.id.video_view)
+      val nextPlayer = view?.player as? ExoPlayer
+      val surface = (view?.videoSurfaceView as? SurfaceView)?.holder?.surface
+      val description = "activity=${System.identityHashCode(activity)} player=${System.identityHashCode(nextPlayer)} surface=${surfaceIdentity(surface)}"
+      if (description != observedOutput) {
+        record("observed-output $description")
+        observedOutput = description
+      }
+      if (nextPlayer !== player) {
+        player?.removeAnalyticsListener(firstFrame)
+        player = nextPlayer
+        player?.addAnalyticsListener(firstFrame)
+        if (nextPlayer != null) record("listener attached; earlier first-frame events unknown")
+      }
+      return description
+    }
+
+    private fun surfaceIdentity(output: Any?): String =
+      if (output is Surface) "${System.identityHashCode(output)} valid=${output.isValid}" else "unknown"
+
+    private fun removeObserver(activity: Activity) {
+      observers.remove(activity)?.let { activity.window.decorView.viewTreeObserver.removeOnPreDrawListener(it) }
+    }
+
+    fun close() {
+      observers.keys.toList().forEach(::removeObserver)
+      player?.removeAnalyticsListener(firstFrame)
+      record("trace teardown")
+    }
+
+    @Synchronized
+    fun record(event: String) {
+      events += "${SystemClock.elapsedRealtimeNanos()} $event"
+    }
+
+    @Synchronized
+    fun output(): String = events.joinToString("\n")
   }
 
   private fun selectTheme(theme: SettingsValues.Theme, dynamic: Boolean) {
@@ -326,13 +427,21 @@ class MediaThemeRuntimeTest {
       instrumentation.waitForIdleSync()
       var points = emptyList<PatternPoint>()
       var sampledVideo: VideoPlayer? = null
+      var sampledOutput: String? = null
       instrumentation.runOnMainSync {
-        if (sample == Sample.VIDEO) sampledVideo = findVideoPlayer(activity)
+        if (sample == Sample.VIDEO) {
+          sampledVideo = findVideoPlayer(activity)
+          sampledOutput = videoTrace?.observe(activity)
+        }
         points = fixturePoints(activity, sample)
       }
+      val captureStarted = SystemClock.elapsedRealtimeNanos()
       val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
       val pixels = points.map { point ->
         if (point.x in 0 until bitmap.width && point.y in 0 until bitmap.height) bitmap.getPixel(point.x, point.y) else Color.TRANSPARENT
+      }
+      if (sample == Sample.VIDEO) {
+        videoTrace?.record("capture $name startedNs=$captureStarted $sampledOutput pixels=${pixels.map(Integer::toHexString)}")
       }
       // Both fixtures have red, green, and blue vertical bands. Check two interior rows so a
       // blank frame, placeholder, or covering dialog cannot pass. Channel dominance is stable
@@ -364,6 +473,12 @@ class MediaThemeRuntimeTest {
       }
       if (SystemClock.uptimeMillis() >= deadline) {
         try {
+          if (sample == Sample.VIDEO) {
+            videoTrace?.let { trace ->
+              runCatching { probeVideoSurface(activity, name, points, trace) }
+                .onFailure { trace.record("direct-copy $name error=${it.javaClass.simpleName}") }
+            }
+          }
           saveScreenshot(bitmap, "$name-frame-failure")
         } finally {
           bitmap.recycle()
@@ -372,6 +487,64 @@ class MediaThemeRuntimeTest {
       }
       bitmap.recycle()
       SystemClock.sleep(50)
+    }
+  }
+
+  @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
+  private fun probeVideoSurface(activity: Activity, name: String, points: List<PatternPoint>, trace: VideoTrace) {
+    val finished = CountDownLatch(1)
+    val timedOut = AtomicBoolean()
+    instrumentation.runOnMainSync {
+      val view = findVideoPlayer(activity)?.findViewById<PlayerView>(VideoR.id.video_view)?.videoSurfaceView as? SurfaceView
+      if (view == null || !view.holder.surface.isValid || view.width == 0 || view.height == 0) {
+        trace.record("direct-copy $name unavailable")
+        finished.countDown()
+        return@runOnMainSync
+      }
+
+      val origin = IntArray(2)
+      view.getLocationOnScreen(origin)
+      val width = view.width
+      val height = view.height
+      val source = trace.observe(activity)
+      val copy = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+      trace.record("direct-copy $name requested $source")
+      try {
+        PixelCopy.request(view, copy, { result ->
+          try {
+            if (timedOut.get()) return@request
+            val surface = view.holder.surface
+            val current = "surface=${System.identityHashCode(surface)} valid=${surface.isValid}"
+            val samples = if (result == PixelCopy.SUCCESS) {
+              points.map { point ->
+                val x = point.x - origin[0]
+                val y = point.y - origin[1]
+                if (x in 0 until width && y in 0 until height) {
+                  Integer.toHexString(copy.getPixel(x * copy.width / width, y * copy.height / height))
+                } else {
+                  "outside"
+                }
+              }
+            } else {
+              emptyList()
+            }
+            trace.record("direct-copy $name result=$result source={$source} current={$current} pixels=$samples")
+          } catch (error: RuntimeException) {
+            trace.record("direct-copy $name callback error=${error.javaClass.simpleName}")
+          } finally {
+            copy.recycle()
+            finished.countDown()
+          }
+        }, Handler(Looper.getMainLooper()))
+      } catch (error: RuntimeException) {
+        copy.recycle()
+        trace.record("direct-copy $name request error=${error.javaClass.simpleName}")
+        finished.countDown()
+      }
+    }
+    if (!finished.await(1, TimeUnit.SECONDS)) {
+      timedOut.set(true)
+      trace.record("direct-copy $name callback timeout")
     }
   }
 

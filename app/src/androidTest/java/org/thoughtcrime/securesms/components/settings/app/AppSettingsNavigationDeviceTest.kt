@@ -17,8 +17,12 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -63,6 +67,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
+import org.thoughtcrime.securesms.BuildConfig
 import org.signal.mediaviewer.MediaViewerScreenTestTags
 import org.signal.core.models.media.TransformProperties
 import org.thoughtcrime.securesms.attachments.UriAttachment
@@ -280,6 +286,36 @@ class AppSettingsNavigationDeviceTest {
         }
         compose.onNodeWithText(projectLogIntro).assertIsDisplayed()
         captureScreenshot(scenario, "stable-project-log")
+      }
+    }
+  }
+
+  @Test
+  fun trailblazerBluetoothVoiceNoteInputLabsToggleDefaultsOffAndCanBeEnabled() {
+    assumeTrue("TrailBlazer-only Labs setting", BuildConfig.TRAILBLAZER_BETA)
+    val context = harness.context
+    SignalStore.labs.bluetoothVoiceNoteInput = false
+
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+      try {
+        awaitNode(AppSettingsTestTags.SCROLLER)
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_COLLIE))
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
+          compose.onNodeWithTag(CollieSettingsTestTags.SCROLLER)
+            .performScrollToNode(hasTestTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT))
+          awaitNode(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT)
+          compose.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertIsDisplayed()
+          compose.onNode(isToggleable() and hasAnyAncestor(hasTestTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT)), useUnmergedTree = true).assertIsOff()
+          captureScreenshot(scenario, "trailblazer-bluetooth-voice-note-input-off")
+
+          compose.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).performClick()
+          compose.onNode(isToggleable() and hasAnyAncestor(hasTestTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT)), useUnmergedTree = true).assertIsOn()
+          assertTrue(SignalStore.labs.bluetoothVoiceNoteInput)
+          captureScreenshot(scenario, "trailblazer-bluetooth-voice-note-input-on")
+        }
+      } finally {
+        SignalStore.labs.bluetoothVoiceNoteInput = false
       }
     }
   }

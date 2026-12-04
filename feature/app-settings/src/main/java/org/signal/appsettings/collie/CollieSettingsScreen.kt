@@ -45,6 +45,7 @@ object CollieSettingsTestTags {
   const val ROW_BETTER_SEARCH = "collie-better-search"
   const val ROW_STARRED_MESSAGES = "collie-starred-messages"
   const val ROW_VOICE_NOTE_AUDIO_FOCUS = "collie-voice-note-audio-focus"
+  const val ROW_BLUETOOTH_VOICE_NOTE_INPUT = "collie-bluetooth-voice-note-input"
 }
 
 /** Collie settings, beginning with the selected experimental features offered to all users. */
@@ -67,7 +68,8 @@ fun CollieSettingsScreen(
   keepMusicPlayingWhileRecording: Boolean = false,
   onKeepMusicPlayingWhileRecordingChanged: (Boolean) -> Unit = {},
   swipeToArchive: Boolean = true,
-  onSwipeToArchiveChanged: (Boolean) -> Unit = {}
+  onSwipeToArchiveChanged: (Boolean) -> Unit = {},
+  showBluetoothVoiceNoteInput: Boolean = false
 ) {
   Scaffolds.Settings(
     title = stringResource(R.string.CollieSettings__title),
@@ -219,6 +221,18 @@ fun CollieSettingsScreen(
           onCheckChanged = onKeepMusicPlayingWhileRecordingChanged,
           modifier = Modifier.testTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
         )
+      }
+
+      if (showBluetoothVoiceNoteInput) {
+        item {
+          Rows.ToggleRow(
+            checked = state.bluetoothVoiceNoteInput,
+            text = stringResource(R.string.CollieSettings__bluetooth_voice_note_input),
+            label = stringResource(R.string.CollieSettings__bluetooth_voice_note_input_description),
+            onCheckChanged = { onEvent(LabsSettingsEvent.BluetoothVoiceNoteInputToggled(it)) },
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT)
+          )
+        }
       }
     }
   }

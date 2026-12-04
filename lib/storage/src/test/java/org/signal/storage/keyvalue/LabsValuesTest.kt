@@ -94,6 +94,15 @@ class LabsValuesTest {
     assertThat(internal.improvedMessageDeletion).isTrue()
   }
 
+  @Test
+  fun `Bluetooth voice note input is disabled by default`() {
+    assertThat(values().bluetoothVoiceNoteInput).isFalse()
+
+    val values = values()
+    values.bluetoothVoiceNoteInput = true
+    assertThat(values.bluetoothVoiceNoteInput).isTrue()
+  }
+
   private fun values(internalUser: Boolean = false): LabsValues {
     return LabsValues(KeyValueStore(storage) { it.run() }) { internalUser }
   }

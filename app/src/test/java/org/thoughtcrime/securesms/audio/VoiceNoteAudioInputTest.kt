@@ -14,6 +14,38 @@ import org.junit.Test
 class VoiceNoteAudioInputTest {
 
   @Test
+  fun `Bluetooth input requires TrailBlazer and explicit opt in`() {
+    assertFalse(VoiceNoteAudioInput.shouldPreferBluetoothInput(true, false))
+    assertFalse(VoiceNoteAudioInput.shouldPreferBluetoothInput(false, true))
+    assertTrue(VoiceNoteAudioInput.shouldPreferBluetoothInput(true, true))
+  }
+
+  @Test
+  fun `default off bypasses Bluetooth device inspection`() {
+    val routing = mockk<AudioRouting>(relaxed = true)
+    val audioManager = mockk<AudioManager>()
+
+    assertTrue(VoiceNoteAudioInput.preferBluetoothInput(routing, audioManager, false) == null)
+
+    verify(exactly = 0) { audioManager.getDevices(any()) }
+    verify(exactly = 0) { routing.setPreferredDevice(any()) }
+  }
+
+  @Test
+  fun `opt in with no headset input leaves phone routing unchanged`() {
+    val routing = mockk<AudioRouting>(relaxed = true)
+    val audioManager = mockk<AudioManager>()
+    val phoneInput = audioDevice(type = AudioDeviceInfo.TYPE_BUILTIN_MIC, id = 1)
+    val bluetoothOutput = audioDevice(type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 2)
+    every { audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS) } returns arrayOf(phoneInput, bluetoothOutput)
+
+    assertTrue(VoiceNoteAudioInput.preferBluetoothInput(routing, audioManager, true) == null)
+
+    verify(exactly = 1) { audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS) }
+    verify(exactly = 0) { routing.setPreferredDevice(any()) }
+  }
+
+  @Test
   fun `selects the first connected bluetooth input and ignores output-only bluetooth`() {
     val wiredInput = audioDevice(type = AudioDeviceInfo.TYPE_WIRED_HEADSET, id = 1)
     val bluetoothOutput = audioDevice(type = AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, id = 2)

@@ -23,7 +23,7 @@ import java.io.File
 import java.util.function.BinaryOperator
 import org.thoughtcrime.securesms.database.SQLiteDatabase as SignalSQLiteDatabase
 
-open class SignalDatabase(private val context: Application, databaseSecret: DatabaseSecret, attachmentSecret: AttachmentSecret, name: String = DATABASE_NAME, private val migrationDependencies: MigrationDependencies = LegacyMigrationDependencies) :
+open class SignalDatabase @JvmOverloads constructor(private val context: Application, databaseSecret: DatabaseSecret, attachmentSecret: AttachmentSecret, name: String = DATABASE_NAME, private val migrationDependencies: MigrationDependencies = LegacyMigrationDependencies) :
   SQLiteOpenHelper(
     context,
     name,

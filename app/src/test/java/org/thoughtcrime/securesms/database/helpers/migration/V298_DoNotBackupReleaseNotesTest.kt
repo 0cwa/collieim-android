@@ -132,6 +132,9 @@ class V298_DoNotBackupReleaseNotesTest {
     SignalDatabaseMigrations.migrate(context, signalDatabaseRule.database, 297, 298, dependencies)
     assertArchiveState(attachmentId, AttachmentTable.ArchiveTransferState.NONE.value)
     assertArchiveState(otherId, AttachmentTable.ArchiveTransferState.FINISHED.value)
+    SignalDatabaseMigrations.migrate(context, signalDatabaseRule.database, 297, 298, dependencies)
+    assertArchiveState(attachmentId, AttachmentTable.ArchiveTransferState.NONE.value)
+    assertArchiveState(otherId, AttachmentTable.ArchiveTransferState.FINISHED.value)
   }
 
   private fun runMigration() {

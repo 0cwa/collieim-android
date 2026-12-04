@@ -399,6 +399,7 @@ object SignalDatabaseMigrations {
   )
 
   @JvmStatic
+  @JvmOverloads
   fun migrate(context: Application, db: SignalSqliteDatabase, oldVersion: Int, newVersion: Int, dependencies: MigrationDependencies = LegacyMigrationDependencies) {
     val initialForeignKeyState = db.areForeignKeyConstraintsEnabled()
 

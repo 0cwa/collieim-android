@@ -33,6 +33,7 @@ class DatabaseSecretLifetime(
   private val sealer: DatabaseSecretSealer
 ) {
   private var pendingLegacyClear = false
+  private var pendingEncryptedCommit = false
 
   @Volatile
   private var instance: DatabaseSecret? = null
@@ -50,6 +51,12 @@ class DatabaseSecretLifetime(
     return instance!!
   }
 
+  private fun writeEncryptedSecret(value: String) {
+    pendingEncryptedCommit = true
+    store.encryptedSecret = value
+    pendingEncryptedCommit = false
+  }
+
   private fun getOrCreate(check: () -> Boolean): DatabaseSecret {
     val unencryptedSecret = store.legacyUnencryptedSecret
     val encryptedSecret = store.encryptedSecret
@@ -59,7 +66,7 @@ class DatabaseSecretLifetime(
         try {
           require(unencryptedSecret.isNotEmpty() && unencryptedSecret.length % 2 == 0 && unencryptedSecret.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) { "Malformed legacy database secret" }
           val secret = DatabaseSecret.fromHex(unencryptedSecret)
-          store.encryptedSecret = sealer.seal(secret.asBytes())
+          writeEncryptedSecret(sealer.seal(secret.asBytes()))
           pendingLegacyClear = true
           store.legacyUnencryptedSecret = null
           pendingLegacyClear = false
@@ -70,9 +77,10 @@ class DatabaseSecretLifetime(
       }
       encryptedSecret != null -> {
         val secret = DatabaseSecret.fromBytes(sealer.unseal(encryptedSecret))
-        // A failed SharedPreferences commit may still have changed its in-memory value.
-        // Confirm persistence before allowing a retry to open a database with that value.
-        store.encryptedSecret = encryptedSecret
+        // A failed commit may have published the value in memory without persisting it.
+        if (pendingEncryptedCommit) {
+          writeEncryptedSecret(encryptedSecret)
+        }
         if (pendingLegacyClear) {
           store.legacyUnencryptedSecret = null
           pendingLegacyClear = false
@@ -84,7 +92,7 @@ class DatabaseSecretLifetime(
         val secret = ByteArray(32)
         SecureRandom().nextBytes(secret)
         val databaseSecret = DatabaseSecret.fromBytes(secret)
-        store.encryptedSecret = sealer.seal(databaseSecret.asBytes())
+        writeEncryptedSecret(sealer.seal(databaseSecret.asBytes()))
         databaseSecret
       }
     }

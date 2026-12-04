@@ -115,13 +115,56 @@ class DatabaseSecretLifetimeTest {
     assertEquals("wrong", sealed.encryptedSecret)
   }
 
+  @Test
+  fun `cold open of durable sealed secret performs no write`() {
+    val store = FailingStore().apply { encryptedSecret = "a:0102"; encryptedWrites = 0 }
+    assertEquals("0102", DatabaseSecretLifetime(store, { true }, Sealer("a:")).getOrCreateDatabaseSecret().asHex())
+    assertEquals(0, store.encryptedWrites)
+  }
+
+  @Test
+  fun `restart reads durable state after each failed migration step`() {
+    val store = FailingStore().apply { legacyUnencryptedSecret = "0102"; failEncrypted = true }
+    assertThrows(IllegalStateException::class.java) { DatabaseSecretLifetime(store, { true }, Sealer("a:")).getOrCreateDatabaseSecret() }
+    val afterFailedWrite = store.restart()
+    assertEquals("0102", DatabaseSecretLifetime(afterFailedWrite, { true }, Sealer("a:")).getOrCreateDatabaseSecret().asHex())
+    assertNull(afterFailedWrite.persistedLegacy)
+
+    store.failEncrypted = false
+    store.failClear = true
+    assertThrows(IllegalStateException::class.java) { DatabaseSecretLifetime(store, { true }, Sealer("a:")).getOrCreateDatabaseSecret() }
+    val afterFailedClear = store.restart()
+    assertEquals("0102", DatabaseSecretLifetime(afterFailedClear, { true }, Sealer("a:")).getOrCreateDatabaseSecret().asHex())
+    assertNull(afterFailedClear.persistedLegacy)
+    val afterSuccess = afterFailedClear.restart().apply { encryptedWrites = 0 }
+    assertEquals("0102", DatabaseSecretLifetime(afterSuccess, { true }, Sealer("a:")).getOrCreateDatabaseSecret().asHex())
+    assertEquals(0, afterSuccess.encryptedWrites)
+  }
+
+  @Test
+  fun `restart after failed initial write uses durable absence`() {
+    val store = FailingStore().apply { failEncrypted = true }
+    assertThrows(IllegalStateException::class.java) { DatabaseSecretLifetime(store, { false }, Sealer("a:")).getOrCreateDatabaseSecret() }
+    val restarted = store.restart()
+    assertNull(restarted.encryptedSecret)
+    assertThrows(IllegalStateException::class.java) { DatabaseSecretLifetime(restarted, { true }, Sealer("a:")).getOrCreateDatabaseSecret() }
+    val created = DatabaseSecretLifetime(restarted, { false }, Sealer("a:")).getOrCreateDatabaseSecret()
+    assertEquals(created.asHex(), DatabaseSecretLifetime(restarted.restart(), { true }, Sealer("a:")).getOrCreateDatabaseSecret().asHex())
+  }
+
   private class FailingStore : DatabaseSecretStore {
+    var encryptedWrites = 0
+    fun restart(): FailingStore = FailingStore().also {
+      it.legacyUnencryptedSecret = persistedLegacy
+      it.encryptedSecret = persistedEncrypted
+    }
     var failEncrypted = false
     var failClear = false
     var persistedEncrypted: String? = null
     var persistedLegacy: String? = null
     override var encryptedSecret: String? = null
       set(value) {
+        encryptedWrites++
         field = value
         check(!failEncrypted)
         persistedEncrypted = value

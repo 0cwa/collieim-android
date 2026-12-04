@@ -19,14 +19,22 @@ import android.widget.ImageView
 import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.graphics.withTranslation
 import androidx.core.view.updateLayoutParams
+import com.bumptech.glide.load.DataSource
+import com.bumptech.glide.load.engine.DiskCacheStrategy
+import com.bumptech.glide.load.engine.GlideException
+import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.CustomViewTarget
+import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.request.transition.Transition
 import org.signal.core.util.dp
 import org.signal.glide.decryptableuri.DecryptableUri
+import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.conversation.v2.items.V2ConversationItemUtils.isThumbnailAtBottomOfBubble
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
+import org.thoughtcrime.securesms.glide.isolated.IsolatedThumbnailModel
 import org.thoughtcrime.securesms.mms.Slide
+import org.thoughtcrime.securesms.service.KeyCachingService
 
 /**
  * ImageView subclass that adds support for a foreground drawable and
@@ -165,9 +173,29 @@ class V2ConversationItemThumbnail @JvmOverloads constructor(
         0L
       }
 
-      conversationContext
-        .requestManager
-        .load(DecryptableUri(thumbnailUri, videoTrimStartTimeUs, thumbnail.contentType))
+      val contentType = thumbnail.contentType?.substringBefore(';')?.trim()?.lowercase()
+      val isolatedMimeType = when (contentType) {
+        "image/jpeg", "image/png" -> contentType
+        else -> null
+      }
+      val useIsolatedDecoder = BuildConfig.TRAILBLAZER_BETA && isolatedMimeType != null
+      val decryptableUri = DecryptableUri(
+        thumbnailUri,
+        videoTrimStartTimeUs,
+        if (useIsolatedDecoder) isolatedMimeType else thumbnail.contentType
+      )
+      val request = if (useIsolatedDecoder) {
+        val lockGeneration = KeyCachingService.getLockGeneration()
+        conversationContext.requestManager
+          .load(IsolatedThumbnailModel(decryptableUri, thumbnailSize.width, thumbnailSize.height, lockGeneration))
+          .diskCacheStrategy(DiskCacheStrategy.NONE)
+          .skipMemoryCache(true)
+          .addListener(ThumbnailDeliveryGuard(lockGeneration))
+      } else {
+        conversationContext.requestManager.load(decryptableUri)
+      }
+
+      request
         .centerInside()
         .dontAnimate()
         .override(thumbnailSize.width, thumbnailSize.height)
@@ -241,6 +269,18 @@ class V2ConversationItemThumbnail @JvmOverloads constructor(
 
   private fun isThumbnailMetricsSatisfied(maxWidth: Int, maxHeight: Int): Boolean {
     return thumbnailSize.width in 1..maxWidth && thumbnailSize.height in 1..maxHeight
+  }
+
+  private class ThumbnailDeliveryGuard(private val lockGeneration: Long) : RequestListener<Drawable> {
+    override fun onLoadFailed(e: GlideException?, model: Any?, target: Target<Drawable>?, isFirstResource: Boolean): Boolean = false
+
+    override fun onResourceReady(
+      resource: Drawable?,
+      model: Any?,
+      target: Target<Drawable>?,
+      dataSource: DataSource?,
+      isFirstResource: Boolean
+    ): Boolean = KeyCachingService.isLocked() || lockGeneration != KeyCachingService.getLockGeneration()
   }
 
   private class PlaceholderTarget(view: ImageView) : CustomViewTarget<ImageView, Drawable>(view) {

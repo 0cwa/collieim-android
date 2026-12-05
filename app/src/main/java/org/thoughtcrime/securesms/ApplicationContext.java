@@ -208,6 +208,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     SqlCipherLibraryLoader.load();
     DynamicTheme.setDefaultDayNightMode(this);
     ScreenLockController.enableAutoLock(PlainTextKeyValueStore.getBiometricScreenLockEnabled());
+    ScreenLockController.observeScreenOff(this);
     AppDependencies.installDependencyProviders();
 
     initializePassphraseLock();

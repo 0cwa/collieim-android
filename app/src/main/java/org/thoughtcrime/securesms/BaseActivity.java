@@ -96,7 +96,7 @@ public abstract class BaseActivity extends AppCompatActivity {
   protected void onPostResume() {
     super.onPostResume();
 
-    boolean screenLocked = ScreenLockController.getLockScreenAtStart();
+    boolean screenLocked = ScreenLockController.shouldLockScreenAtStart();
 
     if (!screenLocked && lockScreenState) {
       logEvent("onPostResume: screen no longer locked");

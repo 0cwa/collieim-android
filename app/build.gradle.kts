@@ -391,6 +391,7 @@ dependencies {
   implementation(project(":core:ui"))
   implementation(project(":core:util"))
 
+  implementation(project(":lib:collie-core"))
   implementation(project(":lib:apng"))
   implementation(project(":lib:archive"))
   implementation(project(":lib:contacts"))

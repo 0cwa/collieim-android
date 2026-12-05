@@ -15,6 +15,7 @@
     "feature:media-viewer:testDebugUnitTest",
     "feature:registration:testDebugUnitTest",
     "lib:apng:testDebugUnitTest",
+    "lib:collie-core:test",
     "lib:device-transfer:testDebugUnitTest",
     "lib:donations:testDebugUnitTest",
     "lib:emoji:testDebugUnitTest",

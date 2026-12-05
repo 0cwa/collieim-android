@@ -8,7 +8,7 @@ package org.thoughtcrime.securesms.conversation.v2.data
 /**
  * Literal, case-insensitive rules applied to the message body or caption displayed in a conversation.
  */
-internal data class ConversationTextFilters(private val globalRules: String = "", private val chatRules: String = "") {
+data class ConversationTextFilters(private val globalRules: String = "", private val chatRules: String = "") {
   private val phrases = sequenceOf(globalRules, chatRules)
     .flatMap { it.lineSequence() }
     .map(String::trim)

@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Rule summaries. Example: "Chats where chat type is group and group size is between 2 and 6, or chat type is any of direct, Note to Self, except when it is muted." -->
+    <string name="CollieCriteria__summary_chats_where">Chats where %1$s</string>
+    <string name="CollieCriteria__summary_stories_where">Stories where %1$s</string>
+    <string name="CollieCriteria__summary_all_chats">All chats</string>
+    <string name="CollieCriteria__summary_all_stories">All stories</string>
+    <string name="CollieCriteria__summary_no_chats">No chats match yet</string>
+    <string name="CollieCriteria__summary_no_stories">No stories match yet</string>
+    <string name="CollieCriteria__summary_and">%1$s and %2$s</string>
+    <string name="CollieCriteria__summary_or">%1$s, or %2$s</string>
+    <string name="CollieCriteria__summary_or_short">%1$s or %2$s</string>
+    <string name="CollieCriteria__summary_except">%1$s, except when %2$s</string>
+    <string name="CollieCriteria__summary_sentence">%1$s.</string>
+    <plurals name="CollieCriteria__summary_plus_included">
+        <item quantity="one">%1$s, plus %2$d always included</item>
+        <item quantity="other">%1$s, plus %2$d always included</item>
+    </plurals>
+    <plurals name="CollieCriteria__summary_minus_excluded">
+        <item quantity="one">%1$s, minus %2$d always excluded</item>
+        <item quantity="other">%1$s, minus %2$d always excluded</item>
+    </plurals>
+    <string name="CollieCriteria__list_separator">, </string>
+    <string name="CollieCriteria__unsupported_condition">an unsupported condition</string>
+
+    <!-- Operators. %1$s is the field, %2$s and %3$s are values. -->
+    <string name="CollieCriteria__op_has_any">%1$s include any of %2$s</string>
+    <string name="CollieCriteria__op_has_all">%1$s include all of %2$s</string>
+    <string name="CollieCriteria__op_has_none">%1$s include none of %2$s</string>
+    <string name="CollieCriteria__op_is_empty">there are no %1$s</string>
+    <string name="CollieCriteria__op_is_not_empty">there are %1$s</string>
+    <string name="CollieCriteria__op_is">%1$s is %2$s</string>
+    <string name="CollieCriteria__op_is_not">%1$s is not %2$s</string>
+    <string name="CollieCriteria__op_is_any_of">%1$s is any of %2$s</string>
+    <string name="CollieCriteria__op_gte">%1$s is at least %2$s</string>
+    <string name="CollieCriteria__op_lte">%1$s is at most %2$s</string>
+    <string name="CollieCriteria__op_between">%1$s is between %2$s and %3$s</string>
+    <string name="CollieCriteria__op_eq">%1$s is exactly %2$s</string>
+    <string name="CollieCriteria__op_contains">%1$s contains “%2$s”</string>
+    <string name="CollieCriteria__op_not_contains">%1$s does not contain “%2$s”</string>
+    <!-- %1$s is a distance, %2$s is a coordinate pair -->
+    <string name="CollieCriteria__op_within_area">the location is within %1$s of %2$s</string>
+    <string name="CollieCriteria__op_within_area_fully">the location is entirely within %1$s of %2$s</string>
+    <string name="CollieCriteria__op_outside_area">the location is not within %1$s of %2$s</string>
+    <string name="CollieCriteria__op_outside_area_fully">the location is not entirely within %1$s of %2$s</string>
+    <string name="CollieCriteria__distance_meters">%1$s m</string>
+    <string name="CollieCriteria__distance_km">%1$s km</string>
+    <string name="CollieCriteria__coordinates">%1$s, %2$s</string>
+
+    <!-- Field names used as the subject of a condition -->
+    <string name="CollieCriteria__field_chat_type">chat type</string>
+    <string name="CollieCriteria__field_group_size">group size</string>
+    <string name="CollieCriteria__field_folders">folders</string>
+    <string name="CollieCriteria__field_chat_name">chat name</string>
+    <string name="CollieCriteria__field_source">source</string>
+    <string name="CollieCriteria__field_sender">sender</string>
+    <string name="CollieCriteria__field_source_group">source group</string>
+    <string name="CollieCriteria__field_sender_lists">sender\'s lists</string>
+    <string name="CollieCriteria__field_origin">origin</string>
+    <string name="CollieCriteria__field_hop_count">hop count</string>
+    <string name="CollieCriteria__field_friends_shared">friends who shared it</string>
+    <string name="CollieCriteria__field_sharing_preference">sharing preference</string>
+    <string name="CollieCriteria__field_location_precision">location precision</string>
+    <string name="CollieCriteria__field_location">location</string>
+    <string name="CollieCriteria__field_format">format</string>
+    <string name="CollieCriteria__field_text">text</string>
+    <string name="CollieCriteria__field_hours_left">hours left</string>
+    <string name="CollieCriteria__field_unread">unread</string>
+    <string name="CollieCriteria__field_unread_mention">unread mention</string>
+    <string name="CollieCriteria__field_muted">muted</string>
+    <string name="CollieCriteria__field_pinned">pinned</string>
+    <string name="CollieCriteria__field_in_contacts">in contacts</string>
+    <string name="CollieCriteria__field_disappearing">disappearing messages</string>
+    <string name="CollieCriteria__field_collie_details">Collie details</string>
+    <string name="CollieCriteria__field_has_location">has location</string>
+    <string name="CollieCriteria__field_direction_arrow">direction arrow</string>
+
+    <!-- Tag trust scopes, also used as the subject: "original tags include any of cycling" -->
+    <string name="CollieCriteria__scope_original_only">original tags</string>
+    <string name="CollieCriteria__scope_original_and_sender">original and sender tags</string>
+    <string name="CollieCriteria__scope_all_shared">all shared tags</string>
+    <string name="CollieCriteria__scope_private_only">my private tags</string>
+
+    <!-- Yes/No conditions -->
+    <string name="CollieCriteria__bool_unread_true">it is unread</string>
+    <string name="CollieCriteria__bool_unread_false">it is read</string>
+    <string name="CollieCriteria__bool_mention_true">it has an unread mention</string>
+    <string name="CollieCriteria__bool_mention_false">it has no unread mention</string>
+    <string name="CollieCriteria__bool_muted_true">it is muted</string>
+    <string name="CollieCriteria__bool_muted_false">it is not muted</string>
+    <string name="CollieCriteria__bool_pinned_true">it is pinned</string>
+    <string name="CollieCriteria__bool_pinned_false">it is not pinned</string>
+    <string name="CollieCriteria__bool_contacts_true">it is in my contacts</string>
+    <string name="CollieCriteria__bool_contacts_false">it is not in my contacts</string>
+    <string name="CollieCriteria__bool_disappearing_true">disappearing messages are on</string>
+    <string name="CollieCriteria__bool_disappearing_false">disappearing messages are off</string>
+    <string name="CollieCriteria__bool_collie_true">it has Collie details</string>
+    <string name="CollieCriteria__bool_collie_false">it has no Collie details</string>
+    <string name="CollieCriteria__bool_location_true">it has a location</string>
+    <string name="CollieCriteria__bool_location_false">it has no location</string>
+    <string name="CollieCriteria__bool_arrow_true">it has a direction arrow</string>
+    <string name="CollieCriteria__bool_arrow_false">it has no direction arrow</string>
+
+    <!-- Enum values -->
+    <string name="CollieCriteria__value_direct">direct</string>
+    <string name="CollieCriteria__value_group">group</string>
+    <string name="CollieCriteria__value_note_to_self">Note to Self</string>
+    <string name="CollieCriteria__value_direct_friend">a friend</string>
+    <string name="CollieCriteria__value_source_group">a group</string>
+    <string name="CollieCriteria__value_original">original</string>
+    <string name="CollieCriteria__value_repost">repost</string>
+    <string name="CollieCriteria__value_allow">reposts allowed</string>
+    <string name="CollieCriteria__value_unspecified">not set</string>
+    <string name="CollieCriteria__value_request_not_to">please don\'t repost</string>
+    <string name="CollieCriteria__value_exact">exact</string>
+    <string name="CollieCriteria__value_approximate">approximate</string>
+    <string name="CollieCriteria__value_photo">photo</string>
+    <string name="CollieCriteria__value_video">video</string>
+    <string name="CollieCriteria__value_text">text</string>
+
+    <!-- Rule builder -->
+    <string name="CollieRuleBuilder__rules">Rules</string>
+    <string name="CollieRuleBuilder__match_all">Match when ALL of these are true</string>
+    <string name="CollieRuleBuilder__except_when">Except when ANY of these are true</string>
+    <string name="CollieRuleBuilder__add_condition">Add condition</string>
+    <string name="CollieRuleBuilder__add_exception">Add exception (Except when…)</string>
+    <string name="CollieRuleBuilder__or_match_another">Or match another set…</string>
+    <string name="CollieRuleBuilder__or">OR</string>
+    <string name="CollieRuleBuilder__remove_condition">Remove condition</string>
+    <string name="CollieRuleBuilder__remove_set">Remove this set</string>
+    <string name="CollieRuleBuilder__empty_set_warning">This set has no conditions, so it matches everything.</string>
+    <string name="CollieRuleBuilder__no_sets_warning">Add a condition so this rule matches something.</string>
+    <string name="CollieRuleBuilder__incomplete_condition">Finish this condition. Until then it never matches.</string>
+    <string name="CollieRuleBuilder__field">Field</string>
+    <string name="CollieRuleBuilder__condition">Condition</string>
+    <string name="CollieRuleBuilder__values_hint">Values, separated by commas</string>
+    <string name="CollieRuleBuilder__value_hint">Value</string>
+    <string name="CollieRuleBuilder__min">Min</string>
+    <string name="CollieRuleBuilder__max">Max</string>
+    <string name="CollieRuleBuilder__yes">Yes</string>
+    <string name="CollieRuleBuilder__no">No</string>
+    <string name="CollieRuleBuilder__tag_scope">Trust tags from</string>
+    <string name="CollieRuleBuilder__pick_area">Pick area</string>
+    <string name="CollieRuleBuilder__area_intersects">Overlaps the area</string>
+    <string name="CollieRuleBuilder__area_fully_inside">Entirely inside the area</string>
+    <string name="CollieRuleBuilder__sort">Sort</string>
+    <string name="CollieRuleBuilder__pinned_first">Pinned first</string>
+    <string name="CollieRuleBuilder__ascending">Ascending</string>
+    <string name="CollieRuleBuilder__descending">Descending</string>
+    <string name="CollieRuleBuilder__sort_last_activity">Recent activity</string>
+    <string name="CollieRuleBuilder__sort_unread_first">Unread first</string>
+    <string name="CollieRuleBuilder__sort_alphabetical">Name</string>
+    <string name="CollieRuleBuilder__sort_group_size">Group size</string>
+    <string name="CollieRuleBuilder__sort_newest">Newest</string>
+    <string name="CollieRuleBuilder__sort_soonest_expiring">Expiring soonest</string>
+    <string name="CollieRuleBuilder__sort_most_friends_shared">Shared by most friends</string>
+    <string name="CollieRuleBuilder__sort_nearest_to_area">Nearest to area</string>
+    <plurals name="CollieRuleBuilder__matches_chats">
+        <item quantity="one">Matches %1$d of %2$d chat</item>
+        <item quantity="other">Matches %1$d of %2$d chats</item>
+    </plurals>
+    <plurals name="CollieRuleBuilder__matches_stories">
+        <item quantity="one">Matches %1$d of %2$d story</item>
+        <item quantity="other">Matches %1$d of %2$d stories</item>
+    </plurals>
+    <string name="CollieRuleBuilder__why_title">Why did or didn\'t this match?</string>
+    <string name="CollieRuleBuilder__matched">Matches</string>
+    <string name="CollieRuleBuilder__not_matched">Doesn\'t match</string>
+    <string name="CollieRuleBuilder__reason_always_excluded">Always excluded</string>
+    <string name="CollieRuleBuilder__reason_always_included">Always included</string>
+    <!-- %1$d is the exception number, %2$s describes it -->
+    <string name="CollieRuleBuilder__reason_except">Excluded by exception %1$d: %2$s</string>
+    <!-- %1$d is the set number -->
+    <string name="CollieRuleBuilder__reason_group">All conditions in set %1$d are true</string>
+    <string name="CollieRuleBuilder__reason_no_group">No set has all of its conditions true</string>
+    <string name="CollieRuleBuilder__set_number">Set %1$d</string>
+    <string name="CollieRuleBuilder__clause_true">True</string>
+    <string name="CollieRuleBuilder__clause_false">False</string>
+    <string name="CollieRuleBuilder__clause_absent">No value, so false</string>
+    <string name="CollieRuleBuilder__clause_unsupported">Not supported here, so false</string>
+    <string name="CollieRuleBuilder__clause_invalid">Incomplete, so false</string>
+    <string name="CollieRuleBuilder__clause_cycle">Folders refer to each other, so false</string>
+    <string name="CollieRuleBuilder__clause_unknown_folder">Folder not found, so false</string>
+    <string name="CollieRuleBuilder__hidden_unread_only">Hidden: this tab shows only unread chats</string>
+    <string name="CollieRuleBuilder__hidden_muted">Hidden: this tab hides muted chats</string>
+    <string name="CollieRuleBuilder__op_has_any">has any of</string>
+    <string name="CollieRuleBuilder__op_has_all">has all of</string>
+    <string name="CollieRuleBuilder__op_has_none">has none of</string>
+    <string name="CollieRuleBuilder__op_is_empty">is empty</string>
+    <string name="CollieRuleBuilder__op_is_not_empty">is not empty</string>
+    <string name="CollieRuleBuilder__op_is">is</string>
+    <string name="CollieRuleBuilder__op_is_not">is not</string>
+    <string name="CollieRuleBuilder__op_is_any_of">is any of</string>
+    <string name="CollieRuleBuilder__op_gte">at least</string>
+    <string name="CollieRuleBuilder__op_lte">at most</string>
+    <string name="CollieRuleBuilder__op_between">between</string>
+    <string name="CollieRuleBuilder__op_eq">exactly</string>
+    <string name="CollieRuleBuilder__op_within_area">within the area</string>
+    <string name="CollieRuleBuilder__op_outside_area">outside the area</string>
+    <string name="CollieRuleBuilder__op_contains">contains</string>
+    <string name="CollieRuleBuilder__op_not_contains">does not contain</string>
+    <string name="CollieRuleBuilder__field_tags">tags</string>
+    <string name="CollieRuleBuilder__close">Close</string>
+</resources>

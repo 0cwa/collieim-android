@@ -6,8 +6,11 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,11 +19,15 @@ import org.signal.core.models.media.Media
 import org.signal.core.models.media.TransformProperties
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.testutil.EmptyLogger
+import org.thoughtcrime.securesms.testutil.MockAppDependenciesRule
 import org.thoughtcrime.securesms.util.MediaUtil
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, application = Application::class)
 class MediaRepositoryTest {
+  @get:Rule
+  val appDependencies = MockAppDependenciesRule()
+
   private lateinit var context: Context
 
   @Before
@@ -31,6 +38,11 @@ class MediaRepositoryTest {
 
     mockkStatic(MediaUtil::class)
     every { MediaUtil.isOctetStream(MediaUtil.OCTET) } returns true
+  }
+
+  @After
+  fun tearDown() {
+    unmockkStatic(MediaUtil::class)
   }
 
   @Test

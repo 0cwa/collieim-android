@@ -542,6 +542,7 @@ class AppRegistrationStorageController(private val context: Context) : StorageCo
         val archiveFileSystem = ArchiveFileSystem.openForRestore(context, rootUri)
         if (archiveFileSystem != null && !archiveFileSystem.isRootedAtSignalBackups) {
           SignalStore.backup.newLocalBackupsDirectory = rootUri.toString()
+          SignalStore.backup.resetNewLocalBackupsStatus()
           SignalStore.backup.newLocalBackupsEnabled = true
           LocalBackupListener.setNextBackupTimeToIntervalFromNow(context)
           LocalBackupListener.schedule(context)

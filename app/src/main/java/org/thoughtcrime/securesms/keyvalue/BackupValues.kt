@@ -636,6 +636,15 @@ class BackupValues(store: KeyValueStore, context: Context) : SignalStoreValues(s
   var newLocalBackupsLastBackupFailed: Boolean by booleanValue(KEY_NEW_LOCAL_BACKUPS_LAST_BACKUP_FAILED, false)
 
   /**
+   * Clears cached local V2 backup status when disabling or freshly enabling local backups so a stale
+   * timestamp or prior error cannot carry over.
+   */
+  fun resetNewLocalBackupsStatus() {
+    newLocalBackupsLastBackupTime = 0L
+    newLocalBackupsLastBackupFailed = false
+  }
+
+  /**
    * The snapshot timestamp selected for restore. Set before launching restore, cleared after completion.
    */
   var newLocalBackupsSelectedSnapshotTimestamp: Long by longValue(KEY_NEW_LOCAL_BACKUPS_SELECTED_SNAPSHOT_TIMESTAMP, -1L)

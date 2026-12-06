@@ -224,6 +224,8 @@ def main(argv=None):
 
     checks = [
         run_check("Translation AIDL parity", [sys.executable, "tooling/ci/check_translation_aidl.py"]),
+        run_check("Modules producer pin", [sys.executable, "tooling/ci/check_modules_producer_pin.py",
+                                            "--require-git-pin"]),
         check_pairing_manifest(),
         check_v4_contract_manifest(),
         run_check("Layer trailers", [sys.executable, "tooling/git-hooks/collie_check_layer_trailers.py",

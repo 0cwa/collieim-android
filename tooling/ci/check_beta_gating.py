@@ -362,12 +362,39 @@ def _collect_pr_commits(
     return pr_commits, upstream_merges, collie_commits
 
 
-def _strip_diff_line_comments(rel_path: str, content: str) -> str:
+def _strip_xml_comment_line(content: str, in_comment: bool) -> tuple[str, bool]:
+    """Strip single-line and multiline XML comments without relying on regexes."""
+    out: list[str] = []
+    pos = 0
+    n = len(content)
+    while pos < n:
+        if in_comment:
+            end = content.find("-->", pos)
+            if end == -1:
+                return "".join(out), True
+            in_comment = False
+            pos = end + 3
+        else:
+            start = content.find("<!--", pos)
+            if start == -1:
+                out.append(content[pos:])
+                break
+            out.append(content[pos:start])
+            in_comment = True
+            pos = start + 4
+    return "".join(out), in_comment
+
+
+def _strip_diff_line_comments(
+    rel_path: str,
+    content: str,
+    xml_in_comment: bool = False,
+) -> tuple[str, bool]:
     if rel_path.endswith(".xml"):
-        return re.sub(r"<!--.*?-->", "", content)
+        return _strip_xml_comment_line(content, xml_in_comment)
     if content.lstrip().startswith("*"):
-        return ""
-    return _strip_comments(content)
+        return "", False
+    return _strip_comments(content), False
 
 
 def _line_ui_signals(rel_path: str, cleaned_content: str) -> list[str]:
@@ -381,25 +408,35 @@ def _line_ui_signals(rel_path: str, cleaned_content: str) -> list[str]:
 
 def _tally_diff_per_file(diff_text: str, per_file: dict[str, dict]) -> None:
     current_file = ""
+    xml_in_comment = {"+": False, "-": False}
     for line in diff_text.splitlines():
         if line.startswith("diff --git "):
             current_file = ""
+            xml_in_comment = {"+": False, "-": False}
         elif line.startswith("+++ b/"):
             current_file = line[6:]
+            xml_in_comment = {"+": False, "-": False}
         elif line.startswith("--- a/") and not current_file:
             current_file = line[6:]
+            xml_in_comment = {"+": False, "-": False}
+        elif line.startswith("@@ "):
+            xml_in_comment = {"+": False, "-": False}
         elif not current_file or not UI_DIFF_FILE_RE.match(current_file) or current_file == FLAGS_PATH:
             continue
         elif line.startswith("+") and not line.startswith("+++"):
             tally = per_file.setdefault(current_file, {"added": {}, "removed": {}, "collie_flags": 0})
-            cleaned = _strip_diff_line_comments(current_file, line[1:])
+            cleaned, xml_in_comment["+"] = _strip_diff_line_comments(
+                current_file, line[1:], xml_in_comment["+"]
+            )
             if not current_file.endswith(".xml") and "CollieFlags." in cleaned:
                 tally["collie_flags"] += 1
             for label in _line_ui_signals(current_file, cleaned):
                 tally["added"][label] = tally["added"].get(label, 0) + 1
         elif line.startswith("-") and not line.startswith("---"):
             tally = per_file.setdefault(current_file, {"added": {}, "removed": {}, "collie_flags": 0})
-            cleaned = _strip_diff_line_comments(current_file, line[1:])
+            cleaned, xml_in_comment["-"] = _strip_diff_line_comments(
+                current_file, line[1:], xml_in_comment["-"]
+            )
             for label in _line_ui_signals(current_file, cleaned):
                 tally["removed"][label] = tally["removed"].get(label, 0) + 1
 

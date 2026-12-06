@@ -498,6 +498,37 @@ flag = "betaFeat"
         errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
         self.assertTrue(any("PrSneakActivity.kt" in e for e in errors), errors)
 
+    def test_multiline_xml_comments_are_ignored(self):
+        # Single-line and multiline XML comments enclosing <string name=...> must not trigger false positives.
+        self.write(
+            "app/src/main/res/values/collie_commented.xml",
+            """<resources>
+  <!-- <string name="InlineComment__title">Ignored</string> -->
+  <!--
+    <string name="MultilineComment__title">Also ignored</string>
+  -->
+</resources>
+""",
+        )
+        self.commit("Add only XML comments in collie resource\n\nLayer: shipped")
+        self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+        # An active <string> after a closed multiline XML comment still requires gating.
+        self.write(
+            "app/src/main/res/values/collie_commented.xml",
+            """<resources>
+  <!--
+    <string name="MultilineComment__title">Ignored</string>
+  -->
+  <string name="RealFeature__title">Live string</string>
+</resources>
+""",
+        )
+        self.git("add", "-A")
+        self.git("commit", "--amend", "-m", "Add live string after multiline XML comment\n\nLayer: shipped")
+        errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
+        self.assertTrue(any("collie_commented.xml" in e and "Collie string resource" in e for e in errors), errors)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,7 +16,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -58,6 +61,7 @@ import org.signal.core.ui.isSplitPane
 import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.R
+import org.signal.appsettings.R as AppSettingsR
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.testing.RawFlag
@@ -648,6 +652,105 @@ class AppSettingsNavigationDeviceTest {
       }
     } finally {
       unmockkObject(UsernameEditRepository)
+    }
+  }
+
+  @Test
+  fun settingsRearrangementAndCollieSettingsCaptureApi35Evidence() {
+    val context = harness.context
+    val collieTitle = context.getString(AppSettingsR.string.CollieSettings__title)
+    val collieSupport = context.getString(R.string.AppSettingsFragment__donate_to_collie)
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val backup = SignalStore.backup
+    val originalLocalEnabled = backup.newLocalBackupsEnabled
+    val originalLocalLastBackupTime = backup.newLocalBackupsLastBackupTime
+    val originalLocalLastBackupFailed = backup.newLocalBackupsLastBackupFailed
+
+    try {
+      instrumentation.runOnMainSync {
+        backup.newLocalBackupsEnabled = true
+        backup.newLocalBackupsLastBackupTime = System.currentTimeMillis()
+        backup.newLocalBackupsLastBackupFailed = false
+      }
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_ACCOUNT)
+        val homeScroller = compose.onNodeWithTag(AppSettingsTestTags.SCROLLER)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_ACCOUNT).assertIsDisplayed()
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_APPEARANCE).assertIsDisplayed()
+          captureScreenshot(scenario, "settings-home-top")
+
+          homeScroller.performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_BACKUPS))
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_BACKUPS).assertIsDisplayed()
+          compose.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertIsDisplayed()
+
+          homeScroller.performScrollToNode(hasText(collieSupport))
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).assertIsDisplayed()
+          val collieLabel = compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+          assertEquals(collieTitle, collieLabel.text)
+          assertTrue(
+            "Collie title should be bold",
+            collieLabel.spanStyles.any {
+              it.start == 0 && it.end == collieLabel.length && it.item.fontWeight == FontWeight.Bold
+            }
+          )
+          assertTrue(
+            "Collie title should not be italic",
+            collieLabel.spanStyles.none { it.item.fontStyle == FontStyle.Italic }
+          )
+          compose.onNodeWithText(collieSupport).assertIsDisplayed()
+          captureScreenshot(scenario, "settings-home-bottom")
+
+          homeScroller.performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_COLLIE))
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
+
+          awaitNode(CollieSettingsTestTags.SCROLLER)
+          awaitNode(CollieSettingsTestTags.ROW_APP_UPDATES)
+          compose.onNodeWithTag(CollieSettingsTestTags.ROW_APP_UPDATES).assertIsDisplayed()
+          val hasChatsSection = CollieFlags.configurableReplySwipe ||
+            CollieFlags.disableSwipeToArchive ||
+            CollieFlags.textFilters ||
+            CollieFlags.voiceNoteAudioFocus
+          if (hasChatsSection) {
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertIsDisplayed()
+          } else {
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertDoesNotExist()
+          }
+          captureScreenshot(scenario, "collie-settings-top")
+
+          val collieScroller = compose.onNodeWithTag(CollieSettingsTestTags.SCROLLER)
+          val hasPrivacySection = CollieFlags.groupAdmission || CollieFlags.callSafety
+          if (hasPrivacySection) {
+            collieScroller.performScrollToNode(hasTestTag(CollieSettingsTestTags.SECTION_PRIVACY))
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertIsDisplayed()
+          } else {
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertDoesNotExist()
+          }
+          collieScroller.performScrollToNode(hasTestTag(CollieSettingsTestTags.SECTION_HARDENING))
+          compose.onNodeWithTag(CollieSettingsTestTags.SECTION_HARDENING).assertIsDisplayed()
+          collieScroller.performScrollToNode(hasTestTag(CollieSettingsTestTags.SECTION_LABS))
+          compose.onNodeWithTag(CollieSettingsTestTags.SECTION_LABS).assertIsDisplayed()
+          val lastLabsTag = if (CollieFlags.bluetoothVoiceNoteInput) {
+            CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT
+          } else {
+            CollieSettingsTestTags.ROW_STARRED_MESSAGES
+          }
+          collieScroller.performScrollToNode(hasTestTag(lastLabsTag))
+          compose.onNodeWithTag(lastLabsTag).assertIsDisplayed()
+          captureScreenshot(scenario, "collie-settings-bottom")
+        }
+      }
+    } finally {
+      instrumentation.runOnMainSync {
+        backup.newLocalBackupsEnabled = originalLocalEnabled
+        backup.newLocalBackupsLastBackupTime = originalLocalLastBackupTime
+        backup.newLocalBackupsLastBackupFailed = originalLocalLastBackupFailed
+      }
     }
   }
 

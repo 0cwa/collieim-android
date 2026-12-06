@@ -2,10 +2,12 @@
 # work and help group related commits. Verified upstream merges require
 # `Layer: upgrade` or another layer of kind "upstream".
 #
-# kind = "feature"   behavior that ships in the app
-# kind = "infra"     CI, tooling, docs, website, tests and release machinery
-# kind = "upstream"  Signal or Molly ports and their pinned inputs
-# alias_of = "name"  an old spelling that points to the preferred name
+# kind = "feature"             behavior that ships in the app
+# edition = "beta" | "stable"  required for kind = "feature": Beta-gated vs shipped to Stable
+# flag = "propName"            CollieFlags property (required on "beta", BuildConfig.TRAILBLAZER_BETA)
+# kind = "infra"               CI, tooling, docs, website, tests and release machinery
+# kind = "upstream"            Signal or Molly ports and their pinned inputs
+# alias_of = "name"            an old spelling that points to the preferred name
 #
 # Tests for a feature go in that feature's layer. `testing` is for shared test
 # infrastructure only.
@@ -15,258 +17,353 @@
 [layers.external-avatar-picker]
 kind = "feature"
 about = "Selecting avatar images through the system file picker"
+edition = "beta"
+flag = "externalAvatarPicker"
+
 [layers.message-source-provenance]
 kind = "feature"
 about = "Persist authenticated message source devices in local history"
+edition = "stable"
 
 [layers.selected-message-translation]
 kind = "feature"
 about = "Translation through a verified external provider"
+edition = "beta"
+flag = "inlineTranslation"
 
 [layers.unifiedpush]
 kind = "feature"
 about = "UnifiedPush distributor selection, registration and delivery"
+edition = "stable"
 
 [layers.encrypted-push]
 kind = "feature"
 about = "Encrypted push payloads following the colliesocket contract"
+edition = "stable"
 
 [layers.push-security]
 kind = "feature"
 about = "Consent and trust checks around push and relay credentials"
+edition = "stable"
 
 [layers.relay]
 kind = "feature"
 about = "Encrypted relay and linked-device relay setup"
+edition = "stable"
 
 [layers.setup]
 kind = "feature"
 about = "Finish Setup: setup, news and delivery problems under Collie"
+edition = "stable"
+flag = "setupChecklist"
 
 [layers.settings]
 kind = "feature"
 about = "Settings screens and routes not owned by a narrower feature"
+edition = "stable"
 
 [layers.text-filters]
 kind = "feature"
 about = "Device-local text filters and reversible conversation display"
+edition = "beta"
+flag = "textFilters"
+
 [layers.event-retention]
 kind = "feature"
 about = "Device-local expiry of disappearing-message notices and group history events"
+edition = "beta"
+flag = "eventRetention"
+
 [layers.swipe-to-reply]
 kind = "feature"
 about = "Configurable swipe-to-reply direction for conversation messages"
+edition = "beta"
+flag = "configurableReplySwipe"
+
 [layers.conversation-list-archive-gesture]
 kind = "feature"
 about = "Optional swipe to archive in the conversation list"
+edition = "beta"
+flag = "disableSwipeToArchive"
+
 [layers.smart-chat-tabs]
 kind = "feature"
 about = "Rule-based chat folder tabs and the optional Other catch-all tab"
+edition = "beta"
+flag = "smartChatTabs"
 
 [layers.conversation-list-accessibility]
 kind = "feature"
 about = "Accessibility actions for conversation list rows"
+edition = "stable"
 
 [layers.collie-settings]
 kind = "feature"
 about = "The Collie settings screen and its opt-in Labs features"
+edition = "stable"
 
 [layers.voice-note-recording-focus]
 kind = "feature"
 about = "Optional audio focus behavior while recording voice notes"
+edition = "beta"
+flag = "voiceNoteAudioFocus"
 
 [layers.hardening-settings]
 kind = "feature"
 about = "The Hardening section of Collie settings"
+edition = "stable"
+flag = "hardeningSettings"
 
 [layers.recovery-pin-guard]
 kind = "feature"
 about = "Current-PIN and phone authentication for recovery changes"
+edition = "stable"
 
 [layers.security]
 kind = "feature"
 about = "App security behavior not owned by a narrower feature"
+edition = "stable"
 
 [layers.linked-device-alerts]
 kind = "feature"
 about = "Early notifications and delayed reminders for newly linked devices"
+edition = "stable"
 
 [layers.linked-device-data-deletion]
 kind = "feature"
 about = "Account-bound unlink and local data deletion from linked-device settings"
+edition = "stable"
 
 [layers.usb-lock]
 kind = "feature"
 about = "User-selected USB connection triggers for the app passphrase lock"
+edition = "beta"
+flag = "usbLock"
 
 [layers.passphrase]
 kind = "feature"
 about = "Passphrase lock and timeout behavior"
+edition = "stable"
 
 [layers.project-log]
 kind = "feature"
 about = "The project log in What's new and Help"
+edition = "stable"
+flag = "projectLog"
 
 [layers.release-notes]
 kind = "feature"
 about = "In-app release notes"
+edition = "stable"
 
 [layers.trailblazer]
 kind = "feature"
 about = "The TrailBlazer Beta package and its product differences"
+edition = "stable"
 
 [layers.branding]
 kind = "feature"
 about = "Collie names, icons and artwork in the app"
+edition = "stable"
 
 [layers.app-updates]
 kind = "feature"
 about = "The in-app updater and its per-product checks"
+edition = "stable"
+flag = "appUpdatesInCollieSettings"
 
 [layers.backup]
 kind = "feature"
 about = "Backup and restore"
+edition = "stable"
 
 [layers.backup-progress]
 kind = "feature"
 about = "Backup progress reporting"
+edition = "stable"
 
 [layers.backup-security]
 kind = "feature"
 about = "Backup key handling and restore safety"
+edition = "stable"
 
 [layers.backup-round-sync]
 kind = "feature"
 about = "Post-backup sync trigger for Round Sync"
+edition = "stable"
 
 [layers.registration]
 kind = "feature"
 about = "Registration, re-registration and linking"
+edition = "stable"
 
 [layers.network-settings]
 kind = "feature"
 about = "Proxy and network settings"
+edition = "stable"
 
 [layers.web-link-preview-images]
 kind = "feature"
 about = "Text-only web link previews"
+edition = "stable"
 
 [layers.geo-links]
 kind = "feature"
 about = "Geo URI links in message bodies"
+edition = "stable"
 
 [layers.shared-links]
 kind = "feature"
 about = "Shared links in media overview with or without stored previews"
+edition = "beta"
+flag = "previewIndependentSharedLinks"
 
 [layers.webview]
 kind = "feature"
 about = "In-app WebView behavior"
+edition = "stable"
 
 [layers.attachment-upload]
 kind = "feature"
 about = "Attachment upload integrity"
+edition = "stable"
 
 [layers.attachment-privacy]
 kind = "feature"
 about = "Attachment identity and key privacy"
+edition = "stable"
 
 [layers.attachment-removal]
 kind = "feature"
 about = "Remove selected local attachments while preserving messages and text"
+edition = "beta"
+flag = "attachmentRemoval"
 
 [layers.attachment-backfill]
 kind = "feature"
 about = "Attachment key backfill"
+edition = "stable"
 
 [layers.archive-media]
 kind = "feature"
 about = "Archived media retries and completion"
+edition = "stable"
 
 [layers.signal-donation-removal]
 kind = "feature"
 about = "Removing Signal donation checkout and payment clients"
+edition = "stable"
 
 [layers.donations]
 kind = "feature"
 about = "Support Collie and donation entry points"
+edition = "stable"
 
 [layers.stickers]
 kind = "feature"
 about = "Stickers"
+edition = "stable"
 
 [layers.call-safety]
 kind = "feature"
 about = "Call safety behavior"
+edition = "beta"
+flag = "callSafety"
 
 [layers.group-profile-sharing]
 kind = "feature"
 about = "Profile sharing in groups"
+edition = "stable"
 
 [layers.group-admission-policy]
 kind = "feature"
 about = "Device-local group invitation policy and explicit admission"
+edition = "beta"
+flag = "groupAdmission"
 
 [layers.name-collisions]
 kind = "feature"
 about = "Name collision warnings"
+edition = "stable"
 
 [layers.message-rendering]
 kind = "feature"
 about = "Conversation message body rendering and truncation"
+edition = "stable"
 
 [layers.theme-propagation]
 kind = "feature"
 about = "Theme propagation across screens"
+edition = "stable"
 
 [layers.reaction-overlay-accessibility]
 kind = "feature"
 about = "Accessible reaction overlay labels and activation"
+edition = "stable"
 
 [layers.reaction-notification-channel]
 kind = "feature"
 about = "Android notification channel for message reactions"
+edition = "stable"
+
 [layers.user-theming]
 kind = "feature"
 about = "Built-in color palettes: selection, persistence, generation and theme application"
+edition = "stable"
+flag = "userTheming"
 
 [layers.system-bars]
 kind = "feature"
 about = "System bar colors and insets"
+edition = "stable"
 
 [layers.chat-colors]
 kind = "feature"
 about = "Chat bubble colors, including Automatic colors derived from chat wallpapers"
+edition = "stable"
 
 [layers.composer-text-size]
 kind = "feature"
 about = "Apply the chat text size preference to the message composer"
+edition = "stable"
 
 [layers.logging]
 kind = "feature"
 about = "App logging and debug log controls"
+edition = "stable"
 
 [layers.database]
 kind = "feature"
 about = "Database schema and migrations not owned by a narrower feature"
+edition = "stable"
 
 [layers.app]
 kind = "feature"
 about = "Older catch-all name; new commits should name the specific feature"
+edition = "stable"
 
 [layers.media-share-drafts]
 kind = "feature"
 about = "Preserving conversation text drafts across external media shares"
+edition = "stable"
 
 [layers.external-chat-gallery]
 kind = "feature"
 about = "Selecting chat media through the system document picker"
+edition = "beta"
+flag = "externalChatGallery"
+
 [layers.share-selected-storage-media]
 kind = "feature"
 about = "Sharing multiple selected attachments from storage media selection"
+edition = "beta"
+flag = "shareSelectedStorageMedia"
+
 [layers.conversation-history-scrubber]
 kind = "feature"
 about = "Fast scrubbing through long conversation histories"
+edition = "beta"
+flag = "conversationHistoryScrubber"
 
 # Infrastructure
 
@@ -422,20 +519,87 @@ alias_of = "codeql-review"
 [layers.poll-voting]
 kind = "feature"
 about = "Poll voting and poll message validation"
+edition = "stable"
+
 [layers.poll-text-limits]
 kind = "feature"
 about = "Grapheme-based validation of incoming poll text"
+edition = "stable"
 
 [layers.voice-note-recording]
 kind = "feature"
 about = "Bluetooth input selection for voice note recording"
+edition = "beta"
+flag = "bluetoothVoiceNoteInput"
+
 [layers.voice-note-recording-pause]
 kind = "feature"
 about = "Pause and resume voice note recordings"
+edition = "beta"
+flag = "voiceNoteRecordingPause"
+
 [layers.group-hubs]
 kind = "feature"
 about = "Device-local hubs and explicitly shared group directories"
+edition = "beta"
+flag = "groupHubs"
 
 [layers.collie-criteria-engine]
 kind = "feature"
 about = "Shared device-local rule engine and rule builder for chat tabs and story rules"
+edition = "beta"
+flag = "criteriaRuleBuilder"
+
+[layers.barkup-remote-backup]
+kind = "feature"
+about = "Barkup self-hosted remote backup integration"
+edition = "beta"
+flag = "barkupRemoteBackup"
+
+[layers.system-chat-color]
+kind = "feature"
+about = "Dynamic System chat bubble color option"
+edition = "beta"
+flag = "systemChatColor"
+
+[layers.generate-username-nickname]
+kind = "feature"
+about = "Generate random ASCII nicknames in username setup"
+edition = "beta"
+flag = "generateUsernameNickname"
+
+[layers.still-image-sticker-import]
+kind = "feature"
+about = "Create and import still-image sticker packs"
+edition = "beta"
+flag = "stillStickerPackImport"
+
+[layers.backup-media-selection]
+kind = "feature"
+about = "Selective media categories when creating local backups"
+edition = "beta"
+flag = "backupMediaSelection"
+
+[layers.custom-message-retention]
+kind = "feature"
+about = "Custom day-count message retention duration"
+edition = "beta"
+flag = "customMessageRetention"
+
+[layers.custom-appearance-color]
+kind = "feature"
+about = "Custom hex seed theme color selection in Appearance"
+edition = "beta"
+flag = "customAppearanceColor"
+
+[layers.mask-settings-phone-number]
+kind = "feature"
+about = "Mask user phone number on Settings home until revealed"
+edition = "beta"
+flag = "maskSettingsPhoneNumber"
+
+[layers.confirm-phone-number-exposure]
+kind = "feature"
+about = "Delayed confirmation dialogs before exposing phone number in privacy settings"
+edition = "beta"
+flag = "confirmPhoneNumberExposure"

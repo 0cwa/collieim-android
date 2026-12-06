@@ -37,6 +37,11 @@ class PreflightTests(unittest.TestCase):
                 self.assertEqual(command[2:], ["range", expected_base, "HEAD"])
             elif "check_modules_producer_pin.py" in command[1]:
                 check = "modules_producer_pin"
+            elif "check_beta_gating.py" in command[1]:
+                check = "beta_gating"
+                self.assertEqual(command[2:], ["--base", expected_base, "--head", "HEAD"])
+            elif "check_translation_aidl.py" in command[1]:
+                check = "aidl"
             else:
                 check = "metadata"
             return subprocess.CompletedProcess(command, outcomes.get(check, 0), outcomes.get(f"{check}_output", ""), "")
@@ -158,6 +163,12 @@ class PreflightTests(unittest.TestCase):
         })
         self.assertEqual(result, 1)
         self.assertIn("FAIL: Modules producer pin", output)
+
+    def test_beta_gating_failure_is_reported(self):
+        result, output = self.invoke({"beta_gating": 1, "beta_gating_output": "ungated feature\n"})
+        self.assertEqual(result, 1)
+        self.assertIn("FAIL: Beta gating", output)
+        self.assertIn("Preflight FAILED", output)
 
     def test_unsigned_and_bad_signature_commits_fail(self):
         for status in ("N", "B"):

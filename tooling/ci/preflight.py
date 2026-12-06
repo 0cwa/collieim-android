@@ -420,6 +420,8 @@ def main(argv=None):
         check_signal_database_migrations(base),
         run_check("Layer trailers", [sys.executable, "tooling/git-hooks/collie_check_layer_trailers.py",
                                       "range", base, "HEAD"]),
+        run_check("Beta gating", [sys.executable, "tooling/ci/check_beta_gating.py",
+                                    "--base", base, "--head", "HEAD"]),
         run_check("Fastlane metadata", [sys.executable, "tooling/fastlane/check_metadata.py"]),
     ]
 

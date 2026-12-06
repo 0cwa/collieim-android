@@ -194,6 +194,10 @@ kind = "feature"
 about = "Beta"
 edition = "beta"
 flag = "betaFeat"
+
+[layers.upgrade]
+kind = "upstream"
+about = "Upstream merges"
 """,
         )
         self.write(
@@ -317,20 +321,182 @@ flag = "betaFeat"
         )
         self.commit("Add un-gated toggle\n\nLayer: shipped")
         errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
-        self.assertTrue(any("un-gated UI/preference addition" in e for e in errors), errors)
+        self.assertTrue(any("StableScreen.kt" in e and "un-gated UI/preference addition" in e and "Gating-Exempt: <reason>" in e for e in errors), errors)
 
         self.git("commit", "--amend", "-m", "Add UI fix\n\nLayer: shipped\nGating-Exempt: intentional stable bugfix")
         self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
 
-        # Without Gating-Exempt, adding a CollieFlags gate passes too.
+        # Gating-Exempt on an ordinary merge commit is honored too.
+        self.git("checkout", "-q", "-B", "side", "base")
         self.write(
-            "app/src/main/java/org/thoughtcrime/securesms/ExampleFeature.kt",
+            "app/src/main/java/org/thoughtcrime/securesms/FixedSettingsActivity.kt",
+            "class FixedSettingsActivity : Activity()\n",
+        )
+        self.commit("Add settings activity fix\n\nLayer: shipped")
+        self.git("checkout", "-q", "main")
+        self.git("reset", "--hard", "base")
+        self.git("merge", "-q", "--no-ff", "side", "-m", "Merge side fix\n\nLayer: shipped\nGating-Exempt: security fix activity")
+        self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+        # Per-file check: adding CollieFlags in one file must not exempt an un-gated file.
+        self.git("reset", "--hard", "base")
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/GatedEntry.kt",
             "import org.thoughtcrime.securesms.flags.CollieFlags\nfun on(): Boolean = CollieFlags.betaFeat\n",
         )
-        self.commit("Wire CollieFlags gate\n\nLayer: shipped")
-        self.git("reset", "--soft", "base")
-        self.commit("Gated UI addition\n\nLayer: shipped")
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/UnrelatedPanel.kt",
+            'fun helper() { Rows.ToggleRow(checked = false, text = "Leak") }\n',
+        )
+        self.commit("Gate one file, leak another\n\nLayer: shipped")
+        errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
+        self.assertTrue(any("UnrelatedPanel.kt" in e for e in errors), errors)
+
+        # Putting CollieFlags directly inside the file that adds the UI control passes.
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/UnrelatedPanel.kt",
+            'import org.thoughtcrime.securesms.flags.CollieFlags\nfun helper() { if (CollieFlags.betaFeat) Rows.ToggleRow(checked = false, text = "Ok") }\n',
+        )
+        self.git("add", "-A")
+        self.git("commit", "--amend", "-m", "Gated per file\n\nLayer: shipped")
         self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+    def test_tightened_signals_close_dialog_pref_keys_and_collie_strings(self):
+        # Lowercase closeDialog() must not trigger composable detection, while bug-fix strings.xml copy edits stay quiet.
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/Helper.kt",
+            "class Helper { private fun closeDialog() {} }\n",
+        )
+        self.write(
+            "app/src/main/res/values/strings.xml",
+            '<resources>\n  <string name="bugfix_hint">Updated wording</string>\n</resources>\n',
+        )
+        self.commit("Safe helper and bugfix copy\n\nLayer: shipped")
+        self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+        # PascalCase Dialog composable fails without gate.
+        self.git("reset", "--hard", "base")
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/ConfirmUi.kt",
+            "fun NewFeatureDialog() {}\n",
+        )
+        self.commit("Un-gated dialog composable\n\nLayer: shipped")
+        errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
+        self.assertTrue(any("ConfirmUi.kt" in e and "screen/dialog composable" in e for e in errors), errors)
+
+        # Un-gated preference key in keyvalue/*Values.kt triggers failure.
+        self.git("reset", "--hard", "base")
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/keyvalue/SettingsValues.kt",
+            'package org.thoughtcrime.securesms.keyvalue\nclass SettingsValues {\n  private companion object {\n    const val NEW_EXPIRY_MODE = "settings.new_expiry"\n  }\n}\n',
+        )
+        self.commit("Un-gated preference key\n\nLayer: shipped")
+        errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
+        self.assertTrue(any("SettingsValues.kt" in e and "preference key" in e for e in errors), errors)
+
+        # New Collie string resource in collie_*.xml requires at least a code gate (passes once paired with CollieFlags.).
+        self.git("reset", "--hard", "base")
+        self.write(
+            "app/src/main/res/values/collie_feature.xml",
+            '<resources>\n  <string name="CollieFeature__title">Title</string>\n</resources>\n',
+        )
+        self.commit("Un-gated Collie strings\n\nLayer: shipped")
+        errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
+        self.assertTrue(any("collie_feature.xml" in e and "Collie string resource" in e for e in errors), errors)
+
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/CollieFeatureEntry.kt",
+            "import org.thoughtcrime.securesms.flags.CollieFlags\nfun show() = CollieFlags.betaFeat\n",
+        )
+        self.git("add", "-A")
+        self.git("commit", "--amend", "-m", "Gated Collie strings\n\nLayer: shipped")
+        self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+    def test_upstream_merge_with_upgrade_layer_passes(self):
+        self.git("checkout", "-q", "--orphan", "upstream-tag")
+        self.git("rm", "-q", "-rf", ".")
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/UpstreamScreenFragment.kt",
+            "class UpstreamScreenFragment : Fragment()\n",
+        )
+        self.commit("Upstream Signal commit without Collie trailers")
+        upstream_oid = self.git("rev-parse", "HEAD").strip()
+
+        self.git("checkout", "-q", "main")
+        self.git(
+            "merge",
+            "-q",
+            "--no-ff",
+            "--allow-unrelated-histories",
+            upstream_oid,
+            "-m",
+            "Merge upstream Signal release\n\nLayer: upgrade\nUpstream: signalapp/Signal-Android v9.0.0",
+        )
+        self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+        # Follow-up compatibility fixup tagged Layer: upgrade also skips UI leakage cleanly.
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/UpstreamCompatDialogFragment.kt",
+            "class UpstreamCompatDialogFragment : DialogFragment()\n",
+        )
+        self.commit("Upstream compatibility fixup\n\nLayer: upgrade")
+        self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+        # Adding an un-gated non-upgrade UI commit on top must still fail on the Collie commit only.
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/CollieLeakActivity.kt",
+            "class CollieLeakActivity : Activity()\n",
+        )
+        self.commit("Sneak un-gated activity after upstream merge\n\nLayer: shipped")
+        errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
+        self.assertTrue(any("CollieLeakActivity.kt" in e for e in errors), errors)
+        self.assertFalse(any("UpstreamScreenFragment.kt" in e for e in errors), errors)
+
+    def test_behind_main_merge_base_diff_ignores_main_advances(self):
+        # Branch PR before main advances with unrelated UI and catalog additions.
+        self.git("checkout", "-q", "-b", "feature-pr", "base")
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/ExampleFeature.kt",
+            "package org.thoughtcrime.securesms\nimport org.thoughtcrime.securesms.flags.CollieFlags\nfun enabled(): Boolean = CollieFlags.betaFeat\nfun helper(): Int = 1\n",
+        )
+        self.commit("Refactor helper cleanly\n\nLayer: shipped")
+
+        # Advance base with a new Screen, Fragment, and new beta layer on main.
+        self.git("checkout", "-q", "main")
+        self.write(
+            beta_gating.CATALOG_PATH,
+            self.repo.joinpath(beta_gating.CATALOG_PATH).read_text(encoding="utf-8")
+            + '\n[layers.later-main]\nkind = "feature"\nabout = "Added later"\nedition = "beta"\nflag = "laterMain"\n',
+        )
+        self.write(
+            beta_gating.FLAGS_PATH,
+            FLAGS_HEADER
+            + """  val betaFeat: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  val laterMain: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+}
+""",
+        )
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/MainLaterScreen.kt",
+            "import org.thoughtcrime.securesms.flags.CollieFlags\nfun LaterGate() = CollieFlags.laterMain\nclass MainLaterFragment : Fragment()\n",
+        )
+        self.commit("Main advances with later feature\n\nLayer: later-main")
+        self.git("branch", "-f", "base", "HEAD")
+
+        self.git("checkout", "-q", "feature-pr")
+        self.assertEqual(beta_gating.check_repo(self.repo, base="base", head="HEAD"), [])
+
+        # Behind-main PR adding its own un-gated UI still gets caught.
+        self.write(
+            "app/src/main/java/org/thoughtcrime/securesms/PrSneakActivity.kt",
+            "class PrSneakActivity : Activity()\n",
+        )
+        self.commit("Add un-gated PR activity while behind main\n\nLayer: shipped")
+        errors = beta_gating.check_repo(self.repo, base="base", head="HEAD")
+        self.assertTrue(any("PrSneakActivity.kt" in e for e in errors), errors)
 
 
 if __name__ == "__main__":

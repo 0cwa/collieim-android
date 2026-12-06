@@ -34,9 +34,22 @@ UI_SURFACE_PATTERNS = (
     ("XML preference entry", re.compile(r"<(?:Switch|List|CheckBox|MultiSelectList)?Preference\b")),
     ("UI screen class", re.compile(r"\b(?:class|object)\s+\w+(?:Activity|Fragment|BottomSheetDialogFragment|DialogFragment)\b")),
     ("settings route", re.compile(r"\b(?:data\s+class|object)\s+\w+[^:\n]*:\s*AppSettingsRoute\b")),
-    ("screen/dialog composable", re.compile(r"^\+\s*(?:private\s+|internal\s+|public\s+)?fun\s+\w+(?:Screen|Dialog|Sheet)\s*\(")),
+    (
+        "screen/dialog composable",
+        re.compile(
+            r"^\s*(?:(?:@\w+(?:\([^)]*\))?)\s+)*(?:private\s+|internal\s+|public\s+)?fun\s+[A-Z]\w*(?:Screen|Dialog|Sheet)\s*\("
+        ),
+    ),
 )
 UI_DIFF_FILE_RE = re.compile(r"^(?:app/src/main|feature/[^/]+/src/main)/.*\.(?:kt|java|xml)$")
+PREF_VALUES_FILE_RE = re.compile(r"^app/src/main/java/.*/keyvalue/.*Values\.(?:kt|java)$")
+PREF_KEY_RE = re.compile(
+    r'\b(?:private\s+|internal\s+|public\s+)?(?:const\s+)?(?:val|static\s+final\s+String)\s+[A-Z][A-Z0-9_]*\s*=\s*"[^"]+"'
+)
+# Only check collie_*.xml string additions (soft-fork isolated feature strings) so ordinary copy edits in
+# strings.xml bug fixes do not produce noisy false positives.
+COLLIE_STRING_XML_RE = re.compile(r"^(?:app|feature/[^/]+)/src/main/res/values[^/]*/collie_[^/]+\.xml$")
+XML_STRING_RE = re.compile(r"<(?:string|plurals)\b[^>]*\bname=")
 
 
 def _strip_comments(source: str) -> str:
@@ -274,44 +287,101 @@ def _trailer_values(repo_root: Path, message: str, key: str) -> list[str]:
     return values
 
 
-def _non_upstream_commits(repo_root: Path, base: str, head: str) -> list[str]:
+def _merge_base(repo_root: Path, base_sha: str, head_sha: str) -> str:
+    return _git(repo_root, "merge-base", base_sha, head_sha).splitlines()[0].strip()
+
+
+def _layer_kind(layer_name: str, base_layers: dict[str, dict], head_layers: dict[str, dict]) -> str | None:
+    base_entry = base_layers.get(layer_name)
+    if isinstance(base_entry, dict) and base_entry.get("kind"):
+        return base_entry.get("kind")
+    head_entry = head_layers.get(layer_name)
+    if isinstance(head_entry, dict):
+        return head_entry.get("kind")
+    return None
+
+
+def _is_upstream_layer(layer_name: str, base_layers: dict[str, dict], head_layers: dict[str, dict]) -> bool:
+    return layer_name == "upgrade" or _layer_kind(layer_name, base_layers, head_layers) == "upstream"
+
+
+def _is_base_sync_merge(repo_root: Path, base_sha: str, parents: list[str]) -> bool:
+    """Return True for merges whose non-first parents are already ancestors of base_sha."""
+    if len(parents) < 2:
+        return False
+    return all(
+        not _git(repo_root, "rev-list", parent, f"^{base_sha}").strip()
+        for parent in parents[1:]
+    )
+
+
+def _collect_pr_commits(
+    repo_root: Path,
+    base_sha: str,
+    head_sha: str,
+    base_layers: dict[str, dict],
+    head_layers: dict[str, dict],
+) -> tuple[list[str], set[str], list[str]]:
+    """Return (non-upstream PR commits including merges, upstream merge commits, non-upstream Collie commits)."""
     upstream_commits: set[str] = set()
-    for merge in _git(repo_root, "rev-list", "--merges", "--topo-order", f"{base}..{head}").splitlines():
+    upstream_merges: set[str] = set()
+    for merge in _git(repo_root, "rev-list", "--merges", "--topo-order", f"{base_sha}..{head_sha}").splitlines():
         if merge in upstream_commits:
             continue
         msg = _git(repo_root, "show", "-s", "--format=%B", merge)
-        if _trailer_values(repo_root, msg, "Upstream"):
+        has_upstream_trailer = bool(_trailer_values(repo_root, msg, "Upstream"))
+        merge_layers = _trailer_values(repo_root, msg, "Layer")
+        has_upstream_layer = any(_is_upstream_layer(layer, base_layers, head_layers) for layer in merge_layers)
+        if has_upstream_trailer or has_upstream_layer:
             parents = _git(repo_root, "show", "-s", "--format=%P", merge).split()
             if len(parents) == 2:
+                upstream_merges.add(merge)
                 upstream_commits.update(
-                    _git(repo_root, "rev-list", parents[1], f"^{base}").splitlines()
+                    _git(repo_root, "rev-list", parents[1], f"^{base_sha}").splitlines()
                 )
-    return [
+
+    pr_commits = [
         commit
-        for commit in _git(repo_root, "rev-list", "--no-merges", f"{base}..{head}").splitlines()
+        for commit in _git(repo_root, "rev-list", "--topo-order", f"{base_sha}..{head_sha}").splitlines()
         if commit not in upstream_commits
     ]
 
+    collie_commits: list[str] = []
+    for commit in pr_commits:
+        if commit in upstream_merges:
+            continue
+        parents = _git(repo_root, "show", "-s", "--format=%P", commit).split()
+        if _is_base_sync_merge(repo_root, base_sha, parents):
+            continue
+        msg = _git(repo_root, "show", "-s", "--format=%B", commit)
+        layers = _trailer_values(repo_root, msg, "Layer")
+        if layers and all(_is_upstream_layer(layer, base_layers, head_layers) for layer in layers):
+            continue
+        collie_commits.append(commit)
 
-def _check_new_ui_leakage(
-    repo_root: Path,
-    base: str,
-    head: str,
-    commit_layers: set[str],
-    head_layers: dict[str, dict],
-    exempt_reasons: list[str],
-) -> list[str]:
-    if exempt_reasons:
-        return []
+    return pr_commits, upstream_merges, collie_commits
 
-    diff = _git(repo_root, "diff", "--no-ext-diff", "-U0", base, head, "--", "app/src/main", "feature")
+
+def _strip_diff_line_comments(rel_path: str, content: str) -> str:
+    if rel_path.endswith(".xml"):
+        return re.sub(r"<!--.*?-->", "", content)
+    if content.lstrip().startswith("*"):
+        return ""
+    return _strip_comments(content)
+
+
+def _line_ui_signals(rel_path: str, cleaned_content: str) -> list[str]:
+    signals = [label for label, pattern in UI_SURFACE_PATTERNS if pattern.search(cleaned_content)]
+    if PREF_VALUES_FILE_RE.match(rel_path) and PREF_KEY_RE.search(cleaned_content):
+        signals.append("preference key")
+    if COLLIE_STRING_XML_RE.match(rel_path) and XML_STRING_RE.search(cleaned_content):
+        signals.append("Collie string resource")
+    return signals
+
+
+def _tally_diff_per_file(diff_text: str, per_file: dict[str, dict]) -> None:
     current_file = ""
-    added_counts: dict[str, int] = {}
-    removed_counts: dict[str, int] = {}
-    added_collie_flags = 0
-    touched_ui_files: set[str] = set()
-
-    for line in diff.splitlines():
+    for line in diff_text.splitlines():
         if line.startswith("diff --git "):
             current_file = ""
         elif line.startswith("+++ b/"):
@@ -321,29 +391,30 @@ def _check_new_ui_leakage(
         elif not current_file or not UI_DIFF_FILE_RE.match(current_file) or current_file == FLAGS_PATH:
             continue
         elif line.startswith("+") and not line.startswith("+++"):
-            touched_ui_files.add(current_file)
-            if "CollieFlags." in line:
-                added_collie_flags += 1
-            for label, pattern in UI_SURFACE_PATTERNS:
-                if label == "screen/dialog composable":
-                    if pattern.search(line):
-                        added_counts[label] = added_counts.get(label, 0) + 1
-                elif pattern.search(line[1:]):
-                    added_counts[label] = added_counts.get(label, 0) + 1
+            tally = per_file.setdefault(current_file, {"added": {}, "removed": {}, "collie_flags": 0})
+            cleaned = _strip_diff_line_comments(current_file, line[1:])
+            if not current_file.endswith(".xml") and "CollieFlags." in cleaned:
+                tally["collie_flags"] += 1
+            for label in _line_ui_signals(current_file, cleaned):
+                tally["added"][label] = tally["added"].get(label, 0) + 1
         elif line.startswith("-") and not line.startswith("---"):
-            for label, pattern in UI_SURFACE_PATTERNS:
-                if label == "screen/dialog composable":
-                    if re.search(r"^\s*(?:private\s+|internal\s+|public\s+)?fun\s+\w+(?:Screen|Dialog|Sheet)\s*\(", line[1:]):
-                        removed_counts[label] = removed_counts.get(label, 0) + 1
-                elif pattern.search(line[1:]):
-                    removed_counts[label] = removed_counts.get(label, 0) + 1
+            tally = per_file.setdefault(current_file, {"added": {}, "removed": {}, "collie_flags": 0})
+            cleaned = _strip_diff_line_comments(current_file, line[1:])
+            for label in _line_ui_signals(current_file, cleaned):
+                tally["removed"][label] = tally["removed"].get(label, 0) + 1
 
-    leaked_kinds = [
-        label
-        for label, count in added_counts.items()
-        if count - removed_counts.get(label, 0) > 0
-    ]
-    if not leaked_kinds:
+
+def _check_new_ui_leakage(
+    repo_root: Path,
+    merge_base_sha: str,
+    head_sha: str,
+    upstream_merges: set[str],
+    collie_commits: list[str],
+    commit_layers: set[str],
+    head_layers: dict[str, dict],
+    exempt_reasons: list[str],
+) -> list[str]:
+    if exempt_reasons or not collie_commits:
         return []
 
     feature_layers = {
@@ -355,14 +426,58 @@ def _check_new_ui_leakage(
         not feature_layers
         or any(head_layers[layer].get("edition") != "beta" for layer in feature_layers)
     )
-    if stable_or_unflagged and added_collie_flags == 0:
-        files_desc = ", ".join(sorted(touched_ui_files))
-        kinds_desc = ", ".join(leaked_kinds)
-        return [
-            f"Potential un-gated UI/preference addition ({kinds_desc}) in [{files_desc}] without "
-            "a CollieFlags gate or 'Gating-Exempt: <reason>' trailer"
+    if not stable_or_unflagged:
+        return []
+
+    per_file: dict[str, dict] = {}
+    if upstream_merges:
+        for commit in collie_commits:
+            parents = _git(repo_root, "show", "-s", "--format=%P", commit).split()
+            if len(parents) == 1:
+                diff = _git(
+                    repo_root,
+                    "diff",
+                    "--no-ext-diff",
+                    "-U0",
+                    parents[0],
+                    commit,
+                    "--",
+                    "app/src/main",
+                    "feature",
+                )
+                _tally_diff_per_file(diff, per_file)
+    else:
+        diff = _git(
+            repo_root,
+            "diff",
+            "--no-ext-diff",
+            "-U0",
+            merge_base_sha,
+            head_sha,
+            "--",
+            "app/src/main",
+            "feature",
+        )
+        _tally_diff_per_file(diff, per_file)
+
+    total_collie_flags = sum(tally["collie_flags"] for tally in per_file.values())
+    errors: list[str] = []
+    for rel_path, tally in sorted(per_file.items()):
+        leaked_kinds = [
+            label
+            for label, count in tally["added"].items()
+            if count - tally["removed"].get(label, 0) > 0
         ]
-    return []
+        if not leaked_kinds:
+            continue
+        is_gated = total_collie_flags > 0 if rel_path.endswith(".xml") else tally["collie_flags"] > 0
+        if not is_gated:
+            kinds_desc = ", ".join(leaked_kinds)
+            errors.append(
+                f"{rel_path}: potential un-gated UI/preference addition ({kinds_desc}) without "
+                "a CollieFlags gate in this file or 'Gating-Exempt: <reason>' trailer"
+            )
+    return errors
 
 
 def check_git_history(repo_root: Path, base: str, head: str) -> list[str]:
@@ -371,12 +486,13 @@ def check_git_history(repo_root: Path, base: str, head: str) -> list[str]:
     try:
         base_sha = _git(repo_root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
         head_sha = _git(repo_root, "rev-parse", "--verify", f"{head}^{{commit}}").strip()
-    except subprocess.CalledProcessError as error:
+        merge_base_sha = _merge_base(repo_root, base_sha, head_sha)
+    except (subprocess.CalledProcessError, IndexError) as error:
         return [f"Cannot resolve git range {base}..{head}: {error}"]
 
-    base_catalog_text = _git_show_optional(repo_root, base_sha, CATALOG_PATH)
+    base_catalog_text = _git_show_optional(repo_root, merge_base_sha, CATALOG_PATH)
     head_catalog_text = _git_show_optional(repo_root, head_sha, CATALOG_PATH)
-    base_flags_text = _git_show_optional(repo_root, base_sha, FLAGS_PATH)
+    base_flags_text = _git_show_optional(repo_root, merge_base_sha, FLAGS_PATH)
     head_flags_text = _git_show_optional(repo_root, head_sha, FLAGS_PATH)
 
     if head_catalog_text is None or head_flags_text is None:
@@ -393,7 +509,10 @@ def check_git_history(repo_root: Path, base: str, head: str) -> list[str]:
     promote_layers: set[str] = set()
     exempt_reasons: list[str] = []
     commit_layers: set[str] = set()
-    for commit in _non_upstream_commits(repo_root, base_sha, head_sha):
+    pr_commits, upstream_merges, collie_commits = _collect_pr_commits(
+        repo_root, base_sha, head_sha, base_layers, head_layers
+    )
+    for commit in pr_commits:
         message = _git(repo_root, "show", "-s", "--format=%B", commit)
         promote_layers.update(_trailer_values(repo_root, message, "Promote"))
         exempt_reasons.extend(_trailer_values(repo_root, message, "Gating-Exempt"))
@@ -458,7 +577,18 @@ def check_git_history(repo_root: Path, base: str, head: str) -> list[str]:
                 f"'Promote: {declared}' trailer present without a beta -> stable transition in {CATALOG_PATH}"
             )
 
-    errors.extend(_check_new_ui_leakage(repo_root, base_sha, head_sha, commit_layers, head_layers, exempt_reasons))
+    errors.extend(
+        _check_new_ui_leakage(
+            repo_root,
+            merge_base_sha,
+            head_sha,
+            upstream_merges,
+            collie_commits,
+            commit_layers,
+            head_layers,
+            exempt_reasons,
+        )
+    )
     return errors
 
 

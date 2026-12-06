@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="CollieSettings__text_filters">Text filters</string>
+    <string name="CollieSettings__text_filters_summary">Collapse messages matching words or phrases you choose.</string>
 </resources>

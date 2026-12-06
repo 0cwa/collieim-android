@@ -6,6 +6,7 @@
 package org.signal.appsettings.managestorage
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,8 +15,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.font.FontStyle
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,6 +94,15 @@ class KeepMessagesSettingsScreenTest {
     apply.performClick()
 
     assertThat(events).containsExactly(KeepMessagesSettingsEvent.DurationSelected(KeepMessagesDuration.Custom(14)))
+  }
+
+  @Test
+  fun `custom duration row title is italicized as a Collie setting`() {
+    setContent(KeepMessagesSettingsState(allowCustomDuration = true))
+
+    val customTitle = composeTestRule.onNodeWithText("Custom duration")
+      .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+    assertThat(customTitle.spanStyles.any { it.start == 0 && it.end == customTitle.length && it.item.fontStyle == FontStyle.Italic }).isTrue()
   }
 
   private fun setContent(state: KeepMessagesSettingsState) {

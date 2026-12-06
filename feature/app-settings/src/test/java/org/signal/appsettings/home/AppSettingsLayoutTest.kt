@@ -73,6 +73,11 @@ class AppSettingsLayoutTest : SignalLayoutStressTest() {
   }
 
   @Test
+  fun `backup healthy`() = assertPassesLayoutChecks(ignoreTags = USER_TEXT) {
+    AppSettingsScreen(state = populated.copy(isLastBackupSuccessful = true), onEvent = {})
+  }
+
+  @Test
   fun `showing a snackbar`() = assertPassesLayoutChecks(ignoreTags = USER_TEXT) {
     AppSettingsScreen(state = populated.copy(snackbar = AppSettingsState.Snackbar.CopiedBackupsSubscriberId), onEvent = {})
   }

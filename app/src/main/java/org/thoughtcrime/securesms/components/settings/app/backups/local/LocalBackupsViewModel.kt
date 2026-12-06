@@ -114,6 +114,7 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
       if (!BackupUtil.canUserAccessUnifiedBackupDirectory(context)) {
         Log.w(TAG, "Lost access to backup directory, disabling backups")
         SignalStore.backup.newLocalBackupsEnabled = false
+        SignalStore.backup.resetNewLocalBackupsStatus()
         cancelOnDeviceBackups()
       }
     } else {
@@ -146,6 +147,7 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
     viewModelScope.launch {
       withContext(Dispatchers.IO) {
         SignalStore.backup.newLocalBackupsEnabled = false
+        SignalStore.backup.resetNewLocalBackupsStatus()
         val path = SignalStore.backup.newLocalBackupsDirectory
         SignalStore.backup.newLocalBackupsDirectory = null
         cancelOnDeviceBackups()
@@ -176,6 +178,7 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
       }
     }
 
+    SignalStore.backup.resetNewLocalBackupsStatus()
     SignalStore.backup.newLocalBackupsEnabled = true
     LocalBackupJob.enqueueArchive(false)
   }

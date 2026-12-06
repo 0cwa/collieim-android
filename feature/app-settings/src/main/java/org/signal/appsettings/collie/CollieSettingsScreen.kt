@@ -22,6 +22,7 @@ import org.signal.appsettings.R
 import org.signal.appsettings.labs.LabsSettingsEvent
 import org.signal.appsettings.labs.LabsSettingsState
 import org.signal.core.ui.compose.DayNightPreviews
+import org.signal.core.ui.compose.Dividers
 import org.signal.core.ui.compose.Rows
 import org.signal.core.ui.compose.Scaffolds
 import org.signal.core.ui.compose.SignalIcons
@@ -32,12 +33,15 @@ import org.signal.core.ui.compose.horizontalGutters
 @VisibleForTesting
 object CollieSettingsTestTags {
   const val SCROLLER = "collie-settings-scroller"
-  const val ROW_SWIPE_TO_REPLY = "collie-swipe-to-reply"
   const val ROW_APP_UPDATES = "collie-app-updates"
+  const val SECTION_CHATS = "collie-chats-section"
+  const val ROW_SWIPE_TO_REPLY = "collie-swipe-to-reply"
   const val ROW_SWIPE_TO_ARCHIVE = "collie-swipe-to-archive"
+  const val ROW_TEXT_FILTERS = "collie-text-filters"
+  const val ROW_VOICE_NOTE_AUDIO_FOCUS = "collie-voice-note-audio-focus"
+  const val SECTION_PRIVACY = "collie-privacy-section"
   const val ROW_GROUP_PRIVACY = "collie-group-privacy"
   const val ROW_CALLS = "collie-calls"
-  const val SECTION_GROUP_PRIVACY = "collie-group-privacy-section"
   const val ROW_USB_LOCK = "collie-usb-lock"
   const val SECTION_HARDENING = "collie-hardening-section"
   const val SECTION_LABS = "collie-labs-section"
@@ -46,7 +50,6 @@ object CollieSettingsTestTags {
   const val ROW_STORY_ARCHIVE = "collie-story-archive"
   const val ROW_BETTER_SEARCH = "collie-better-search"
   const val ROW_STARRED_MESSAGES = "collie-starred-messages"
-  const val ROW_VOICE_NOTE_AUDIO_FOCUS = "collie-voice-note-audio-focus"
   const val ROW_BLUETOOTH_VOICE_NOTE_INPUT = "collie-bluetooth-voice-note-input"
 }
 
@@ -89,30 +92,14 @@ fun CollieSettingsScreen(
     modifier = modifier,
     expandableTitle = true
   ) { contentPadding ->
+    val showChats = showSwipeToReplyDirection || showSwipeToArchive || onTextFiltersClick != null || showVoiceNoteAudioFocus
+    val showPrivacy = showGroupPrivacy || showCalls
+
     AppSettingsLazyColumn(
       contentPadding = contentPadding,
       modifier = Modifier.testTag(CollieSettingsTestTags.SCROLLER)
     ) {
-      if (showSwipeToReplyDirection) {
-        item {
-          val swipeRight = stringResource(R.string.CollieSwipeToReply__right)
-          val swipeLeft = stringResource(R.string.CollieSwipeToReply__left)
-          val labels = if (LocalLayoutDirection.current == LayoutDirection.Ltr) {
-            arrayOf(swipeRight, swipeLeft)
-          } else {
-            arrayOf(swipeLeft, swipeRight)
-          }
-
-          Rows.RadioListRow(
-            text = stringResource(R.string.CollieSwipeToReply__title),
-            labels = labels,
-            values = arrayOf("end", "start"),
-            selectedValue = if (swipeToReplyTowardStart) "start" else "end",
-            onSelected = { onSwipeToReplyDirectionChanged(it == "start") },
-            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
-          )
-        }
-      }
+      var hasContentAbove = showAppUpdates
 
       if (showAppUpdates) {
         item {
@@ -125,57 +112,124 @@ fun CollieSettingsScreen(
         }
       }
 
-      if (onTextFiltersClick != null) {
+      if (showChats) {
+        if (hasContentAbove) {
+          item {
+            Dividers.Default()
+          }
+        }
+        hasContentAbove = true
+
         item {
-          Rows.TextRow(
-            text = stringResource(R.string.CollieSettings__text_filters),
-            onClick = onTextFiltersClick
+          Texts.SectionHeader(
+            text = stringResource(R.string.CollieSettings__chats),
+            modifier = Modifier.testTag(CollieSettingsTestTags.SECTION_CHATS)
           )
+        }
+
+        if (showSwipeToReplyDirection) {
+          item {
+            val swipeRight = stringResource(R.string.CollieSwipeToReply__right)
+            val swipeLeft = stringResource(R.string.CollieSwipeToReply__left)
+            val labels = if (LocalLayoutDirection.current == LayoutDirection.Ltr) {
+              arrayOf(swipeRight, swipeLeft)
+            } else {
+              arrayOf(swipeLeft, swipeRight)
+            }
+
+            Rows.RadioListRow(
+              text = stringResource(R.string.CollieSwipeToReply__title),
+              labels = labels,
+              values = arrayOf("end", "start"),
+              selectedValue = if (swipeToReplyTowardStart) "start" else "end",
+              onSelected = { onSwipeToReplyDirectionChanged(it == "start") },
+              modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
+            )
+          }
+        }
+
+        if (showSwipeToArchive) {
+          item {
+            Rows.ToggleRow(
+              checked = swipeToArchive,
+              text = stringResource(R.string.CollieSettings__swipe_to_archive),
+              label = stringResource(R.string.CollieSettings__swipe_to_archive_description),
+              onCheckChanged = onSwipeToArchiveChanged,
+              modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
+            )
+          }
+        }
+
+        if (onTextFiltersClick != null) {
+          item {
+            Rows.TextRow(
+              text = stringResource(R.string.CollieSettings__text_filters),
+              label = stringResource(R.string.CollieSettings__text_filters_summary),
+              onClick = onTextFiltersClick,
+              modifier = Modifier.testTag(CollieSettingsTestTags.ROW_TEXT_FILTERS)
+            )
+          }
+        }
+
+        if (showVoiceNoteAudioFocus) {
+          item {
+            Rows.ToggleRow(
+              checked = keepMusicPlayingWhileRecording,
+              text = stringResource(R.string.CollieSettings__keep_music_playing_while_recording),
+              label = stringResource(R.string.CollieSettings__keep_music_playing_while_recording_description),
+              onCheckChanged = onKeepMusicPlayingWhileRecordingChanged,
+              modifier = Modifier.testTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
+            )
+          }
         }
       }
 
-      if (showSwipeToArchive) {
-        item {
-          Rows.ToggleRow(
-            checked = swipeToArchive,
-            text = stringResource(R.string.CollieSettings__swipe_to_archive),
-            label = stringResource(R.string.CollieSettings__swipe_to_archive_description),
-            onCheckChanged = onSwipeToArchiveChanged,
-            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
-          )
+      if (showPrivacy) {
+        if (hasContentAbove) {
+          item {
+            Dividers.Default()
+          }
         }
-      }
+        hasContentAbove = true
 
-      if (showGroupPrivacy) {
         item {
           Texts.SectionHeader(
             text = stringResource(R.string.CollieSettings__privacy),
-            modifier = Modifier.testTag(CollieSettingsTestTags.SECTION_GROUP_PRIVACY)
+            modifier = Modifier.testTag(CollieSettingsTestTags.SECTION_PRIVACY)
           )
         }
 
-        item {
-          Rows.TextRow(
-            text = stringResource(R.string.GroupPrivacySettings__title),
-            label = stringResource(R.string.GroupPrivacySettings__summary),
-            onClick = onGroupPrivacyClicked,
-            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
-          )
+        if (showGroupPrivacy) {
+          item {
+            Rows.TextRow(
+              text = stringResource(R.string.GroupPrivacySettings__title),
+              label = stringResource(R.string.GroupPrivacySettings__summary),
+              onClick = onGroupPrivacyClicked,
+              modifier = Modifier.testTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
+            )
+          }
         }
-      }
 
-      if (showCalls) {
-        item {
-          Rows.TextRow(
-            text = stringResource(R.string.CollieCalls__title),
-            label = stringResource(R.string.CollieCalls__summary),
-            onClick = onCallsClicked,
-            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_CALLS)
-          )
+        if (showCalls) {
+          item {
+            Rows.TextRow(
+              text = stringResource(R.string.CollieCalls__title),
+              label = stringResource(R.string.CollieCalls__summary),
+              onClick = onCallsClicked,
+              modifier = Modifier.testTag(CollieSettingsTestTags.ROW_CALLS)
+            )
+          }
         }
       }
 
       if (showHardening) {
+        if (hasContentAbove) {
+          item {
+            Dividers.Default()
+          }
+        }
+        hasContentAbove = true
+
         item {
           Texts.SectionHeader(
             text = stringResource(R.string.CollieSettings__hardening),
@@ -212,6 +266,12 @@ fun CollieSettingsScreen(
             onCheckChanged = onRecoveryPinGuardChanged,
             modifier = Modifier.testTag(CollieSettingsTestTags.ROW_RECOVERY_PIN_GUARD)
           )
+        }
+      }
+
+      if (hasContentAbove) {
+        item {
+          Dividers.Default()
         }
       }
 
@@ -256,18 +316,6 @@ fun CollieSettingsScreen(
           onCheckChanged = { onEvent(LabsSettingsEvent.StarredMessagesToggled(it)) },
           modifier = Modifier.testTag(CollieSettingsTestTags.ROW_STARRED_MESSAGES)
         )
-      }
-
-      if (showVoiceNoteAudioFocus) {
-        item {
-          Rows.ToggleRow(
-            checked = keepMusicPlayingWhileRecording,
-            text = stringResource(R.string.CollieSettings__keep_music_playing_while_recording),
-            label = stringResource(R.string.CollieSettings__keep_music_playing_while_recording_description),
-            onCheckChanged = onKeepMusicPlayingWhileRecordingChanged,
-            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
-          )
-        }
       }
 
       if (showBluetoothVoiceNoteInput) {

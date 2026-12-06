@@ -28,10 +28,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.PreviewWrapper
 import org.signal.appsettings.R
 import org.signal.appsettings.appSettingsScreen
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.models.storage.KeepMessagesDuration
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dialogs
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.Rows.TextAndLabel
 import org.signal.core.ui.compose.Scaffolds
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.ui.compose.SignalPreviewWrapper
@@ -82,8 +84,12 @@ fun KeepMessagesSettingsScreen(
 
       if (state.allowCustomDuration) {
         Rows.RadioRow(
-          text = customSelection?.label() ?: stringResource(R.string.preferences_storage__custom_retention),
           selected = customSelection != null,
+          content = {
+            TextAndLabel(
+              text = (customSelection?.label() ?: stringResource(R.string.preferences_storage__custom_retention)).asCollieSettingTitle()
+            )
+          },
           modifier = Modifier.clickable { editingCustomDays = true }
         )
       }

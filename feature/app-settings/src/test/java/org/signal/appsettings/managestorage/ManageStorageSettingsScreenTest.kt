@@ -6,6 +6,7 @@
 package org.signal.appsettings.managestorage
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -14,9 +15,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.font.FontStyle
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -196,6 +200,18 @@ class ManageStorageSettingsScreenTest {
     composeTestRule.onNodeWithText("OK").performClick()
 
     assertThat(interactionEvents).containsExactly(ManageStorageSettingsEvent.DialogDismissed)
+  }
+
+  @Test
+  fun `expire timer notices title is italicized as a Collie setting`() {
+    setContent(ManageStorageSettingsState(showExpireTimerNotices = true))
+
+    val titleNode = composeTestRule.onNodeWithText("Auto-delete timer-change notices")
+      .performScrollTo()
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+    val titleText = titleNode.config[SemanticsProperties.Text].first()
+    assertThat(titleText.spanStyles.any { it.start == 0 && it.end == titleText.length && it.item.fontStyle == FontStyle.Italic }).isTrue()
   }
 
   private fun setContent(state: ManageStorageSettingsState) {

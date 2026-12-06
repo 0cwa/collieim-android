@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.Rows
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.TextFiltersDialog
@@ -23,7 +24,7 @@ internal fun ChatTextFiltersRow(recipientId: Long) {
   var editing by rememberSaveable(recipientId) { mutableStateOf(false) }
 
   Rows.TextRow(
-    text = stringResource(R.string.TextFiltersDialog__title),
+    text = stringResource(R.string.TextFiltersDialog__title).asCollieSettingTitle(),
     onClick = { editing = true }
   )
 

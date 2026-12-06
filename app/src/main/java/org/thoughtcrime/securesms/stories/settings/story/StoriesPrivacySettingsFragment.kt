@@ -190,7 +190,7 @@ class StoriesPrivacySettingsFragment :
           sectionHeaderPref(R.string.StoryArchive__archive)
 
           switchPref(
-            title = DSLSettingsText.from(R.string.StoryArchive__keep_stories_in_archive),
+            title = DSLSettingsText.from(R.string.StoryArchive__keep_stories_in_archive, DSLSettingsText.ItalicModifier),
             summary = DSLSettingsText.from(R.string.StoryArchive__save_stories_after_they_expire),
             isChecked = state.isArchiveEnabled,
             onClick = {
@@ -200,7 +200,7 @@ class StoriesPrivacySettingsFragment :
 
           if (state.isArchiveEnabled) {
             clickPref(
-              title = DSLSettingsText.from(R.string.StoryArchive__keep_stories_for),
+              title = DSLSettingsText.from(R.string.StoryArchive__keep_stories_for, DSLSettingsText.ItalicModifier),
               summary = DSLSettingsText.from(state.archiveDuration.labelRes),
               onClick = {
                 val durations = StoryArchiveDuration.entries.toTypedArray()

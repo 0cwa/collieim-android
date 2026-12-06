@@ -25,6 +25,7 @@ data class AppSettingsState(
   val showAppUpdates: Boolean = false,
   val maskPhoneNumber: Boolean = false,
   val backupFailureState: BackupFailureState = BackupFailureState.NONE,
+  val isLastBackupSuccessful: Boolean = false,
   val snackbar: Snackbar = Snackbar.None
 ) {
 

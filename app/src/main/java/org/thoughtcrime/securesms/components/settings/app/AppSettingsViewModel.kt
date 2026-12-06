@@ -38,7 +38,8 @@ class AppSettingsViewModel(
       isPrimaryDevice = AppSettingsRepository.isPrimaryDevice(),
       showInternalPreferences = AppSettingsRepository.showInternalPreferences(),
       showAppUpdates = AppSettingsRepository.showAppUpdates(),
-      maskPhoneNumber = CollieFlags.maskSettingsPhoneNumber
+      maskPhoneNumber = CollieFlags.maskSettingsPhoneNumber,
+      isLastBackupSuccessful = AppSettingsRepository.isLastBackupSuccessful()
     )
   )
   private val _actions = Channel<AppSettingsAction>(Channel.BUFFERED)
@@ -104,6 +105,7 @@ class AppSettingsViewModel(
     _state.update {
       it.copy(
         backupFailureState = AppSettingsRepository.getBackupFailureState(),
+        isLastBackupSuccessful = AppSettingsRepository.isLastBackupSuccessful(),
         clientDeprecated = AppSettingsRepository.isClientDeprecated(),
         userUnregistered = AppSettingsRepository.isUserUnregistered()
       )

@@ -38,7 +38,7 @@ class DonationLinksTest {
 
   @Test fun colliePrecedesMollyAndEachLinkOpensItsOwnRecipient() {
     composeRule.setContent { SignalTheme { DonationLinks() } }
-    val collie = composeRule.onNodeWithText("Donate to Collie 🧡🦴")
+    val collie = composeRule.onNodeWithText("Donate to Collie 🦴")
     val molly = composeRule.onNodeWithText("Donate to Molly")
     assertThat(collie.fetchSemanticsNode().boundsInRoot.top).isLessThan(molly.fetchSemanticsNode().boundsInRoot.top)
     val collieText = collie.fetchSemanticsNode().config[SemanticsProperties.Text].single()

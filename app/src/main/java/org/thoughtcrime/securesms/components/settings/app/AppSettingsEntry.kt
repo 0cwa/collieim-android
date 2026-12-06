@@ -113,7 +113,7 @@ internal fun DonationLinks() {
       },
       icon = {
         Icon(
-          painter = painterResource(R.drawable.symbol_heart_24),
+          painter = painterResource(R.drawable.collie_symbol_heart_fill_24),
           contentDescription = null,
           tint = collieHeartTint
         )

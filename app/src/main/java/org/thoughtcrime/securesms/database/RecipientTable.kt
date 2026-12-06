@@ -534,10 +534,9 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
     val e164 = e164?.let { SignalE164Util.formatAsE164(it) }
     require(aci != null || pni != null || e164 != null) { "E164 was improperly formatted!" }
 
-    val db = writableDatabase
     lateinit var result: ProcessPnpTupleResult
 
-    db.withinTransaction {
+    databaseHelper.withTransaction { db ->
       result = processPnpTuple(e164 = e164, pni = pni, aci = aci, pniVerified = pniVerified, changeSelf = changeSelf)
 
       if (result.operations.isNotEmpty() || result.requiredInsert) {
@@ -829,7 +828,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
   }
 
   private fun findRemappedIdRecord(id: RecipientId): RecipientRecord? {
-    val remapped = RemappedRecords.getInstance().getRecipient(id)
+    val remapped = databaseHelper.remappedRecordsResolver.getRecipient(id)
 
     return if (remapped.isPresent) {
       Log.w(TAG, "Missing recipient for $id, but found it in the remapped records as ${remapped.get()}")
@@ -3050,16 +3049,16 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
           if (hadThreadMerge) {
             Log.d(TAG, "Skipping SSE insert because we already had a thread merge event.")
           } else {
-            val threadId: Long? = threads.getThreadIdFor(operation.recipientId)
+            val threadId: Long? = databaseHelper.threadTable.getThreadIdFor(operation.recipientId)
             if (threadId != null) {
               val event = SessionSwitchoverEvent(e164 = operation.e164 ?: "")
               try {
-                SignalDatabase.messages.insertSessionSwitchoverEvent(operation.recipientId, threadId, event)
+                databaseHelper.messageTable.insertSessionSwitchoverEvent(operation.recipientId, threadId, event)
               } catch (e: Exception) {
                 Log.e(TAG, "About to crash! Breadcrumbs: ${changeSet.breadCrumbs}, Operations: ${changeSet.operations}, ID: ${changeSet.id}", true)
 
                 val allPnis: Set<PNI> = getAllPnis()
-                val pnisWithSessions: Set<PNI> = sessions.findAllThatHaveAnySession(allPnis)
+                val pnisWithSessions: Set<PNI> = databaseHelper.sessionTable.findAllThatHaveAnySession(allPnis)
                 Log.e(TAG, "We know of ${allPnis.size} PNIs, and there are sessions with ${pnisWithSessions.size} of them.", true)
 
                 val record = getRecord(operation.recipientId)
@@ -3107,7 +3106,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
 
         is PnpOperation.ChangeNumberInsert -> {
           if (changeSet.id is PnpIdResolver.PnpNoopId) {
-            SignalDatabase.messages.insertNumberChangeMessages(changeSet.id.recipientId)
+            databaseHelper.messageTable.insertNumberChangeMessages(changeSet.id.recipientId)
           } else {
             throw IllegalStateException("There's a change number event on a newly-inserted recipient?")
           }
@@ -4657,7 +4656,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
     val db = writableDatabase
     val primaryRecord = getRecord(primaryId)
     val secondaryRecord = getRecord(secondaryId)
-    SignalDatabase.remappedRecords.deleteStaleRecipientMapping(secondaryId)
+    databaseHelper.remappedRecordTables.deleteStaleRecipientMapping(secondaryId)
 
     org.thoughtcrime.securesms.calls.permissions.CallPermissions.onRecipientMerge(primaryId, secondaryId)
 
@@ -4667,6 +4666,7 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
     }
 
     // Threads
+    val threads = databaseHelper.threadTable
     val threadMerge: ThreadTable.MergeResult = threads.merge(primaryId, secondaryId)
     threads.setLastScrolled(threadMerge.threadId, 0)
     threads.update(threadMerge.threadId, false, false)
@@ -4684,13 +4684,13 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
         mergeEvent.previousE164 = secondaryRecord.e164
       }
 
-      SignalDatabase.messages.insertThreadMergeEvent(primaryRecord.id, threadMerge.threadId, mergeEvent.build())
+      databaseHelper.messageTable.insertThreadMergeEvent(primaryRecord.id, threadMerge.threadId, mergeEvent.build())
     }
 
     // Recipient
     Log.w(TAG, "Deleting recipient $secondaryId", true)
     db.delete(TABLE_NAME, ID_WHERE, SqlUtil.buildArgs(secondaryId))
-    RemappedRecords.getInstance().addRecipient(secondaryId, primaryId)
+    databaseHelper.remappedRecordsResolver.addRecipient(databaseHelper, secondaryId, primaryId)
 
     val uuidValues = contentValuesOf(
       E164 to (secondaryRecord.e164 ?: primaryRecord.e164),

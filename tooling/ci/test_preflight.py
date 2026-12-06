@@ -29,9 +29,13 @@ class PreflightTests(unittest.TestCase):
             if command[:2] == ["git", "log"]:
                 self.assertEqual(command[-1], f"{expected_base}..HEAD")
                 return subprocess.CompletedProcess(command, 0, outcomes.get("signatures", "abc123 G\n"), "")
-            check = "trailers" if "collie_check_layer_trailers.py" in command[1] else "metadata"
-            if check == "trailers":
+            if "collie_check_layer_trailers.py" in command[1]:
+                check = "trailers"
                 self.assertEqual(command[2:], ["range", expected_base, "HEAD"])
+            elif "check_modules_producer_pin.py" in command[1]:
+                check = "modules_producer_pin"
+            else:
+                check = "metadata"
             return subprocess.CompletedProcess(command, outcomes.get(check, 0), outcomes.get(f"{check}_output", ""), "")
 
         output = io.StringIO()
@@ -143,6 +147,14 @@ class PreflightTests(unittest.TestCase):
         result, output = self.invoke({"metadata": 1, "metadata_output": "invalid metadata\n"})
         self.assertEqual(result, 1)
         self.assertIn("FAIL: Fastlane metadata", output)
+
+    def test_modules_producer_pin_failure_is_reported(self):
+        result, output = self.invoke({
+            "modules_producer_pin": 1,
+            "modules_producer_pin_output": "FAIL: pin mismatch\n",
+        })
+        self.assertEqual(result, 1)
+        self.assertIn("FAIL: Modules producer pin", output)
 
     def test_unsigned_and_bad_signature_commits_fail(self):
         for status in ("N", "B"):

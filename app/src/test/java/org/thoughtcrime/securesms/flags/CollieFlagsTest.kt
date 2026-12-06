@@ -29,4 +29,43 @@ class CollieFlagsTest {
   fun `user theming is enabled in both editions`() {
     assertThat(CollieFlags.userTheming).isTrue()
   }
+
+  @Test
+  fun `all unpromoted Collie features are gated by TRAILBLAZER_BETA`() {
+    val betaFlags = listOf(
+      CollieFlags.previewIndependentSharedLinks,
+      CollieFlags.groupAdmission,
+      CollieFlags.attachmentRemoval,
+      CollieFlags.barkupRemoteBackup,
+      CollieFlags.inlineTranslation,
+      CollieFlags.systemChatColor,
+      CollieFlags.bluetoothVoiceNoteInput,
+      CollieFlags.callSafety,
+      CollieFlags.smartChatTabs,
+      CollieFlags.criteriaRuleBuilder,
+      CollieFlags.textFilters,
+      CollieFlags.generateUsernameNickname,
+      CollieFlags.stillStickerPackImport,
+      CollieFlags.eventRetention,
+      CollieFlags.usbLock,
+      CollieFlags.backupMediaSelection,
+      CollieFlags.voiceNoteAudioFocus,
+      CollieFlags.externalChatGallery,
+      CollieFlags.shareSelectedStorageMedia,
+      CollieFlags.conversationHistoryScrubber,
+      CollieFlags.externalAvatarPicker,
+      CollieFlags.voiceNoteRecordingPause,
+      CollieFlags.groupHubs,
+      CollieFlags.configurableReplySwipe,
+      CollieFlags.customMessageRetention,
+      CollieFlags.customAppearanceColor,
+      CollieFlags.disableSwipeToArchive,
+      CollieFlags.maskSettingsPhoneNumber,
+      CollieFlags.confirmPhoneNumberExposure
+    )
+
+    betaFlags.forEach { flag ->
+      assertThat(flag).isEqualTo(BuildConfig.TRAILBLAZER_BETA)
+    }
+  }
 }

@@ -14,10 +14,12 @@ import androidx.compose.ui.res.stringResource
 import org.signal.core.ui.compose.Rows
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.TextFiltersDialog
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 @Composable
 internal fun ChatTextFiltersRow(recipientId: Long) {
+  if (!CollieFlags.textFilters) return
   var editing by rememberSaveable(recipientId) { mutableStateOf(false) }
 
   Rows.TextRow(

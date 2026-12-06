@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,7 @@ import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilder
 import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilderTestTags
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderReducer
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderState
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 
 @RunWith(AndroidJUnit4::class)
@@ -36,6 +38,7 @@ class CollieRuleBuilderDeviceTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   @Test fun builderExplainsARealEvaluation() {
+    assumeTrue("Requires TrailBlazer Beta criteriaRuleBuilder", CollieFlags.criteriaRuleBuilder)
     compose.setContent {
       var state by remember { mutableStateOf(RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT))) }
       SignalTheme {

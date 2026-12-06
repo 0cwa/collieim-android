@@ -36,6 +36,7 @@ import androidx.test.runner.lifecycle.Stage
 import org.hamcrest.Matchers.allOf
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -50,6 +51,7 @@ import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.database.GroupReceiptTable
 import org.thoughtcrime.securesms.database.MessageType
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.mms.OutgoingMessage
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -92,6 +94,7 @@ class CollieSmartChatTabsDeviceTest {
 
   @Before
   fun seed() {
+    assumeTrue("Requires TrailBlazer Beta smartChatTabs", CollieFlags.smartChatTabs)
     previousOverlay = org.thoughtcrime.securesms.keyvalue.SignalStore.collieChatFolders.overlayJson
     screenSecurity = org.thoughtcrime.securesms.keyvalue.SignalStore.settings.isScreenSecurityEnabled
     org.thoughtcrime.securesms.keyvalue.SignalStore.settings.isScreenSecurityEnabled = false

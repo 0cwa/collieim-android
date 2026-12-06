@@ -8,6 +8,7 @@ import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.database.MessageTable;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.model.MessageRecord;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 
 import java.util.Comparator;
 import java.util.List;
@@ -46,6 +47,7 @@ public class ExpiringMessageManager {
   }
 
   public void scheduleLocalEventDeletion(long id, long expiresAtMillis) {
+    if (!CollieFlags.INSTANCE.getEventRetention()) return;
     scheduleDeletionAt(id, expiresAtMillis, true);
   }
 
@@ -86,7 +88,9 @@ public class ExpiringMessageManager {
 
       mmsReader.close();
 
-      messageTable.getLocalEventExpiryDeadlines().forEach((id, deadline) -> scheduleLocalEventDeletion(id, deadline));
+      if (CollieFlags.INSTANCE.getEventRetention()) {
+        messageTable.getLocalEventExpiryDeadlines().forEach((id, deadline) -> scheduleLocalEventDeletion(id, deadline));
+      }
     }
   }
 
@@ -119,7 +123,9 @@ public class ExpiringMessageManager {
 
         if (expiredMessage != null) {
           if (expiredMessage.localEvent) {
-            messageTable.deleteLocalEventIfExpired(expiredMessage.id, expiredMessage.expiresAtMillis);
+            if (CollieFlags.INSTANCE.getEventRetention()) {
+              messageTable.deleteLocalEventIfExpired(expiredMessage.id, expiredMessage.expiresAtMillis);
+            }
           } else {
             messageTable.deleteMessage(expiredMessage.id);
           }

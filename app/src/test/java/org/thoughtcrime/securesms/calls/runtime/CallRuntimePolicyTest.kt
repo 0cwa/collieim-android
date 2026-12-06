@@ -6,6 +6,8 @@ package org.thoughtcrime.securesms.calls.runtime
 
 import android.app.Application
 import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,7 +20,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.core.models.ServiceId
+import org.thoughtcrime.securesms.calls.permissions.CallPermission
 import org.thoughtcrime.securesms.calls.permissions.CallPermissions
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.CallPermissionValues
 import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
 import java.util.ArrayDeque
@@ -34,6 +38,8 @@ class CallRuntimePolicyTest {
 
   @Before
   fun setUp() {
+    mockkObject(CollieFlags)
+    every { CollieFlags.callSafety } returns true
     every { store.account.aci } returns ServiceId.ACI.from(UUID.fromString("10000000-0000-0000-0000-000000000001"))
     every { store.account.isRegistered } returns true
     every { store.account.isUnauthorizedReceived } returns false
@@ -45,6 +51,7 @@ class CallRuntimePolicyTest {
   fun tearDown() {
     CallPermissions.setRevocationListener(Runnable {})
     CallPermissions.endAllSessions()
+    unmockkObject(CollieFlags)
   }
 
   @Test
@@ -183,6 +190,20 @@ class CallRuntimePolicyTest {
     assertEquals(1, initializations)
     assertEquals(0, actions)
     assertEquals(CallRuntime.State.READY, runtime.state)
+  }
+
+  @Test
+  fun `disabled callSafety keeps eager initialization even when stored preferences disable or defer calling`() {
+    store.callPermissions.setOnDemandCallingEnabled(true)
+    store.callPermissions.update {
+      it.copy(allCallingDisabled = true, directDefault = CallPermission.BLOCK, groupDefault = CallPermission.BLOCK)
+    }
+    every { CollieFlags.callSafety } returns false
+
+    assertFalse(CallRuntimePolicy.isOnDemand())
+    assertTrue(CallRuntimePolicy.shouldInitializeAtStartup())
+    assertEquals(CallRuntime.Mode.START_IF_AUTHORIZED, CallRuntimePolicy.mode(false))
+    assertTrue(CallPermissions.isCallingAllowed())
   }
 
   private fun assertColdOperation(mode: CallRuntime.Mode, expected: CallRuntime.Result) {

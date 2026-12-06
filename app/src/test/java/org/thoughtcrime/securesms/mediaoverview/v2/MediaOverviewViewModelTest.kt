@@ -19,6 +19,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +46,7 @@ import org.signal.mediaoverview.MediaOverviewState.Dialog
 import org.signal.mediaoverview.MediaOverviewState.Sorting
 import org.signal.mediaoverview.MediaOverviewState.Tab
 import org.thoughtcrime.securesms.database.MediaTable
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -64,6 +67,8 @@ class MediaOverviewViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
+    mockkObject(CollieFlags)
+    every { CollieFlags.shareSelectedStorageMedia } returns true
 
     every { repository.observeTitle(any()) } returns flowOf("Book Club")
     every { repository.mediaChanges() } returns mediaChanges
@@ -87,6 +92,7 @@ class MediaOverviewViewModelTest {
 
   @After
   fun tearDown() {
+    unmockkObject(CollieFlags)
     Dispatchers.resetMain()
   }
 
@@ -459,6 +465,22 @@ class MediaOverviewViewModelTest {
     mediaChanges.emit(Unit)
 
     coVerify(exactly = 0) { repository.getExistingKeys(any()) }
+  }
+
+  @Test
+  fun `when shareSelectedStorageMedia is false, sharing is disabled and ShareSelectedClicked does nothing`() = runTest(testDispatcher) {
+    every { CollieFlags.shareSelectedStorageMedia } returns false
+    val first = image(1)
+    val viewModel = createViewModel()
+    val actions = collectActions(viewModel.actions)
+    assertThat(viewModel.state.value.canShareSelection).isFalse()
+
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(first))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+    viewModel.onEvent(MediaOverviewEvent.ShareSelectedClicked)
+
+    assertThat(actions).isEmpty()
+    coVerify(exactly = 0) { repository.getShareableMedia(any()) }
   }
 
   private fun createViewModel(threadId: Long = THREAD_ID, tab: Tab? = null): MediaOverviewViewModel {

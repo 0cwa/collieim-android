@@ -50,6 +50,22 @@ class UsernameEditScreenTest {
   )
 
   @Test
+  fun givenNoGenerateNickname_whenIDisplayScreen_thenIExpectNoGenerateButton() {
+    setContent(UsernameEditState(canGenerateNickname = false))
+
+    composeTestRule.onNodeWithText("Generate nickname").assertDoesNotExist()
+  }
+
+  @Test
+  fun givenCanGenerateNickname_whenIClickGenerate_thenIExpectGenerateNicknameClickedEvent() {
+    setContent(UsernameEditState(canGenerateNickname = true))
+
+    composeTestRule.onNodeWithText("Generate nickname").performClick()
+
+    assertThat(events).contains(UsernameEditEvent.GenerateNicknameClicked)
+  }
+
+  @Test
   fun whenITypeANickname_thenIExpectNicknameChangedEvent() {
     setContent(UsernameEditState())
 

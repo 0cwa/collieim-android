@@ -7,12 +7,13 @@ package org.thoughtcrime.securesms.collie.criteria
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFacts
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieGroupSizeRule
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 /** Adapts the landed folder record after its device-local overlay has been joined to it. */
 object SmartChatTabsCriteriaBridge {
   /** ALL may be an uncategorized catch-all and requires the complete folder set. */
   fun fromRecord(record: ChatFolderRecord): ChatFolderCriteria? {
-    if (record.folderType == ChatFolderRecord.FolderType.ALL) return null
+    if (!CollieFlags.criteriaRuleBuilder || record.folderType == ChatFolderRecord.FolderType.ALL) return null
     return ChatFolderCriteriaAdapter.fromChatFolderConfig(
       SmartChatFolderConfig(
         includeAllIndividualChats = record.showIndividualChats,
@@ -29,7 +30,7 @@ object SmartChatTabsCriteriaBridge {
 
   /** Retain the original record and local overlay as the persistence source of truth. */
   fun applyToRecord(criteria: ChatFolderCriteria, original: ChatFolderRecord): ChatFolderRecord? {
-    if (original.folderType == ChatFolderRecord.FolderType.ALL) return null
+    if (!CollieFlags.criteriaRuleBuilder || original.folderType == ChatFolderRecord.FolderType.ALL) return null
     val config = ChatFolderCriteriaAdapter.toChatFolderConfig(criteria) ?: return null
     val included = config.includedChats.map { it.toLongOrNull() ?: return null }
     val excluded = config.excludedChats.map { it.toLongOrNull() ?: return null }

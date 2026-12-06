@@ -6,8 +6,12 @@ package org.thoughtcrime.securesms.collie.criteria
 
 import android.app.Application
 import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +26,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCh
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieGroupSizeRule
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.CollieChatFolderValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testutil.RecipientTestRule
@@ -31,6 +36,18 @@ import org.thoughtcrime.securesms.testutil.SnapshotKeyValuePersistentStorage
 @Config(manifest = Config.NONE, application = Application::class)
 class SmartChatTabsCriteriaBridgeTest {
   @get:Rule val recipients = RecipientTestRule()
+
+  @Before
+  fun setUp() {
+    mockkObject(CollieFlags)
+    every { CollieFlags.smartChatTabs } returns true
+    every { CollieFlags.criteriaRuleBuilder } returns true
+  }
+
+  @After
+  fun tearDown() {
+    unmockkObject(CollieFlags)
+  }
 
   @Test fun `landed evaluator and compiled rules agree for folder facts`() {
     val folders = listOf(

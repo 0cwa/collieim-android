@@ -31,6 +31,7 @@ import org.signal.core.util.UsernameUtil
 import org.signal.core.util.UsernameUtil.InvalidReason
 import org.signal.core.util.logging.Log
 import org.signal.libsignal.usernames.Username
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.profiles.manage.UsernameEditStateMachine
 import org.thoughtcrime.securesms.profiles.manage.UsernameRepository.UsernameDeleteResult
 import org.thoughtcrime.securesms.profiles.manage.UsernameRepository.UsernameSetResult
@@ -103,7 +104,7 @@ class UsernameEditViewModel(
     when (event) {
       UsernameEditEvent.NavigateBackClicked -> close()
       is UsernameEditEvent.NicknameChanged -> onNicknameChanged(event.nickname)
-      UsernameEditEvent.GenerateNicknameClicked -> onNicknameChanged(generateNickname())
+      UsernameEditEvent.GenerateNicknameClicked -> if (CollieFlags.generateUsernameNickname) onNicknameChanged(generateNickname())
       is UsernameEditEvent.DiscriminatorChanged -> onDiscriminatorChanged(event.discriminator.take(UsernameUtil.MAX_DISCRIMINATOR_LENGTH))
       UsernameEditEvent.SubmitClicked -> {
         if (isSameUsernameRecovery()) {
@@ -378,6 +379,7 @@ class UsernameEditViewModel(
       nickname = input.nickname,
       discriminator = input.discriminator,
       showDiscriminator = usernameState.getDiscriminator() != null || UsernameEditRepository.getUsername() != null,
+      canGenerateNickname = CollieFlags.generateUsernameNickname,
       username = usernameState.usernameOrNull() ?: state.username.takeIf { usernameState is UsernameState.Loading },
       reserving = usernameState.isInProgress
     )

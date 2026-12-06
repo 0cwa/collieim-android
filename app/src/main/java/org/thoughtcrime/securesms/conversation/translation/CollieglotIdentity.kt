@@ -14,6 +14,7 @@ import android.os.Build
 import androidx.annotation.WorkerThread
 import org.signal.core.util.Hex
 import org.thoughtcrime.securesms.BuildConfig
+import org.thoughtcrime.securesms.flags.CollieFlags
 import java.io.File
 import java.security.MessageDigest
 
@@ -87,7 +88,7 @@ internal class CollieglotIdentity(context: Context) {
   companion object {
     val configured: Boolean
       get() = Build.VERSION.SDK_INT >= 28 &&
-        BuildConfig.TRAILBLAZER_BETA &&
+        CollieFlags.inlineTranslation &&
         PACKAGE.isNotEmpty() &&
         BuildConfig.COLLIEGLOT_SIGNER_SHA256.isNotEmpty() &&
         BuildConfig.COLLIEGLOT_APK_SHA256.isNotEmpty()

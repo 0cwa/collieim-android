@@ -62,6 +62,7 @@ class CollieSettingsScreenTest {
         CollieSettingsScreen(
           state = LabsSettingsState(),
           onEvent = {},
+          showSwipeToReplyDirection = true,
           swipeToReplyTowardStart = towardStart.value,
           onSwipeToReplyDirectionChanged = { towardStart.value = it }
         )
@@ -97,9 +98,20 @@ class CollieSettingsScreenTest {
   }
 
   @Test
+  fun `Beta-gated Collie settings rows are hidden when disabled`() {
+    setContent(LabsSettingsState())
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_CALLS).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_USB_LOCK).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertDoesNotExist()
+  }
+
+  @Test
   fun `Bluetooth voice note input is hidden unless the edition enables it`() {
     setContent(LabsSettingsState())
-    scrollTo(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
+    scrollTo(CollieSettingsTestTags.ROW_STARRED_MESSAGES)
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertDoesNotExist()
   }
 
@@ -124,7 +136,9 @@ class CollieSettingsScreenTest {
 
   @Test
   fun `swipe to archive is enabled by default`() {
-    setContent(LabsSettingsState())
+    composeTestRule.setContent {
+      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, showSwipeToArchive = true)
+    }
     val tag = CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE
     scrollTo(tag)
 
@@ -135,7 +149,13 @@ class CollieSettingsScreenTest {
   fun `swipe to archive can be disabled and enabled again`() {
     var enabled by mutableStateOf(true)
     composeTestRule.setContent {
-      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, swipeToArchive = enabled, onSwipeToArchiveChanged = { enabled = it })
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        showSwipeToArchive = true,
+        swipeToArchive = enabled,
+        onSwipeToArchiveChanged = { enabled = it }
+      )
     }
     val tag = CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE
     scrollTo(tag)
@@ -191,7 +211,7 @@ class CollieSettingsScreenTest {
   fun `USB lock row opens its settings from Hardening`() {
     var opened = false
     composeTestRule.setContent {
-      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, showHardening = true, onUsbLockClicked = { opened = true })
+      CollieSettingsScreen(state = LabsSettingsState(), onEvent = {}, showHardening = true, showUsbLock = true, onUsbLockClicked = { opened = true })
     }
 
     val tag = CollieSettingsTestTags.ROW_USB_LOCK
@@ -313,6 +333,7 @@ class CollieSettingsScreenTest {
       CollieSettingsScreen(
         state = LabsSettingsState(),
         onEvent = {},
+        showVoiceNoteAudioFocus = true,
         keepMusicPlayingWhileRecording = false,
         onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
       )
@@ -332,6 +353,7 @@ class CollieSettingsScreenTest {
       CollieSettingsScreen(
         state = LabsSettingsState(),
         onEvent = {},
+        showVoiceNoteAudioFocus = true,
         keepMusicPlayingWhileRecording = true,
         onKeepMusicPlayingWhileRecordingChanged = { enabled = it }
       )

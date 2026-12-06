@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.signal.appsettings.asCollieSettingTitle
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.collie.criteria.ApproximateMode
 import org.thoughtcrime.securesms.collie.criteria.ChatCriteriaItem
 import org.thoughtcrime.securesms.collie.criteria.ChatFolderVisibility
@@ -119,6 +120,7 @@ fun CollieRuleBuilder(
   areaPicker: AreaPicker? = null,
   showSort: Boolean = true
 ) {
+  if (!CollieFlags.criteriaRuleBuilder) return
   val context = LocalContext.current
   val spec = state.spec
   val formatter = remember(context, valueLabel) { CriteriaSummaryFormatter(CriteriaStrings.from(context), valueLabel) }

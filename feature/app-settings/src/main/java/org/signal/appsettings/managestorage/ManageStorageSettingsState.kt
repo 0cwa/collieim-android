@@ -19,6 +19,7 @@ data class ManageStorageSettingsState(
   /** How many messages each chat is trimmed to, or [ChatLengthLimitSettingsState.NO_LIMIT]. */
   val lengthLimit: Int = ChatLengthLimitSettingsState.NO_LIMIT,
   val syncTrimDeletes: Boolean = false,
+  val showExpireTimerNotices: Boolean = false,
   val expireTimerNotices: Boolean = false,
   /** Only a primary device can push its chat limits out to linked devices. */
   val isPrimaryDevice: Boolean = true,

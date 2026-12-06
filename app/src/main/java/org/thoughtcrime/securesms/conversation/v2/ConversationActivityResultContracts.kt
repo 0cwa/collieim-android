@@ -30,6 +30,7 @@ import org.thoughtcrime.securesms.contactshare.ContactShareActivity
 import org.thoughtcrime.securesms.contactshare.SharedContactSource
 import org.thoughtcrime.securesms.conversation.MessageSendType
 import org.thoughtcrime.securesms.conversation.colors.ChatColors
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.giph.ui.GiphyActivity
 import org.thoughtcrime.securesms.maps.PlacePickerActivity
 import org.thoughtcrime.securesms.mediasend.MediaSendActivityResult
@@ -53,6 +54,7 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   private val contactShareLauncher = fragment.registerForActivityResult(ContactShareEditor) { contacts -> callbacks.onSendContacts(contacts) }
   private val selectContactLauncher = fragment.registerForActivityResult(SelectContact) { contacts -> callbacks.onSendContacts(contacts) }
   private val systemSelectContactLauncher = fragment.registerForActivityResult(SystemSelectContact) { source -> callbacks.onContactSelect(source) }
+  private val mediaGalleryLauncher = fragment.registerForActivityResult(MediaGallery) { result -> callbacks.onMediaSend(result) }
   private val mediaSelectionLauncher = fragment.registerForActivityResult(MediaSelection) { result -> callbacks.onMediaSend(result) }
   private val systemMediaPickerLauncher = fragment.registerForActivityResult(SystemMediaPicker) { uris ->
     val input = pendingSystemMediaSelection
@@ -114,6 +116,10 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
   }
 
   fun launchGallery(recipientId: RecipientId, text: CharSequence?, isReply: Boolean) {
+    if (!CollieFlags.externalChatGallery) {
+      mediaGalleryLauncher.launch(MediaSelectionInput(emptyList(), recipientId, text, isReply))
+      return
+    }
     pendingSystemMediaSelection = GallerySelection(recipientId, text, isReply)
     try {
       systemMediaPickerLauncher.launch(SystemMediaPicker.Mode.GALLERY)
@@ -173,6 +179,17 @@ class ConversationActivityResultContracts(private val fragment: Fragment, privat
     }
 
     return false
+  }
+
+  private object MediaGallery : ActivityResultContract<MediaSelectionInput, MediaSendActivityResult?>() {
+    override fun createIntent(context: Context, input: MediaSelectionInput): Intent {
+      val (media, recipientId, text, isReply) = input
+      return MediaSendLauncher.gallery(context, media, recipientId, text, isReply)
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): MediaSendActivityResult? {
+      return MediaSendLauncher.parseResult(resultCode, intent)
+    }
   }
 
   private object MediaSelection : ActivityResultContract<MediaSelectionInput, MediaSendActivityResult?>() {

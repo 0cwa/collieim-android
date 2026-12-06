@@ -2,13 +2,13 @@ package org.thoughtcrime.securesms.conversation.colors.ui
 
 import androidx.lifecycle.LiveData
 import org.signal.core.util.concurrent.SignalExecutors
-import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.conversation.colors.ChatColors
 import org.thoughtcrime.securesms.conversation.colors.ChatColorsPalette
 import org.thoughtcrime.securesms.database.ChatColorsTable
 import org.thoughtcrime.securesms.database.DatabaseObserver
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.util.concurrent.SerialMonoLifoExecutor
 import java.util.concurrent.Executor
 
@@ -29,7 +29,7 @@ class ChatColorsOptionsLiveData : LiveData<List<ChatColors>>() {
   private fun refreshChatColors() {
     executor.execute {
       val options = mutableListOf<ChatColors>().apply {
-        if (BuildConfig.TRAILBLAZER_BETA) {
+        if (CollieFlags.systemChatColor) {
           add(ChatColors.system())
         }
         addAll(ChatColorsPalette.Bubbles.all)

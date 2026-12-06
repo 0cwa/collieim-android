@@ -155,9 +155,25 @@ class AppearanceSettingsScreenTest {
     scrollTo(AppearanceSettingsTestTags.ROW_DYNAMIC_COLORS)
 
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_COLOR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_PURE_BLACK).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_DYNAMIC_COLORS).performClick()
     assertThat(events).contains(AppearanceSettingsEvent.DynamicColorsChanged(true))
+  }
+
+  @Test
+  fun `custom color button is hidden unless customColorEnabled is true`() {
+    setContent(AppearanceSettingsState(userThemingEnabled = true, customColorEnabled = false, isDynamicColorsAvailable = true))
+
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).assertDoesNotExist()
+  }
+
+  @Test
+  fun `custom color button is shown when customColorEnabled and dynamic colors are enabled`() {
+    setContent(AppearanceSettingsState(userThemingEnabled = true, customColorEnabled = true, isDynamicColorsAvailable = true))
+
+    scrollTo(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR)
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).assertIsDisplayed()
   }
 
   @Test

@@ -4,6 +4,7 @@
  */
 package org.thoughtcrime.securesms.calls.permissions
 
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 /** Persist a test's startup choices before the real ApplicationContext startup decision runs. */
@@ -25,6 +26,7 @@ internal object CallStartupTestConfiguration {
   }
 
   fun applyBeforeAppDependencies() {
+    if (!CollieFlags.callSafety) return
     pending?.let {
       check(SignalStore.isInitialized)
       SignalStore.callPermissions.setOnDemandCallingEnabled(it.onDemand)

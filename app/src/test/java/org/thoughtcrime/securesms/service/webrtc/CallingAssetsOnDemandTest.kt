@@ -26,6 +26,7 @@ import org.thoughtcrime.securesms.calls.permissions.CallPermission
 import org.thoughtcrime.securesms.calls.permissions.CallPermissionSettings
 import org.thoughtcrime.securesms.calls.permissions.CallPermissions
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobs.CallingAssetsDownloadJob
 import org.thoughtcrime.securesms.testutil.EmptyLogger
 import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
@@ -43,7 +44,8 @@ class CallingAssetsOnDemandTest {
   @Before
   fun setUp() {
     Log.initialize(EmptyLogger())
-    mockkObject(CallPermissions)
+    mockkObject(CollieFlags, CallPermissions)
+    every { CollieFlags.callSafety } returns true
     mockkStatic(CallPermissions::class, AppDependencies::class)
     every { CallPermissions.generation() } returns 1L
     every { CallPermissions.isCurrent(any()) } answers { !disabled }
@@ -156,6 +158,23 @@ class CallingAssetsOnDemandTest {
 
     verify(exactly = 0) { AppDependencies.signalCallManager }
     verify(exactly = 0) { manager.withCallEngine(any(), any(), any(), any()) }
+  }
+
+  @Test
+  fun disabledCallSafetyDownloadsAssetsEvenWhenStoredOnDemandOrDisableExists() {
+    store.callPermissions.setOnDemandCallingEnabled(true)
+    every { CollieFlags.callSafety } returns false
+    disabled = true
+    mockkObject(CallingAssets)
+    mockkStatic(CallingAssets::class)
+    every { store.misc.callingAssetsVersion } returns 0
+    every { CallingAssets.downloadMissingAssets() } returns true
+    every { CallingAssets.registerAssetsIfNeeded() } returns Unit
+
+    assertTrue(CallingAssetsDownloadJob().run().isSuccess)
+
+    verify(exactly = 1) { CallingAssets.downloadMissingAssets() }
+    verify(exactly = 1) { store.misc.callingAssetsVersion = CallingAssets.CURRENT_VERSION }
   }
 
   /** Keep IO and digest inputs controlled while exercising the real registration/runtime bridge. */

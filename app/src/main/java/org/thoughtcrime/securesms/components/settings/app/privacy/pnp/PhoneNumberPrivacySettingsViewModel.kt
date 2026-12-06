@@ -24,6 +24,7 @@ import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsEvent
 import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsState
 import org.signal.core.ui.compose.EventDrivenViewModel
 import org.signal.core.util.logging.Log
+import org.thoughtcrime.securesms.flags.CollieFlags
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -66,7 +67,11 @@ class PhoneNumberPrivacySettingsViewModel(
       PhoneNumberPrivacySettingsEvent.NavigateBackClicked -> _actions.send(PhoneNumberPrivacySettingsAction.NavigateBack)
 
       PhoneNumberPrivacySettingsEvent.EveryoneCanSeeMyNumberClicked -> {
-        if (!_state.value.phoneNumberSharing || !_state.value.discoverableByPhoneNumber) {
+        if (!CollieFlags.confirmPhoneNumberExposure) {
+          PhoneNumberPrivacySettingsRepository.setPhoneNumberSharingEnabled(true)
+          PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(true)
+          refresh()
+        } else if (!_state.value.phoneNumberSharing || !_state.value.discoverableByPhoneNumber) {
           showExposureConfirmation(PhoneNumberPrivacySettingsState.Dialog.ConfirmSharing)
         }
       }
@@ -77,7 +82,10 @@ class PhoneNumberPrivacySettingsViewModel(
       }
 
       PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked -> {
-        if (!_state.value.discoverableByPhoneNumber) {
+        if (!CollieFlags.confirmPhoneNumberExposure) {
+          PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(true)
+          refresh()
+        } else if (!_state.value.discoverableByPhoneNumber) {
           showExposureConfirmation(PhoneNumberPrivacySettingsState.Dialog.ConfirmDiscoverable)
         }
       }

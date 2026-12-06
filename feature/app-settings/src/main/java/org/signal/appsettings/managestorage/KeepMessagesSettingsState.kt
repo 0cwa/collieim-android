@@ -12,6 +12,7 @@ import org.signal.core.models.storage.KeepMessagesDuration
  */
 data class KeepMessagesSettingsState(
   val selection: KeepMessagesDuration = KeepMessagesDuration.FOREVER,
+  val allowCustomDuration: Boolean = false,
   val dialog: Dialog = Dialog.None
 ) {
   sealed interface Dialog {

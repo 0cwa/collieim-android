@@ -80,17 +80,19 @@ fun KeepMessagesSettingsScreen(
         )
       }
 
-      Rows.RadioRow(
-        text = customSelection?.label() ?: stringResource(R.string.preferences_storage__custom_retention),
-        selected = customSelection != null,
-        modifier = Modifier.clickable { editingCustomDays = true }
-      )
+      if (state.allowCustomDuration) {
+        Rows.RadioRow(
+          text = customSelection?.label() ?: stringResource(R.string.preferences_storage__custom_retention),
+          selected = customSelection != null,
+          modifier = Modifier.clickable { editingCustomDays = true }
+        )
+      }
 
       ChatLimitWarning(text = stringResource(R.string.ManageStorageSettingsFragment_keep_messages_duration_warning))
     }
   }
 
-  if (editingCustomDays) {
+  if (state.allowCustomDuration && editingCustomDays) {
     CustomDurationDialog(
       currentDays = customSelection?.days,
       onDismiss = { editingCustomDays = false },

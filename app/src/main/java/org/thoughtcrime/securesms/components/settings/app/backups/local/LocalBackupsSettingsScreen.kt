@@ -40,6 +40,7 @@ import org.signal.core.ui.compose.Snackbars
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.backup.isIdle
 import org.thoughtcrime.securesms.backup.toBackupCreationProgress
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.components.settings.app.collie.BackupKeyAuthentication
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
@@ -167,7 +168,13 @@ internal fun LocalBackupsSettingsScreen(
                   }
                 }
               },
-              onClick = { showMediaSelection = true }
+              onClick = {
+                if (CollieFlags.backupMediaSelection) {
+                  showMediaSelection = true
+                } else {
+                  callback.onCreateBackupClick(BackupMediaSelection.ALL)
+                }
+              }
             )
           }
         }
@@ -254,7 +261,7 @@ internal fun LocalBackupsSettingsScreen(
     }
   }
 
-  if (showMediaSelection) {
+  if (CollieFlags.backupMediaSelection && showMediaSelection) {
     BackupMediaSelectionDialog(
       onDismiss = { showMediaSelection = false },
       onConfirm = {

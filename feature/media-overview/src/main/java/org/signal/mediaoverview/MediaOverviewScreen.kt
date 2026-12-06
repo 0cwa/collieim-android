@@ -336,32 +336,42 @@ private fun bottomBarItems(
 ): List<BottomBarItem> {
   val count = state.selectedKeys.size
 
-  return listOf(
-    BottomBarItem(
-      icon = SignalIcons.Save.imageVector,
-      label = pluralStringResource(R.plurals.MediaOverviewScreen__save_plural, count),
-      testTag = MediaOverviewTestTags.BOTTOM_BAR_SAVE,
-      onClick = { onEvent(MediaOverviewEvent.SaveSelectedClicked) }
-    ),
-    BottomBarItem(
-      icon = SignalIcons.Share.imageVector,
-      label = stringResource(R.string.MediaOverviewScreen__share),
-      testTag = MediaOverviewTestTags.BOTTOM_BAR_SHARE,
-      onClick = { onEvent(MediaOverviewEvent.ShareSelectedClicked) }
-    ),
-    BottomBarItem(
-      icon = SignalIcons.CheckCircle.imageVector,
-      label = stringResource(R.string.MediaOverviewScreen__select_all),
-      testTag = MediaOverviewTestTags.BOTTOM_BAR_SELECT_ALL,
-      onClick = { onEvent(MediaOverviewEvent.SelectAllClicked) }
-    ),
-    BottomBarItem(
-      icon = SignalIcons.Trash.imageVector,
-      label = pluralStringResource(R.plurals.MediaOverviewScreen__delete_plural, count),
-      testTag = MediaOverviewTestTags.BOTTOM_BAR_DELETE,
-      onClick = { onEvent(MediaOverviewEvent.DeleteSelectedClicked) }
+  return buildList {
+    add(
+      BottomBarItem(
+        icon = SignalIcons.Save.imageVector,
+        label = pluralStringResource(R.plurals.MediaOverviewScreen__save_plural, count),
+        testTag = MediaOverviewTestTags.BOTTOM_BAR_SAVE,
+        onClick = { onEvent(MediaOverviewEvent.SaveSelectedClicked) }
+      )
     )
-  )
+    if (state.canShareSelection) {
+      add(
+        BottomBarItem(
+          icon = SignalIcons.Share.imageVector,
+          label = stringResource(R.string.MediaOverviewScreen__share),
+          testTag = MediaOverviewTestTags.BOTTOM_BAR_SHARE,
+          onClick = { onEvent(MediaOverviewEvent.ShareSelectedClicked) }
+        )
+      )
+    }
+    add(
+      BottomBarItem(
+        icon = SignalIcons.CheckCircle.imageVector,
+        label = stringResource(R.string.MediaOverviewScreen__select_all),
+        testTag = MediaOverviewTestTags.BOTTOM_BAR_SELECT_ALL,
+        onClick = { onEvent(MediaOverviewEvent.SelectAllClicked) }
+      )
+    )
+    add(
+      BottomBarItem(
+        icon = SignalIcons.Trash.imageVector,
+        label = pluralStringResource(R.plurals.MediaOverviewScreen__delete_plural, count),
+        testTag = MediaOverviewTestTags.BOTTOM_BAR_DELETE,
+        onClick = { onEvent(MediaOverviewEvent.DeleteSelectedClicked) }
+      )
+    )
+  }
 }
 
 @Composable

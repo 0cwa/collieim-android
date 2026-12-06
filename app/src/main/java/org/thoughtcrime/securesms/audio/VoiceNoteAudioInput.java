@@ -7,7 +7,7 @@ import android.media.AudioRouting;
 import androidx.annotation.Nullable;
 
 import org.signal.core.util.logging.Log;
-import org.thoughtcrime.securesms.BuildConfig;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 
 /** Selects an already-connected Bluetooth microphone for one voice-note recorder only. */
@@ -32,7 +32,7 @@ final class VoiceNoteAudioInput implements AutoCloseable {
 
   @Nullable
   static VoiceNoteAudioInput preferBluetoothInput(AudioRouting routing, @Nullable AudioManager audioManager) {
-    if (!BuildConfig.TRAILBLAZER_BETA) {
+    if (!CollieFlags.INSTANCE.getBluetoothVoiceNoteInput()) {
       return null;
     }
     boolean optedIn = shouldPreferBluetoothInput(true, SignalStore.labs().getBluetoothVoiceNoteInput());

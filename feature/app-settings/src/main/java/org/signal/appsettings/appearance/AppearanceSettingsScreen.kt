@@ -129,17 +129,17 @@ fun AppearanceSettingsScreen(
       if (state.userThemingEnabled) {
         item {
           PalettePicker(
-            paletteIds = if (CustomThemeColor.fromSelection(state.palette) != null) state.availablePalettes + state.palette else state.availablePalettes,
+            paletteIds = if (state.customColorEnabled && CustomThemeColor.fromSelection(state.palette) != null) state.availablePalettes + state.palette else state.availablePalettes,
             selectedId = state.palette,
             onSelected = {
-              if (CustomThemeColor.fromSelection(it) != null) editingColor = true
+              if (state.customColorEnabled && CustomThemeColor.fromSelection(it) != null) editingColor = true
               else onEvent(AppearanceSettingsEvent.PaletteSelected(it))
             },
             modifier = Modifier.testTag(AppearanceSettingsTestTags.ROW_COLOR)
           )
         }
 
-        if (state.isDynamicColorsAvailable) {
+        if (state.customColorEnabled && state.isDynamicColorsAvailable) {
           item {
             TextButton(
               onClick = { editingColor = true },
@@ -220,7 +220,7 @@ fun AppearanceSettingsScreen(
       }
     }
 
-    if (editingColor && state.userThemingEnabled && state.isDynamicColorsAvailable) {
+    if (editingColor && state.userThemingEnabled && state.customColorEnabled && state.isDynamicColorsAvailable) {
       CustomColorDialog(
         initialColor = CustomThemeColor.fromSelection(state.palette) ?: MaterialTheme.colorScheme.primary.toArgb(),
         onDismiss = { editingColor = false },

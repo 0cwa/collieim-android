@@ -70,8 +70,15 @@ class KeepMessagesSettingsScreenTest {
   }
 
   @Test
+  fun `custom duration is hidden when allowCustomDuration is false`() {
+    setContent(KeepMessagesSettingsState(allowCustomDuration = false))
+
+    composeTestRule.onNodeWithText("Custom duration").assertDoesNotExist()
+  }
+
+  @Test
   fun `custom duration rejects zero and submits positive days`() {
-    setContent(KeepMessagesSettingsState())
+    setContent(KeepMessagesSettingsState(allowCustomDuration = true))
 
     composeTestRule.onNodeWithText("Custom duration").performClick()
     val days = composeTestRule.onNodeWithText("Number of days")

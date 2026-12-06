@@ -6,7 +6,11 @@
 package org.thoughtcrime.securesms.database
 
 import android.app.Application
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import okio.ByteString.Companion.toByteString
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,6 +38,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCh
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieGroupSizeRule
 import org.thoughtcrime.securesms.conversationlist.CollieChatFolderTabs
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.storage.StorageSyncHelper
@@ -66,6 +71,9 @@ class CollieSmartChatTabsTest {
 
   @Before
   fun setUp() {
+    mockkObject(CollieFlags)
+    every { CollieFlags.smartChatTabs } returns true
+    every { CollieFlags.criteriaRuleBuilder } returns true
     people = (1..11).map { recipients.createRecipient("Person $it") }
     dana = recipients.createRecipient("Dana Direct")
 
@@ -79,6 +87,11 @@ class CollieSmartChatTabsTest {
     recipients.insertIncomingMessage(dana)
     directThread = SignalDatabase.threads.getThreadIdFor(dana)!!
     SignalDatabase.threads.update(directThread, false)
+  }
+
+  @After
+  fun tearDown() {
+    unmockkObject(CollieFlags)
   }
 
   @Test

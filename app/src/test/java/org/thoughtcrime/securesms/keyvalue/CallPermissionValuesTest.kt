@@ -5,12 +5,17 @@
 
 package org.thoughtcrime.securesms.keyvalue
 
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -22,6 +27,7 @@ import org.thoughtcrime.securesms.calls.permissions.CallContext
 import org.thoughtcrime.securesms.calls.permissions.CallPermission
 import org.thoughtcrime.securesms.calls.permissions.CallPolicyCodec
 import org.thoughtcrime.securesms.calls.permissions.CallPolicyState
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testutil.SnapshotKeyValuePersistentStorage
 import java.io.File
 import java.io.IOException
@@ -34,6 +40,17 @@ class CallPermissionValuesTest {
 
   private val backing = SnapshotKeyValuePersistentStorage()
   private val account = UUID.randomUUID().toString()
+
+  @Before
+  fun setUp() {
+    mockkObject(CollieFlags)
+    every { CollieFlags.callSafety } returns true
+  }
+
+  @After
+  fun tearDown() {
+    unmockkObject(CollieFlags)
+  }
 
   @Test
   fun `a genuine new installation preserves ordinary calling without a policy write`() {
@@ -124,6 +141,20 @@ class CallPermissionValuesTest {
 
     assertTrue(backing.getDataSet().values.isEmpty())
     assertEquals(0L, values.onDemandChanges.value)
+  }
+
+  @Test
+  fun `disabled callSafety keeps on-demand off even when stored and blocks updates`() {
+    val values = open(temporary.newFolder())
+    values.setOnDemandCallingEnabled(true)
+    assertTrue(values.isOnDemandCallingEnabled())
+
+    every { CollieFlags.callSafety } returns false
+    assertFalse(CallPermissionValues.isOnDemandCallingAvailable())
+    assertFalse(values.isOnDemandCallingEnabled())
+    assertThrows(IllegalStateException::class.java) {
+      values.setOnDemandCallingEnabled(false)
+    }
   }
 
   @Test

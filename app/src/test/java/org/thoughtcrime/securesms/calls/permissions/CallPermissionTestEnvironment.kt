@@ -14,6 +14,7 @@ import org.thoughtcrime.securesms.database.SQLiteDatabase
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.GroupRecord
 import org.thoughtcrime.securesms.database.model.RecipientRecord
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.v2.admission.AdmissionAccountState
 import org.thoughtcrime.securesms.groups.v2.admission.AdmissionMembership
@@ -52,7 +53,8 @@ internal class CallPermissionTestEnvironment {
     mockkStatic(SignalStore::class, Recipient::class, SignalDatabase::class)
     // Kotlin calls the companion directly; mocking only the Java static bridge leaves
     // Recipient.resolved executing its real recipient-cache lookup during stub recording.
-    mockkObject(SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
+    mockkObject(CollieFlags, SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
+    every { CollieFlags.callSafety } returns true
     every { SignalStore.isInitialized } returns true
     every { SignalStore.account } returns account
     every { SignalStore.callPermissions } returns values
@@ -101,7 +103,7 @@ internal class CallPermissionTestEnvironment {
   fun tearDown() {
     CallPermissions.setRevocationListener(Runnable {})
     CallPermissions.endAllSessions()
-    unmockkObject(SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
+    unmockkObject(CollieFlags, SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
     unmockkStatic(SignalStore::class, Recipient::class, SignalDatabase::class)
   }
 

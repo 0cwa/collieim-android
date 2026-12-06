@@ -143,10 +143,20 @@ class MediaOverviewScreenTest {
   }
 
   @Test
+  fun `the multi-select bar hides share when sharing is disabled`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val item = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first()
+    setContent(state.copy(canShareSelection = false, selection = mapOf(item.key to item.size)))
+
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SAVE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SHARE).assertDoesNotExist()
+  }
+
+  @Test
   fun `the multi-select bar emits save, share, select all, and delete`() {
     val state = MediaOverviewPreviewFixtures.state()
     val item = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first()
-    setContent(state.copy(selection = mapOf(item.key to item.size)))
+    setContent(state.copy(canShareSelection = true, selection = mapOf(item.key to item.size)))
 
     composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SAVE).performClick()
     composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SHARE).performClick()

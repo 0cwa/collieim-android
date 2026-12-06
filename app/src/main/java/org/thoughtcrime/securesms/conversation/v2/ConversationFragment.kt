@@ -228,6 +228,7 @@ import org.thoughtcrime.securesms.conversation.ConversationIntents.ConversationS
 import org.thoughtcrime.securesms.conversation.ConversationItem
 import org.thoughtcrime.securesms.conversation.ConversationItemSelection
 import org.thoughtcrime.securesms.conversation.ConversationItemSwipeCallback
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.conversation.ConversationMessage
 import org.thoughtcrime.securesms.conversation.ConversationOptionsMenu
 import org.thoughtcrime.securesms.conversation.ConversationSearchViewModel
@@ -603,7 +604,7 @@ class ConversationFragment :
   private lateinit var addToContactsLauncher: ActivityResultLauncher<Intent>
   private lateinit var conversationActivityResultContracts: ConversationActivityResultContracts
   private lateinit var scrollToPositionDelegate: ScrollToPositionDelegate
-  private lateinit var conversationHistoryScrubber: ConversationHistoryScrubber
+  private var conversationHistoryScrubber: ConversationHistoryScrubber? = null
   private lateinit var adapter: ConversationAdapterV2
   private lateinit var typingIndicatorAdapter: ConversationTypingIndicatorAdapter
   private lateinit var recyclerViewColorizer: RecyclerViewColorizer
@@ -1287,7 +1288,9 @@ class ConversationFragment :
   override fun onResume() {
     super.onResume()
     linkPreviewViewModel.refreshImagePreference()
-    adapter.refreshTextFilters((viewModel.recipientSnapshot?.id ?: args.recipientId).toLong())
+    if (CollieFlags.textFilters) {
+      adapter.refreshTextFilters((viewModel.recipientSnapshot?.id ?: args.recipientId).toLong())
+    }
 
     // Reselects which gifs play, since a gif whose tapped playback was dropped on pause may now autoplay.
     binding.conversationItemRecycler.requestLayout()
@@ -2814,27 +2817,30 @@ class ConversationFragment :
     viewModel.recipientSnapshot?.chatColors?.let { recyclerViewColorizer.setChatColors(it) }
 
     binding.conversationItemRecycler.adapter = ConcatAdapter(typingIndicatorAdapter, adapter)
-    conversationHistoryScrubber = ConversationHistoryScrubber(requireContext()).apply {
-      onCommitTimestamp = { timestamp ->
-        viewModel.moveToDate(timestamp)
-          .observeOn(AndroidSchedulers.mainThread())
-          .subscribeBy(onSuccess = { position ->
-            if (position >= 0) scrollToPositionDelegate.requestScrollPosition(position, smooth = false)
-          })
-          .addTo(disposables)
+    if (CollieFlags.conversationHistoryScrubber) {
+      val scrubber = ConversationHistoryScrubber(requireContext()).apply {
+        onCommitTimestamp = { timestamp ->
+          viewModel.moveToDate(timestamp)
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribeBy(onSuccess = { position ->
+              if (position >= 0) scrollToPositionDelegate.requestScrollPosition(position, smooth = false)
+            })
+            .addTo(disposables)
+        }
+        onCancelScrub = { updateFromScroll() }
       }
-      onCancelScrub = { updateFromScroll() }
+      conversationHistoryScrubber = scrubber
+      binding.conversationItemRecyclerFrame.addView(
+        scrubber,
+        FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+      )
+      viewModel.observeHistoryTimestampRange()
+        .observeOn(AndroidSchedulers.mainThread())
+        .subscribeBy(onNext = { range ->
+          scrubber.attachTo(binding.conversationItemRecycler, range.orElse(null))
+        })
+        .addTo(disposables)
     }
-    binding.conversationItemRecyclerFrame.addView(
-      conversationHistoryScrubber,
-      FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-    )
-    viewModel.observeHistoryTimestampRange()
-      .observeOn(AndroidSchedulers.mainThread())
-      .subscribeBy(onNext = { range ->
-        conversationHistoryScrubber.attachTo(binding.conversationItemRecycler, range.orElse(null))
-      })
-      .addTo(disposables)
     multiselectItemDecoration = MultiselectItemDecoration(
       requireContext()
     ) { viewModel.wallpaperSnapshot }
@@ -3260,7 +3266,7 @@ class ConversationFragment :
     val items = arrayListOf<ActionItem>()
 
     val selectedMessageId = selectedParts.map { it.getMessageRecord().id }.distinct().singleOrNull()
-    if (selectedMessageId != null && adapter.isFilteredMessageRevealed(selectedMessageId)) {
+    if (CollieFlags.textFilters && selectedMessageId != null && adapter.isFilteredMessageRevealed(selectedMessageId)) {
       items.add(ActionItem(CoreUiR.drawable.symbol_eyes_24, getString(R.string.ConversationTextFilters__hide_again)) {
         finishActionMode()
         adapter.hideFilteredMessage(selectedMessageId)
@@ -3419,7 +3425,7 @@ class ConversationFragment :
       isNonAdminInAnnouncementGroup = conversationGroupViewModel.isNonAdminInAnnouncementGroup(),
       canEditGroupInfo = conversationGroupViewModel.canEditGroupInfo(),
       focusedView = focusedView,
-      canHideFilteredMessage = adapter.isFilteredMessageRevealed(conversationMessage.messageRecord.id)
+      canHideFilteredMessage = CollieFlags.textFilters && adapter.isFilteredMessageRevealed(conversationMessage.messageRecord.id)
     )
     viewModel.setIsReactionDelegateShowing(true)
     composeText.clearFocus()
@@ -4011,7 +4017,7 @@ class ConversationFragment :
     private val scrollDateHeaderHelper = ScrollDateHeaderHelper()
 
     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-      conversationHistoryScrubber.updateFromScroll()
+      conversationHistoryScrubber?.updateFromScroll()
       if (isScrolledToBottom()) {
         viewModel.setShowScrollButtonsForScrollPosition(showScrollButtons = false, willScrollToBottomOnNewMessage = true)
       } else if (isScrolledPastButtonThreshold()) {

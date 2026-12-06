@@ -13,6 +13,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.MessageType
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.mms.QuoteModel
@@ -36,6 +38,7 @@ class ConversationTextFiltersDeviceTest {
 
   @Test
   fun originalMessageCollapsesAndItsQuotedTextRemainsVisible() {
+    assumeTrue("Requires TrailBlazer Beta textFilters", CollieFlags.textFilters)
     val author = harness.others.single()
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(author))
     val originalTimestamp = System.currentTimeMillis() - 1_000

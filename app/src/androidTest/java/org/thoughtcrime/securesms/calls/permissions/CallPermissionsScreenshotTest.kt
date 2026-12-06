@@ -31,6 +31,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +42,7 @@ import org.thoughtcrime.securesms.ScreenLockController
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.components.settings.conversation.ConversationSettingsActivity
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.profiles.ProfileName
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -73,6 +75,7 @@ class CallPermissionsScreenshotTest {
 
   @Test
   fun callsSettingsAndContactGroupOverrides() {
+    assumeTrue("Requires TrailBlazer Beta callSafety", CollieFlags.callSafety)
     val contact = Recipient.resolved(harness.others.first())
     val testGroup = requireNotNull(harness.group)
     val group = Recipient.resolved(testGroup.recipientId)

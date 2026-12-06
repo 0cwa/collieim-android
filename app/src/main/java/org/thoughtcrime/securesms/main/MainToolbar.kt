@@ -709,14 +709,16 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
     }
   )
 
-  DropdownMenus.Item(
-    leadingIconResId = R.drawable.symbol_group_24,
-    text = { Text(text = stringResource(R.string.GroupHub__title)) },
-    onClick = {
-      callback.onGroupHubsClick()
-      onOptionSelected()
-    }
-  )
+  if (CollieFlags.groupHubs) {
+    DropdownMenus.Item(
+      leadingIconResId = R.drawable.symbol_group_24,
+      text = { Text(text = stringResource(R.string.GroupHub__title)) },
+      onClick = {
+        callback.onGroupHubsClick()
+        onOptionSelected()
+      }
+    )
+  }
 
   DropdownMenus.Item(
     leadingIconResId = R.drawable.symbol_chat_check,

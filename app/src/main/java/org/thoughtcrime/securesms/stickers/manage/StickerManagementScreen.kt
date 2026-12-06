@@ -95,6 +95,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.menu.ActionItem
 import org.thoughtcrime.securesms.components.menu.SignalBottomActionBar
 import org.thoughtcrime.securesms.database.model.StickerPackId
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.stickers.StickerPreviewDataFactory
 import org.thoughtcrime.securesms.stickers.manage.StickerManagementScreen.MAX_PREVIEW_STICKERS
 import org.thoughtcrime.securesms.stickers.manage.StickerPack.DownloadStatus
@@ -322,7 +323,9 @@ private fun TopAppBar(
   onSearchClick: () -> Unit,
   onSetMultiSelectModeEnabled: (Boolean) -> Unit
 ) {
-  val launchStickerImport = rememberStickerPackImport()
+  val showCreatePack = CollieFlags.stillStickerPackImport
+  val showMenuButton = showCreatePack || showSelectPacks
+  val launchStickerImport = if (showCreatePack) rememberStickerPackImport() else null
   Scaffolds.DefaultTopAppBar(
     title = stringResource(R.string.StickerManagement_title_stickers),
     titleContent = { _, title -> Text(text = title, style = MaterialTheme.typography.titleLarge) },
@@ -343,7 +346,8 @@ private fun TopAppBar(
     },
     actions = {
       IconButton(
-        onClick = onSearchClick
+        onClick = onSearchClick,
+        modifier = Modifier.padding(horizontal = if (showMenuButton) 0.dp else 8.dp)
       ) {
         Icon(
           imageVector = SignalIcons.Search.imageVector,
@@ -351,37 +355,41 @@ private fun TopAppBar(
         )
       }
 
-      val menuController = remember { DropdownMenus.MenuController() }
-      IconButton(
-        onClick = { menuController.show() },
-        modifier = Modifier.padding(horizontal = 8.dp)
-      ) {
-        Icon(
-          imageVector = ImageVector.vectorResource(R.drawable.symbol_more_vertical),
-          contentDescription = stringResource(R.string.StickerManagement_accessibility_open_top_bar_menu)
-        )
-      }
-
-      DropdownMenus.Menu(
-        controller = menuController,
-        offsetX = 24.dp,
-        offsetY = 0.dp
-      ) {
-        DropdownMenus.Item(
-          text = { Text(stringResource(R.string.StickerImport_create)) },
-          onClick = {
-            menuController.hide()
-            launchStickerImport()
-          }
-        )
-        if (showSelectPacks) {
-          DropdownMenus.Item(
-            text = { Text(text = stringResource(R.string.StickerManagement_menu_select_packs)) },
-            onClick = {
-              onSetMultiSelectModeEnabled(true)
-              menuController.hide()
-            }
+      if (showMenuButton) {
+        val menuController = remember { DropdownMenus.MenuController() }
+        IconButton(
+          onClick = { menuController.show() },
+          modifier = Modifier.padding(horizontal = 8.dp)
+        ) {
+          Icon(
+            imageVector = ImageVector.vectorResource(R.drawable.symbol_more_vertical),
+            contentDescription = stringResource(R.string.StickerManagement_accessibility_open_top_bar_menu)
           )
+        }
+
+        DropdownMenus.Menu(
+          controller = menuController,
+          offsetX = 24.dp,
+          offsetY = 0.dp
+        ) {
+          if (launchStickerImport != null) {
+            DropdownMenus.Item(
+              text = { Text(stringResource(R.string.StickerImport_create)) },
+              onClick = {
+                menuController.hide()
+                launchStickerImport()
+              }
+            )
+          }
+          if (showSelectPacks) {
+            DropdownMenus.Item(
+              text = { Text(text = stringResource(R.string.StickerManagement_menu_select_packs)) },
+              onClick = {
+                onSetMultiSelectModeEnabled(true)
+                menuController.hide()
+              }
+            )
+          }
         }
       }
     }

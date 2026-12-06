@@ -15,6 +15,7 @@ import org.signal.core.util.contentproviders.BlobProvider;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.components.voice.VoiceNoteDraft;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.notifications.v2.InChatNotificationSoundSuppressor;
 import org.thoughtcrime.securesms.util.MediaUtil;
@@ -56,7 +57,7 @@ public class AudioRecorder {
     Log.i(TAG, "startRecording(" + useMediaCodecWrapper + ")");
 
     final SingleSubject<VoiceNoteDraft> recordingSingle = SingleSubject.create();
-    boolean shouldRequestAudioFocus = SignalStore.voiceNoteRecording().getShouldRequestAudioFocus();
+    boolean shouldRequestAudioFocus = !CollieFlags.INSTANCE.getVoiceNoteAudioFocus() || SignalStore.voiceNoteRecording().getShouldRequestAudioFocus();
     executor.execute(() -> startRecordingOnExecutor(useMediaCodecWrapper, recordingSingle, shouldRequestAudioFocus));
 
     return recordingSingle;
@@ -135,6 +136,9 @@ public class AudioRecorder {
   }
 
   public void pauseRecording(@NonNull BooleanSupplier isCurrentUiSession) {
+    if (!CollieFlags.INSTANCE.getVoiceNoteRecordingPause()) {
+      return;
+    }
     Log.i(TAG, "pauseRecording()");
     executor.execute(() -> {
       if (recorder == null) {
@@ -152,6 +156,9 @@ public class AudioRecorder {
   }
 
   public void resumeRecording(@NonNull BooleanSupplier isCurrentUiSession) {
+    if (!CollieFlags.INSTANCE.getVoiceNoteRecordingPause()) {
+      return;
+    }
     Log.i(TAG, "resumeRecording()");
     executor.execute(() -> {
       if (recorder == null) {

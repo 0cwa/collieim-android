@@ -29,6 +29,7 @@ import androidx.test.runner.lifecycle.Stage
 import okio.ByteString.Companion.toByteString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +44,7 @@ import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.conversation.v2.ConversationFragment
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.v2.GroupInviteLinkUrl
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -86,6 +88,7 @@ class GroupHubNavigationTest {
 
   @Test
   fun organizesExistingChatsAndStagesOnlyPreviewedEntriesInGeneral() {
+    assumeTrue("Requires TrailBlazer Beta groupHubs", CollieFlags.groupHubs)
     val general = insertGroup("Neighborhood General")
     val included = insertGroup("Trail Cleanup", linkEnabled = true)
     val omitted = insertGroup("Book Swap")

@@ -39,6 +39,7 @@ import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationElementKey
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationMessageElement
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationTextFilters
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationUpdate
 import org.thoughtcrime.securesms.conversation.v2.data.IncomingMedia
 import org.thoughtcrime.securesms.conversation.v2.data.IncomingTextOnly
@@ -90,6 +91,7 @@ class ConversationAdapterV2(
   private val revealedFilteredMessages = mutableSetOf<Long>()
 
   internal fun refreshTextFilters(recipientId: Long) {
+    if (!CollieFlags.textFilters) return
     val updated = ConversationTextFilters(
       SignalStore.settings.globalTextFilters,
       SignalStore.settings.getChatTextFilters(recipientId)
@@ -102,6 +104,7 @@ class ConversationAdapterV2(
   }
 
   private fun matchesTextFilter(record: MessageRecord): Boolean {
+    if (!CollieFlags.textFilters) return false
     return textFilters.matchesMessage(record.body) {
       (record as? MmsMessageRecord)?.slideDeck?.slides?.asSequence()?.mapNotNull { it.caption.orElse(null) } ?: emptySequence()
     }
@@ -200,7 +203,7 @@ class ConversationAdapterV2(
 
   override fun getItemViewType(position: Int): Int {
     val item = getItem(position)
-    if (item is IncomingTextOnly || item is OutgoingTextOnly || item is IncomingMedia || item is OutgoingMedia) {
+    if (CollieFlags.textFilters && (item is IncomingTextOnly || item is OutgoingTextOnly || item is IncomingMedia || item is OutgoingMedia)) {
       val record = (item as ConversationMessageElement).conversationMessage.messageRecord
       if (matchesTextFilter(record) && !isFilteredMessageRevealed(record.id)) {
         return requireNotNull(itemTypes[FilteredMessage::class.java])

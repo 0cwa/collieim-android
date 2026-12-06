@@ -16,6 +16,7 @@ import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +28,7 @@ import org.thoughtcrime.securesms.components.MicrophoneRecorderView
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.io.Closeable
@@ -40,6 +42,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
 
   @Before
   fun grantMicrophonePermission() {
+    assumeTrue("Requires TrailBlazer Beta voiceNoteRecordingPause", CollieFlags.voiceNoteRecordingPause)
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
   }

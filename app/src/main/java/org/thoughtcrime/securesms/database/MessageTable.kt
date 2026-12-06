@@ -75,6 +75,7 @@ import org.thoughtcrime.securesms.attachments.DatabaseAttachment
 import org.thoughtcrime.securesms.attachments.DatabaseAttachment.DisplayOrderComparator
 import org.thoughtcrime.securesms.backup.v2.exporters.ChatItemArchiveExporter
 import org.thoughtcrime.securesms.components.settings.app.notifications.ReminderType
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.contactshare.Contact
 import org.thoughtcrime.securesms.conversation.MessageStyler
 import org.thoughtcrime.securesms.database.CallTable.Event
@@ -692,6 +693,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     extras: MessageExtras?,
     groupContext: MessageGroupContext?
   ): Long {
+    if (!CollieFlags.eventRetention) return 0
     if (!MessageTypes.isExpirationTimerUpdate(type) && !MessageTypes.isGroupUpdate(type)) return 0
     val groupDescription = extras?.gv2UpdateDescription
     val groupUpdates = groupDescription?.groupChangeUpdate?.updates.orEmpty()
@@ -711,7 +713,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   }
 
   private fun scheduleLocalEventExpiry(messageId: Long, deadline: Long) {
-    if (deadline > 0) {
+    if (CollieFlags.eventRetention && deadline > 0) {
       writableDatabase.runPostSuccessfulTransaction {
         AppDependencies.expiringMessageManager.scheduleLocalEventDeletion(messageId, deadline)
       }
@@ -719,6 +721,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   }
 
   private fun scheduleSentEventExpiry(messageId: Long) {
+    if (!CollieFlags.eventRetention) return
     val deadline = readableDatabase
       .select(LOCAL_EVENT_EXPIRES_AT)
       .from(TABLE_NAME)
@@ -729,6 +732,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   }
 
   fun deleteLocalEventIfExpired(messageId: Long, expectedDeadline: Long) {
+    if (!CollieFlags.eventRetention) return
     writableDatabase.withinTransaction { db ->
       val threadId = db
         .select(THREAD_ID)
@@ -747,6 +751,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   }
 
   fun getLocalEventExpiryDeadlines(): Map<Long, Long> {
+    if (!CollieFlags.eventRetention) return emptyMap()
     return readableDatabase
       .select(ID, LOCAL_EVENT_EXPIRES_AT)
       .from(TABLE_NAME)
@@ -2973,14 +2978,24 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
    */
   fun trimEntriesForExpiredMessages() {
     val now = System.currentTimeMillis()
-    val messageDeleteCount = writableDatabase
-      .delete(TABLE_NAME)
-      .where(
-        "($EXPIRE_STARTED > 0 AND $EXPIRES_IN > 0 AND ($EXPIRE_STARTED + $EXPIRES_IN) <= ?) OR ($LOCAL_EVENT_EXPIRES_AT > 0 AND $LOCAL_EVENT_EXPIRES_AT <= ? AND $LOCAL_EVENT_EXPIRY_ELIGIBLE_TYPE)",
-        now,
-        now
-      )
-      .run()
+    val messageDeleteCount = if (CollieFlags.eventRetention) {
+      writableDatabase
+        .delete(TABLE_NAME)
+        .where(
+          "($EXPIRE_STARTED > 0 AND $EXPIRES_IN > 0 AND ($EXPIRE_STARTED + $EXPIRES_IN) <= ?) OR ($LOCAL_EVENT_EXPIRES_AT > 0 AND $LOCAL_EVENT_EXPIRES_AT <= ? AND $LOCAL_EVENT_EXPIRY_ELIGIBLE_TYPE)",
+          now,
+          now
+        )
+        .run()
+    } else {
+      writableDatabase
+        .delete(TABLE_NAME)
+        .where(
+          "$EXPIRE_STARTED > 0 AND $EXPIRES_IN > 0 AND ($EXPIRE_STARTED + $EXPIRES_IN) <= ?",
+          now
+        )
+        .run()
+    }
 
     Log.d(TAG, "Deleted $messageDeleteCount expired messages after backup.")
 

@@ -64,6 +64,7 @@ import org.thoughtcrime.securesms.database.model.MessageId;
 import org.thoughtcrime.securesms.database.model.MessageRecord;
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord;
 import org.thoughtcrime.securesms.database.model.Quote;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.linkpreview.LinkPreview;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.linkpreview.LinkPreviewRepository;
@@ -786,8 +787,12 @@ public class InputPanel extends ConstraintLayout
   public void onRecordLocked() {
     slideToCancel.hide();
     recordLockCancel.setVisibility(View.VISIBLE);
-    recordPauseResume.setVisibility(View.VISIBLE);
-    updateRecordPauseResumeButton();
+    if (CollieFlags.INSTANCE.getVoiceNoteRecordingPause()) {
+      recordPauseResume.setVisibility(View.VISIBLE);
+      updateRecordPauseResumeButton();
+    } else {
+      recordPauseResume.setVisibility(View.GONE);
+    }
     fadeIn(buttonToggle);
     if (listener != null) listener.onRecorderLocked();
   }

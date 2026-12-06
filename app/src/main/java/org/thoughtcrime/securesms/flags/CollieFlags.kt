@@ -37,4 +37,104 @@ object CollieFlags {
 
   val barkupRemoteBackup: Boolean
     get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Centralized Beta gate for inline Collieglot message translation. */
+  val inlineTranslation: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Centralized Beta gate for the Dynamic System chat bubble color option. */
+  val systemChatColor: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Centralized Beta gate for Bluetooth voice-note microphone input. */
+  val bluetoothVoiceNoteInput: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates on-demand calling assets and call permission controls in TrailBlazer Beta. */
+  val callSafety: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates Smart Chat Tabs rules, catch-all tab, and rule editor in TrailBlazer Beta. */
+  val smartChatTabs: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates criteria rule builder engine evaluations in TrailBlazer Beta. */
+  val criteriaRuleBuilder: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates global and per-chat text filters in TrailBlazer Beta. */
+  val textFilters: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates random username nickname generation in TrailBlazer Beta. */
+  val generateUsernameNickname: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates importing still-image sticker packs in TrailBlazer Beta. */
+  val stillStickerPackImport: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates expiring local conversation timer notices in TrailBlazer Beta. */
+  val eventRetention: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates USB lock hardening controls and receiver in TrailBlazer Beta. */
+  val usbLock: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates selective media categories when creating local backups in TrailBlazer Beta. */
+  val backupMediaSelection: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates toggling audio focus requests during voice-note recording in TrailBlazer Beta. */
+  val voiceNoteAudioFocus: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates choosing chat attachments from external Android gallery pickers in TrailBlazer Beta. */
+  val externalChatGallery: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates multi-select sharing from storage media overview in TrailBlazer Beta. */
+  val shareSelectedStorageMedia: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates the fast-scroll conversation history scrubber in TrailBlazer Beta. */
+  val conversationHistoryScrubber: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates picking profile/group avatars from the system file picker in TrailBlazer Beta. */
+  val externalAvatarPicker: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates pause/resume during locked voice-note recording in TrailBlazer Beta. */
+  val voiceNoteRecordingPause: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates Group Hubs organization and screens in TrailBlazer Beta. */
+  val groupHubs: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates configurable swipe-to-reply direction in TrailBlazer Beta. */
+  val configurableReplySwipe: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates custom day-count message retention in TrailBlazer Beta. */
+  val customMessageRetention: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates custom hex seed theme color selection in TrailBlazer Beta. */
+  val customAppearanceColor: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates disabling swipe-to-archive in conversation list settings in TrailBlazer Beta. */
+  val disableSwipeToArchive: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates masking the user's phone number on Settings home until revealed in TrailBlazer Beta. */
+  val maskSettingsPhoneNumber: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates 5-second confirmation prompts before exposing phone number in TrailBlazer Beta. */
+  val confirmPhoneNumberExposure: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
 }

@@ -12,6 +12,9 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +28,7 @@ import org.thoughtcrime.securesms.backup.v2.exporters.ChatItemArchiveExporter
 import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.MessageTypes
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testutil.SystemOutLogger
 
 @RunWith(RobolectricTestRunner::class)
@@ -34,6 +38,13 @@ class LocalEventArchiveTest {
   @Before
   fun setUp() {
     Log.initialize(SystemOutLogger())
+    mockkObject(CollieFlags)
+    every { CollieFlags.eventRetention } returns true
+  }
+
+  @After
+  fun tearDown() {
+    unmockkObject(CollieFlags)
   }
 
   @Test
@@ -68,6 +79,16 @@ class LocalEventArchiveTest {
     assertThat(item.updateMessage?.expirationTimerChange?.expiresInMs).isEqualTo(0L)
     assertThat(item.expireStartDate).isEqualTo(2_000L)
     assertThat(item.expiresInMs).isEqualTo(deadline - 2_000L)
+  }
+
+  @Test
+  fun `when eventRetention is false, local event expiry is omitted from exported timer notice`() {
+    every { CollieFlags.eventRetention } returns false
+    val item = requireNotNull(exportNotice(deadline = 172_801_001L))
+
+    assertThat(item.updateMessage?.expirationTimerChange?.expiresInMs).isEqualTo(0L)
+    assertThat(item.expireStartDate).isNull()
+    assertThat(item.expiresInMs).isNull()
   }
 
   private fun exportNotice(deadline: Long, dateReceived: Long = 1_001L, mode: BackupMode = BackupMode.LOCAL): ChatItem? {

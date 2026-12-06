@@ -2,6 +2,7 @@ package org.thoughtcrime.securesms.database
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.annotation.VisibleForTesting
 import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SQLiteOpenHelper
@@ -14,6 +15,7 @@ import org.signal.storage.database.SignalDatabaseOpenHelper
 import org.signal.storage.database.SqlCipherDatabaseHook
 import org.signal.storage.database.SqlCipherErrorHandler
 import org.thoughtcrime.securesms.database.SignalDatabase.Companion.runInTransaction
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 import org.thoughtcrime.securesms.database.model.AvatarPickerDatabase
 import java.io.File
@@ -80,8 +82,23 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
   val lastResortKeyTuples: LastResortKeyTupleTable = LastResortKeyTupleTable(context, this)
   val attachmentMetadataTable: AttachmentMetadataTable = AttachmentMetadataTable(context, this)
 
+  override fun onConfigure(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
+    configureCollieDatabase(SignalSQLiteDatabase(db))
+  }
+
+  @VisibleForTesting
+  internal fun configureCollieDatabase(db: SignalSQLiteDatabase) {
+    CollieDatabaseMigrations.recoverLegacyBetaDatabaseOnConfigure(context, db)
+  }
+
   override fun onOpen(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
+    ensureCollieSchemaOnOpen(SignalSQLiteDatabase(db), db.isReadOnly)
     db.setForeignKeyConstraintsEnabled(true)
+  }
+
+  @VisibleForTesting
+  internal fun ensureCollieSchemaOnOpen(db: SignalSQLiteDatabase, isReadOnly: Boolean = db.isReadOnly) {
+    CollieDatabaseMigrations.ensureUpToDate(context, db, isReadOnly)
   }
 
   override fun onCreate(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
@@ -167,6 +184,7 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
 
     DistributionListTables.insertInitialDistributionListAtCreationTime(db)
     ChatFolderTables.insertInitialChatFoldersAtCreationTime(db)
+    CollieDatabaseMigrations.onCreate(db)
   }
 
   override fun onUpgrade(db: net.zetetic.database.sqlcipher.SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -179,7 +197,11 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
     db.setForeignKeyConstraintsEnabled(false)
     try {
       // Transactions and version bumps are handled in the migrate method
-      SignalDatabaseMigrations.migrate(context, SignalSQLiteDatabase(db), oldVersion, newVersion)
+      val signalDb = SignalSQLiteDatabase(db)
+      SignalDatabaseMigrations.migrate(context, signalDb, oldVersion, newVersion)
+      if (newVersion < 0 || newVersion >= SignalDatabaseMigrations.DATABASE_VERSION) {
+        CollieDatabaseMigrations.migrate(context, signalDb)
+      }
     } finally {
       db.setForeignKeyConstraintsEnabled(true)
 
@@ -189,6 +211,15 @@ open class SignalDatabase(private val context: Application, databaseSecret: Data
 
     SignalDatabaseMigrations.migratePostTransaction(context, oldVersion)
     Log.i(TAG, "Upgrade complete. Took " + (System.currentTimeMillis() - startTime) + " ms.")
+  }
+
+  override fun onDowngrade(db: net.zetetic.database.sqlcipher.SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    handleDowngrade(oldVersion, newVersion)
+  }
+
+  @VisibleForTesting
+  internal fun handleDowngrade(oldVersion: Int, newVersion: Int) {
+    throw SQLiteException("Can't downgrade database from version $oldVersion to $newVersion")
   }
 
   override val readableDatabase: net.zetetic.database.sqlcipher.SQLiteDatabase

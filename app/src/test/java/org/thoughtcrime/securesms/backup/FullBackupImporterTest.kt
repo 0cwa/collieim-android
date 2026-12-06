@@ -1,19 +1,53 @@
 package org.thoughtcrime.securesms.backup
 
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import io.mockk.every
+import io.mockk.justRun
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.signal.core.database.SqlUtil
+import org.signal.core.models.ServiceId
+import org.signal.core.util.logging.Log
+import org.signal.storage.keyvalue.KeyValueDatabase
+import org.signal.storage.keyvalue.PlainTextKeyValueStore
+import org.signal.storage.protos.SignalStoreList
 import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.backup.proto.SharedPreference
-import org.signal.storage.protos.SignalStoreList
+import org.thoughtcrime.securesms.backup.proto.SqlStatement
+import org.thoughtcrime.securesms.calls.permissions.CallPermissions
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
+import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.MollyValues
-import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
+import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.testing.JdbcSqliteDatabase
+import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
+import org.thoughtcrime.securesms.testutil.SystemOutLogger
 import org.thoughtcrime.securesms.util.SecurePreferenceManager
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, application = Application::class)
 class FullBackupImporterTest {
+
+  @get:Rule
+  val store = MockSignalStoreRule()
 
   @Test
   fun `computeTableOrder - empty`() {
@@ -259,6 +293,217 @@ class FullBackupImporterTest {
     assertNull(FullBackupImporter.getLegacyPreferenceMirror(unrelatedPreference))
     assertNull(FullBackupImporter.getLegacyPreferenceMirror(emptyThemePreference))
     assertNull(FullBackupImporter.getLegacyPreferenceMirror(wrongFilePreference))
+  }
+
+  @Test
+  fun `collie schema metadata statements in legacy backups are ignored`() {
+    JdbcSqliteDatabase.createInMemory().use { db ->
+      FullBackupImporter.processStatement(
+        db,
+        SqlStatement(statement = "CREATE TABLE ${CollieDatabaseMigrations.META_TABLE_NAME} (id INTEGER PRIMARY KEY, schema_version INTEGER NOT NULL)"),
+        false
+      )
+      FullBackupImporter.processStatement(
+        db,
+        SqlStatement(statement = "INSERT INTO ${CollieDatabaseMigrations.META_TABLE_NAME} VALUES (1, 99)"),
+        false
+      )
+      assertFalse(SqlUtil.tableExists(db, CollieDatabaseMigrations.META_TABLE_NAME))
+    }
+  }
+
+  @Test
+  fun `beta 1 v1 backup with header 335 and collie columns succeeds and normalizes version to 333`() {
+    val passphrase = "123456789012345678901234567890"
+    val backupBytes = buildLegacyBackupStream(
+      passphrase = passphrase,
+      version = 335,
+      includeCollieMeta = false,
+      statements = listOf(
+        "CREATE TABLE message (_id INTEGER PRIMARY KEY, body TEXT, source_kind INTEGER NOT NULL DEFAULT 0, source_device_id INTEGER DEFAULT NULL, local_event_expires_at INTEGER NOT NULL DEFAULT 0)",
+        "INSERT INTO message (_id, body, source_kind, source_device_id, local_event_expires_at) VALUES (1, 'from-beta1', 1, 7, 987654321)"
+      )
+    )
+
+    for (targetDbVersion in listOf(333, 335, 336)) {
+      withLegacyImportEnvironment {
+        JdbcSqliteDatabase.createInMemory().use { backing ->
+          backing.version = targetDbVersion
+          val targetDb = mockSqlCipherBackedBy(backing)
+
+          FullBackupImporter.importFile(
+            ApplicationProvider.getApplicationContext(),
+            mockk(),
+            targetDb,
+            backupBytes.inputStream(),
+            passphrase,
+            false
+          )
+
+          assertEquals(333, backing.version)
+          assertFalse(SqlUtil.tableExists(backing, CollieDatabaseMigrations.META_TABLE_NAME))
+          backing.query("SELECT _id, body, source_kind, source_device_id, local_event_expires_at FROM message").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(1L, cursor.getLong(0))
+            assertEquals("from-beta1", cursor.getString(1))
+            assertEquals(0, cursor.getInt(2))
+            assertTrue(cursor.isNull(3))
+            assertEquals(987654321L, cursor.getLong(4))
+            assertFalse(cursor.moveToNext())
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `future signal v1 backup with header 335 without collie columns is rejected and rolls back`() {
+    val passphrase = "123456789012345678901234567890"
+    val backupBytes = buildLegacyBackupStream(
+      passphrase = passphrase,
+      version = 335,
+      includeCollieMeta = false,
+      statements = listOf(
+        "CREATE TABLE message (_id INTEGER PRIMARY KEY, body TEXT)",
+        "INSERT INTO message (_id, body) VALUES (1, 'from-signal-335')"
+      )
+    )
+
+    withLegacyImportEnvironment {
+      JdbcSqliteDatabase.createInMemory().use { backing ->
+        backing.version = 333
+        backing.execSQL("CREATE TABLE sentinel (id INTEGER PRIMARY KEY)")
+        backing.execSQL("INSERT INTO sentinel (id) VALUES (42)")
+        val targetDb = mockSqlCipherBackedBy(backing)
+
+        assertThrows(FullBackupImporter.DatabaseDowngradeException::class.java) {
+          FullBackupImporter.importFile(
+            ApplicationProvider.getApplicationContext(),
+            mockk(),
+            targetDb,
+            backupBytes.inputStream(),
+            passphrase,
+            false
+          )
+        }
+
+        assertEquals(333, backing.version)
+        assertTrue(SqlUtil.tableExists(backing, "sentinel"))
+        backing.query("SELECT id FROM sentinel").use { cursor ->
+          assertTrue(cursor.moveToFirst())
+          assertEquals(42L, cursor.getLong(0))
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `post-alignment collie v1 backup with header 335 and collie schema meta is rejected on 333`() {
+    val passphrase = "123456789012345678901234567890"
+    val backupBytes = buildLegacyBackupStream(
+      passphrase = passphrase,
+      version = 335,
+      includeCollieMeta = true,
+      statements = listOf(
+        "CREATE TABLE message (_id INTEGER PRIMARY KEY, body TEXT, source_kind INTEGER NOT NULL DEFAULT 0, source_device_id INTEGER DEFAULT NULL, local_event_expires_at INTEGER NOT NULL DEFAULT 0)",
+        "INSERT INTO message (_id, body, source_kind, source_device_id, local_event_expires_at) VALUES (1, 'from-future-collie', 1, 7, 123)"
+      )
+    )
+
+    withLegacyImportEnvironment {
+      JdbcSqliteDatabase.createInMemory().use { backing ->
+        backing.version = 333
+        backing.execSQL("CREATE TABLE sentinel (id INTEGER PRIMARY KEY)")
+        backing.execSQL("INSERT INTO sentinel (id) VALUES (99)")
+        val targetDb = mockSqlCipherBackedBy(backing)
+
+        assertThrows(FullBackupImporter.DatabaseDowngradeException::class.java) {
+          FullBackupImporter.importFile(
+            ApplicationProvider.getApplicationContext(),
+            mockk(),
+            targetDb,
+            backupBytes.inputStream(),
+            passphrase,
+            false
+          )
+        }
+
+        assertEquals(333, backing.version)
+        assertTrue(SqlUtil.tableExists(backing, "sentinel"))
+        backing.query("SELECT id FROM sentinel").use { cursor ->
+          assertTrue(cursor.moveToFirst())
+          assertEquals(99L, cursor.getLong(0))
+        }
+      }
+    }
+  }
+
+  private fun buildLegacyBackupStream(
+    passphrase: String,
+    version: Int,
+    includeCollieMeta: Boolean,
+    statements: List<String>
+  ): ByteArray {
+    val exported = ByteArrayOutputStream()
+    val writer = BackupFrameOutputStream(exported, passphrase)
+    try {
+      writer.writeDatabaseVersion(version)
+      if (includeCollieMeta) {
+        writer.write(SqlStatement(statement = "CREATE TABLE ${CollieDatabaseMigrations.META_TABLE_NAME} (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL)"))
+        writer.write(SqlStatement(statement = "INSERT INTO ${CollieDatabaseMigrations.META_TABLE_NAME} VALUES (1, 2)"))
+      }
+      for (statement in statements) {
+        writer.write(SqlStatement(statement = statement))
+      }
+      writer.writeEnd()
+    } finally {
+      writer.close()
+    }
+    return exported.toByteArray()
+  }
+
+  private fun mockSqlCipherBackedBy(backing: JdbcSqliteDatabase): SQLiteDatabase {
+    return mockk(relaxed = true) {
+      every { beginTransaction() } answers { backing.beginTransaction() }
+      every { endTransaction() } answers { backing.endTransaction() }
+      every { setTransactionSuccessful() } answers { backing.setTransactionSuccessful() }
+      every { version } answers { backing.version }
+      every { version = any() } answers { backing.version = firstArg() }
+      every { execSQL(any<String>()) } answers { backing.execSQL(firstArg<String>()) }
+      every { execSQL(any<String>(), any<Array<Any?>>()) } answers { backing.execSQL(firstArg<String>(), secondArg<Array<Any?>>()) }
+      every { query(any<String>()) } answers { backing.query(firstArg<String>()) }
+      every { query(any<String>(), any<Array<out Any?>>()) } answers { backing.query(firstArg<String>(), secondArg<Array<out Any?>>()) }
+      every { rawQuery(any<String>(), isNull()) } answers { backing.query(firstArg<String>()) }
+      every { rawQuery(any<String>(), any<Array<out Any?>>()) } answers { backing.query(firstArg<String>(), secondArg<Array<out Any?>>()) }
+      every { update(any(), any(), any(), any(), any()) } answers {
+        backing.update(firstArg(), secondArg(), thirdArg(), arg(3), arg(4))
+      }
+      every { delete(any(), any(), any()) } answers {
+        backing.delete(firstArg(), secondArg(), thirdArg())
+      }
+    }
+  }
+
+  private fun withLegacyImportEnvironment(block: () -> Unit) {
+    Log.initialize(SystemOutLogger())
+    CallPermissions.setRevocationListener(Runnable {})
+    val rawKeyValueDatabase = mockk<SQLiteDatabase>(relaxed = true)
+    val keyValueDatabase = mockk<KeyValueDatabase>(relaxed = true)
+    every { keyValueDatabase.sqlCipherDatabase } returns rawKeyValueDatabase
+    every { SignalStore.account.aci } returns ServiceId.ACI.from(UUID.fromString("10000000-0000-0000-0000-000000000002"))
+    justRun { SignalStore.blockUntilAllWritesFinished() }
+
+    mockkObject(KeyValueDatabase.Companion)
+    mockkStatic(KeyValueDatabase::class, AppDependencies::class)
+    every { AppDependencies.application } returns ApplicationProvider.getApplicationContext()
+    every { KeyValueDatabase.getInstance(any()) } returns keyValueDatabase
+    try {
+      block()
+    } finally {
+      CallPermissions.endAllSessions()
+      unmockkStatic(KeyValueDatabase::class, AppDependencies::class)
+      unmockkObject(KeyValueDatabase.Companion)
+    }
   }
 
   private fun legacyPreference(key: String, file: String = SecurePreferenceManager.getSecurePreferencesName()): SharedPreference.Builder {

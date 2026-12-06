@@ -278,7 +278,8 @@ public class FullBackupExporter extends FullBackupBase {
     }
   }
 
-  private static List<String> exportSchema(@NonNull SQLiteDatabase input, @NonNull BackupFrameOutputStream outputStream)
+  @VisibleForTesting
+  static List<String> exportSchema(@NonNull SQLiteDatabase input, @NonNull BackupFrameOutputStream outputStream)
       throws IOException
   {
     List<String> tablesInOrder = getTablesToExportInOrder(input);
@@ -382,7 +383,8 @@ public class FullBackupExporter extends FullBackupBase {
     outputOrder.add(current);
   }
 
-  private static boolean isTableAllowed(@Nullable String table) {
+  @VisibleForTesting
+  static boolean isTableAllowed(@Nullable String table) {
     if (table == null) {
       return true;
     }

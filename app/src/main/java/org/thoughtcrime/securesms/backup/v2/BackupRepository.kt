@@ -124,6 +124,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.SignedPreKeyTable
 import org.thoughtcrime.securesms.database.StickerTables
 import org.thoughtcrime.securesms.database.ThreadTable
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
 import org.thoughtcrime.securesms.database.model.InAppPaymentSubscriberRecord
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobmanager.impl.DataRestoreConstraint
@@ -1363,6 +1364,7 @@ object BackupRepository {
         add(KyberPreKeyTable.TABLE_NAME)
         add(OneTimePreKeyTable.TABLE_NAME)
         add(SignedPreKeyTable.TABLE_NAME)
+        add(CollieDatabaseMigrations.META_TABLE_NAME)
 
         // Preserve the session established with the primary during linking
         if (backupMode.isLinkAndSync) {

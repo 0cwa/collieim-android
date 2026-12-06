@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 import importlib.util
 import io
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -26,6 +27,8 @@ class PreflightTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, outcomes.get("remotes", ""), "")
             if command[:2] == ["git", "for-each-ref"]:
                 return subprocess.CompletedProcess(command, 0, outcomes.get("refs", ""), "")
+            if command[:2] == ["git", "rev-list"]:
+                return subprocess.CompletedProcess(command, 0, outcomes.get("migration_commits", ""), "")
             if command[:2] == ["git", "log"]:
                 self.assertEqual(command[-1], f"{expected_base}..HEAD")
                 return subprocess.CompletedProcess(command, 0, outcomes.get("signatures", "abc123 G\n"), "")
@@ -180,6 +183,186 @@ class PreflightTests(unittest.TestCase):
             result = preflight.main(["--base", "origin/main"])
         self.assertEqual(result, 1)
         self.assertIn("git log failed: unknown ref", output.getvalue())
+
+
+class SignalDatabaseMigrationAlignmentTests(unittest.TestCase):
+    BASE_CONTENT = """object SignalDatabaseMigrations {
+  private val signalMigrations: List<Pair<Int, SignalDatabaseMigration>> = listOf(
+    332 to V332_WidenAttachmentMediaNameIndex,
+    333 to V333_AddMediaOverviewIndexes
+  )
+
+  const val DATABASE_VERSION = 333
+
+  private val extraMigrations: List<Pair<Int, SignalDatabaseMigration>> = listOf(
+    190 to V190_UpdatePendingSelfDataMigration
+  )
+}
+"""
+
+    def setUp(self):
+        self.temp = TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.repo = Path(self.temp.name) / "repo"
+        self.repo.mkdir()
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.git("-c", "init.templateDir=", "init", "--initial-branch=main")
+        self.git("config", "user.name", "Test Author")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "commit.gpgsign", "false")
+        self.write_migrations(self.BASE_CONTENT)
+        self.commit("Initial commit")
+        self.base = self.git("rev-parse", "HEAD").stdout.strip()
+
+    def git(self, *args, input_text=None):
+        result = subprocess.run(
+            ["git", *args],
+            cwd=self.repo,
+            env=self.env,
+            input=input_text,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def write_migrations(self, text):
+        target = self.repo / preflight.SIGNAL_DATABASE_MIGRATIONS_PATH
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        self.git("add", preflight.SIGNAL_DATABASE_MIGRATIONS_PATH)
+
+    def commit(self, message):
+        return self.git("commit", "--file=-", input_text=message + "\n")
+
+    def run_alignment_check(self, extra_env=None):
+        output = io.StringIO()
+        original_cwd = os.getcwd()
+        env = dict(self.env)
+        if extra_env:
+            env.update(extra_env)
+        try:
+            os.chdir(self.repo)
+            with patch.dict(os.environ, env, clear=True), redirect_stdout(output):
+                passed = preflight.check_signal_database_migrations(self.base)
+        finally:
+            os.chdir(original_cwd)
+        return passed, output.getvalue()
+
+    def test_non_upgrade_commit_bumping_database_version_fails(self):
+        self.write_migrations(self.BASE_CONTENT.replace("DATABASE_VERSION = 333", "DATABASE_VERSION = 334"))
+        self.commit("Bump version\n\nLayer: database")
+        passed, output = self.run_alignment_check()
+        self.assertFalse(passed)
+        self.assertIn("FAIL: SignalDatabaseMigrations alignment", output)
+
+    def test_non_upgrade_commit_adding_signal_migration_fails(self):
+        updated = self.BASE_CONTENT.replace(
+            "333 to V333_AddMediaOverviewIndexes",
+            "333 to V333_AddMediaOverviewIndexes,\n    334 to V334_CollieFeature",
+        )
+        self.write_migrations(updated)
+        self.commit("Add migration\n\nLayer: event-retention")
+        passed, output = self.run_alignment_check()
+        self.assertFalse(passed)
+        self.assertIn("FAIL: SignalDatabaseMigrations alignment", output)
+
+    def test_non_merge_layer_upgrade_commit_bumping_version_fails(self):
+        updated = self.BASE_CONTENT.replace(
+            "333 to V333_AddMediaOverviewIndexes",
+            "333 to V333_AddMediaOverviewIndexes,\n    334 to V334_FakeUpgrade",
+        ).replace("DATABASE_VERSION = 333", "DATABASE_VERSION = 334")
+        self.write_migrations(updated)
+        self.commit("Fake upgrade commit\n\nLayer: upgrade")
+        passed, output = self.run_alignment_check()
+        self.assertFalse(passed)
+        self.assertIn("FAIL: SignalDatabaseMigrations alignment", output)
+
+    def test_merge_with_layer_upgrade_without_upstream_trailer_fails(self):
+        self.git("checkout", "-b", "feature-bump")
+        updated = self.BASE_CONTENT.replace(
+            "333 to V333_AddMediaOverviewIndexes",
+            "333 to V333_AddMediaOverviewIndexes,\n    334 to V334_FakeMerge",
+        ).replace("DATABASE_VERSION = 333", "DATABASE_VERSION = 334")
+        self.write_migrations(updated)
+        self.commit("Fake branch\n\nLayer: upgrade")
+        self.git("checkout", "main")
+        self.git("merge", "--no-ff", "feature-bump", "-m", "Fake merge\n\nLayer: upgrade\n")
+        passed, output = self.run_alignment_check({"COLLIE_UPSTREAM_OFFLINE": "1"})
+        self.assertFalse(passed)
+        self.assertIn("FAIL: SignalDatabaseMigrations alignment", output)
+
+    def test_upstream_merge_commits_are_exempt_even_without_trailers_on_parents(self):
+        self.git("checkout", "-b", "upstream-signal")
+        updated = self.BASE_CONTENT.replace(
+            "333 to V333_AddMediaOverviewIndexes",
+            "333 to V333_AddMediaOverviewIndexes,\n    334 to V334_UpstreamSignal",
+        ).replace("DATABASE_VERSION = 333", "DATABASE_VERSION = 334")
+        self.write_migrations(updated)
+        self.commit("Upstream Signal V334")
+        self.git("checkout", "main")
+        self.git(
+            "merge",
+            "--no-ff",
+            "upstream-signal",
+            "-m",
+            "Merge Signal v8.38.0\n\nLayer: upgrade\nUpstream: signalapp/Signal-Android v8.38.0\n",
+        )
+        passed, output = self.run_alignment_check({"COLLIE_UPSTREAM_OFFLINE": "1"})
+        self.assertTrue(passed)
+        self.assertIn("PASS: SignalDatabaseMigrations alignment", output)
+
+    def test_non_upgrade_commit_touching_extra_migrations_only_passes(self):
+        updated = self.BASE_CONTENT.replace(
+            "190 to V190_UpdatePendingSelfDataMigration",
+            "190 to V190_UpdatePendingSelfDataMigration,\n    238 to V238_FixAttachment",
+        )
+        self.write_migrations(updated)
+        self.commit("Add Molly extra migration\n\nLayer: database")
+        passed, output = self.run_alignment_check()
+        self.assertTrue(passed)
+        self.assertIn("PASS: SignalDatabaseMigrations alignment", output)
+
+    def test_unapproved_version_reduction_or_entry_removal_fails(self):
+        self.write_migrations(self.BASE_CONTENT.replace("DATABASE_VERSION = 333", "DATABASE_VERSION = 330"))
+        self.commit("Accidental downgrade\n\nLayer: database")
+        passed, output = self.run_alignment_check()
+        self.assertFalse(passed)
+        self.assertIn("Allow-Database-Version-Align", output)
+        self.assertIn("FAIL: SignalDatabaseMigrations alignment", output)
+
+    def test_approved_version_alignment_reverting_extra_entries_passes(self):
+        bloated = self.BASE_CONTENT.replace(
+            "333 to V333_AddMediaOverviewIndexes",
+            "333 to V333_AddMediaOverviewIndexes,\n    334 to V334_Old,\n    335 to V335_Old",
+        ).replace("DATABASE_VERSION = 333", "DATABASE_VERSION = 335")
+        self.write_migrations(bloated)
+        self.commit("Existing state")
+        self.base = self.git("rev-parse", "HEAD").stdout.strip()
+
+        self.write_migrations(self.BASE_CONTENT)
+        self.commit(
+            "Restore alignment\n\n"
+            "Allow-Database-Version-Align: Realign with upstream Signal v8.37.3\n"
+            "Layer: database"
+        )
+        passed, output = self.run_alignment_check()
+        self.assertTrue(passed)
+        self.assertIn("WARN:", output)
+        self.assertIn("PASS: SignalDatabaseMigrations alignment", output)
+
+    def test_align_trailer_does_not_allow_version_increase(self):
+        self.write_migrations(self.BASE_CONTENT.replace("DATABASE_VERSION = 333", "DATABASE_VERSION = 334"))
+        self.commit(
+            "Bump with align trailer\n\n"
+            "Allow-Database-Version-Align: misuse\n"
+            "Layer: database"
+        )
+        passed, output = self.run_alignment_check()
+        self.assertFalse(passed)
+        self.assertIn("FAIL: SignalDatabaseMigrations alignment", output)
 
 
 if __name__ == "__main__":

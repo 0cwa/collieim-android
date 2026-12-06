@@ -338,6 +338,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     private const val INDEX_RATE_LIMITED = "message_rate_limited_index"
     private const val INDEX_SCHEDULED_NON_STORY = "message_scheduled_non_story_index"
     private const val INDEX_MESSAGE_PINNED_UNTIL = "message_pinned_until_index"
+    const val INDEX_LOCAL_EVENT_EXPIRY = "message_local_event_expiry_index"
 
     @JvmField
     val CREATE_INDEXS = arrayOf(
@@ -373,7 +374,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       "CREATE INDEX IF NOT EXISTS message_collapsed_head_id_index ON $TABLE_NAME ($COLLAPSED_HEAD_ID)",
       "CREATE INDEX IF NOT EXISTS $INDEX_NOTIFICATION_STATE ON $TABLE_NAME ($DATE_RECEIVED) WHERE $NOTIFIED = 0 AND $STORY_TYPE = 0 AND $LATEST_REVISION_ID IS NULL",
       "CREATE INDEX IF NOT EXISTS message_expire_started_index ON $TABLE_NAME ($EXPIRE_STARTED) WHERE $EXPIRE_STARTED > 0",
-      "CREATE INDEX IF NOT EXISTS message_local_event_expiry_index ON $TABLE_NAME ($LOCAL_EVENT_EXPIRES_AT) WHERE $LOCAL_EVENT_EXPIRES_AT > 0",
+      "CREATE INDEX IF NOT EXISTS $INDEX_LOCAL_EVENT_EXPIRY ON $TABLE_NAME ($LOCAL_EVENT_EXPIRES_AT) WHERE $LOCAL_EVENT_EXPIRES_AT > 0",
       "CREATE INDEX IF NOT EXISTS message_view_once_index ON $TABLE_NAME ($VIEW_ONCE) WHERE $VIEW_ONCE > 0",
       "CREATE INDEX IF NOT EXISTS $INDEX_RATE_LIMITED ON $TABLE_NAME ($ID) WHERE ($TYPE & ${MessageTypes.MESSAGE_RATE_LIMITED_BIT}) != 0",
       "CREATE INDEX IF NOT EXISTS $INDEX_SCHEDULED_NON_STORY ON $TABLE_NAME ($SCHEDULED_DATE) WHERE $STORY_TYPE = 0 AND $PARENT_STORY_ID <= 0 AND $SCHEDULED_DATE != -1",

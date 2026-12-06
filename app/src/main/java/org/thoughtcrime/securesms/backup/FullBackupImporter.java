@@ -44,6 +44,7 @@ import org.thoughtcrime.securesms.database.OneTimePreKeyTable;
 import org.thoughtcrime.securesms.database.SearchTable;
 import org.thoughtcrime.securesms.database.SignedPreKeyTable;
 import org.thoughtcrime.securesms.database.StickerTables;
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
 import org.signal.storage.protos.SignalStoreList;
@@ -76,6 +77,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import kotlin.collections.SetsKt;
@@ -86,6 +88,9 @@ public class FullBackupImporter extends FullBackupBase {
   private static final String TAG = Log.tag(FullBackupImporter.class);
 
   private static final Set<String> KEY_TABLES = SetsKt.setOf(KyberPreKeyTable.TABLE_NAME, LastResortKeyTupleTable.TABLE_NAME, OneTimePreKeyTable.TABLE_NAME, SignedPreKeyTable.TABLE_NAME);
+
+  private static final Pattern COLLIE_SCHEMA_META_STATEMENT_PATTERN =
+      Pattern.compile("^\\s*(?:create\\s+table(?:\\s+if\\s+not\\s+exists)?|insert(?:\\s+or\\s+\\w+)?\\s+into)\\s+[\"`]?" + Pattern.quote(CollieDatabaseMigrations.META_TABLE_NAME) + "(?:[\"`]|\\s|\\(|$)", Pattern.CASE_INSENSITIVE);
 
   public static boolean validatePassphrase(@NonNull Context context,
                                            @NonNull Uri uri,
@@ -134,6 +139,11 @@ public class FullBackupImporter extends FullBackupBase {
     KeyValueDatabase keyValueStorage = KeyValueDatabase.getInstance(AppDependencies.getApplication());
     SQLiteDatabase keyValueDatabase = keyValueStorage.getSqlCipherDatabase();
 
+    final int targetDbVersion = db.getVersion();
+    Integer importedHeaderVersion = null;
+    boolean sawCollieSchemaMeta = false;
+    boolean rejectedForDowngrade = false;
+
     db.setForeignKeyConstraintsEnabled(false);
     db.beginTransaction();
     boolean keyValueTransactionStarted = false;
@@ -158,8 +168,13 @@ public class FullBackupImporter extends FullBackupBase {
         if (count % 100 == 0) EventBus.getDefault().post(new BackupEvent(BackupEvent.Type.PROGRESS, count, 0));
         count++;
 
-        if      (frame.version != null)    processVersion(db, frame.version);
-        else if (frame.statement != null)  processStatement(db, frame.statement, excludeKeyTables);
+        if      (frame.version != null)    importedHeaderVersion = processVersion(targetDbVersion, frame.version);
+        else if (frame.statement != null) {
+          if (isCollieSchemaMetaStatement(frame.statement)) {
+            sawCollieSchemaMeta = true;
+          }
+          processStatement(db, frame.statement, excludeKeyTables);
+        }
         else if (frame.preference != null) processPreference(context, frame.preference);
         else if (frame.attachment != null) processAttachment(context, attachmentSecret, db, frame.attachment, inputStream);
         else if (frame.sticker != null)    processSticker(context, attachmentSecret, db, frame.sticker, inputStream);
@@ -168,20 +183,26 @@ public class FullBackupImporter extends FullBackupBase {
         else                            count--;
       }
 
+      finalizeImportedVersion(db, targetDbVersion, importedHeaderVersion, sawCollieSchemaMeta);
       clearImportedMessageProvenance(db);
       deleteOrphanedCalls(db);
       db.setTransactionSuccessful();
       keyValueDatabase.setTransactionSuccessful();
+    } catch (DatabaseDowngradeException e) {
+      rejectedForDowngrade = true;
+      throw e;
     } finally {
-      List<SqlUtil.ForeignKeyViolation> violations = SqlUtil.getForeignKeyViolations(db)
-          .stream()
-          .filter(it -> !it.getTable().startsWith("msl_"))
-          .collect(Collectors.toList());
+      if (!rejectedForDowngrade) {
+        List<SqlUtil.ForeignKeyViolation> violations = SqlUtil.getForeignKeyViolations(db)
+            .stream()
+            .filter(it -> !it.getTable().startsWith("msl_"))
+            .collect(Collectors.toList());
 
-      if (violations.size() > 0) {
-        Log.w(TAG, "Foreign key constraints failed!\n" + Util.join(violations, "\n"));
-        //noinspection ThrowFromFinallyBlock
-        throw new ForeignKeyViolationException(violations);
+        if (violations.size() > 0) {
+          Log.w(TAG, "Foreign key constraints failed!\n" + Util.join(violations, "\n"));
+          //noinspection ThrowFromFinallyBlock
+          throw new ForeignKeyViolationException(violations);
+        }
       }
 
       db.endTransaction();
@@ -235,12 +256,46 @@ public class FullBackupImporter extends FullBackupBase {
     }
   }
 
-  private static void processVersion(@NonNull SQLiteDatabase db, DatabaseVersion version) throws IOException {
-    if (version.version == null || version.version > db.getVersion()) {
-      throw new DatabaseDowngradeException(db.getVersion(), version.version != null ? version.version : -1);
+  private static int processVersion(int targetDbVersion, DatabaseVersion version) throws IOException {
+    if (version.version == null || version.version < 0) {
+      throw new DatabaseDowngradeException(targetDbVersion, -1);
     }
 
-    db.setVersion(version.version);
+    if (version.version > targetDbVersion && !CollieDatabaseMigrations.isLegacyBetaDatabaseVersion(version.version)) {
+      throw new DatabaseDowngradeException(targetDbVersion, version.version);
+    }
+
+    return version.version;
+  }
+
+  private static void finalizeImportedVersion(@NonNull SupportSQLiteDatabase db,
+                                              int targetDbVersion,
+                                              @Nullable Integer importedHeaderVersion,
+                                              boolean sawCollieSchemaMeta)
+      throws DatabaseDowngradeException
+  {
+    if (importedHeaderVersion == null) {
+      return;
+    }
+
+    if (CollieDatabaseMigrations.isLegacyBetaDatabaseVersion(importedHeaderVersion)
+        && !sawCollieSchemaMeta
+        && CollieDatabaseMigrations.hasLegacyBetaSchema(db, importedHeaderVersion))
+    {
+      Log.w(TAG, "Normalizing legacy Beta backup version " + importedHeaderVersion + " to aligned Signal version " + CollieDatabaseMigrations.LEGACY_DOWNGRADE_TARGET_VERSION);
+      db.setVersion(CollieDatabaseMigrations.LEGACY_DOWNGRADE_TARGET_VERSION);
+      return;
+    }
+
+    if (importedHeaderVersion > targetDbVersion) {
+      throw new DatabaseDowngradeException(targetDbVersion, importedHeaderVersion);
+    }
+
+    db.setVersion(importedHeaderVersion);
+  }
+
+  private static boolean isCollieSchemaMetaStatement(@NonNull SqlStatement statement) {
+    return statement.statement != null && COLLIE_SCHEMA_META_STATEMENT_PATTERN.matcher(statement.statement).find();
   }
 
   @VisibleForTesting
@@ -254,9 +309,10 @@ public class FullBackupImporter extends FullBackupBase {
     boolean isForEmojiSecretTable     = statement.statement.contains(EmojiSearchTable.TABLE_NAME + "_");
     boolean isForSqliteSecretTable    = statement.statement.toLowerCase(Locale.ROOT).startsWith("create table sqlite_");
     boolean isForRemoteMegaphoneTable = statement.statement.toLowerCase(Locale.ROOT).startsWith("insert into remote_megaphone");
+    boolean isForCollieMetadataTable  = isCollieSchemaMetaStatement(statement);
     boolean isForExcludedKeyTable     = excludeKeyTables && KEY_TABLES.stream().anyMatch(table -> statement.statement.toLowerCase(Locale.ROOT).contains(table));
 
-    if (isForMmsFtsSecretTable || isForEmojiSecretTable || isForSqliteSecretTable || isForRemoteMegaphoneTable || isForExcludedKeyTable) {
+    if (isForMmsFtsSecretTable || isForEmojiSecretTable || isForSqliteSecretTable || isForRemoteMegaphoneTable || isForCollieMetadataTable || isForExcludedKeyTable) {
       Log.i(TAG, "Ignoring import for statement: " + statement.statement);
       return;
     }

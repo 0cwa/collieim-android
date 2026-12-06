@@ -6,6 +6,7 @@ import org.signal.core.database.getAllTableDefinitions
 import org.signal.core.database.getAllTriggerDefinitions
 import org.signal.core.database.getForeignKeys
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 
 /**
@@ -20,6 +21,7 @@ class LogSectionDatabaseSchema : LogSection {
     val builder = StringBuilder()
     builder.append("--- Metadata").append("\n")
     builder.append("Version: ${SignalDatabaseMigrations.DATABASE_VERSION}\n")
+    builder.append("Collie Schema Version: ${CollieDatabaseMigrations.DATABASE_VERSION}\n")
     builder.append("\n\n")
 
     builder.append("--- Tables").append("\n")

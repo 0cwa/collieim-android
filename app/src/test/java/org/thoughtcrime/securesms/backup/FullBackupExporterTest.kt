@@ -1,5 +1,6 @@
 package org.thoughtcrime.securesms.backup
 
+import android.app.Application
 import android.database.Cursor
 import io.mockk.every
 import io.mockk.mockk
@@ -7,10 +8,18 @@ import net.zetetic.database.sqlcipher.SQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.thoughtcrime.securesms.database.MessageTable
-import org.signal.core.util.eventbus.EventBus
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.signal.core.util.eventbus.EventBus
+import org.thoughtcrime.securesms.database.MessageTable
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
+import org.thoughtcrime.securesms.testing.JdbcSqliteDatabase
+import java.io.ByteArrayOutputStream
 
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, application = Application::class)
 class FullBackupExporterTest {
 
   @Test
@@ -240,5 +249,49 @@ class FullBackupExporterTest {
     )
 
     assertEquals(listOf("A", "B", "C", "D", "E"), order)
+  }
+
+  @Test
+  fun `collie schema metadata table is exported in legacy schema as post-alignment marker`() {
+    assertTrue(FullBackupExporter.isTableAllowed(CollieDatabaseMigrations.META_TABLE_NAME))
+    assertTrue(FullBackupExporter.isTableAllowed(MessageTable.TABLE_NAME))
+    assertFalse(FullBackupExporter.isTableAllowed("sqlite_sequence"))
+
+    JdbcSqliteDatabase.createInMemory().use { source ->
+      source.execSQL("CREATE TABLE ${CollieDatabaseMigrations.META_TABLE_NAME} (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL)")
+      source.execSQL("INSERT INTO ${CollieDatabaseMigrations.META_TABLE_NAME} (id, schema_version) VALUES (1, 2)")
+      source.execSQL("CREATE TABLE message (_id INTEGER PRIMARY KEY, body TEXT)")
+
+      val cipher = mockk<SQLiteDatabase>()
+      every { cipher.rawQuery(any<String>(), isNull()) } answers {
+        source.query(firstArg<String>())
+      }
+      every { cipher.query(any<String>()) } answers {
+        source.query(firstArg<String>())
+      }
+      every { cipher.query(any<String>(), any<Array<String>>()) } answers {
+        source.query(firstArg<String>(), secondArg<Array<String>>())
+      }
+
+      val exported = ByteArrayOutputStream()
+      val writer = BackupFrameOutputStream(exported, "123456789012345678901234567890")
+      val exportedTables = FullBackupExporter.exportSchema(cipher, writer)
+      FullBackupExporter.exportTable(CollieDatabaseMigrations.META_TABLE_NAME, cipher, writer, null, null, 0, 1) { false }
+      writer.writeEnd()
+
+      assertEquals(listOf(CollieDatabaseMigrations.META_TABLE_NAME, "message"), exportedTables)
+
+      val reader = BackupRecordInputStream(exported.toByteArray().inputStream(), "123456789012345678901234567890")
+      val statements = mutableListOf<String>()
+      while (true) {
+        val frame = reader.readFrame()
+        if (frame.end == true) break
+        frame.statement?.statement?.let { statements += it }
+      }
+
+      assertTrue(statements.any { it.contains("CREATE TABLE message") })
+      assertTrue(statements.any { it.contains("CREATE TABLE ${CollieDatabaseMigrations.META_TABLE_NAME}") })
+      assertTrue(statements.any { it.contains("INSERT INTO ${CollieDatabaseMigrations.META_TABLE_NAME}") })
+    }
   }
 }

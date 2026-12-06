@@ -41,7 +41,7 @@ class TestSignalDatabase(
     throw UnsupportedOperationException()
   }
 
-  override fun onDowngrade(db: SQLCipherSQLiteDatabase?, oldVersion: Int, newVersion: Int) {
+  override fun onDowngrade(db: SQLCipherSQLiteDatabase, oldVersion: Int, newVersion: Int) {
     throw UnsupportedOperationException()
   }
 

@@ -3,7 +3,9 @@
 
 import argparse
 import hashlib
+import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -164,6 +166,19 @@ RECURRING_HOTSPOTS = {
     "ContactsSyncAdapter.java", "IncomingMessageObserver.kt", "LinkPreviewUtil.java",
 }
 
+SIGNAL_DATABASE_MIGRATIONS_PATH = (
+    "app/src/main/java/org/thoughtcrime/securesms/database/helpers/SignalDatabaseMigrations.kt"
+)
+DATABASE_VERSION_ALIGN_TRAILER = "allow-database-version-align"
+
+
+def _load_layer_trailers_module():
+    module_path = Path(__file__).resolve().parents[1] / "git-hooks/collie_check_layer_trailers.py"
+    spec = importlib.util.spec_from_file_location("collie_check_layer_trailers", module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 
 def report_soft_fork_advisories(base):
     """Print review hints; these do not participate in preflight's pass count."""
@@ -192,6 +207,180 @@ def report_soft_fork_advisories(base):
     for path, count in sorted(hotspot_hunks.items()):
         if count > 1:
             print(f"WARN: {path} has {count} diff hunks; review for scattered upstream changes.")
+
+
+def _git_stdout(*args, input_text=None):
+    return subprocess.run(
+        ["git", *args],
+        input=input_text,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _extract_trailer_values(message, name):
+    parsed = _git_stdout("interpret-trailers", "--parse", input_text=message)
+    if parsed.returncode != 0:
+        return []
+    values = []
+    for line in parsed.stdout.splitlines():
+        key, separator, value = line.partition(":")
+        if separator and key.strip().lower() == name.lower():
+            values.append(value.strip())
+    return values
+
+
+def _strip_kotlin_comments(text):
+    without_block = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    return re.sub(r"//.*", "", without_block)
+
+
+def _extract_balanced_parens(text, open_index):
+    depth = 0
+    for index in range(open_index, len(text)):
+        char = text[index]
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_index + 1:index]
+    return None
+
+
+def _parse_signal_database_migrations(text):
+    cleaned = _strip_kotlin_comments(text)
+    version_match = re.search(r"\bconst\s+val\s+DATABASE_VERSION\s*=\s*(\d+)\b", cleaned)
+    database_version = int(version_match.group(1)) if version_match else None
+
+    list_match = re.search(r"\bprivate\s+val\s+signalMigrations\b[^=]*=\s*listOf\s*\(", cleaned)
+    if not list_match:
+        return database_version, None
+    body = _extract_balanced_parens(cleaned, list_match.end() - 1)
+    if body is None:
+        return database_version, None
+    entries = tuple(
+        (int(num), target)
+        for num, target in re.findall(r"(\d+)\s+to\s+([A-Za-z0-9_]+)", body)
+    )
+    return database_version, entries
+
+
+def _git_blob_text(ref, path):
+    result = _git_stdout("show", f"{ref}:{path}")
+    return result.stdout if result.returncode == 0 else None
+
+
+def check_signal_database_migrations(base, *, upstream=None):
+    """Fail if SignalDatabaseMigrations.DATABASE_VERSION or signalMigrations changes outside verified upstream merges."""
+    revs = _git_stdout("rev-list", f"{base}..HEAD", "--", SIGNAL_DATABASE_MIGRATIONS_PATH)
+    if revs.returncode != 0:
+        print(f"SignalDatabaseMigrations check failed: {revs.stderr.strip()}")
+        print("FAIL: SignalDatabaseMigrations alignment")
+        return False
+
+    commits = [line.strip() for line in revs.stdout.splitlines() if line.strip()]
+    if not commits:
+        print("PASS: SignalDatabaseMigrations alignment")
+        return True
+
+    layer_trailers = _load_layer_trailers_module()
+    head = layer_trailers.resolve_commit("HEAD")
+    resolved_base = layer_trailers.resolve_commit(base)
+    catalog = layer_trailers.catalog_at(head)
+    base_catalog = layer_trailers.catalog_at(resolved_base)
+
+    def kind(layer):
+        if base_catalog and base_catalog.kind(layer):
+            return base_catalog.kind(layer)
+        return catalog.kind(layer) if catalog else None
+
+    check_upstream = upstream or layer_trailers.Upstream(offline=os.environ.get(layer_trailers.OFFLINE) == "1")
+    upstream_merges = set()
+    upstream_commits = set()
+    merges = _git_stdout("rev-list", "--merges", "--topo-order", f"{resolved_base}..{head}")
+    if merges.returncode != 0:
+        print(f"SignalDatabaseMigrations check failed: {merges.stderr.strip()}")
+        print("FAIL: SignalDatabaseMigrations alignment")
+        return False
+
+    for merge in [line.strip() for line in merges.stdout.splitlines() if line.strip()]:
+        if merge in upstream_commits:
+            continue
+        joined = layer_trailers.upstream_parent(merge, catalog, kind, check_upstream)
+        if joined:
+            parent, _declared = joined
+            upstream_merges.add(merge)
+            upstream_only = _git_stdout("rev-list", parent, f"^{resolved_base}")
+            if upstream_only.returncode == 0:
+                upstream_commits.update(
+                    line.strip() for line in upstream_only.stdout.splitlines() if line.strip()
+                )
+
+    violations = []
+    for commit in commits:
+        if commit in upstream_commits or commit in upstream_merges:
+            continue
+        message = _git_stdout("show", "-s", "--format=%B", commit)
+        if message.returncode != 0:
+            violations.append(f"{commit[:10]}: unable to read commit message")
+            continue
+        layers = _extract_trailer_values(message.stdout, "layer")
+
+        parent_text = _git_blob_text(f"{commit}^1", SIGNAL_DATABASE_MIGRATIONS_PATH)
+        current_text = _git_blob_text(commit, SIGNAL_DATABASE_MIGRATIONS_PATH)
+        if parent_text is None or current_text is None:
+            violations.append(
+                f"{commit[:10]}: modified {SIGNAL_DATABASE_MIGRATIONS_PATH} outside a verified upstream merge"
+            )
+            continue
+
+        old_version, old_entries = _parse_signal_database_migrations(parent_text)
+        new_version, new_entries = _parse_signal_database_migrations(current_text)
+        if old_version is None or new_version is None or old_entries is None or new_entries is None:
+            violations.append(
+                f"{commit[:10]}: altered SignalDatabaseMigrations structure outside a verified upstream merge"
+            )
+            continue
+
+        if new_version == old_version and new_entries == old_entries:
+            continue
+
+        new_entry_set = set(new_entries)
+        entries_strictly_reduced = (
+            new_entry_set.issubset(set(old_entries))
+            and new_entries == tuple(entry for entry in old_entries if entry in new_entry_set)
+        )
+        if new_version <= old_version and entries_strictly_reduced:
+            align_reasons = _extract_trailer_values(message.stdout, DATABASE_VERSION_ALIGN_TRAILER)
+            if len(align_reasons) == 1 and align_reasons[0]:
+                print(
+                    f"WARN: {commit[:10]} aligned SignalDatabaseMigrations ({old_version} -> {new_version}): "
+                    f"{align_reasons[0]}"
+                )
+                continue
+            violations.append(
+                f"{commit[:10]} (Layer: {layers[0] if layers else 'none'}) lowered DATABASE_VERSION or "
+                f"removed signalMigrations entries ({old_version} -> {new_version}) without a single "
+                "'Allow-Database-Version-Align: <reason>' trailer."
+            )
+            continue
+
+        violations.append(
+            f"{commit[:10]} (Layer: {layers[0] if layers else 'none'}) modified "
+            "SignalDatabaseMigrations.DATABASE_VERSION or signalMigrations; "
+            "use CollieDatabaseMigrations for Collie-only schema changes or a verified upstream merge for upstream ports."
+        )
+
+    if violations:
+        for violation in violations:
+            print(f"SignalDatabaseMigrations violation: {violation}")
+        print("FAIL: SignalDatabaseMigrations alignment")
+        return False
+
+    print("PASS: SignalDatabaseMigrations alignment")
+    return True
 
 
 def default_base():
@@ -228,6 +417,7 @@ def main(argv=None):
                                             "--require-git-pin"]),
         check_pairing_manifest(),
         check_v4_contract_manifest(),
+        check_signal_database_migrations(base),
         run_check("Layer trailers", [sys.executable, "tooling/git-hooks/collie_check_layer_trailers.py",
                                       "range", base, "HEAD"]),
         run_check("Fastlane metadata", [sys.executable, "tooling/fastlane/check_metadata.py"]),

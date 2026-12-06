@@ -40,6 +40,10 @@ class CallPermissionValues(store: KeyValueStore, noBackupDirectory: File) : Sign
   override fun onFirstEverAppLaunch() = Unit
   override val keysToIncludeInBackup: List<String> = emptyList()
 
+  /** Returns whether a local call permission record or installation anchor has been written. */
+  @Synchronized
+  internal fun hasStoredRecord(): Boolean = store.containsKey(RECORD) || installationFile.exists()
+
   /** A startup preference, not a call grant. Reading it never acquires the calling engine. */
   @Synchronized
   fun isOnDemandCallingEnabled(): Boolean = isOnDemandCallingAvailable() && getBoolean(ON_DEMAND, false)

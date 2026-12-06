@@ -460,10 +460,18 @@ object CallPermissions {
       parts[1].toLong() == epoch.get() && SystemClock.elapsedRealtime() < parts[5].toLong()
   }.getOrDefault(false)
 
+  /**
+   * Maintain any persisted local policy across merges, account changes, and restores even in Stable
+   * so stale recipient grants cannot survive if Call Safety is later enabled, while keeping zero I/O
+   * when no record exists.
+   */
+  private fun shouldMaintainStoredPolicy(): Boolean = CollieFlags.callSafety ||
+    runCatching { SignalStore.isInitialized && SignalStore.callPermissions.hasStoredRecord() }.getOrDefault(false)
+
   /** May be called inside a recipient DB transaction. It never waits for the dispatch lock. */
   @JvmStatic
   fun onRecipientMerge(primary: RecipientId, secondary: RecipientId) {
-    if (!CollieFlags.callSafety) return
+    if (!shouldMaintainStoredPolicy()) return
     val before = SignalStore.callPermissions.read()
     val merged = before.merge(primary.toLong(), secondary.toLong())
     if (merged != before) {
@@ -475,7 +483,7 @@ object CallPermissions {
 
   @JvmStatic
   fun onAccountChanged(account: String?) {
-    if (!CollieFlags.callSafety) return
+    if (!shouldMaintainStoredPolicy()) return
     mutate { if (it.account == account) it else it.resetRecipients(account) }
   }
 
@@ -484,7 +492,7 @@ object CallPermissions {
 
   @JvmStatic
   fun onRestore() {
-    if (!CollieFlags.callSafety) return
+    if (!shouldMaintainStoredPolicy()) return
     mutate { it.resetRecipients(SignalStore.account.aci?.toString()) }
   }
 

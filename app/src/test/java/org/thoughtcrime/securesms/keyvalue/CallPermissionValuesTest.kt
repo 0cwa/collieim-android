@@ -64,6 +64,7 @@ class CallPermissionValuesTest {
     assertEquals(CallPermission.ALLOW, state.directDefault)
     assertEquals(CallPermission.ALLOW, state.groupDefault)
     assertEquals(CallPermission.INHERIT, state.override(CallContext.DIRECT, 12L))
+    assertFalse(values.hasStoredRecord())
     assertTrue(backing.getDataSet().values.isEmpty())
     assertTrue(directory.listFiles()!!.isEmpty())
   }
@@ -74,6 +75,7 @@ class CallPermissionValuesTest {
     values.update { it.copy(account = account, allCallingDisabled = true) }
     values.setOnDemandCallingEnabled(true)
 
+    assertTrue(values.hasStoredRecord())
     assertTrue(values.keysToIncludeInBackup.isEmpty())
     assertTrue(backing.getDataSet().containsKey(CallPermissionValues.RECORD))
     assertTrue(backing.getDataSet().containsKey(CallPermissionValues.ON_DEMAND))

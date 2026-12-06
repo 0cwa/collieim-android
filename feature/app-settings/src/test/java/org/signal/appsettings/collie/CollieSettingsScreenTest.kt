@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import assertk.assertions.isGreaterThan
 import assertk.assertions.isLessThanOrEqualTo
 import assertk.assertions.isTrue
 import org.junit.Rule
@@ -156,6 +158,74 @@ class CollieSettingsScreenTest {
     }
     scrollTo(CollieSettingsTestTags.SECTION_CHATS)
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertIsDisplayed()
+  }
+
+  @Test
+  fun `no leading divider is rendered when app updates and chats are hidden`() {
+    var showAppUpdates by mutableStateOf(false)
+    var showSwipeToArchive by mutableStateOf(true)
+    var showCalls by mutableStateOf(false)
+    var showHardening by mutableStateOf(false)
+
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        showAppUpdates = showAppUpdates,
+        showSwipeToArchive = showSwipeToArchive,
+        showCalls = showCalls,
+        showHardening = showHardening
+      )
+    }
+
+    val topWithoutDivider = composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS)
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+      .boundsInRoot
+      .top
+
+    composeTestRule.runOnIdle {
+      showSwipeToArchive = false
+      showHardening = true
+    }
+    val hardeningTop = composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_HARDENING)
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+      .boundsInRoot
+      .top
+    assertThat(hardeningTop).isEqualTo(topWithoutDivider)
+
+    composeTestRule.runOnIdle {
+      showHardening = false
+    }
+    val labsTop = composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_LABS)
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+      .boundsInRoot
+      .top
+    assertThat(labsTop).isEqualTo(topWithoutDivider)
+
+    composeTestRule.runOnIdle {
+      showCalls = true
+    }
+    val privacyTop = composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY)
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+      .boundsInRoot
+      .top
+    assertThat(privacyTop).isEqualTo(topWithoutDivider)
+
+    composeTestRule.runOnIdle {
+      showAppUpdates = true
+      showCalls = false
+      showHardening = true
+    }
+    val hardeningWithAppUpdatesTop = composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_HARDENING)
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+      .boundsInRoot
+      .top
+    assertThat(hardeningWithAppUpdatesTop).isGreaterThan(topWithoutDivider)
   }
 
   @Test

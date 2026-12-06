@@ -93,11 +93,14 @@ fun CollieSettingsScreen(
     expandableTitle = true
   ) { contentPadding ->
     val showChats = showSwipeToReplyDirection || showSwipeToArchive || onTextFiltersClick != null || showVoiceNoteAudioFocus
+    val showPrivacy = showGroupPrivacy || showCalls
 
     AppSettingsLazyColumn(
       contentPadding = contentPadding,
       modifier = Modifier.testTag(CollieSettingsTestTags.SCROLLER)
     ) {
+      var hasContentAbove = showAppUpdates
+
       if (showAppUpdates) {
         item {
           Rows.TextRow(
@@ -110,11 +113,12 @@ fun CollieSettingsScreen(
       }
 
       if (showChats) {
-        if (showAppUpdates) {
+        if (hasContentAbove) {
           item {
             Dividers.Default()
           }
         }
+        hasContentAbove = true
 
         item {
           Texts.SectionHeader(
@@ -180,10 +184,13 @@ fun CollieSettingsScreen(
         }
       }
 
-      if (showGroupPrivacy || showCalls) {
-        item {
-          Dividers.Default()
+      if (showPrivacy) {
+        if (hasContentAbove) {
+          item {
+            Dividers.Default()
+          }
         }
+        hasContentAbove = true
 
         item {
           Texts.SectionHeader(
@@ -216,9 +223,12 @@ fun CollieSettingsScreen(
       }
 
       if (showHardening) {
-        item {
-          Dividers.Default()
+        if (hasContentAbove) {
+          item {
+            Dividers.Default()
+          }
         }
+        hasContentAbove = true
 
         item {
           Texts.SectionHeader(
@@ -259,8 +269,10 @@ fun CollieSettingsScreen(
         }
       }
 
-      item {
-        Dividers.Default()
+      if (hasContentAbove) {
+        item {
+          Dividers.Default()
+        }
       }
 
       item {

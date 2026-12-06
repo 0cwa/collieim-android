@@ -22,11 +22,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
+import assertk.assertions.isFalse
 import assertk.assertions.isLessThanOrEqualTo
 import assertk.assertions.isTrue
 import org.junit.Rule
@@ -103,6 +105,61 @@ class AppSettingsScreenTest {
     assertThat(collie.boundsInRoot.bottom).isLessThanOrEqualTo(donation.boundsInRoot.top)
     val label = composeTestRule.onNodeWithText("Collie").fetchSemanticsNode().config[SemanticsProperties.Text].single()
     assertThat(label.spanStyles.any { it.start == 0 && it.end == label.length && it.item.fontWeight == FontWeight.Bold }).isTrue()
+    assertThat(label.spanStyles.any { it.item.fontStyle == FontStyle.Italic }).isFalse()
+  }
+
+  @Test
+  fun `main settings rows appear in the expected order`() {
+    setContent(createState())
+
+    val orderedTags = listOf(
+      AppSettingsTestTags.ROW_ACCOUNT,
+      AppSettingsTestTags.ROW_APPEARANCE,
+      AppSettingsTestTags.ROW_NOTIFICATIONS,
+      AppSettingsTestTags.ROW_CHATS,
+      AppSettingsTestTags.ROW_STORIES,
+      AppSettingsTestTags.ROW_PRIVACY,
+      AppSettingsTestTags.ROW_BACKUPS,
+      AppSettingsTestTags.ROW_DATA_AND_STORAGE,
+      AppSettingsTestTags.ROW_COLLIE,
+      AppSettingsTestTags.ROW_HELP
+    )
+
+    val positions = orderedTags.map { tag ->
+      scrollTo(tag)
+      composeTestRule.onNodeWithTag(AppSettingsTestTags.SCROLLER)
+        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() to
+        composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+    }
+
+    positions.zipWithNext().forEach { (prev, next) ->
+      if (prev.first == next.first) {
+        assertThat(prev.second).isLessThanOrEqualTo(next.second)
+      } else {
+        assertThat(prev.first).isLessThanOrEqualTo(next.first)
+      }
+    }
+  }
+
+  @Test
+  fun `the backups healthy indicator is shown only when backups succeeded without failure`() {
+    setContent(createState(isLastBackupSuccessful = false, backupFailureState = BackupFailureState.NONE))
+    scrollTo(AppSettingsTestTags.ROW_BACKUPS)
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertDoesNotExist()
+  }
+
+  @Test
+  fun `the backups healthy indicator is shown when last backup succeeded and there is no failure`() {
+    setContent(createState(isLastBackupSuccessful = true, backupFailureState = BackupFailureState.NONE))
+    scrollTo(AppSettingsTestTags.ROW_BACKUPS)
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun `the backups healthy indicator is hidden when there is a backup failure`() {
+    setContent(createState(isLastBackupSuccessful = true, backupFailureState = BackupFailureState.COULD_NOT_COMPLETE_BACKUP))
+    scrollTo(AppSettingsTestTags.ROW_BACKUPS)
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertDoesNotExist()
   }
 
   @Test
@@ -190,14 +247,14 @@ class AppSettingsScreenTest {
 
     val rows = listOf(
       AppSettingsTestTags.ROW_ACCOUNT to AppSettingsEvent.AccountClicked,
-      AppSettingsTestTags.ROW_COLLIE to AppSettingsEvent.CollieClicked,
       AppSettingsTestTags.ROW_APPEARANCE to AppSettingsEvent.AppearanceClicked,
+      AppSettingsTestTags.ROW_NOTIFICATIONS to AppSettingsEvent.NotificationsClicked,
       AppSettingsTestTags.ROW_CHATS to AppSettingsEvent.ChatsClicked,
       AppSettingsTestTags.ROW_STORIES to AppSettingsEvent.StoriesClicked,
-      AppSettingsTestTags.ROW_NOTIFICATIONS to AppSettingsEvent.NotificationsClicked,
       AppSettingsTestTags.ROW_PRIVACY to AppSettingsEvent.PrivacyClicked,
       AppSettingsTestTags.ROW_BACKUPS to AppSettingsEvent.BackupsClicked,
       AppSettingsTestTags.ROW_DATA_AND_STORAGE to AppSettingsEvent.DataAndStorageClicked,
+      AppSettingsTestTags.ROW_COLLIE to AppSettingsEvent.CollieClicked,
       AppSettingsTestTags.ROW_HELP to AppSettingsEvent.HelpClicked,
       AppSettingsTestTags.ROW_LABS to AppSettingsEvent.LabsClicked,
       AppSettingsTestTags.ROW_INTERNAL to AppSettingsEvent.InternalClicked
@@ -371,6 +428,7 @@ class AppSettingsScreenTest {
     maskPhoneNumber: Boolean = false,
     unreadPaymentsCount: Int = 0,
     backupFailureState: BackupFailureState = BackupFailureState.NONE,
+    isLastBackupSuccessful: Boolean = false,
     snackbar: AppSettingsState.Snackbar = AppSettingsState.Snackbar.None
   ): AppSettingsState {
     return AppSettingsState(
@@ -383,6 +441,7 @@ class AppSettingsScreenTest {
       maskPhoneNumber = maskPhoneNumber,
       unreadPaymentsCount = unreadPaymentsCount,
       backupFailureState = backupFailureState,
+      isLastBackupSuccessful = isLastBackupSuccessful,
       snackbar = snackbar
     )
   }

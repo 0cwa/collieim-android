@@ -129,6 +129,7 @@ class BackupValues(store: KeyValueStore, context: Context) : SignalStoreValues(s
     private const val KEY_NEW_LOCAL_BACKUPS_ENABLED = "backup.new_local_backups_enabled"
     private const val KEY_NEW_LOCAL_BACKUPS_DIRECTORY = "backup.new_local_backups_directory"
     private const val KEY_NEW_LOCAL_BACKUPS_LAST_BACKUP_TIME = "backup.new_local_backups_last_backup_time"
+    private const val KEY_NEW_LOCAL_BACKUPS_LAST_BACKUP_FAILED = "backup.new_local_backups_last_backup_failed"
     private const val KEY_NEW_LOCAL_BACKUPS_SELECTED_SNAPSHOT_TIMESTAMP = "backup.new_local_backups_selected_snapshot_timestamp"
     private const val KEY_LOCAL_RESTORE_ACCOUNT_ENTROPY_POOL = "backup.local_restore_account_entropy_pool"
     private const val KEY_LOCAL_RESTORE_DIRECTORY_ERROR = "backup.local_restore_directory_error"
@@ -628,6 +629,11 @@ class BackupValues(store: KeyValueStore, context: Context) : SignalStoreValues(s
   private val newLocalBackupsLastBackupTimeValue = longValue(KEY_NEW_LOCAL_BACKUPS_LAST_BACKUP_TIME, -1)
   var newLocalBackupsLastBackupTime: Long by newLocalBackupsLastBackupTimeValue
   val newLocalBackupsLastBackupTimeFlow: Flow<Long> by lazy { newLocalBackupsLastBackupTimeValue.toFlow() }
+
+  /**
+   * True if the most recent on-device V2 backup attempt failed, cleared on success or disable.
+   */
+  var newLocalBackupsLastBackupFailed: Boolean by booleanValue(KEY_NEW_LOCAL_BACKUPS_LAST_BACKUP_FAILED, false)
 
   /**
    * The snapshot timestamp selected for restore. Set before launching restore, cleared after completion.

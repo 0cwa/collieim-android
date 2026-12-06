@@ -365,9 +365,11 @@ class AppSettingsNavigationDeviceTest {
         compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
         awaitNode(CollieSettingsTestTags.ROW_APP_UPDATES)
         compose.onNodeWithTag(CollieSettingsTestTags.ROW_APP_UPDATES).assertIsDisplayed()
+        compose.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertDoesNotExist()
+        compose.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertDoesNotExist()
         compose.onNodeWithTag(CollieSettingsTestTags.SECTION_HARDENING).assertIsDisplayed()
-        compose.onNodeWithTag(CollieSettingsTestTags.SECTION_GROUP_PRIVACY).assertDoesNotExist()
         compose.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY).assertDoesNotExist()
+        compose.onNodeWithTag(CollieSettingsTestTags.ROW_CALLS).assertDoesNotExist()
         captureScreenshot(scenario, "stable-collie-settings")
       }
     }

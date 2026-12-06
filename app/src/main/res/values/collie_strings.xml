@@ -19,7 +19,7 @@
     <string name="NewLinkedDeviceNotification__reminder_new_device_linked">Reminder: A new device was linked</string>
     <string name="donate_collie_url" translatable="false">https://liberapay.com/Collie</string>
     <string name="donate_molly_url" translatable="false">https://opencollective.com/mollyim</string>
-    <string name="AppSettingsFragment__donate_to_collie">Donate to Collie 🧡🦴</string>
+    <string name="AppSettingsFragment__donate_to_collie">Donate to Collie 🦴</string>
     <string name="AppSettingsFragment__donate_to_molly">Donate to Molly</string>
     <string name="DonateMegaphone__support_collie">Support Collie</string>
     <string name="DonateMegaphone__collie_support_body">If you enjoy Collie, consider supporting its development with a donation.</string>

@@ -63,6 +63,7 @@ class AppSettingsViewModelTest {
   private var accountRegistered = true
   private var unauthorizedReceived = false
   private var backupFailureState = BackupFailureState.NONE
+  private var isLastBackupSuccessful = false
 
   @Before
   fun setUp() {
@@ -79,6 +80,7 @@ class AppSettingsViewModelTest {
     every { AppSettingsRepository.showPayments() } returns true
     every { AppSettingsRepository.showAppUpdates() } returns false
     every { AppSettingsRepository.getBackupFailureState() } answers { backupFailureState }
+    every { AppSettingsRepository.isLastBackupSuccessful() } answers { isLastBackupSuccessful }
     every { AppSettingsRepository.markBackupFailedIndicatorClicked() } just Runs
     every { AppSettingsRepository.markBackupAlreadyRedeemedIndicatorClicked() } just Runs
     coEvery { AppSettingsRepository.copySubscriberIdToClipboard(any()) } returns true
@@ -108,12 +110,25 @@ class AppSettingsViewModelTest {
     val viewModel = createViewModel()
     userUnregistered = true
     backupFailureState = BackupFailureState.OUT_OF_STORAGE_SPACE
+    isLastBackupSuccessful = false
 
     viewModel.onEvent(AppSettingsEvent.ScreenResumed)
 
     assertThat(viewModel.state.value.userUnregistered).isTrue()
     assertThat(viewModel.state.value.isRegisteredAndUpToDate).isFalse()
     assertThat(viewModel.state.value.backupFailureState).isEqualTo(BackupFailureState.OUT_OF_STORAGE_SPACE)
+    assertThat(viewModel.state.value.isLastBackupSuccessful).isFalse()
+  }
+
+  @Test
+  fun `ScreenResumed refreshes isLastBackupSuccessful`() = runTest(testDispatcher) {
+    val viewModel = createViewModel()
+    assertThat(viewModel.state.value.isLastBackupSuccessful).isFalse()
+
+    isLastBackupSuccessful = true
+    viewModel.onEvent(AppSettingsEvent.ScreenResumed)
+
+    assertThat(viewModel.state.value.isLastBackupSuccessful).isTrue()
   }
 
   @Test

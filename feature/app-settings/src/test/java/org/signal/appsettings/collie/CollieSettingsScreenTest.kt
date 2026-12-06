@@ -94,18 +94,68 @@ class CollieSettingsScreenTest {
     setContent(LabsSettingsState())
 
     composeTestRule.onNodeWithText("Collie").assertIsDisplayed()
+    scrollTo(CollieSettingsTestTags.SECTION_LABS)
     composeTestRule.onNodeWithText("Labs").assertIsDisplayed()
   }
 
   @Test
   fun `Beta-gated Collie settings rows are hidden when disabled`() {
     setContent(LabsSettingsState())
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_TEXT_FILTERS).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_CALLS).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_USB_LOCK).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS).assertDoesNotExist()
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT).assertDoesNotExist()
+  }
+
+  @Test
+  fun `Chats section appears when any of its flags is enabled`() {
+    var showSwipeToReply by mutableStateOf(false)
+    var showSwipeToArchive by mutableStateOf(false)
+    var onTextFiltersClick by mutableStateOf<(() -> Unit)?>(null)
+    var showVoiceNoteAudioFocus by mutableStateOf(false)
+
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        showSwipeToReplyDirection = showSwipeToReply,
+        showSwipeToArchive = showSwipeToArchive,
+        onTextFiltersClick = onTextFiltersClick,
+        showVoiceNoteAudioFocus = showVoiceNoteAudioFocus
+      )
+    }
+
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertDoesNotExist()
+
+    composeTestRule.runOnIdle { showSwipeToReply = true }
+    scrollTo(CollieSettingsTestTags.SECTION_CHATS)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertIsDisplayed()
+
+    composeTestRule.runOnIdle {
+      showSwipeToReply = false
+      showSwipeToArchive = true
+    }
+    scrollTo(CollieSettingsTestTags.SECTION_CHATS)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertIsDisplayed()
+
+    composeTestRule.runOnIdle {
+      showSwipeToArchive = false
+      onTextFiltersClick = {}
+    }
+    scrollTo(CollieSettingsTestTags.SECTION_CHATS)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertIsDisplayed()
+
+    composeTestRule.runOnIdle {
+      onTextFiltersClick = null
+      showVoiceNoteAudioFocus = true
+    }
+    scrollTo(CollieSettingsTestTags.SECTION_CHATS)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertIsDisplayed()
   }
 
   @Test
@@ -191,11 +241,12 @@ class CollieSettingsScreenTest {
       )
     }
 
+    scrollTo(CollieSettingsTestTags.SECTION_HARDENING)
     composeTestRule.onNodeWithText("Hardening").assertIsDisplayed()
     val pin = CollieSettingsTestTags.ROW_RECOVERY_PIN_GUARD
     scrollTo(pin)
     switchIn(pin).assertIsOff()
-    composeTestRule.onNodeWithTag(pin).performClick()
+    composeTestRule.onNodeWithTag(pin).performSemanticsAction(SemanticsActions.OnClick)
     switchIn(pin).assertIsOff()
     assertThat(pinChanges).containsExactly(true)
 
@@ -292,6 +343,10 @@ class CollieSettingsScreenTest {
       CollieSettingsScreen(
         state = LabsSettingsState(),
         onEvent = {},
+        showSwipeToReplyDirection = true,
+        showSwipeToArchive = true,
+        onTextFiltersClick = {},
+        showVoiceNoteAudioFocus = true,
         showAppUpdates = true,
         showGroupPrivacy = true,
         showHardening = true,
@@ -301,29 +356,104 @@ class CollieSettingsScreenTest {
 
     scrollTo(CollieSettingsTestTags.ROW_APP_UPDATES)
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_APP_UPDATES).assertIsDisplayed()
-    val updatesScroll = scrollPosition()
+    val updatesPos = positionOf(CollieSettingsTestTags.ROW_APP_UPDATES)
+
+    scrollTo(CollieSettingsTestTags.SECTION_CHATS)
+    val chatsPos = positionOf(CollieSettingsTestTags.SECTION_CHATS)
+
+    scrollTo(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
+    val swipeToReplyPos = positionOf(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
+
+    scrollTo(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
+    val swipeToArchivePos = positionOf(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
+
+    scrollTo(CollieSettingsTestTags.ROW_TEXT_FILTERS)
+    val textFiltersPos = positionOf(CollieSettingsTestTags.ROW_TEXT_FILTERS)
+
+    scrollTo(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
+    val audioFocusPos = positionOf(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
 
     scrollTo(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY).assertIsDisplayed()
-    val privacyScroll = scrollPosition()
+    val privacyPos = positionOf(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
 
     scrollTo(CollieSettingsTestTags.SECTION_HARDENING)
     composeTestRule.onNodeWithText("Hardening").assertIsDisplayed()
-    val hardeningScroll = scrollPosition()
+    val hardeningPos = positionOf(CollieSettingsTestTags.SECTION_HARDENING)
 
     scrollTo(CollieSettingsTestTags.SECTION_LABS)
     composeTestRule.onNodeWithText("Labs").assertIsDisplayed()
-    val labsScroll = scrollPosition()
+    val labsPos = positionOf(CollieSettingsTestTags.SECTION_LABS)
 
-    assertThat(updatesScroll).isLessThanOrEqualTo(privacyScroll)
-    assertThat(privacyScroll).isLessThanOrEqualTo(hardeningScroll)
-    assertThat(hardeningScroll).isLessThanOrEqualTo(labsScroll)
+    assertOrdered(updatesPos, chatsPos)
+    assertOrdered(chatsPos, swipeToReplyPos)
+    assertOrdered(swipeToReplyPos, swipeToArchivePos)
+    assertOrdered(swipeToArchivePos, textFiltersPos)
+    assertOrdered(textFiltersPos, audioFocusPos)
+    assertOrdered(audioFocusPos, privacyPos)
+    assertOrdered(privacyPos, hardeningPos)
+    assertOrdered(hardeningPos, labsPos)
 
     scrollTo(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
     composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY)
       .assertIsDisplayed()
       .performSemanticsAction(SemanticsActions.OnClick)
     composeTestRule.runOnIdle { assertThat(opened).isTrue() }
+  }
+
+  @Test
+  fun `privacy section header wraps calls when group privacy is hidden`() {
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        showGroupPrivacy = false,
+        showCalls = true
+      )
+    }
+
+    scrollTo(CollieSettingsTestTags.SECTION_PRIVACY)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertIsDisplayed()
+    val sectionPos = positionOf(CollieSettingsTestTags.SECTION_PRIVACY)
+    scrollTo(CollieSettingsTestTags.ROW_CALLS)
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_CALLS).assertIsDisplayed()
+    val callsPos = positionOf(CollieSettingsTestTags.ROW_CALLS)
+
+    assertOrdered(sectionPos, callsPos)
+  }
+
+  @Test
+  fun `privacy section header is hidden when both group privacy and calls are hidden`() {
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        showGroupPrivacy = false,
+        showCalls = false
+      )
+    }
+
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(CollieSettingsTestTags.ROW_CALLS).assertDoesNotExist()
+  }
+
+  @Test
+  fun `text filters row renders with summary and invokes its callback`() {
+    var clicked = false
+    composeTestRule.setContent {
+      CollieSettingsScreen(
+        state = LabsSettingsState(),
+        onEvent = {},
+        onTextFiltersClick = { clicked = true }
+      )
+    }
+
+    val tag = CollieSettingsTestTags.ROW_TEXT_FILTERS
+    scrollTo(tag)
+    composeTestRule.onNodeWithTag(tag).assertIsDisplayed().performClick()
+    composeTestRule.onNodeWithText("Collapse messages matching words or phrases you choose.").assertIsDisplayed()
+    assertThat(clicked).isTrue()
   }
 
   @Test
@@ -451,4 +581,15 @@ class CollieSettingsScreenTest {
 
   private fun scrollPosition(): Float = composeTestRule.onNodeWithTag(CollieSettingsTestTags.SCROLLER)
     .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+
+  private fun positionOf(testTag: String): Pair<Float, Float> =
+    scrollPosition() to composeTestRule.onNodeWithTag(testTag).fetchSemanticsNode().boundsInRoot.top
+
+  private fun assertOrdered(first: Pair<Float, Float>, second: Pair<Float, Float>) {
+    if (first.first == second.first) {
+      assertThat(first.second).isLessThanOrEqualTo(second.second)
+    } else {
+      assertThat(first.first).isLessThanOrEqualTo(second.first)
+    }
+  }
 }

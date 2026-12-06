@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.testTag
@@ -36,7 +37,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.tooling.preview.PreviewWrapper
@@ -50,6 +50,7 @@ import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dividers
 import org.signal.core.ui.compose.IconButtons
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.Rows.TextAndLabel
 import org.signal.core.ui.compose.Scaffolds
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.ui.compose.SignalPreviewWrapper
@@ -81,6 +82,7 @@ object AppSettingsTestTags {
   const val ROW_NOTIFICATIONS = "row-notifications"
   const val ROW_PRIVACY = "row-privacy"
   const val ROW_BACKUPS = "row-backups"
+  const val ICON_BACKUP_HEALTHY = "icon-backup-healthy"
   const val ROW_NETWORK = "row-network"
   const val ROW_DATA_AND_STORAGE = "row-data-and-storage"
   const val ROW_APP_UPDATES = "row-app-updates"
@@ -209,6 +211,20 @@ fun AppSettingsScreen(
           )
         }
 
+        item { Dividers.Default() }
+
+        item {
+          Rows.TextRow(
+            text = stringResource(R.string.AppSettingsScreen__notifications),
+            icon = SignalIcons.Bell.painter,
+            onClick = { onEvent(AppSettingsEvent.NotificationsClicked) },
+            enabled = state.isRegisteredAndUpToDate,
+            modifier = Modifier
+              .selectionHighlight(selectedRoute is AppSettingsRoute.NotificationsRoute)
+              .testTag(AppSettingsTestTags.ROW_NOTIFICATIONS)
+          )
+        }
+
         item {
           Rows.TextRow(
             text = stringResource(R.string.preferences_chats__chats),
@@ -237,18 +253,6 @@ fun AppSettingsScreen(
 
         item {
           Rows.TextRow(
-            text = stringResource(R.string.AppSettingsScreen__notifications),
-            icon = SignalIcons.Bell.painter,
-            onClick = { onEvent(AppSettingsEvent.NotificationsClicked) },
-            enabled = state.isRegisteredAndUpToDate,
-            modifier = Modifier
-              .selectionHighlight(selectedRoute is AppSettingsRoute.NotificationsRoute)
-              .testTag(AppSettingsTestTags.ROW_NOTIFICATIONS)
-          )
-        }
-
-        item {
-          Rows.TextRow(
             text = stringResource(R.string.preferences__privacy),
             icon = SignalIcons.Lock.painter,
             onClick = { onEvent(AppSettingsEvent.PrivacyClicked) },
@@ -259,12 +263,39 @@ fun AppSettingsScreen(
           )
         }
 
-        item { Dividers.Default() }
-
         item {
+          val showHealthyBackup = state.isLastBackupSuccessful && state.backupFailureState == BackupFailureState.NONE
+          val iconAlpha = if (state.isRegisteredAndUpToDate) 1f else Rows.DISABLED_ALPHA
           Rows.TextRow(
-            icon = SignalIcons.Backup.imageVector,
-            text = stringResource(R.string.AppSettingsScreen__backups),
+            text = {
+              TextAndLabel(
+                text = stringResource(R.string.AppSettingsScreen__backups),
+                enabled = state.isRegisteredAndUpToDate
+              )
+            },
+            icon = {
+              Icon(
+                imageVector = SignalIcons.Backup.imageVector,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.alpha(iconAlpha)
+              )
+            },
+            trailingIcon = if (showHealthyBackup) {
+              {
+                Icon(
+                  imageVector = SignalIcons.CheckCircle.imageVector,
+                  contentDescription = stringResource(R.string.AppSettingsScreen__backups_healthy_description),
+                  tint = colorResource(CoreUiR.color.core_green),
+                  modifier = Modifier
+                    .size(20.dp)
+                    .alpha(iconAlpha)
+                    .testTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY)
+                )
+              }
+            } else {
+              null
+            },
             onClick = { onEvent(AppSettingsEvent.BackupsClicked) },
             onLongClick = { onEvent(AppSettingsEvent.BackupsLongClicked) },
             enabled = state.isRegisteredAndUpToDate,
@@ -293,7 +324,7 @@ fun AppSettingsScreen(
           Rows.TextRow(
             text = AnnotatedString(
               text = stringResource(R.string.CollieSettings__title),
-              spanStyle = SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
+              spanStyle = SpanStyle(fontWeight = FontWeight.Bold)
             ),
             icon = SignalIcons.Settings.painter,
             onClick = { onEvent(AppSettingsEvent.CollieClicked) },

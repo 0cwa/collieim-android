@@ -18,6 +18,9 @@ import org.thoughtcrime.securesms.backup.v2.BackupRepository
 import org.thoughtcrime.securesms.components.settings.app.subscription.InAppPaymentsRepository
 import org.thoughtcrime.securesms.database.model.InAppPaymentSubscriberRecord
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.jobs.CollieRemoteArchiveJob
+import org.thoughtcrime.securesms.keyvalue.CollieBarkupValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.BuildConfig
@@ -69,6 +72,63 @@ object AppSettingsRepository {
       SignalStore.backup.hasBackupAlreadyRedeemedError -> BackupFailureState.ALREADY_REDEEMED
       else -> BackupFailureState.NONE
     }
+  }
+
+  /**
+   * True when at least one backup method is enabled, its last completed backup succeeded,
+   * and no enabled backup method is currently reporting a failure.
+   */
+  fun isLastBackupSuccessful(): Boolean {
+    val remoteEnabled = SignalStore.account.isRegistered && SignalStore.backup.areBackupsEnabled
+    val localV2Enabled = SignalStore.backup.newLocalBackupsEnabled
+    val barkupSummary = if (CollieFlags.barkupRemoteBackup) {
+      CollieRemoteArchiveJob.account()?.let { SignalStore.collieBarkup.summary(it) }
+    } else {
+      null
+    }
+
+    return evaluateLastBackupSuccessful(
+      backupFailureState = getBackupFailureState(),
+      remoteEnabled = remoteEnabled,
+      remoteInvalidVersion = SignalStore.backup.hasInvalidBackupVersion,
+      remoteLastBackupTime = SignalStore.backup.lastBackupTime,
+      localV2Enabled = localV2Enabled,
+      localV2LastBackupFailed = SignalStore.backup.newLocalBackupsLastBackupFailed,
+      localV2LastBackupTime = SignalStore.backup.newLocalBackupsLastBackupTime,
+      barkupStatus = barkupSummary?.status,
+      barkupLastSuccess = barkupSummary?.lastSuccess ?: 0L
+    )
+  }
+
+  internal fun evaluateLastBackupSuccessful(
+    backupFailureState: BackupFailureState,
+    remoteEnabled: Boolean,
+    remoteInvalidVersion: Boolean,
+    remoteLastBackupTime: Long,
+    localV2Enabled: Boolean,
+    localV2LastBackupFailed: Boolean,
+    localV2LastBackupTime: Long,
+    barkupStatus: CollieBarkupValues.Status?,
+    barkupLastSuccess: Long
+  ): Boolean {
+    if (backupFailureState != BackupFailureState.NONE) {
+      return false
+    }
+    if (remoteEnabled && remoteInvalidVersion) {
+      return false
+    }
+    if (localV2Enabled && localV2LastBackupFailed) {
+      return false
+    }
+    if (barkupStatus == CollieBarkupValues.Status.FAILED) {
+      return false
+    }
+
+    val remoteGood = remoteEnabled && remoteLastBackupTime > 0L
+    val localV2Good = localV2Enabled && localV2LastBackupTime > 0L
+    val barkupGood = barkupStatus != null && barkupLastSuccess > 0L
+
+    return remoteGood || localV2Good || barkupGood
   }
 
   fun markBackupFailedIndicatorClicked() {

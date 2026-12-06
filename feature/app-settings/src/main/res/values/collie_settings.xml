@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="CollieSettings__title" translatable="false">Collie</string>
+    <string name="AppSettingsScreen__backups_healthy_description">Last backup succeeded</string>
+    <string name="CollieSettings__chats">Chats &amp; gestures</string>
     <string name="CollieSettings__swipe_to_archive">Swipe to archive</string>
     <string name="CollieSettings__swipe_to_archive_description">Swipe a chat in the chat list to move it to Archived chats.</string>
     <string name="CollieSettings__hardening">Hardening</string>

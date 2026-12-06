@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
@@ -31,6 +35,8 @@ import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.appsettings.routes.openSection
 import org.signal.core.ui.compose.CollectActions
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.Rows.TextAndLabel
+import org.signal.core.ui.R as CoreUiR
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.AvatarImage
 import org.thoughtcrime.securesms.banner.BannerManager
@@ -88,15 +94,30 @@ internal fun DonationLinks() {
   val context = LocalContext.current
   val collieUrl = stringResource(R.string.donate_collie_url)
   val mollyUrl = stringResource(R.string.donate_molly_url)
+  val collieHeartTint = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+    colorResource(CoreUiR.color.core_ultramarine_light)
+  } else {
+    colorResource(CoreUiR.color.collie_red)
+  }
 
   Column {
     Rows.TextRow(
-      text = buildAnnotatedString {
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-          append(context.getString(R.string.AppSettingsFragment__donate_to_collie))
-        }
+      text = {
+        TextAndLabel(
+          text = buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+              append(context.getString(R.string.AppSettingsFragment__donate_to_collie))
+            }
+          }
+        )
       },
-      icon = painterResource(R.drawable.symbol_heart_24),
+      icon = {
+        Icon(
+          painter = painterResource(R.drawable.symbol_heart_24),
+          contentDescription = null,
+          tint = collieHeartTint
+        )
+      },
       onClick = { CommunicationActions.openBrowserLink(context, collieUrl) }
     )
     Rows.TextRow(

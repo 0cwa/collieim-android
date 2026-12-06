@@ -22,12 +22,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.appsettings.backups.BackupCreationProgressRow
 import org.signal.core.ui.biometrics.rememberBiometricsAuthentication
 import org.signal.core.ui.compose.Buttons
@@ -181,8 +183,8 @@ internal fun LocalBackupsSettingsScreen(
 
         item {
           Rows.TextRow(
-            text = stringResource(id = R.string.RoundSyncBackup__title),
-            label = state.roundSyncSummary,
+            text = stringResource(id = R.string.RoundSyncBackup__title).asCollieSettingTitle(),
+            label = state.roundSyncSummary?.let(::AnnotatedString),
             onClick = callback::onRoundSyncClick
           )
         }

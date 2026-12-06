@@ -105,6 +105,7 @@ class LocalArchiveJob internal constructor(
       if (archiveFileSystem == null) {
         BackupFileIOError.ACCESS_ERROR.postNotification(context)
         Log.w(TAG, "Cannot write to backup directory location.")
+        SignalStore.backup.newLocalBackupsLastBackupFailed = true
         return Result.failure()
       }
       stopwatch.split("create-fs")
@@ -112,7 +113,10 @@ class LocalArchiveJob internal constructor(
       archiveFileSystem.deleteOldTemporaryBackups()
       stopwatch.split("delete-old")
 
-      val snapshotFileSystem: SnapshotFileSystem = archiveFileSystem.createSnapshot() ?: return Result.failure()
+      val snapshotFileSystem: SnapshotFileSystem = archiveFileSystem.createSnapshot() ?: run {
+        SignalStore.backup.newLocalBackupsLastBackupFailed = true
+        return Result.failure()
+      }
       stopwatch.split("create-snapshot")
 
       try {
@@ -133,10 +137,12 @@ class LocalArchiveJob internal constructor(
           val result = LocalArchiver.export(snapshotFileSystem, archiveFileSystem.filesFileSystem, stopwatch, selection, cancellationSignal = { isCanceled })
           Log.i(TAG, "Archive finished with result: $result")
           if (result !is org.signal.core.util.Result.Success) {
+            SignalStore.backup.newLocalBackupsLastBackupFailed = true
             return Result.failure()
           }
         } catch (e: Exception) {
           Log.w(TAG, "Unable to create local archive", e)
+          SignalStore.backup.newLocalBackupsLastBackupFailed = true
           return Result.failure()
         } finally {
           progressScope.cancel()
@@ -179,6 +185,7 @@ class LocalArchiveJob internal constructor(
 
       setProgress(LocalBackupCreationProgress(idle = LocalBackupCreationProgress.Idle()), notification)
       SignalStore.backup.newLocalBackupsLastBackupTime = System.currentTimeMillis()
+      SignalStore.backup.newLocalBackupsLastBackupFailed = false
       RoundSyncBackupTrigger.triggerIfEnabled(context)
     } finally {
       notification?.close()
@@ -188,6 +195,9 @@ class LocalArchiveJob internal constructor(
   }
 
   override fun onFailure() {
+    if (!isCanceled) {
+      SignalStore.backup.newLocalBackupsLastBackupFailed = true
+    }
     LocalExportProgress.setEncryptedProgress(LocalBackupCreationProgress(idle = LocalBackupCreationProgress.Idle()))
   }
 

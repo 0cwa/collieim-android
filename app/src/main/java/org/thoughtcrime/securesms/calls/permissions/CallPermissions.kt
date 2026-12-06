@@ -9,6 +9,7 @@ import org.signal.core.models.ServiceId
 import org.signal.core.models.recipients.RecipientId
 import org.thoughtcrime.securesms.database.RecipientTable
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -43,22 +44,28 @@ object CallPermissions {
   }
 
   @JvmStatic
-  fun setAllCallingDisabled(disabled: Boolean) = mutate { it.copy(allCallingDisabled = disabled) }
+  fun setAllCallingDisabled(disabled: Boolean) {
+    if (!CollieFlags.callSafety) return
+    mutate { it.copy(allCallingDisabled = disabled) }
+  }
 
   @JvmStatic
   fun setDefault(context: CallContext, permission: CallPermission) {
     require(permission != CallPermission.INHERIT && context != CallContext.CALL_LINK)
+    if (!CollieFlags.callSafety) return
     mutate { if (context == CallContext.DIRECT) it.copy(directDefault = permission) else it.copy(groupDefault = permission) }
   }
 
   @JvmStatic
   fun getOverride(recipient: Recipient): CallPermission {
+    if (!CollieFlags.callSafety) return CallPermission.INHERIT
     val resolved = Recipient.resolved(recipient.id)
     return state()?.override(context(resolved), resolved.id.toLong()) ?: CallPermission.BLOCK
   }
 
   @JvmStatic
   fun setOverride(recipient: Recipient, permission: CallPermission) {
+    if (!CollieFlags.callSafety) return
     // Serialize identity resolution and the durable write with recipient merges. The live
     // recipient cache may still expose the secondary ID until a merge's transaction commits.
     // Keep the same database -> values lock order as onRecipientMerge, without the session lock.
@@ -297,6 +304,7 @@ object CallPermissions {
   /** A deliberate contact grant can accept a call without accepting a message request or sharing a profile. */
   @JvmStatic
   fun hasExplicitIncomingAllow(recipientId: RecipientId): Boolean = runCatching {
+    if (!CollieFlags.callSafety) return false
     val recipient = Recipient.resolved(recipientId)
     val snapshot = policySnapshot() ?: return false
     recipient.isIndividual && !recipient.isBlocked && !snapshot.state.allCallingDisabled && accountReady() &&
@@ -452,9 +460,18 @@ object CallPermissions {
       parts[1].toLong() == epoch.get() && SystemClock.elapsedRealtime() < parts[5].toLong()
   }.getOrDefault(false)
 
+  /**
+   * Maintain any persisted local policy across merges, account changes, and restores even in Stable
+   * so stale recipient grants cannot survive if Call Safety is later enabled, while keeping zero I/O
+   * when no record exists.
+   */
+  private fun shouldMaintainStoredPolicy(): Boolean = CollieFlags.callSafety ||
+    runCatching { SignalStore.isInitialized && SignalStore.callPermissions.hasStoredRecord() }.getOrDefault(false)
+
   /** May be called inside a recipient DB transaction. It never waits for the dispatch lock. */
   @JvmStatic
   fun onRecipientMerge(primary: RecipientId, secondary: RecipientId) {
+    if (!shouldMaintainStoredPolicy()) return
     val before = SignalStore.callPermissions.read()
     val merged = before.merge(primary.toLong(), secondary.toLong())
     if (merged != before) {
@@ -465,13 +482,19 @@ object CallPermissions {
   }
 
   @JvmStatic
-  fun onAccountChanged(account: String?) = mutate { if (it.account == account) it else it.resetRecipients(account) }
+  fun onAccountChanged(account: String?) {
+    if (!shouldMaintainStoredPolicy()) return
+    mutate { if (it.account == account) it else it.resetRecipients(account) }
+  }
 
   @JvmStatic
   fun onAccountRegistrationChanged() { invalidate(true) }
 
   @JvmStatic
-  fun onRestore() = mutate { it.resetRecipients(SignalStore.account.aci?.toString()) }
+  fun onRestore() {
+    if (!shouldMaintainStoredPolicy()) return
+    mutate { it.resetRecipients(SignalStore.account.aci?.toString()) }
+  }
 
   private fun valid(ticket: CallAuthorization): Boolean {
     if (!isCallingAllowed() || writes.get() != 0) return false
@@ -498,20 +521,23 @@ object CallPermissions {
     return kind !in listOf(GroupMessageKind.RING, GroupMessageKind.CANCEL) || !group.isAnnouncementGroup || group.isAdmin(sender)
   }
 
-  private fun state(): CallPolicyState? = try {
-    if (!SignalStore.isInitialized || writes.get() != 0) null else {
-      val state = SignalStore.callPermissions.read()
-      unavailable.set(false)
-      val account = SignalStore.account.aci?.toString()
-      if (state.account != null && state.account != account) {
-        onAccountChanged(account)
-        SignalStore.callPermissions.read()
-      } else state
+  private fun state(): CallPolicyState? {
+    if (!CollieFlags.callSafety) return CallPolicyState()
+    return try {
+      if (!SignalStore.isInitialized || writes.get() != 0) null else {
+        val state = SignalStore.callPermissions.read()
+        unavailable.set(false)
+        val account = SignalStore.account.aci?.toString()
+        if (state.account != null && state.account != account) {
+          onAccountChanged(account)
+          SignalStore.callPermissions.read()
+        } else state
+      }
+    } catch (_: Exception) {
+      if (unavailable.compareAndSet(false, true)) invalidate(true)
+      // A temporarily locked/unavailable/corrupt store is never an implicit fresh installation.
+      null
     }
-  } catch (_: Exception) {
-    if (unavailable.compareAndSet(false, true)) invalidate(true)
-    // A temporarily locked/unavailable/corrupt store is never an implicit fresh installation.
-    null
   }
 
   private data class PolicySnapshot(val state: CallPolicyState, val generation: Long)

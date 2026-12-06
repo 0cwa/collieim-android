@@ -6,13 +6,18 @@
 package org.thoughtcrime.securesms.storage
 
 import android.app.Application
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import okio.Buffer
 import okio.ByteString.Companion.toByteString
+import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +32,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCa
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieGroupSizeRule
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testutil.RecipientTestRule
 import org.whispersystems.signalservice.api.storage.SignalChatFolderRecord
 import org.whispersystems.signalservice.api.storage.StorageId
@@ -42,6 +48,18 @@ class CollieChatFolderStorageSyncTest {
 
   @get:Rule
   val recipients = RecipientTestRule()
+
+  @Before
+  fun setUp() {
+    mockkObject(CollieFlags)
+    every { CollieFlags.smartChatTabs } returns true
+    every { CollieFlags.criteriaRuleBuilder } returns true
+  }
+
+  @After
+  fun tearDown() {
+    unmockkObject(CollieFlags)
+  }
 
   /** A field number Signal's ChatFolderRecord doesn't define, as a newer client would write it. */
   private val unknownFields: ByteArray = Buffer().apply {

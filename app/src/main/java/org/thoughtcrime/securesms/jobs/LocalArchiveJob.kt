@@ -20,6 +20,7 @@ import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
 import org.thoughtcrime.securesms.backup.v2.local.SnapshotFileSystem
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
@@ -50,13 +51,17 @@ class LocalArchiveJob internal constructor(
     private val TAG = Log.tag(LocalArchiveJob::class.java)
 
     fun enqueueManual(mediaSelection: BackupMediaSelection) {
+      val effectiveSelection = if (CollieFlags.backupMediaSelection) mediaSelection else BackupMediaSelection.ALL
       val parameters = Parameters.Builder()
         .setQueue(LocalBackupJob.QUEUE)
         .setMaxAttempts(3)
         .build()
-      AppDependencies.jobManager.add(LocalArchiveJob(parameters, mediaSelection))
+      AppDependencies.jobManager.add(LocalArchiveJob(parameters, effectiveSelection))
     }
   }
+
+  private val effectiveMediaSelection: BackupMediaSelection
+    get() = if (CollieFlags.backupMediaSelection) mediaSelection else BackupMediaSelection.ALL
 
   override fun serialize(): ByteArray? {
     return byteArrayOf(mediaSelection.mask.toByte())
@@ -111,7 +116,8 @@ class LocalArchiveJob internal constructor(
       stopwatch.split("create-snapshot")
 
       try {
-        if (mediaSelection == BackupMediaSelection.ALL) {
+        val selection = effectiveMediaSelection
+        if (selection == BackupMediaSelection.ALL) {
           SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
           SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
         }
@@ -124,7 +130,7 @@ class LocalArchiveJob internal constructor(
         }
 
         try {
-          val result = LocalArchiver.export(snapshotFileSystem, archiveFileSystem.filesFileSystem, stopwatch, mediaSelection, cancellationSignal = { isCanceled })
+          val result = LocalArchiver.export(snapshotFileSystem, archiveFileSystem.filesFileSystem, stopwatch, selection, cancellationSignal = { isCanceled })
           Log.i(TAG, "Archive finished with result: $result")
           if (result !is org.signal.core.util.Result.Success) {
             return Result.failure()

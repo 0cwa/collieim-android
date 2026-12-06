@@ -43,6 +43,7 @@ import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.database.model.InAppPaymentSubscriberRecord
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -267,6 +268,20 @@ class AppSettingsViewModelTest {
     viewModel.onEvent(AppSettingsEvent.BackupWarningClicked)
 
     assertThat(navigationEvents).isEmpty()
+  }
+
+  @Test
+  fun `maskPhoneNumber state mirrors CollieFlags maskSettingsPhoneNumber`() = runTest(testDispatcher) {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.maskSettingsPhoneNumber } returns false
+      assertThat(createViewModel().state.value.maskPhoneNumber).isFalse()
+
+      every { CollieFlags.maskSettingsPhoneNumber } returns true
+      assertThat(createViewModel().state.value.maskPhoneNumber).isTrue()
+    } finally {
+      unmockkObject(CollieFlags)
+    }
   }
 
   private fun createViewModel(): AppSettingsViewModel {

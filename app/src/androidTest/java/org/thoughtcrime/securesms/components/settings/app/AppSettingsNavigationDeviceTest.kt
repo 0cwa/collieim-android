@@ -72,7 +72,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
-import org.thoughtcrime.securesms.BuildConfig
 import org.signal.mediaviewer.MediaViewerScreenTestTags
 import org.signal.core.models.media.TransformProperties
 import org.thoughtcrime.securesms.attachments.UriAttachment
@@ -81,6 +80,7 @@ import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.MmsHelper
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.mediapreview.MediaIntentFactory
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.OutgoingMessage
@@ -246,6 +246,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun timerNoticeRetentionControlsCaptureApi35Evidence() {
+    assumeTrue("Requires TrailBlazer Beta eventRetention", CollieFlags.eventRetention)
     ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.manageStorage(harness.context)).use { scenario ->
       compose.waitUntil(15_000) {
         compose.onAllNodesWithText("Auto-delete timer-change notices").fetchSemanticsNodes().isNotEmpty()
@@ -292,6 +293,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun usbLockInHardeningShowsDefaultsAndPersistsIndependentSelections() {
+    assumeTrue("Requires TrailBlazer Beta usbLock", CollieFlags.usbLock)
     val context = harness.context
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val molly = SignalStore.molly
@@ -390,7 +392,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun trailblazerBluetoothVoiceNoteInputLabsToggleDefaultsOffAndCanBeEnabled() {
-    assumeTrue("TrailBlazer-only Labs setting", BuildConfig.TRAILBLAZER_BETA)
+    assumeTrue("TrailBlazer-only Labs setting", CollieFlags.bluetoothVoiceNoteInput)
     val context = harness.context
     val original = SignalStore.labs.bluetoothVoiceNoteInput
 
@@ -481,6 +483,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun settingsProfilePhoneNumberCanBeRevealedAndHidden() {
+    assumeTrue("Requires TrailBlazer Beta maskSettingsPhoneNumber", CollieFlags.maskSettingsPhoneNumber)
     val number = SignalE164Util.prettyPrint(harness.self.e164.get())
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use { scenario ->
       awaitNode(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
@@ -501,6 +504,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun phoneNumberExposureChangesRequireConfirmationAndCaptureApi35Evidence() {
+    assumeTrue("Requires TrailBlazer Beta confirmPhoneNumberExposure", CollieFlags.confirmPhoneNumberExposure)
     var sharing = false
     var discoverable = false
     mockkObject(PhoneNumberPrivacySettingsRepository)
@@ -610,6 +614,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun generateNicknameUsesReservationAndCapturesApi35Evidence() {
+    assumeTrue("Requires TrailBlazer Beta generateUsernameNickname", CollieFlags.generateUsernameNickname)
     val reserved = java.util.concurrent.atomic.AtomicReference<String>()
     mockkObject(UsernameEditRepository)
     every { UsernameEditRepository.getUsername() } returns null

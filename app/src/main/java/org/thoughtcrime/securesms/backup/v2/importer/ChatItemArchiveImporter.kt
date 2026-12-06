@@ -70,6 +70,7 @@ import org.thoughtcrime.securesms.database.model.databaseprotos.ProfileChangeDet
 import org.thoughtcrime.securesms.database.model.databaseprotos.SessionSwitchoverEvent
 import org.thoughtcrime.securesms.database.model.databaseprotos.ThreadMergeEvent
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.mms.QuoteModel
 import org.thoughtcrime.securesms.polls.Voter
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -719,7 +720,7 @@ class ChatItemArchiveImporter(
       itemStandardMessage != null -> contentValues.addStandardMessage(itemStandardMessage)
       itemRemoteDeletedMessage != null -> contentValues.put(MessageTable.DELETED_BY, fromRecipientId.toLong())
       itemUpdateMessage != null -> {
-        if (itemUpdateMessage.expirationTimerChange != null || itemUpdateMessage.groupChange != null) {
+        if (CollieFlags.eventRetention && (itemUpdateMessage.expirationTimerChange != null || itemUpdateMessage.groupChange != null)) {
           val start = expireStartDate ?: 0L
           val duration = expiresInMs ?: 0L
           if (start > 0 && duration > 0 && start <= Long.MAX_VALUE - duration) {

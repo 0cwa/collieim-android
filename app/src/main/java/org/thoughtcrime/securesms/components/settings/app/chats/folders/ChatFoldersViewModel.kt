@@ -18,6 +18,7 @@ import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.database.CollieChatFolderSql
 import org.thoughtcrime.securesms.database.RxDatabaseObserver
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
 import java.util.concurrent.TimeUnit
@@ -45,6 +46,9 @@ class ChatFoldersViewModel : ViewModel() {
   }
 
   private fun loadCollieCatchAll(folders: List<ChatFolderRecord>): Pair<CollieCatchAllConfig, Int> {
+    if (!CollieFlags.smartChatTabs) {
+      return CollieCatchAllConfig() to 0
+    }
     val catchAll = CollieChatFolderRulesStore.catchAll()
     val allChats = folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }
     val uncategorized = if (catchAll.isUncategorized && allChats != null) {
@@ -57,6 +61,7 @@ class ChatFoldersViewModel : ViewModel() {
 
   /** Loads the chats the live match count runs over. */
   fun loadCollieChatFacts() {
+    if (!CollieFlags.smartChatTabs) return
     viewModelScope.launch(Dispatchers.IO) {
       val facts = CollieChatFolderSql.loadChatFacts()
       internalState.update { it.copy(collieChatFacts = facts) }

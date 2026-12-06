@@ -22,6 +22,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,12 +38,24 @@ import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilder
 import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilderTestTags
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderReducer
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderState
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
 class CollieRuleBuilderTest {
   @get:Rule val compose = createComposeRule()
   @get:Rule val dependencies = CoreUiDependenciesRule(ApplicationProvider.getApplicationContext())
+
+  @Before
+  fun setUp() {
+    mockkObject(CollieFlags)
+    every { CollieFlags.criteriaRuleBuilder } returns true
+  }
+
+  @After
+  fun tearDown() {
+    unmockkObject(CollieFlags)
+  }
 
   @Test
   fun `editing groups and exceptions and inspecting a match`() {
@@ -102,5 +119,15 @@ class CollieRuleBuilderTest {
     compose.onNodeWithText("-").assertExists()
     compose.onNode(input).performTextInput("3")
     compose.runOnIdle { org.junit.Assert.assertEquals(CriteriaValue.Number(-3.0), state.value.spec.matchGroups.single().conditions.first().value) }
+  }
+
+  @Test
+  fun `rule builder does not render when TrailBlazer Beta gate is off`() {
+    every { CollieFlags.criteriaRuleBuilder } returns false
+    val state = RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT))
+    compose.setContent {
+      SignalTheme { CollieRuleBuilder(state, {}, emptyList(), { it.id }) }
+    }
+    org.junit.Assert.assertTrue(compose.onAllNodes(hasTestTag(CollieRuleBuilderTestTags.SUMMARY)).fetchSemanticsNodes().isEmpty())
   }
 }

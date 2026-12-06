@@ -12,6 +12,7 @@ import org.signal.core.ui.compose.ComposeFragment
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.components.settings.app.appSettingsRouter
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.util.navigation.safeNavigate
 
 class CollieSettingsFragment : ComposeFragment() {
@@ -26,9 +27,9 @@ class CollieSettingsFragment : ComposeFragment() {
   private fun navigateToScreen(route: AppSettingsRoute) {
     when (route) {
       AppSettingsRoute.AppUpdates -> findNavController().safeNavigate(R.id.action_collieSettingsFragment_to_appUpdatesFragment)
-      AppSettingsRoute.CollieRoute.GroupPrivacy,
-      AppSettingsRoute.CollieRoute.UsbLock -> startActivity(AppSettingsNavigationActivity.createIntent(requireContext(), route))
-      AppSettingsRoute.CollieCalls -> findNavController().safeNavigate(R.id.callsSettingsFragment)
+      AppSettingsRoute.CollieRoute.GroupPrivacy -> if (CollieFlags.groupAdmission) startActivity(AppSettingsNavigationActivity.createIntent(requireContext(), route))
+      AppSettingsRoute.CollieRoute.UsbLock -> if (CollieFlags.usbLock) startActivity(AppSettingsNavigationActivity.createIntent(requireContext(), route))
+      AppSettingsRoute.CollieCalls -> if (CollieFlags.callSafety) findNavController().safeNavigate(R.id.callsSettingsFragment)
       else -> error("Unexpected route: ${route.javaClass.name}")
     }
   }

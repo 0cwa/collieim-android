@@ -32,6 +32,7 @@ import org.signal.mediaoverview.MediaOverviewState
 import org.signal.mediaoverview.MediaOverviewState.Dialog
 import org.signal.mediaoverview.MediaOverviewState.Tab
 import org.thoughtcrime.securesms.database.MediaTable
+import org.thoughtcrime.securesms.flags.CollieFlags
 import java.time.LocalDate
 
 /**
@@ -57,6 +58,7 @@ class MediaOverviewViewModel(
   private val _state = MutableStateFlow(
     MediaOverviewState(
       isAllThreads = isAllThreads,
+      canShareSelection = CollieFlags.shareSelectedStorageMedia,
       selectedTab = if (isAllThreads) Tab.ALL else Tab.MEDIA,
       sorting = if (isAllThreads) MediaOverviewState.Sorting.LARGEST else MediaOverviewState.Sorting.NEWEST,
       detailLayout = isAllThreads
@@ -182,6 +184,7 @@ class MediaOverviewViewModel(
         _state.update { it.copy(selection = emptyMap()) }
       }
       MediaOverviewEvent.ShareSelectedClicked -> {
+        if (!CollieFlags.shareSelectedStorageMedia) return
         val selected = _state.value.selectedKeys
         if (selected.isEmpty()) return
         val available = repository.getItems(selected)

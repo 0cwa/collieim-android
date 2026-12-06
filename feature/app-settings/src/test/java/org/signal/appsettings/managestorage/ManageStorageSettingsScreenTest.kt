@@ -8,6 +8,7 @@ package org.signal.appsettings.managestorage
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -107,6 +108,24 @@ class ManageStorageSettingsScreenTest {
     scrollTo(ManageStorageSettingsTestTags.ROW_CHAT_LENGTH_LIMIT)
     composeTestRule.onNodeWithText("6 months").assertIsDisplayed()
     composeTestRule.onNodeWithText("1,000 messages").assertIsDisplayed()
+  }
+
+  @Test
+  fun `expire timer notices row is hidden when showExpireTimerNotices is false`() {
+    setContent(ManageStorageSettingsState(showExpireTimerNotices = false))
+
+    composeTestRule.onNodeWithText("Auto-delete timer-change notices").assertDoesNotExist()
+  }
+
+  @Test
+  fun `toggling expire timer notices emits ExpireTimerNoticesToggled when enabled`() {
+    setContent(ManageStorageSettingsState(showExpireTimerNotices = true, expireTimerNotices = false))
+
+    composeTestRule.onNodeWithTag(ManageStorageSettingsTestTags.SCROLLER)
+      .performScrollToNode(hasText("Auto-delete timer-change notices"))
+    composeTestRule.onNodeWithText("Auto-delete timer-change notices").performClick()
+
+    assertThat(interactionEvents).containsExactly(ManageStorageSettingsEvent.ExpireTimerNoticesToggled(true))
   }
 
   @Test

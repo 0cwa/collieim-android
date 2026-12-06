@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.thoughtcrime.securesms.conversation.v2.items.InteractiveConversationElement;
 import org.signal.core.util.AccessibilityUtil;
 import org.signal.core.util.ServiceUtil;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 
 import java.util.Objects;
@@ -67,7 +68,8 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
                           @NonNull RecyclerView.ViewHolder viewHolder)
   {
     if (cannotSwipeViewHolder(viewHolder)) return 0;
-    return SignalStore.settings().getSwipeToReplyTowardStart() ? ItemTouchHelper.START : ItemTouchHelper.END;
+    boolean towardStart = CollieFlags.INSTANCE.getConfigurableReplySwipe() && SignalStore.settings().getSwipeToReplyTowardStart();
+    return towardStart ? ItemTouchHelper.START : ItemTouchHelper.END;
   }
 
   @Override
@@ -88,7 +90,7 @@ public class ConversationItemSwipeCallback extends ItemTouchHelper.SimpleCallbac
   {
     if (cannotSwipeViewHolder(viewHolder)) return;
 
-    boolean towardStart = SignalStore.settings().getSwipeToReplyTowardStart();
+    boolean towardStart = CollieFlags.INSTANCE.getConfigurableReplySwipe() && SignalStore.settings().getSwipeToReplyTowardStart();
     float sign = getSwipeSign(recyclerView.getLayoutDirection(), towardStart);
     InteractiveConversationElement element = requireInteractiveConversationElement(viewHolder);
 

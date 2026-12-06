@@ -145,20 +145,16 @@ fun AppSettingsScreen(
         if (state.profile != null) {
           item {
             val phoneNumber = state.profile.formattedPhoneNumber
-            var phoneNumberRevealed by remember(phoneNumber, selectedRoute) { mutableStateOf(false) }
-            Column {
-              ProfileRow(
-                profile = state.profile,
-                displayedPhoneNumber = when {
-                  phoneNumber.isBlank() -> ""
-                  phoneNumberRevealed -> phoneNumber
-                  else -> "••••••••"
-                },
-                avatar = avatar,
-                onEvent = onEvent,
-                modifier = Modifier.selectionHighlight(selectedRoute.isProfile())
-              )
-              if (phoneNumber.isNotBlank()) {
+            if (state.maskPhoneNumber && phoneNumber.isNotBlank()) {
+              var phoneNumberRevealed by remember(phoneNumber, selectedRoute) { mutableStateOf(false) }
+              Column {
+                ProfileRow(
+                  profile = state.profile,
+                  displayedPhoneNumber = if (phoneNumberRevealed) phoneNumber else "••••••••",
+                  avatar = avatar,
+                  onEvent = onEvent,
+                  modifier = Modifier.selectionHighlight(selectedRoute.isProfile())
+                )
                 TextButton(
                   onClick = { phoneNumberRevealed = !phoneNumberRevealed },
                   modifier = Modifier.horizontalGutters().testTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY)
@@ -166,6 +162,14 @@ fun AppSettingsScreen(
                   Text(stringResource(if (phoneNumberRevealed) R.string.AppSettingsScreen__hide_phone_number else R.string.AppSettingsScreen__show_phone_number))
                 }
               }
+            } else {
+              ProfileRow(
+                profile = state.profile,
+                displayedPhoneNumber = phoneNumber,
+                avatar = avatar,
+                onEvent = onEvent,
+                modifier = Modifier.selectionHighlight(selectedRoute.isProfile())
+              )
             }
           }
         }

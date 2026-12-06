@@ -61,6 +61,7 @@ import org.thoughtcrime.securesms.database.model.databaseprotos.BodyRangeList
 import org.thoughtcrime.securesms.database.model.databaseprotos.MessageExtras
 import org.thoughtcrime.securesms.database.model.serialize
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.BadGroupIdException
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.jobs.DeleteAbandonedAttachmentsJob
@@ -2426,7 +2427,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
     }
 
     if (this.folderType == ChatFolderRecord.FolderType.ALL) {
-      return CollieChatFolderSql.catchAllQuery { folder -> folder.toQuery() }
+      return if (CollieFlags.smartChatTabs) CollieChatFolderSql.catchAllQuery { folder -> folder.toQuery() } else ""
     }
 
     val includedChatsQuery: MutableList<String> = mutableListOf()
@@ -2436,7 +2437,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
       includedChatsQuery.add("${RecipientTable.TABLE_NAME}.${RecipientTable.TYPE} = ${RecipientTable.RecipientType.INDIVIDUAL.id}")
     }
 
-    if (this.showGroupChats || this.groupSizeRule != null) {
+    if (this.showGroupChats || (CollieFlags.smartChatTabs && this.groupSizeRule != null)) {
       includedChatsQuery.add(CollieChatFolderSql.groupChatsCondition(this.groupSizeRule))
     }
 

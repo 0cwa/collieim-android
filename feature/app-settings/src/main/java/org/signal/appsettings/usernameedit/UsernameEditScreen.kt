@@ -164,12 +164,14 @@ fun UsernameEditScreen(
             .padding(top = 24.dp)
         )
 
-        TextButton(
-          onClick = { onEvent(UsernameEditEvent.GenerateNicknameClicked) },
-          enabled = state.inputEnabled,
-          modifier = Modifier.align(Alignment.Start).horizontalGutters()
-        ) {
-          Text(stringResource(R.string.UsernameEditScreen__generate_nickname))
+        if (state.canGenerateNickname) {
+          TextButton(
+            onClick = { onEvent(UsernameEditEvent.GenerateNicknameClicked) },
+            enabled = state.inputEnabled,
+            modifier = Modifier.align(Alignment.Start).horizontalGutters()
+          ) {
+            Text(stringResource(R.string.UsernameEditScreen__generate_nickname))
+          }
         }
 
         val learnMore = stringResource(R.string.UsernameEditScreen__learn_more)

@@ -67,6 +67,7 @@ import org.signal.core.ui.compose.SignalIcons
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.AvatarImage
 import org.thoughtcrime.securesms.components.settings.app.appSettingsRouter
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.util.navigation.safeNavigate
@@ -125,8 +126,9 @@ fun CreateFoldersEntry(
   val state by viewModel.state.collectAsStateWithLifecycle()
   val focusRequester = remember { FocusRequester() }
   val isNewFolder = state.originalFolder.folderRecord.id == -1L
+  val smartTabs = CollieFlags.smartChatTabs
   val hasUnsavedChanges = (viewModel.hasChanges() && !viewModel.hasEmptyName()) ||
-    state.hasUnsavedCollieRuleChanges()
+    (smartTabs && state.hasUnsavedCollieRuleChanges())
 
   BackHandler(enabled = hasUnsavedChanges) {
     viewModel.showConfirmationDialog(true)
@@ -145,7 +147,9 @@ fun CreateFoldersEntry(
       viewModel.setCurrentFolderId(folderId)
       viewModel.addThreadsToFolder(threadIds)
     }
-    viewModel.loadCollieChatFacts()
+    if (smartTabs) {
+      viewModel.loadCollieChatFacts()
+    }
   }
 
   LaunchedEffect(Unit) {
@@ -285,18 +289,20 @@ fun CreateFolderScreen(
         )
       }
 
-      item {
-        CollieAutomaticRulesSection(
-          state = state,
-          onToggleDirectMessages = onToggleDirectMessages,
-          onGroupRuleChange = onGroupRuleChange
-        )
-        Dividers.Default()
+      if (CollieFlags.smartChatTabs) {
+        item {
+          CollieAutomaticRulesSection(
+            state = state,
+            onToggleDirectMessages = onToggleDirectMessages,
+            onGroupRuleChange = onGroupRuleChange
+          )
+          Dividers.Default()
+        }
       }
 
       item {
-        // Collie: the automatic rules above replace the chat type rows, and the sections are named as exceptions to them.
-        val hasRules = state.currentFolder.folderRecord.showIndividualChats || state.currentFolder.folderRecord.showGroupChats
+        val smartTabs = CollieFlags.smartChatTabs
+        val hasRules = smartTabs && (state.currentFolder.folderRecord.showIndividualChats || state.currentFolder.folderRecord.showGroupChats)
         if (hasRules) {
           Text(
             text = stringResource(id = R.string.CollieSmartTabs__always_include).asCollieSettingTitle(),
@@ -321,6 +327,22 @@ fun CreateFolderScreen(
           title = stringResource(R.string.CreateFoldersFragment__add_chats),
           onClick = onAddChat
         )
+
+        if (!smartTabs && state.currentFolder.folderRecord.showIndividualChats) {
+          FolderRow(
+            icon = R.drawable.symbol_person_light_24,
+            title = stringResource(R.string.ChatFoldersFragment__one_on_one_chats),
+            onClick = onAddChat
+          )
+        }
+
+        if (!smartTabs && state.currentFolder.folderRecord.showGroupChats) {
+          FolderRow(
+            icon = R.drawable.symbol_group_light_20,
+            title = stringResource(R.string.ChatFoldersFragment__groups),
+            onClick = onAddChat
+          )
+        }
       }
 
       if (!expandIncluded && state.currentFolder.includedRecipients.size > MAX_CHAT_COUNT) {
@@ -356,17 +378,25 @@ fun CreateFolderScreen(
       }
 
       item {
-        Text(
-          text = stringResource(id = R.string.CollieSmartTabs__always_exclude).asCollieSettingTitle(),
-          style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.padding(top = 24.dp, bottom = 4.dp, end = 12.dp, start = 24.dp)
-        )
-        Text(
-          text = stringResource(id = R.string.CollieSmartTabs__always_exclude_description),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(bottom = 12.dp, start = 24.dp, end = 24.dp)
-        )
+        if (CollieFlags.smartChatTabs) {
+          Text(
+            text = stringResource(id = R.string.CollieSmartTabs__always_exclude).asCollieSettingTitle(),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 24.dp, bottom = 4.dp, end = 12.dp, start = 24.dp)
+          )
+          Text(
+            text = stringResource(id = R.string.CollieSmartTabs__always_exclude_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 12.dp, start = 24.dp, end = 24.dp)
+          )
+        } else {
+          Text(
+            text = stringResource(id = R.string.CreateFoldersFragment__exceptions),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 24.dp, bottom = 12.dp, end = 12.dp, start = 24.dp)
+          )
+        }
         FolderRow(
           icon = R.drawable.symbol_plus_compact_16,
           title = stringResource(R.string.CreateFoldersFragment__exclude_chats),
@@ -408,11 +438,13 @@ fun CreateFolderScreen(
 
       item {
         Dividers.Default()
-        Text(
-          text = stringResource(id = R.string.CollieSmartTabs__filters).asCollieSettingTitle(),
-          style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.padding(top = 16.dp, start = 24.dp)
-        )
+        if (CollieFlags.smartChatTabs) {
+          Text(
+            text = stringResource(id = R.string.CollieSmartTabs__filters).asCollieSettingTitle(),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 16.dp, start = 24.dp)
+          )
+        }
         ShowUnreadSection(state, onToggleShowUnread)
         ShowMutedSection(state, onToggleShowMuted)
 
@@ -450,7 +482,7 @@ fun CreateFolderScreen(
       ),
       enabled = hasChanges,
       onClick = {
-        if (state.collieGroupRuleDraft.problem != null) {
+        if (CollieFlags.smartChatTabs && state.collieGroupRuleDraft.problem != null) {
           return@MediumTonal
         }
         if (state.currentFolder.folderRecord.name.isBlank()) {

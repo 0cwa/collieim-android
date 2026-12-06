@@ -38,6 +38,8 @@ import org.signal.appsettings.appearance.AppearanceSettingsState.Dialog
 import org.signal.appsettings.appearance.AppearanceSettingsState.Theme
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
+import org.signal.core.ui.compose.theme.CustomThemeColor
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -350,6 +352,27 @@ class AppearanceSettingsViewModelTest {
     viewModel.onEvent(AppearanceSettingsEvent.NavigationBarSizeConfirmed)
 
     verify(exactly = 0) { AppearanceSettingsRepository.setCompactNavigationBar(any()) }
+  }
+
+  @Test
+  fun `customColorEnabled and custom palette selection follow CollieFlags customAppearanceColor`() = runTest(testDispatcher) {
+    val customPalette = CustomThemeColor.selection(0xFF336699.toInt())
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.customAppearanceColor } returns false
+      val stableViewModel = createViewModel()
+      assertThat(stableViewModel.state.value.customColorEnabled).isFalse()
+      stableViewModel.onEvent(AppearanceSettingsEvent.PaletteSelected(customPalette))
+      verify(exactly = 0) { AppearanceSettingsRepository.setPalette(customPalette) }
+
+      every { CollieFlags.customAppearanceColor } returns true
+      val betaViewModel = createViewModel()
+      assertThat(betaViewModel.state.value.customColorEnabled).isTrue()
+      betaViewModel.onEvent(AppearanceSettingsEvent.PaletteSelected(customPalette))
+      verify(exactly = 1) { AppearanceSettingsRepository.setPalette(customPalette) }
+    } finally {
+      unmockkObject(CollieFlags)
+    }
   }
 
   companion object {

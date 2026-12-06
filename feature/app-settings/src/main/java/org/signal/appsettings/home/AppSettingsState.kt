@@ -23,6 +23,7 @@ data class AppSettingsState(
   val showInternalPreferences: Boolean = false,
   val showPayments: Boolean = false,
   val showAppUpdates: Boolean = false,
+  val maskPhoneNumber: Boolean = false,
   val backupFailureState: BackupFailureState = BackupFailureState.NONE,
   val snackbar: Snackbar = Snackbar.None
 ) {

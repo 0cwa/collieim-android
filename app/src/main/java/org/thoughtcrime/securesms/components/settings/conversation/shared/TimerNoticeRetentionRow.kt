@@ -20,10 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import org.signal.core.ui.compose.Rows
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 @Composable
 internal fun TimerNoticeRetentionRow(recipientId: Long) {
+  if (!CollieFlags.eventRetention) return
   var selectedOverride by remember(recipientId) { mutableStateOf(SignalStore.settings.getExpireTimerNoticesOverride(recipientId)) }
   var editing by rememberSaveable(recipientId) { mutableStateOf(false) }
   val choices = listOf(

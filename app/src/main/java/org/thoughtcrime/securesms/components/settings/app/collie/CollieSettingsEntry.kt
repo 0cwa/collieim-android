@@ -19,7 +19,6 @@ import org.signal.appsettings.collie.CollieSettingsScreen
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.appsettings.routes.navigateTo
-import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.TextFiltersDialog
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsRepository
@@ -42,7 +41,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   val authenticate = rememberBackupKeyPhoneAuthentication(stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key))
 
   var editingTextFilters by rememberSaveable { mutableStateOf(false) }
-  if (editingTextFilters) {
+  if (CollieFlags.textFilters && editingTextFilters) {
     TextFiltersDialog(
       initialRules = SignalStore.settings.globalTextFilters,
       onSave = {
@@ -56,6 +55,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   CollieSettingsScreen(
     state = state,
     onEvent = viewModel::onEvent,
+    showSwipeToReplyDirection = CollieFlags.configurableReplySwipe,
     swipeToReplyTowardStart = swipeToReplyTowardStart,
     onSwipeToReplyDirectionChanged = { towardStart ->
       SignalStore.settings.swipeToReplyTowardStart = towardStart
@@ -63,9 +63,12 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     },
     showAppUpdates = CollieFlags.appUpdatesInCollieSettings && AppSettingsRepository.showAppUpdates(),
     showGroupPrivacy = CollieFlags.groupAdmission,
+    showCalls = CollieFlags.callSafety,
     showHardening = CollieFlags.hardeningSettings,
-    onTextFiltersClick = { editingTextFilters = true },
+    showUsbLock = CollieFlags.usbLock,
+    onTextFiltersClick = if (CollieFlags.textFilters) ({ editingTextFilters = true }) else null,
     onAppUpdatesClick = { parentEventEmitter.navigateTo(AppSettingsRoute.AppUpdates) },
+    showSwipeToArchive = CollieFlags.disableSwipeToArchive,
     swipeToArchive = swipeToArchive,
     onSwipeToArchiveChanged = { desired ->
       SignalStore.settings.swipeToArchive = desired
@@ -88,11 +91,12 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
         protectBackupKey = desired
       }
     },
+    showVoiceNoteAudioFocus = CollieFlags.voiceNoteAudioFocus,
     keepMusicPlayingWhileRecording = keepMusicPlayingWhileRecording,
     onKeepMusicPlayingWhileRecordingChanged = { enabled ->
       SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording = enabled
       keepMusicPlayingWhileRecording = enabled
     },
-    showBluetoothVoiceNoteInput = BuildConfig.TRAILBLAZER_BETA
+    showBluetoothVoiceNoteInput = CollieFlags.bluetoothVoiceNoteInput
   )
 }

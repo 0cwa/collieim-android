@@ -30,6 +30,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFold
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
 import org.thoughtcrime.securesms.database.ThreadTable.Companion.ID
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.storage.StorageSyncHelper
 import org.thoughtcrime.securesms.storage.StorageSyncModels
 import org.whispersystems.signalservice.api.storage.SignalChatFolderRecord
@@ -356,7 +357,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
         db.execSQL(it.where, it.whereArgs)
       }
 
-      if (chatFolder.deletedTimestampMs > 0) {
+      if (CollieFlags.smartChatTabs && chatFolder.deletedTimestampMs > 0) {
         CollieChatFolderRulesStore.prune(chatFolder.chatFolderId)
       }
 
@@ -382,7 +383,9 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
         .run()
 
       resetPositions()
-      CollieChatFolderRulesStore.prune(chatFolder.chatFolderId)
+      if (CollieFlags.smartChatTabs) {
+        CollieChatFolderRulesStore.prune(chatFolder.chatFolderId)
+      }
       AppDependencies.databaseObserver.notifyChatFolderObservers()
     }
   }
@@ -547,7 +550,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
    */
   fun updateChatFolderFromStorageSync(record: SignalChatFolderRecord) {
     val folder = remoteChatFolderRecordToLocal(record)
-    if (!folder.showGroupChats) {
+    if (CollieFlags.smartChatTabs && !folder.showGroupChats) {
       // Another device turned groups off for this folder, so a local group-size rule no longer applies.
       CollieChatFolderRulesStore.prune(folder.chatFolderId)
     }
@@ -704,7 +707,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
   }
 
   private fun ChatFolderRecord.withCollieRules(): ChatFolderRecord {
-    return if (folderType == ChatFolderRecord.FolderType.ALL) this else copy(groupSizeRule = CollieChatFolderRulesStore.groupSizeRule(chatFolderId))
+    return if (!CollieFlags.smartChatTabs || folderType == ChatFolderRecord.FolderType.ALL) this else copy(groupSizeRule = CollieChatFolderRulesStore.groupSizeRule(chatFolderId))
   }
 
   private fun Collection<Long>.toContentValues(chatFolderId: Long, membershipType: MembershipType): List<ContentValues> {

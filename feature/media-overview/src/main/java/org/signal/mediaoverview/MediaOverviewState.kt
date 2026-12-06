@@ -13,6 +13,7 @@ import java.time.YearMonth
  */
 data class MediaOverviewState(
   val isAllThreads: Boolean = false,
+  val canShareSelection: Boolean = false,
   /** The conversation's display name. Unused when [isAllThreads], which has a fixed title. */
   val title: String = "",
   val selectedTab: Tab = Tab.MEDIA,

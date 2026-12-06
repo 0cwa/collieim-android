@@ -135,6 +135,7 @@ import org.thoughtcrime.securesms.conversationlist.RestoreCompleteBottomSheetDia
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.devicetransfer.olddevice.OldDeviceExitActivity
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.ui.creategroup.CreateGroupActivity
 import org.thoughtcrime.securesms.keyvalue.SignalStore
@@ -158,7 +159,6 @@ import org.thoughtcrime.securesms.main.MainToolbarCallback
 import org.thoughtcrime.securesms.main.MainToolbarMode
 import org.thoughtcrime.securesms.main.MainToolbarState
 import org.thoughtcrime.securesms.main.MainToolbarViewModel
-import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.main.setup.SetupActions
 import org.thoughtcrime.securesms.main.setup.SetupStatusRepository
 import org.thoughtcrime.securesms.main.Material3OnScrollHelperBinder
@@ -1113,6 +1113,7 @@ class MainActivity :
   inner class ToolbarCallback : MainToolbarCallback {
 
     override fun onGroupHubsClick() {
+      if (!CollieFlags.groupHubs) return
       startActivity(Intent(this@MainActivity, GroupHubActivity::class.java))
     }
 

@@ -9,6 +9,7 @@ import android.content.Context
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.menu.ActionItem
 import org.thoughtcrime.securesms.database.model.MessageRecord
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.signal.core.ui.R as CoreUiR
 
@@ -75,7 +76,7 @@ object ReactionMenu {
       add(CoreUiR.drawable.symbol_stickerpack_24, R.string.conversation_selection__menu_view_sticker_pack, ReactionAction.VIEW_STICKER_PACK)
     }
 
-    if (canHideFilteredMessage) {
+    if (CollieFlags.textFilters && canHideFilteredMessage) {
       add(CoreUiR.drawable.symbol_eyes_24, R.string.ConversationTextFilters__hide_again, ReactionAction.HIDE_FILTERED_MESSAGE)
     }
 

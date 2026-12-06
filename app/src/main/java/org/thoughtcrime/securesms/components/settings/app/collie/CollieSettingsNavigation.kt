@@ -18,8 +18,10 @@ fun EntryProviderScope<NavKey>.registerCollieRoutes(parentEventEmitter: (AppSett
   detailEntry<AppSettingsRoute.Collie> {
     CollieSettingsEntry(parentEventEmitter = parentEventEmitter)
   }
-  detailEntry<AppSettingsRoute.CollieRoute.UsbLock> {
-    UsbLockSettingsEntry(parentEventEmitter = parentEventEmitter)
+  if (CollieFlags.usbLock) {
+    detailEntry<AppSettingsRoute.CollieRoute.UsbLock> {
+      UsbLockSettingsEntry(parentEventEmitter = parentEventEmitter)
+    }
   }
 
   if (CollieFlags.groupAdmission) {
@@ -31,7 +33,9 @@ fun EntryProviderScope<NavKey>.registerCollieRoutes(parentEventEmitter: (AppSett
     }
   }
 
-  detailEntry<AppSettingsRoute.CollieCalls> {
-    CallsSettingsEntry(parentEventEmitter = parentEventEmitter)
+  if (CollieFlags.callSafety) {
+    detailEntry<AppSettingsRoute.CollieCalls> {
+      CallsSettingsEntry(parentEventEmitter = parentEventEmitter)
+    }
   }
 }

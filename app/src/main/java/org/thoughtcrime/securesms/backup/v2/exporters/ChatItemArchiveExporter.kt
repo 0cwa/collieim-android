@@ -88,6 +88,7 @@ import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.MessageTypes
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.documents.IdentityKeyMismatchSet
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.database.documents.NetworkFailureSet
 import org.thoughtcrime.securesms.database.model.GroupCallUpdateDetailsUtil
 import org.thoughtcrime.securesms.database.model.GroupsV2UpdateMessageConverter
@@ -329,7 +330,7 @@ class ChatItemArchiveExporter(
             builder.updateMessage = ChatUpdateMessage(expirationTimerChange = ExpirationTimerChatUpdate(record.expiresIn))
           }
 
-          if (record.localEventExpiresAt <= 0L) {
+          if (!CollieFlags.eventRetention || record.localEventExpiresAt <= 0L) {
             builder.expireStartDate = null
             builder.expiresInMs = null
           }
@@ -709,7 +710,7 @@ private fun BackupMessageRecord.toBasicChatItemBuilder(selfRecipientId: Recipien
     }
   }
 
-  if (record.localEventExpiresAt > 0L) {
+  if (CollieFlags.eventRetention && record.localEventExpiresAt > 0L) {
     if (record.localEventExpiresAt == 1L) return null
     // Directionless restores can derive dateReceived from a skewed sender timestamp.
     val start = minOf(record.dateReceived, backupStartTime).coerceIn(1L, record.localEventExpiresAt - 1L)
@@ -717,7 +718,7 @@ private fun BackupMessageRecord.toBasicChatItemBuilder(selfRecipientId: Recipien
     builder.expiresInMs = record.localEventExpiresAt - start
   }
 
-  if ((!MessageTypes.isExpirationTimerUpdate(record.type) || record.localEventExpiresAt > 0) && builder.expiresInMs != null) {
+  if ((!MessageTypes.isExpirationTimerUpdate(record.type) || (CollieFlags.eventRetention && record.localEventExpiresAt > 0)) && builder.expiresInMs != null) {
     if (exportState.backupMode.isPlaintextExport) {
       Log.w(TAG, ExportSkips.messageExpiresTooSoon(record.dateSent))
       return null
@@ -1895,7 +1896,7 @@ private fun Cursor.toBackupMessageRecord(skipIds: Set<Long>, backupStartTime: Lo
     toRecipientId = this.requireLong(MessageTable.TO_RECIPIENT_ID),
     expiresIn = expiresIn,
     expireStarted = expireStarted,
-    localEventExpiresAt = this.requireLong(MessageTable.LOCAL_EVENT_EXPIRES_AT),
+    localEventExpiresAt = if (CollieFlags.eventRetention) this.requireLong(MessageTable.LOCAL_EVENT_EXPIRES_AT) else 0L,
     sealedSender = this.requireBoolean(MessageTable.UNIDENTIFIED),
     linkPreview = this.requireString(MessageTable.LINK_PREVIEWS),
     sharedContacts = this.requireString(MessageTable.SHARED_CONTACTS),

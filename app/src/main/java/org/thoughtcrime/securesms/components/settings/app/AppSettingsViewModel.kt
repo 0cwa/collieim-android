@@ -20,6 +20,7 @@ import org.signal.appsettings.routes.openSection
 import org.signal.core.ui.compose.EventDrivenViewModel
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 /**
  * Drives [org.signal.appsettings.home.AppSettingsScreen]. Navigation goes straight to [parentEventEmitter].
@@ -36,7 +37,8 @@ class AppSettingsViewModel(
     AppSettingsState(
       isPrimaryDevice = AppSettingsRepository.isPrimaryDevice(),
       showInternalPreferences = AppSettingsRepository.showInternalPreferences(),
-      showAppUpdates = AppSettingsRepository.showAppUpdates()
+      showAppUpdates = AppSettingsRepository.showAppUpdates(),
+      maskPhoneNumber = CollieFlags.maskSettingsPhoneNumber
     )
   )
   private val _actions = Channel<AppSettingsAction>(Channel.BUFFERED)

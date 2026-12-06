@@ -20,6 +20,7 @@ import org.thoughtcrime.securesms.database.MessageTable.Companion.PARENT_STORY_I
 import org.thoughtcrime.securesms.database.MessageTable.Companion.SCHEDULED_DATE
 import org.thoughtcrime.securesms.database.MessageTable.Companion.STORY_TYPE
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import kotlin.time.Duration.Companion.days
 
 private val TAG = "MessageTableArchiveExtensions"
@@ -171,9 +172,11 @@ fun MessageTable.getMessagesForBackup(db: SignalDatabase, backupTime: Long, self
             append("$STORY_TYPE = 0 AND $PARENT_STORY_ID <= 0 AND $SCHEDULED_DATE = -1 AND ")
             if (exportState.backupMode.isPlaintextExport) {
               append("$EXPIRES_IN == 0")
-            } else {
+            } else if (CollieFlags.eventRetention) {
               // Timer notices store the announced duration separately from the local expiry deadline.
               append("($EXPIRES_IN == 0 OR $EXPIRES_IN > ${1.days.inWholeMilliseconds} OR ${MessageTable.LOCAL_EVENT_EXPIRES_AT} > 0)")
+            } else {
+              append("($EXPIRES_IN == 0 OR $EXPIRES_IN > ${1.days.inWholeMilliseconds})")
             }
             append(" AND $DATE_RECEIVED >= $lastSeenReceivedTime $cutoffQuery")
           }

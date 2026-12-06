@@ -56,12 +56,14 @@ fun CollieSettingsScreen(
   state: LabsSettingsState,
   onEvent: (LabsSettingsEvent) -> Unit,
   modifier: Modifier = Modifier,
+  showSwipeToReplyDirection: Boolean = false,
   swipeToReplyTowardStart: Boolean = false,
   onSwipeToReplyDirectionChanged: (Boolean) -> Unit = {},
   showAppUpdates: Boolean = false,
   showGroupPrivacy: Boolean = false,
-  showCalls: Boolean = true,
+  showCalls: Boolean = false,
   showHardening: Boolean = false,
+  showUsbLock: Boolean = false,
   onAppUpdatesClick: () -> Unit = {},
   onGroupPrivacyClicked: () -> Unit = {},
   onCallsClicked: () -> Unit = {},
@@ -69,8 +71,10 @@ fun CollieSettingsScreen(
   onRecoveryPinGuardChanged: (Boolean) -> Unit = {},
   protectBackupKey: Boolean = false,
   onProtectBackupKeyChanged: (Boolean) -> Unit = {},
+  showVoiceNoteAudioFocus: Boolean = false,
   keepMusicPlayingWhileRecording: Boolean = false,
   onKeepMusicPlayingWhileRecordingChanged: (Boolean) -> Unit = {},
+  showSwipeToArchive: Boolean = false,
   swipeToArchive: Boolean = true,
   onSwipeToArchiveChanged: (Boolean) -> Unit = {},
   onUsbLockClicked: () -> Unit = {},
@@ -89,23 +93,25 @@ fun CollieSettingsScreen(
       contentPadding = contentPadding,
       modifier = Modifier.testTag(CollieSettingsTestTags.SCROLLER)
     ) {
-      item {
-        val swipeRight = stringResource(R.string.CollieSwipeToReply__right)
-        val swipeLeft = stringResource(R.string.CollieSwipeToReply__left)
-        val labels = if (LocalLayoutDirection.current == LayoutDirection.Ltr) {
-          arrayOf(swipeRight, swipeLeft)
-        } else {
-          arrayOf(swipeLeft, swipeRight)
-        }
+      if (showSwipeToReplyDirection) {
+        item {
+          val swipeRight = stringResource(R.string.CollieSwipeToReply__right)
+          val swipeLeft = stringResource(R.string.CollieSwipeToReply__left)
+          val labels = if (LocalLayoutDirection.current == LayoutDirection.Ltr) {
+            arrayOf(swipeRight, swipeLeft)
+          } else {
+            arrayOf(swipeLeft, swipeRight)
+          }
 
-        Rows.RadioListRow(
-          text = stringResource(R.string.CollieSwipeToReply__title),
-          labels = labels,
-          values = arrayOf("end", "start"),
-          selectedValue = if (swipeToReplyTowardStart) "start" else "end",
-          onSelected = { onSwipeToReplyDirectionChanged(it == "start") },
-          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
-        )
+          Rows.RadioListRow(
+            text = stringResource(R.string.CollieSwipeToReply__title),
+            labels = labels,
+            values = arrayOf("end", "start"),
+            selectedValue = if (swipeToReplyTowardStart) "start" else "end",
+            onSelected = { onSwipeToReplyDirectionChanged(it == "start") },
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_REPLY)
+          )
+        }
       }
 
       if (showAppUpdates) {
@@ -128,14 +134,16 @@ fun CollieSettingsScreen(
         }
       }
 
-      item {
-        Rows.ToggleRow(
-          checked = swipeToArchive,
-          text = stringResource(R.string.CollieSettings__swipe_to_archive),
-          label = stringResource(R.string.CollieSettings__swipe_to_archive_description),
-          onCheckChanged = onSwipeToArchiveChanged,
-          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
-        )
+      if (showSwipeToArchive) {
+        item {
+          Rows.ToggleRow(
+            checked = swipeToArchive,
+            text = stringResource(R.string.CollieSettings__swipe_to_archive),
+            label = stringResource(R.string.CollieSettings__swipe_to_archive_description),
+            onCheckChanged = onSwipeToArchiveChanged,
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_SWIPE_TO_ARCHIVE)
+          )
+        }
       }
 
       if (showGroupPrivacy) {
@@ -175,13 +183,15 @@ fun CollieSettingsScreen(
           )
         }
 
-        item {
-          Rows.TextRow(
-            text = stringResource(R.string.UsbLockSettings__title),
-            label = stringResource(R.string.UsbLockSettings__summary),
-            onClick = onUsbLockClicked,
-            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_USB_LOCK)
-          )
+        if (showUsbLock) {
+          item {
+            Rows.TextRow(
+              text = stringResource(R.string.UsbLockSettings__title),
+              label = stringResource(R.string.UsbLockSettings__summary),
+              onClick = onUsbLockClicked,
+              modifier = Modifier.testTag(CollieSettingsTestTags.ROW_USB_LOCK)
+            )
+          }
         }
 
         item {
@@ -248,14 +258,16 @@ fun CollieSettingsScreen(
         )
       }
 
-      item {
-        Rows.ToggleRow(
-          checked = keepMusicPlayingWhileRecording,
-          text = stringResource(R.string.CollieSettings__keep_music_playing_while_recording),
-          label = stringResource(R.string.CollieSettings__keep_music_playing_while_recording_description),
-          onCheckChanged = onKeepMusicPlayingWhileRecordingChanged,
-          modifier = Modifier.testTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
-        )
+      if (showVoiceNoteAudioFocus) {
+        item {
+          Rows.ToggleRow(
+            checked = keepMusicPlayingWhileRecording,
+            text = stringResource(R.string.CollieSettings__keep_music_playing_while_recording),
+            label = stringResource(R.string.CollieSettings__keep_music_playing_while_recording_description),
+            onCheckChanged = onKeepMusicPlayingWhileRecordingChanged,
+            modifier = Modifier.testTag(CollieSettingsTestTags.ROW_VOICE_NOTE_AUDIO_FOCUS)
+          )
+        }
       }
 
       if (showBluetoothVoiceNoteInput) {

@@ -24,6 +24,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.audio.AudioRecorder
 import org.thoughtcrime.securesms.components.voice.VoiceNoteDraft
 import org.thoughtcrime.securesms.conversation.VoiceRecorderWakeLock
+import org.thoughtcrime.securesms.flags.CollieFlags
 import java.util.concurrent.TimeUnit
 
 /**
@@ -60,12 +61,14 @@ class VoiceMessageRecordingDelegate(
   }
 
   fun onRecorderPaused() {
+    if (!CollieFlags.voiceNoteRecordingPause) return
     val recordingSession = session ?: return
     voiceRecorderWakeLock.release()
     audioRecorder.pauseRecording { session === recordingSession }
   }
 
   fun onRecorderResumed() {
+    if (!CollieFlags.voiceNoteRecordingPause) return
     val recordingSession = session ?: return
     voiceRecorderWakeLock.acquire()
     audioRecorder.resumeRecording { session === recordingSession }

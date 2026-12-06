@@ -82,6 +82,7 @@ import org.thoughtcrime.securesms.events.PushServiceEvent;
 import org.signal.core.util.eventbus.EventBus;
 import org.thoughtcrime.securesms.dependencies.AppRemoteConfigDependencies;
 import org.thoughtcrime.securesms.dependencies.ApplicationDependencyProvider;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.gcm.FcmFetchManager;
 import org.thoughtcrime.securesms.glide.SignalGlideComponents;
 import org.thoughtcrime.securesms.jobmanager.impl.SealedSenderConstraint;
@@ -211,7 +212,9 @@ public class ApplicationContext extends Application implements AppForegroundObse
     AppDependencies.installDependencyProviders();
 
     initializePassphraseLock();
-    UsbLockReceiver.register(this);
+    if (CollieFlags.INSTANCE.getUsbLock()) {
+      UsbLockReceiver.register(this);
+    }
     cleanCacheDir();
     EnrollmentExporter.deleteStale(this);
   }

@@ -32,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -48,6 +49,7 @@ import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.ScreenLockController
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
@@ -148,12 +150,14 @@ class AppearancePaletteRuntimeTest {
   @Test
   @SdkSuppress(minSdkVersion = 31)
   fun customColorAppliesInDarkNavigationSettings() {
+    assumeTrue("Requires TrailBlazer Beta customAppearanceColor", CollieFlags.customAppearanceColor)
     assertCustomColorFlow(SettingsValues.Theme.DARK, navigationSettings = true)
   }
 
   @Test
   @SdkSuppress(minSdkVersion = 31)
   fun customColorAppliesInLightFragmentSettings() {
+    assumeTrue("Requires TrailBlazer Beta customAppearanceColor", CollieFlags.customAppearanceColor)
     assertCustomColorFlow(SettingsValues.Theme.LIGHT, navigationSettings = false)
   }
 

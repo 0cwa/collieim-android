@@ -115,8 +115,16 @@ class AppSettingsScreenTest {
   }
 
   @Test
+  fun `phone number is shown directly without reveal button when masking is disabled`() {
+    setContent(createState(maskPhoneNumber = false))
+
+    composeTestRule.onNodeWithText("+1 555-555-5555", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY).assertDoesNotExist()
+  }
+
+  @Test
   fun `phone number is hidden from semantics until the accessible reveal action is clicked`() {
-    setContent(createState())
+    setContent(createState(maskPhoneNumber = true))
 
     composeTestRule.onNodeWithText("+1 555-555-5555", useUnmergedTree = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("••••••••").assertIsDisplayed()
@@ -360,6 +368,7 @@ class AppSettingsScreenTest {
     showAppUpdates: Boolean = false,
     showPayments: Boolean = false,
     showInternalPreferences: Boolean = false,
+    maskPhoneNumber: Boolean = false,
     unreadPaymentsCount: Int = 0,
     backupFailureState: BackupFailureState = BackupFailureState.NONE,
     snackbar: AppSettingsState.Snackbar = AppSettingsState.Snackbar.None
@@ -371,6 +380,7 @@ class AppSettingsScreenTest {
       showAppUpdates = showAppUpdates,
       showPayments = showPayments,
       showInternalPreferences = showInternalPreferences,
+      maskPhoneNumber = maskPhoneNumber,
       unreadPaymentsCount = unreadPaymentsCount,
       backupFailureState = backupFailureState,
       snackbar = snackbar

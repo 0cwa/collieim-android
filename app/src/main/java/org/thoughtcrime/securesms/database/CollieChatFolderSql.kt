@@ -14,6 +14,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCh
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderEvaluator
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieGroupSizeRule
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 /**
  * SQL for smart chat tabs, used by [ThreadTable]'s folder queries. Mirrors [CollieChatFolderEvaluator].
@@ -38,7 +39,7 @@ object CollieChatFolderSql {
    * and inside the bounds.
    */
   fun groupChatsCondition(rule: CollieGroupSizeRule?): String {
-    if (rule == null) {
+    if (!CollieFlags.smartChatTabs || rule == null) {
       return IS_GROUP_V2
     }
 
@@ -51,7 +52,7 @@ object CollieChatFolderSql {
   /** Whether [folder] is the built-in tab while it shows only uncategorized chats. */
   @JvmStatic
   fun isUncategorizedCatchAll(folder: ChatFolderRecord?): Boolean {
-    return folder != null && folder.folderType == ChatFolderRecord.FolderType.ALL && CollieChatFolderRulesStore.catchAll().isUncategorized
+    return CollieFlags.smartChatTabs && folder != null && folder.folderType == ChatFolderRecord.FolderType.ALL && CollieChatFolderRulesStore.catchAll().isUncategorized
   }
 
   /**
@@ -59,7 +60,7 @@ object CollieChatFolderSql {
    * no categorizing folder may match. [folderQuery] builds a folder's own `AND ...` condition.
    */
   fun catchAllQuery(folderQuery: (ChatFolderRecord) -> String): String {
-    if (!CollieChatFolderRulesStore.catchAll().isUncategorized) {
+    if (!CollieFlags.smartChatTabs || !CollieChatFolderRulesStore.catchAll().isUncategorized) {
       return ""
     }
 
@@ -69,6 +70,9 @@ object CollieChatFolderSql {
 
   /** Facts for every chat the conversation list shows, for live previews of folder rules. */
   fun loadChatFacts(): List<CollieChatFacts> {
+    if (!CollieFlags.smartChatTabs) {
+      return emptyList()
+    }
     val now = System.currentTimeMillis()
     //language=sql
     val query = """

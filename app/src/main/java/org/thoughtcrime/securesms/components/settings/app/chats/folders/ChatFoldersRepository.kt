@@ -1,6 +1,7 @@
 package org.thoughtcrime.securesms.components.settings.app.chats.folders
 
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.storage.StorageSyncHelper
 
@@ -26,7 +27,9 @@ object ChatFoldersRepository {
     )
 
     SignalDatabase.chatFolders.createFolder(updatedFolder)
-    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+    if (CollieFlags.smartChatTabs) {
+      CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+    }
     StorageSyncHelper.scheduleSyncForDataChange()
   }
 
@@ -39,7 +42,9 @@ object ChatFoldersRepository {
     )
 
     SignalDatabase.chatFolders.updateFolder(updatedFolder)
-    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+    if (CollieFlags.smartChatTabs) {
+      CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+    }
     scheduleSync(updatedFolder.id)
   }
 
@@ -66,6 +71,7 @@ object ChatFoldersRepository {
    * still sits first, so the person's own tabs lead.
    */
   fun saveCatchAll(config: CollieCatchAllConfig) {
+    if (!CollieFlags.smartChatTabs) return
     val overlay = CollieChatFolderRulesStore.overlay()
     if (!overlay.hasUsedUncategorized && !overlay.catchAll.isUncategorized && config.isUncategorized) {
       val folders = getCurrentFolders()

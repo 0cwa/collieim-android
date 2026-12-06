@@ -1719,6 +1719,9 @@ public class ConversationListFragment extends MainFragment implements Conversati
 
   @Override
   public void onEditCatchAll() {
+    if (!CollieFlags.INSTANCE.getSmartChatTabs()) {
+      return;
+    }
     CollieCatchAllTabEditorSheet.show(getChildFragmentManager());
   }
 
@@ -1811,7 +1814,7 @@ public class ConversationListFragment extends MainFragment implements Conversati
 
     @Override
     public int getSwipeDirs(@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
-      if ((!isArchived() && !SignalStore.settings().getSwipeToArchive()) ||
+      if ((!isArchived() && CollieFlags.INSTANCE.getDisableSwipeToArchive() && !SignalStore.settings().getSwipeToArchive()) ||
           viewHolder.itemView instanceof ConversationListItemAction ||
           viewHolder instanceof ConversationListAdapter.HeaderViewHolder ||
           viewHolder instanceof ClearFilterViewHolder ||

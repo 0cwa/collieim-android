@@ -45,6 +45,7 @@ import org.signal.appsettings.usernameedit.UsernameEditEvent
 import org.signal.appsettings.usernameedit.UsernameEditState
 import org.signal.core.util.Result
 import org.signal.libsignal.usernames.Username
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.profiles.manage.UsernameRepository.UsernameDeleteResult
 import org.thoughtcrime.securesms.profiles.manage.UsernameRepository.UsernameSetResult
 import org.thoughtcrime.securesms.profiles.manage.UsernameState
@@ -409,6 +410,26 @@ class UsernameEditViewModelTest {
     assertThat(viewModel.state.value.username).isEqualTo("spider.42")
     assertThat(viewModel.state.value.error).isNull()
     assertThat(viewModel.state.value.showDiscriminator).isTrue()
+  }
+
+  @Test
+  fun `canGenerateNickname and GenerateNicknameClicked follow CollieFlags generateUsernameNickname`() = runTest(testDispatcher) {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.generateUsernameNickname } returns false
+      val stableViewModel = createViewModel()
+      assertThat(stableViewModel.state.value.canGenerateNickname).isFalse()
+      stableViewModel.onEvent(UsernameEditEvent.GenerateNicknameClicked)
+      assertThat(stableViewModel.state.value.nickname).isEqualTo("")
+
+      every { CollieFlags.generateUsernameNickname } returns true
+      val betaViewModel = createViewModel()
+      assertThat(betaViewModel.state.value.canGenerateNickname).isTrue()
+      betaViewModel.onEvent(UsernameEditEvent.GenerateNicknameClicked)
+      assertThat(betaViewModel.state.value.nickname.matches(Regex("[A-Za-z][A-Za-z0-9]{31}"))).isTrue()
+    } finally {
+      unmockkObject(CollieFlags)
+    }
   }
 
   private fun TestScope.reserve(viewModel: UsernameEditViewModel, nickname: String) {

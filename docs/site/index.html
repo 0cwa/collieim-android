@@ -105,7 +105,7 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
           <svg class="ico big" aria-hidden="true"><use href="#i-lock"/></svg>
           <h3>Locked when you step away</h3>
         </div>
-        <p>Encrypt the messages stored on your phone with <strong>a passphrase you choose</strong>. Collie locks after a set time, so a lost or stolen phone keeps your conversations encrypted.</p>
+        <p>Encrypt the messages stored on your phone with <strong>a passphrase you choose</strong>. Set independent screen-off and app-inactivity lock timers, restrict key access to an unlocked device on Android&nbsp;15+, and require your current PIN or phone authentication before changing your Signal PIN or accessing your backup recovery key.</p>
       </article>
       <article class="card">
         <svg class="ico" aria-hidden="true"><use href="#i-memory"/></svg>
@@ -120,27 +120,122 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
       <article class="card">
         <svg class="ico" aria-hidden="true"><use href="#i-bell"/></svg>
         <h3>Notifications without Google</h3>
-        <p>Get alerts without Google through Collie’s own connection or <a href="https://unifiedpush.org/">UnifiedPush</a>. Pair with a compatible Collie Pack relay by QR code and get encrypted push on linked Android devices.</p>
+        <p>Get alerts without Google through Collie’s own connection or <a href="https://unifiedpush.org/">UnifiedPush</a>. Pair a Collie Pack relay by QR code or enter a MollySocket setup link manually for encrypted push on linked Android devices, check delivery with <strong>Test my push</strong>, receive alerts for newly linked devices, and manage a separate Android notification channel for reactions.</p>
       </article>
       <article class="card">
         <svg class="ico" aria-hidden="true"><use href="#i-fresh"/></svg>
         <h3>Close to current Signal</h3>
-        <p>Get features and fixes from newer Signal releases.</p>
+        <p>Get features and fixes from newer Signal releases, plus a Finish Setup checklist, in-app signed update checks, and experimental Collie Labs toggles.</p>
       </article>
       <article class="card">
         <svg class="ico" aria-hidden="true"><use href="#i-devices"/></svg>
         <h3>Your history on new devices</h3>
-        <p>Bring your messages to a linked phone or Android tablet, when your main phone supports it.</p>
+        <p>Link a secondary phone or Android tablet with <strong>Link with code</strong> and bring your messages over when your main phone supports it.</p>
       </article>
     </div>
-    <p class="also"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><strong>Also included</strong> &middot; Block unknown contacts, clear call history on a timer, schedule local backups, and require phone authentication for access to your backup recovery key.</p>
-    <p class="also"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><strong>Try in TrailBlazer Beta</strong> &middot; Pick an appearance palette or Pure black, match outgoing bubbles to photo wallpapers, find shared links without previews, remove local attachments while keeping messages, and choose whose group additions to accept automatically. <a href="https://github.com/0cwa/collieim-android/releases/tag/trailblazer-v8.37.3-1-beta1">Get TrailBlazer</a>.</p>
+    <p class="also"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg><strong>Also included</strong> &middot; Appearance palettes and Pure black, wallpaper-matched Automatic outgoing chat bubbles, composer text scaled to your chat text size, clickable <code>geo:</code> location links, text-only web link previews, scheduled V2 local backups with Round Sync task triggers, unknown-contact blocking, and automatic call-history clearing.</p>
+
+    <section id="trailblazer-beta" class="beta-showcase" aria-labelledby="beta-title">
+      <div class="beta-head">
+        <div class="beta-head-copy">
+          <p class="beta-eyebrow"><span class="beta-badge">TrailBlazer Beta</span> <span class="beta-count">29 features in preview</span></p>
+          <h3 id="beta-title">Preview what’s next in TrailBlazer</h3>
+          <p class="beta-intro">TrailBlazer Beta installs as its own app alongside Collie Stable so you can test upcoming privacy, organization, media, backup, and customization controls early from <a href="https://repo.collie.im/">repo.collie.im</a> or GitHub Releases.</p>
+        </div>
+        <a class="button quiet beta-cta" href="https://github.com/0cwa/collieim-android/releases">Get TrailBlazer Beta <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+
+      <div class="beta-grid">
+        <article class="beta-card beta-card-wide">
+          <div class="beta-card-head">
+            <h4>Chats, organization &amp; translation</h4>
+            <span class="beta-card-count">10</span>
+          </div>
+          <ul class="beta-list beta-list-cols">
+            <li><strong>Smart Chat Tabs</strong> — Rule-based chat folders with an optional Other catch-all tab.</li>
+            <li><strong>Criteria rule builder</strong> — Shared AND/OR/EXCEPT rule builder with live match counts and match explanations for Smart Chat Tabs and story rules.</li>
+            <li><strong>Group hubs</strong> — Organize related subgroups under a General group on-device and share a formatted directory.</li>
+            <li><strong>On-device message translation</strong> — Translate incoming messages offline through Collieglot, including via-English pivot, while keeping the original text visible.</li>
+            <li><strong>Device-local text filters</strong> — Global and per-chat word or phrase filters that collapse matching messages until tapped.</li>
+            <li><strong>Conversation history scrubber</strong> — Fast-scroll scrubber for navigating long conversations.</li>
+            <li><strong>Event notice auto-deletion</strong> — Automatically expire disappearing-message timer-change notices and group history events on-device.</li>
+            <li><strong>Custom message retention</strong> — Choose a custom day-count message retention duration.</li>
+            <li><strong>Configurable swipe-to-reply</strong> — Pick left or right swipe direction to reply in chats.</li>
+            <li><strong>Disable swipe-to-archive</strong> — Toggle off the swipe-to-archive gesture in the chat list.</li>
+          </ul>
+        </article>
+
+        <article class="beta-card beta-card-half">
+          <div class="beta-card-head">
+            <h4>Privacy, calls &amp; hardening</h4>
+            <span class="beta-card-count">5</span>
+          </div>
+          <ul class="beta-list">
+            <li><strong>Group admission policy</strong> — Choose whose new group additions are accepted automatically on-device, or ask every time.</li>
+            <li><strong>Local call safety controls</strong> — Disable calling, start calling on demand, and set per-contact or per-group incoming call rules.</li>
+            <li><strong>USB lock</strong> — Lock with your passphrase on selected USB events (power, MTP, PTP, ADB, tethering, or accessory).</li>
+            <li><strong>Masked Settings phone number</strong> — Hide your phone number on the Settings home screen until tapped to reveal.</li>
+            <li><strong>Phone-number exposure guard</strong> — 5-second delayed confirmation before exposing your phone number to everyone.</li>
+          </ul>
+        </article>
+
+        <article class="beta-card beta-card-half">
+          <div class="beta-card-head">
+            <h4>Media, attachments &amp; stickers</h4>
+            <span class="beta-card-count">6</span>
+          </div>
+          <ul class="beta-list">
+            <li><strong>Preview-independent Links tab</strong> — Browse shared links in Media Overview even when web link previews are turned off.</li>
+            <li><strong>Local attachment removal</strong> — Remove downloaded attachments to free storage while keeping the message text and reactions.</li>
+            <li><strong>Multi-select storage sharing</strong> — Share multiple selected media items directly from storage media overview.</li>
+            <li><strong>System gallery picker for chats</strong> — Pick chat media through Android’s system document and gallery picker.</li>
+            <li><strong>System picker for avatars</strong> — Select profile and group avatars using the system file picker.</li>
+            <li><strong>Still-image sticker packs</strong> — Create and import custom sticker packs of up to 200 PNG or WebP images.</li>
+          </ul>
+        </article>
+
+        <article class="beta-card beta-card-third">
+          <div class="beta-card-head">
+            <h4>Voice notes</h4>
+            <span class="beta-card-count">3</span>
+          </div>
+          <ul class="beta-list">
+            <li><strong>Pause &amp; resume voice notes</strong> — Pause and resume locked voice-note recordings before sending.</li>
+            <li><strong>Keep audio playing</strong> — Let music and other audio keep playing while recording voice notes.</li>
+            <li><strong>Bluetooth headset mic (Labs)</strong> — Experimental option to record voice notes from a connected Bluetooth headset microphone.</li>
+          </ul>
+        </article>
+
+        <article class="beta-card beta-card-third">
+          <div class="beta-card-head">
+            <h4>Backups</h4>
+            <span class="beta-card-count">2</span>
+          </div>
+          <ul class="beta-list">
+            <li><strong>Barkup remote backups</strong> — Self-hosted encrypted remote backups to your Barkup server, scheduled or on demand.</li>
+            <li><strong>Selective backup media</strong> — Choose photos, videos, audio, and files to include while always keeping messages.</li>
+          </ul>
+        </article>
+
+        <article class="beta-card beta-card-third">
+          <div class="beta-card-head">
+            <h4>Appearance &amp; profile</h4>
+            <span class="beta-card-count">3</span>
+          </div>
+          <ul class="beta-list">
+            <li><strong>Custom appearance seed color</strong> — Enter a custom hex seed color in Appearance settings.</li>
+            <li><strong>Dynamic System bubble color</strong> — Match chat bubbles to your Android system dynamic color.</li>
+            <li><strong>Random nickname generator</strong> — Generate random ASCII nicknames during username setup.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
   </section>
 
 
   <section id="upcoming" class="upcoming shell" aria-labelledby="upcoming-title">
     <h2 id="upcoming-title">Upcoming features</h2>
-    <p class="upcoming-intro">Encrypted uploads of on-device backups to a paired Collie Pack server are planned for a future TrailBlazer Beta.</p>
+    <p class="upcoming-intro">Planned work tracked in our forum discussions before it reaches TrailBlazer Beta or Collie Stable.</p>
     <ul class="roadmap-list">
       {{UPCOMING_FEATURES}}
     </ul>

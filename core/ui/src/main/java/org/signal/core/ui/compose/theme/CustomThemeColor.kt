@@ -42,7 +42,7 @@ object CustomThemeColor {
 
   @ColorInt
   fun parseHex(value: String): Int? {
-    val rgb = value.removePrefix("#")
+    val rgb = value.trim().removePrefix("#")
     if (!rgbPattern.matches(rgb)) return null
     return rgb.toInt(16) or 0xFF000000.toInt()
   }

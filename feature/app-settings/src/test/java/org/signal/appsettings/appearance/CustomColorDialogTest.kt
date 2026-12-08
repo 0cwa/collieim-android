@@ -59,9 +59,9 @@ class CustomColorDialogTest {
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_ERROR).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_APPLY).assertIsEnabled()
 
-    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW).performScrollTo().assertIsDisplayed()
-    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW_HEX).performScrollTo().assertTextEquals("#7B4D88")
-    composeTestRule.onNodeWithText("Preview").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW_HEX).assertTextEquals("#7B4D88")
+    composeTestRule.onNodeWithText("Preview").assertIsDisplayed()
     composeTestRule.onNodeWithText("Preset colors").performScrollTo().assertIsDisplayed()
 
     for (seed in QUICK_PRESET_SEEDS) {
@@ -122,7 +122,6 @@ class CustomColorDialogTest {
       .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_APPLY).assertIsNotEnabled()
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW_HEX)
-      .performScrollTo()
       .assertTextEquals("#2C6DA8")
 
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX)
@@ -148,7 +147,6 @@ class CustomColorDialogTest {
 
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_ERROR).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW_HEX)
-      .performScrollTo()
       .assertTextEquals("#A63A5A")
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_APPLY).assertIsEnabled()
 

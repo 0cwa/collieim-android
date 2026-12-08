@@ -68,6 +68,7 @@ class CustomThemeColorTest {
     assertThat(CustomThemeColor.selection(seed)).isEqualTo("custom:7b4d88")
     assertThat(CustomThemeColor.fromSelection("custom:7b4d88")).isEqualTo(seed)
     assertThat(CustomThemeColor.parseHex("#7B4D88")).isEqualTo(seed)
+    assertThat(CustomThemeColor.parseHex(" #7B4D88 ")).isEqualTo(seed)
     assertThat(CustomThemeColor.parseHex("7b4d88")).isEqualTo(seed)
     assertThat(CustomThemeColor.parseHex("#12345")).isNull()
     assertThat(CustomThemeColor.fromSelection(CustomThemeColor.CUSTOM_ID)).isNull()

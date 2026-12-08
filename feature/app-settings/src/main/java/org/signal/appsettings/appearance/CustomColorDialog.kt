@@ -97,6 +97,7 @@ internal fun CustomColorDialog(
     CustomThemeColor.previewScheme(context, lastValidColor, dark = isDark, pureBlack = pureBlack)
   }
   val focusRequester = remember { FocusRequester() }
+  var requestedInitialFocus by rememberSaveable { mutableStateOf(false) }
 
   fun selectColor(@ColorInt nextColor: Int) {
     val opaque = nextColor or 0xFF000000.toInt()
@@ -120,111 +121,118 @@ internal fun CustomColorDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.preferences_appearance__choose_custom_color)) },
     text = {
-      Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.verticalScroll(rememberScrollState())
-      ) {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TonalPreviewCard(
           seed = lastValidColor,
           scheme = previewScheme,
           isDark = isDark
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text(
-            text = stringResource(R.string.preferences_appearance__preset_colors),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            maxItemsInEachRow = 4,
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            QUICK_PRESET_SEEDS.forEach { seed ->
-              PresetSeedDot(
-                seed = seed,
-                selected = (lastValidColor and 0xFFFFFF) == (seed and 0xFFFFFF),
-                onClick = { selectColor(seed) }
-              )
-            }
-          }
-        }
-
-        Column {
-          ColorChannelSlider(
-            label = stringResource(R.string.preferences_appearance__hue),
-            value = hsv[0],
-            onValueChange = { changeChannel(0, it) },
-            valueRange = 0f..360f
-          )
-          ColorChannelSlider(
-            label = stringResource(R.string.preferences_appearance__saturation),
-            value = hsv[1],
-            onValueChange = { changeChannel(1, it) }
-          )
-          ColorChannelSlider(
-            label = stringResource(R.string.preferences_appearance__brightness),
-            value = hsv[2],
-            onValueChange = { changeChannel(2, it) }
-          )
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text(
-            text = stringResource(R.string.preferences_appearance__hex_color),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
-          OutlinedTextField(
-            value = hex,
-            onValueChange = { input ->
-              hex = input
-              CustomThemeColor.parseHex(input)?.let { valid ->
-                lastValidColor = valid
-                hsv = FloatArray(3).also { AndroidColor.colorToHSV(valid, it) }
-              }
-            },
-            placeholder = { Text("#6750A4") },
-            isError = color == null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-              imeAction = ImeAction.Done,
-              autoCorrectEnabled = false
-            ),
-            keyboardActions = KeyboardActions(
-              onDone = { color?.let(onApply) }
-            ),
-            modifier = Modifier
-              .fillMaxWidth()
-              .focusRequester(focusRequester)
-              .semantics {
-                if (color == null) {
-                  error(errorText)
-                }
-              }
-              .testTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX)
-          )
-          if (color == null) {
+        Column(
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState())
+        ) {
+          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-              text = errorText,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.error,
-              modifier = Modifier.testTag(AppearanceSettingsTestTags.CUSTOM_COLOR_ERROR)
-            )
-          } else {
-            Text(
-              text = hintText,
-              style = MaterialTheme.typography.bodySmall,
+              text = stringResource(R.string.preferences_appearance__preset_colors),
+              style = MaterialTheme.typography.labelLarge,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+              maxItemsInEachRow = 4,
+              modifier = Modifier.fillMaxWidth()
+            ) {
+              QUICK_PRESET_SEEDS.forEach { seed ->
+                PresetSeedDot(
+                  seed = seed,
+                  selected = (lastValidColor and 0xFFFFFF) == (seed and 0xFFFFFF),
+                  onClick = { selectColor(seed) }
+                )
+              }
+            }
+          }
+
+          Column {
+            ColorChannelSlider(
+              label = stringResource(R.string.preferences_appearance__hue),
+              value = hsv[0],
+              onValueChange = { changeChannel(0, it) },
+              valueRange = 0f..360f
+            )
+            ColorChannelSlider(
+              label = stringResource(R.string.preferences_appearance__saturation),
+              value = hsv[1],
+              onValueChange = { changeChannel(1, it) }
+            )
+            ColorChannelSlider(
+              label = stringResource(R.string.preferences_appearance__brightness),
+              value = hsv[2],
+              onValueChange = { changeChannel(2, it) }
+            )
+          }
+
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = stringResource(R.string.preferences_appearance__hex_color),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+              value = hex,
+              onValueChange = { input ->
+                hex = input
+                CustomThemeColor.parseHex(input)?.let { valid ->
+                  lastValidColor = valid
+                  hsv = FloatArray(3).also { AndroidColor.colorToHSV(valid, it) }
+                }
+              },
+              placeholder = { Text("#6750A4") },
+              isError = color == null,
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false
+              ),
+              keyboardActions = KeyboardActions(
+                onDone = { color?.let(onApply) }
+              ),
+              modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .semantics {
+                  if (color == null) {
+                    error(errorText)
+                  }
+                }
+                .testTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX)
+            )
+            if (color == null) {
+              Text(
+                text = errorText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag(AppearanceSettingsTestTags.CUSTOM_COLOR_ERROR)
+              )
+            } else {
+              Text(
+                text = hintText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
           }
         }
       }
 
       LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        if (!requestedInitialFocus) {
+          requestedInitialFocus = true
+          focusRequester.requestFocus()
+        }
       }
     },
     confirmButton = {
@@ -264,7 +272,7 @@ private fun TonalPreviewCard(
       .testTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW)
   ) {
     FlowRow(
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(6.dp),
       modifier = Modifier.fillMaxWidth()
     ) {

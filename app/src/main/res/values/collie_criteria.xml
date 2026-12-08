@@ -121,6 +121,8 @@
     <!-- Rule builder -->
     <string name="CollieRuleBuilder__rules">Rules</string>
     <string name="CollieRuleBuilder__match_all">Match when ALL of these are true</string>
+    <string name="CollieRuleBuilder__match_all_short">Match all</string>
+    <string name="CollieRuleBuilder__match_any_short">Match any</string>
     <string name="CollieRuleBuilder__except_when">Except when ANY of these are true</string>
     <string name="CollieRuleBuilder__add_condition">Add condition</string>
     <string name="CollieRuleBuilder__add_exception">Add exception (Except when…)</string>
@@ -164,8 +166,10 @@
         <item quantity="other">Matches %1$d of %2$d stories</item>
     </plurals>
     <string name="CollieRuleBuilder__why_title">Why did or didn\'t this match?</string>
-    <string name="CollieRuleBuilder__matched">Matches</string>
-    <string name="CollieRuleBuilder__not_matched">Doesn\'t match</string>
+    <string name="CollieRuleBuilder__match">Match</string>
+    <string name="CollieRuleBuilder__skipped">Skipped</string>
+    <string name="CollieRuleBuilder__show_all_items">Show all (%1$d)</string>
+    <string name="CollieRuleBuilder__show_fewer_items">Show fewer</string>
     <string name="CollieRuleBuilder__reason_always_excluded">Always excluded</string>
     <string name="CollieRuleBuilder__reason_always_included">Always included</string>
     <!-- %1$d is the exception number, %2$s describes it -->

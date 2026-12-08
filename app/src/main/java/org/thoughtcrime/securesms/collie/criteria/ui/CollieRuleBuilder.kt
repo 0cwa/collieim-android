@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.collie.criteria.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,8 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
@@ -21,11 +26,15 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -35,15 +44,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.signal.appsettings.asCollieSettingTitle
 import org.thoughtcrime.securesms.R
@@ -61,6 +74,7 @@ import org.thoughtcrime.securesms.collie.criteria.CriteriaIssueCode
 import org.thoughtcrime.securesms.collie.criteria.CriteriaItem
 import org.thoughtcrime.securesms.collie.criteria.CriteriaOperator
 import org.thoughtcrime.securesms.collie.criteria.CriteriaReasonCode
+import org.thoughtcrime.securesms.collie.criteria.CriteriaSorter
 import org.thoughtcrime.securesms.collie.criteria.CriteriaStrings
 import org.thoughtcrime.securesms.collie.criteria.CriteriaSummaryFormatter
 import org.thoughtcrime.securesms.collie.criteria.CriteriaValidator
@@ -76,20 +90,30 @@ import org.signal.core.ui.R as CoreUiR
 object CollieRuleBuilderTestTags {
   const val SUMMARY = "collie_rule_summary"
   const val MATCH_COUNT = "collie_rule_match_count"
+  const val MATCH_MODE_TOGGLE = "collie_rule_match_mode"
+  const val MATCH_MODE_ALL = "collie_rule_match_mode_all"
+  const val MATCH_MODE_ANY = "collie_rule_match_mode_any"
   const val ADD_GROUP = "collie_rule_add_group"
   const val ADD_EXCEPTION = "collie_rule_add_exception"
   const val OR_PILL = "collie_rule_or_pill"
   const val EXCEPT_CARD = "collie_rule_except_card"
   const val WHY_INSPECTOR = "collie_rule_why"
   const val EMPTY_GROUP_WARNING = "collie_rule_empty_group_warning"
+  const val PREVIEW_SHOW_ALL = "collie_rule_preview_show_all"
+  const val SORT_KEY = "collie_rule_sort_key"
+  const val SORT_DIRECTION = "collie_rule_sort_direction"
   fun group(index: Int) = "collie_rule_group_$index"
   fun addCondition(groupIndex: Int) = "collie_rule_add_condition_$groupIndex"
   fun condition(groupIndex: Int, conditionIndex: Int) = "collie_rule_condition_${groupIndex}_$conditionIndex"
   fun exception(index: Int) = "collie_rule_exception_$index"
   fun item(id: String) = "collie_rule_item_$id"
+  fun itemAvatar(id: String) = "collie_rule_item_avatar_$id"
+  fun itemBadge(id: String) = "collie_rule_item_badge_$id"
   fun clause(groupIndex: Int, conditionIndex: Int) = "collie_rule_clause_${groupIndex}_$conditionIndex"
   fun exceptionClause(index: Int) = "collie_rule_exception_clause_$index"
 }
+
+internal const val INITIAL_PREVIEW_LIMIT = 6
 
 /** Opens a host-provided map picker and reports the chosen area. */
 fun interface AreaPicker {
@@ -105,6 +129,7 @@ fun interface AreaPicker {
  * @param visibility Chat Tabs show-only-unread / hide-muted filters, applied after the rule.
  * @param valueLabel names free values (ACIs, group ids, folder ids) in summaries.
  * @param areaPicker map picker for `story.geoArea`; without one the area cannot be changed here.
+ * @param itemAvatar optional composable rendering the leading avatar inside a 28dp circular container.
  */
 @Composable
 fun CollieRuleBuilder(
@@ -118,15 +143,25 @@ fun CollieRuleBuilder(
   visibility: ChatFolderVisibility? = null,
   valueLabel: (CriteriaField, String) -> String = { _, value -> value },
   areaPicker: AreaPicker? = null,
-  showSort: Boolean = true
+  showSort: Boolean = true,
+  itemAvatar: (@Composable (CriteriaItem) -> Unit)? = null
 ) {
   if (!CollieFlags.criteriaRuleBuilder) return
   val context = LocalContext.current
   val spec = state.spec
   val formatter = remember(context, valueLabel) { CriteriaSummaryFormatter(CriteriaStrings.from(context), valueLabel) }
   val evaluations = remember(spec, items, folders, folderId, visibility) {
-    items.map { item -> item to DryRun(CollieCriteriaEngine.evaluate(spec, item, folders, folderId, fullDiagnostics = true), (item as? ChatCriteriaItem)?.let { visibility?.hiddenReason(it) }) }
+    val evaluated = CriteriaSorter.sort(items, spec.sort, spec.domain).map { item ->
+      item to DryRun(
+        CollieCriteriaEngine.evaluate(spec, item, folders, folderId, fullDiagnostics = true),
+        (item as? ChatCriteriaItem)?.let { visibility?.hiddenReason(it) }
+      )
+    }
+    val (matchedRows, skippedRows) = evaluated.partition { it.second.visible }
+    matchedRows + skippedRows
   }
+  var showAllPreview by rememberSaveable { mutableStateOf(false) }
+  val visibleEvaluations = if (showAllPreview) evaluations else evaluations.take(INITIAL_PREVIEW_LIMIT)
   val issues = remember(spec) { CriteriaValidator.validate(spec) }
   val fields = remember(spec.domain) { CriteriaField.forDomain(spec.domain) }
 
@@ -148,6 +183,13 @@ fun CollieRuleBuilder(
 
     if (spec.matchGroups.isEmpty() && spec.alwaysIncludeIds.isEmpty()) {
       Warning(stringResource(R.string.CollieRuleBuilder__no_sets_warning))
+    }
+
+    if (state.showMatchModeToggle) {
+      MatchModeSegmentedToggle(
+        selectedMode = state.matchMode,
+        onSelectMode = { onEvent(RuleBuilderEvent.SetMatchMode(it)) }
+      )
     }
 
     val groupCount = spec.matchGroups.size.coerceAtLeast(1)
@@ -216,17 +258,99 @@ fun CollieRuleBuilder(
       SortSelector(state, onEvent)
     }
 
-    evaluations.forEach { (item, dryRun) ->
-      ItemRow(
-        label = itemLabel(item),
-        matched = dryRun.visible,
-        selected = state.inspectedItemId == item.id,
-        modifier = Modifier.testTag(CollieRuleBuilderTestTags.item(item.id)),
-        onClick = { onEvent(RuleBuilderEvent.Inspect(if (state.inspectedItemId == item.id) null else item.id)) }
-      )
-      if (state.inspectedItemId == item.id) {
-        WhyInspector(state, dryRun, formatter, onClose = { onEvent(RuleBuilderEvent.Inspect(null)) })
+    if (evaluations.isNotEmpty()) {
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          visibleEvaluations.forEachIndexed { index, (item, dryRun) ->
+            key(item.id) {
+              if (index > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+              }
+              ItemRow(
+                item = item,
+                label = itemLabel(item),
+                matched = dryRun.visible,
+                selected = state.inspectedItemId == item.id,
+                itemAvatar = itemAvatar,
+                modifier = Modifier.testTag(CollieRuleBuilderTestTags.item(item.id)),
+                onClick = { onEvent(RuleBuilderEvent.Inspect(if (state.inspectedItemId == item.id) null else item.id)) }
+              )
+              if (state.inspectedItemId == item.id) {
+                WhyInspector(
+                  state = state,
+                  dryRun = dryRun,
+                  formatter = formatter,
+                  modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                  onClose = { onEvent(RuleBuilderEvent.Inspect(null)) }
+                )
+              }
+            }
+          }
+
+          if (evaluations.size > INITIAL_PREVIEW_LIMIT) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            Box(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+              contentAlignment = Alignment.Center
+            ) {
+              TextButton(
+                onClick = { showAllPreview = !showAllPreview },
+                modifier = Modifier.testTag(CollieRuleBuilderTestTags.PREVIEW_SHOW_ALL)
+              ) {
+                Text(
+                  text = if (showAllPreview) {
+                    stringResource(R.string.CollieRuleBuilder__show_fewer_items)
+                  } else {
+                    stringResource(R.string.CollieRuleBuilder__show_all_items, evaluations.size)
+                  }
+                )
+              }
+            }
+          }
+        }
       }
+    }
+  }
+}
+
+@Composable
+private fun MatchModeSegmentedToggle(
+  selectedMode: MatchMode,
+  onSelectMode: (MatchMode) -> Unit
+) {
+  SingleChoiceSegmentedButtonRow(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag(CollieRuleBuilderTestTags.MATCH_MODE_TOGGLE)
+  ) {
+    SegmentedButton(
+      selected = selectedMode == MatchMode.ALL,
+      onClick = { onSelectMode(MatchMode.ALL) },
+      shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+      modifier = Modifier.testTag(CollieRuleBuilderTestTags.MATCH_MODE_ALL)
+    ) {
+      Text(
+        text = stringResource(R.string.CollieRuleBuilder__match_all_short),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
+    }
+    SegmentedButton(
+      selected = selectedMode == MatchMode.ANY,
+      onClick = { onSelectMode(MatchMode.ANY) },
+      shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+      modifier = Modifier.testTag(CollieRuleBuilderTestTags.MATCH_MODE_ANY)
+    ) {
+      Text(
+        text = stringResource(R.string.CollieRuleBuilder__match_any_short),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+      )
     }
   }
 }
@@ -432,9 +556,9 @@ private fun NumberField(label: String, initial: Double?, modifier: Modifier, onV
 }
 
 @Composable
-private fun <T> Picker(label: String, options: List<T>, optionLabel: @Composable (T) -> String, onSelect: (T) -> Unit) {
+private fun <T> Picker(label: String, options: List<T>, optionLabel: @Composable (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
   var expanded by remember { mutableStateOf(false) }
-  Box {
+  Box(modifier = modifier) {
     OutlinedButton(onClick = { expanded = true }) { Text(label) }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
       options.forEach { option ->
@@ -456,14 +580,18 @@ private fun SortSelector(state: RuleBuilderState, onEvent: (RuleBuilderEvent) ->
         label = sortLabel(sort.knownKey?.takeUnless { it == SortKey.DEFAULT } ?: keys.first()),
         options = keys,
         optionLabel = { sortLabel(it) },
-        onSelect = { onEvent(RuleBuilderEvent.SetSort(sort.copy(primary = it.wire, direction = it.naturalDirection))) }
+        onSelect = { onEvent(RuleBuilderEvent.SetSort(sort.copy(primary = it.wire, direction = it.naturalDirection))) },
+        modifier = Modifier.testTag(CollieRuleBuilderTestTags.SORT_KEY)
       )
-      Picker(
-        label = directionLabel(sort.direction),
-        options = SortDirection.entries,
-        optionLabel = { directionLabel(it) },
-        onSelect = { onEvent(RuleBuilderEvent.SetSort(sort.copy(direction = it))) }
-      )
+      if (sort.knownKey != null && sort.knownKey != SortKey.DEFAULT && sort.knownKey != SortKey.UNREAD_FIRST) {
+        Picker(
+          label = directionLabel(sort.direction),
+          options = SortDirection.entries,
+          optionLabel = { directionLabel(it) },
+          onSelect = { onEvent(RuleBuilderEvent.SetSort(sort.copy(direction = it))) },
+          modifier = Modifier.testTag(CollieRuleBuilderTestTags.SORT_DIRECTION)
+        )
+      }
     }
     if (state.spec.domain == CriteriaDomain.CHAT) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -475,22 +603,88 @@ private fun SortSelector(state: RuleBuilderState, onEvent: (RuleBuilderEvent) ->
 }
 
 @Composable
-private fun ItemRow(label: String, matched: Boolean, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-  Row(modifier = modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Text(label, modifier = Modifier.weight(1f), style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
+private fun ItemRow(
+  item: CriteriaItem,
+  label: String,
+  matched: Boolean,
+  selected: Boolean,
+  itemAvatar: (@Composable (CriteriaItem) -> Unit)?,
+  modifier: Modifier = Modifier,
+  onClick: () -> Unit
+) {
+  Row(
+    modifier = modifier
+      .fillMaxWidth()
+      .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f) else Color.Transparent)
+      .clickable(onClick = onClick)
+      .defaultMinSize(minHeight = 48.dp)
+      .padding(horizontal = 12.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp)
+  ) {
+    Box(
+      modifier = Modifier
+        .size(28.dp)
+        .clip(CircleShape)
+        .testTag(CollieRuleBuilderTestTags.itemAvatar(item.id)),
+      contentAlignment = Alignment.Center
+    ) {
+      if (itemAvatar != null) {
+        itemAvatar(item)
+      } else {
+        Surface(
+          modifier = Modifier.fillMaxSize(),
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainerHighest
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              painter = painterResource(CoreUiR.drawable.symbol_chat_24),
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.size(16.dp)
+            )
+          }
+        }
+      }
+    }
+
     Text(
-      stringResource(if (matched) R.string.CollieRuleBuilder__matched else R.string.CollieRuleBuilder__not_matched),
-      style = MaterialTheme.typography.labelMedium,
-      color = if (matched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+      text = label,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+      modifier = Modifier.weight(1f)
     )
+
+    Surface(
+      shape = CircleShape,
+      color = if (matched) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
+    ) {
+      Text(
+        text = stringResource(if (matched) R.string.CollieRuleBuilder__match else R.string.CollieRuleBuilder__skipped),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (matched) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        modifier = Modifier
+          .padding(horizontal = 10.dp, vertical = 4.dp)
+          .testTag(CollieRuleBuilderTestTags.itemBadge(item.id))
+      )
+    }
   }
 }
 
 @Composable
-private fun WhyInspector(state: RuleBuilderState, dryRun: DryRun, formatter: CriteriaSummaryFormatter, onClose: () -> Unit) {
+private fun WhyInspector(
+  state: RuleBuilderState,
+  dryRun: DryRun,
+  formatter: CriteriaSummaryFormatter,
+  modifier: Modifier = Modifier,
+  onClose: () -> Unit
+) {
   val spec = state.spec
   val result = dryRun.result
-  Card(modifier = Modifier.fillMaxWidth().testTag(CollieRuleBuilderTestTags.WHY_INSPECTOR), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+  Card(modifier = modifier.fillMaxWidth().testTag(CollieRuleBuilderTestTags.WHY_INSPECTOR), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Text(stringResource(R.string.CollieRuleBuilder__why_title), style = MaterialTheme.typography.titleSmall)
       val decision = when (result.reason) {

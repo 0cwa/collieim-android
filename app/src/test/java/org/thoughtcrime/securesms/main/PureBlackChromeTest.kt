@@ -68,7 +68,7 @@ class PureBlackChromeTest {
 
   @Test
   @Config(qualifiers = "night")
-  fun `MainNavigationBar renders true black container and top divider in Pure Black and omits divider otherwise`() {
+  fun `MainNavigationBar renders true black container and top divider in Pure Black`() {
     ThemePalettes.setPureBlack(context, true)
     val pureBlackActivity = createActivity()
     ThemePalettes.setPureBlack(context, false)
@@ -145,7 +145,7 @@ class PureBlackChromeTest {
 
   @Test
   @Config(qualifiers = "night")
-  fun `MainToolbar shows scrolled divider only when scrolled in Pure Black`() {
+  fun `MainToolbar shows scrolled divider only when scrolled in Pure Black and hides it in SEARCH mode`() {
     ThemePalettes.setPureBlack(context, true)
     val pureBlackActivity = createActivity()
     val scrolledState = androidx.compose.runtime.mutableStateOf(false)
@@ -173,6 +173,42 @@ class PureBlackChromeTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(MainToolbarTestTags.PURE_BLACK_SCROLLED_DIVIDER).assertIsDisplayed()
+
+    assertEquals(
+      false,
+      shouldShowPureBlackScrolledDivider(
+        isPureBlack = true,
+        state = MainToolbarState(mode = MainToolbarMode.SEARCH, isScrolled = true)
+      )
+    )
+    assertEquals(
+      true,
+      shouldShowPureBlackScrolledDivider(
+        isPureBlack = true,
+        state = MainToolbarState(mode = MainToolbarMode.FULL, isScrolled = true)
+      )
+    )
+  }
+
+  @Test
+  @Config(qualifiers = "night")
+  fun `Material3OnScrollHelper setColorImmediate reapplies scrolled state on tab resume`() {
+    ThemePalettes.setPureBlack(context, true)
+    val activity = createActivity()
+    val scrolledEvents = mutableListOf<Boolean>()
+    val helper = Material3OnScrollHelper(
+      activity = activity,
+      onScrolledStateChanged = { scrolledEvents += it },
+      lifecycleOwner = activity
+    )
+
+    val scrollView = androidx.core.widget.NestedScrollView(activity)
+    helper.attach(scrollView)
+    assertEquals(listOf(false), scrolledEvents)
+
+    scrolledEvents.clear()
+    helper.setColorImmediate()
+    assertEquals(listOf(false), scrolledEvents)
   }
 
   @Test

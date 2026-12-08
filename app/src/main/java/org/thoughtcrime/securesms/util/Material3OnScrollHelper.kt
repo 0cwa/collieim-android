@@ -101,9 +101,11 @@ open class Material3OnScrollHelper(
     }
 
     animator?.cancel()
-    val colorSet = if (active == true) activeColorSet else inactiveColorSet
+    val isActive = active == true
+    val colorSet = if (isActive) activeColorSet else inactiveColorSet
     setToolbarColor(colorSet.toolbarColor)
     setChatFolderColor(colorSet.chatFolderColor)
+    onScrolledStateChanged(isActive)
   }
 
   private fun updateActiveState(isActive: Boolean) {
@@ -116,15 +118,16 @@ open class Material3OnScrollHelper(
 
     views.forEach { it.isActivated = isActive }
     viewStubs.filter { it.resolved() }.forEach { it.get().isActivated = isActive }
-    onScrolledStateChanged(isActive)
 
     if (animator?.isRunning == true) {
+      onScrolledStateChanged(isActive)
       animator?.reverse()
     } else {
       val startColorSet = if (isActive) inactiveColorSet else activeColorSet
       val endColorSet = if (isActive) activeColorSet else inactiveColorSet
 
       if (hadActiveState) {
+        onScrolledStateChanged(isActive)
         val startToolbarColor = startColorSet.toolbarColor
         val endToolbarColor = endColorSet.toolbarColor
         val startChatFolderColor = startColorSet.chatFolderColor

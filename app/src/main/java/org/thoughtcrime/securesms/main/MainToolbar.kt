@@ -289,7 +289,7 @@ fun MainToolbar(
         MainToolbarMode.CrossFadeKey.ACTION_MODE -> ActionModeToolbar(state, callback)
       }
     }
-    if (isPureBlack && state.isScrolled) {
+    if (shouldShowPureBlackScrolledDivider(isPureBlack, state)) {
       HorizontalDivider(
         thickness = 1.dp,
         color = MaterialTheme.colorScheme.outlineVariant,
@@ -299,6 +299,10 @@ fun MainToolbar(
       )
     }
   }
+}
+
+internal fun shouldShowPureBlackScrolledDivider(isPureBlack: Boolean, state: MainToolbarState): Boolean {
+  return isPureBlack && state.isScrolled && state.mode != MainToolbarMode.SEARCH
 }
 
 @Composable

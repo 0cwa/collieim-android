@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -232,12 +233,14 @@ class PureBlackThemeTest {
 
   @Test
   @Config(qualifiers = "w800dp-h700dp")
-  fun `ListDetailNavDisplay shows hairline split divider in Pure Black and omits it otherwise`() {
+  fun `ListDetailNavDisplay shows hairline split divider only in Pure Black SPLIT anchor`() {
     val app = ApplicationProvider.getApplicationContext<Application>()
     val pureBlackContext = ContextThemeWrapper(app, R.style.ThemeOverlay_Collie_PureBlack)
+    val usePureBlack = mutableStateOf(true)
+    val paneAnchor = mutableStateOf(PaneAnchor.SPLIT)
 
     composeTestRule.setContent {
-      CompositionLocalProvider(LocalContext provides pureBlackContext) {
+      CompositionLocalProvider(LocalContext provides if (usePureBlack.value) pureBlackContext else app) {
         SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
           val backStack = remember { mutableStateListOf<NavKey>(TestListKey.ROOT, TestDetailKey(1)) }
           val entries = rememberDecoratedNavEntries(
@@ -252,13 +255,14 @@ class PureBlackThemeTest {
             ListDetailNavDisplay(
               entries = entries,
               isSplitPane = true,
-              paneAnchor = PaneAnchor.SPLIT,
+              paneAnchor = paneAnchor.value,
               onBack = {},
               onExitDetail = {},
               layout = rememberListDetailPaneLayout(
-                paneAnchor = PaneAnchor.SPLIT,
+                paneAnchor = paneAnchor.value,
                 maxWidth = maxWidth,
                 onAnchorSelected = {},
+                collapsedListWidth = 80.dp,
                 metrics = rememberListDetailPaneMetrics(partitionWidthProvider = { 13.dp })
               )
             )
@@ -269,6 +273,25 @@ class PureBlackThemeTest {
     composeTestRule.waitForIdle()
 
     composeTestRule.onNodeWithTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER).assertIsDisplayed()
+
+    composeTestRule.runOnIdle {
+      paneAnchor.value = PaneAnchor.DETAIL_ONLY
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER).assertDoesNotExist()
+
+    composeTestRule.runOnIdle {
+      paneAnchor.value = PaneAnchor.LIST_ONLY
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER).assertDoesNotExist()
+
+    composeTestRule.runOnIdle {
+      paneAnchor.value = PaneAnchor.SPLIT
+      usePureBlack.value = false
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER).assertDoesNotExist()
   }
 
   private fun contrast(a: Int, b: Int): Double {

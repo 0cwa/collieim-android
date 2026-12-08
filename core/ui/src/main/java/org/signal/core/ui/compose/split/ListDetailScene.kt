@@ -102,22 +102,16 @@ internal class ListDetailScene(
             listEntry.Content()
           }
 
-          val isPureBlack = SignalTheme.isPureBlack
-          if (isPureBlack && layout.expansion.listWidth > 0.dp) {
-            if (layout.partitionWidth > 0.dp) {
-              Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                  .width(layout.partitionWidth)
-                  .fillMaxHeight()
-              ) {
-                VerticalDivider(
-                  thickness = 1.dp,
-                  color = MaterialTheme.colorScheme.outlineVariant,
-                  modifier = Modifier.testTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER)
-                )
-              }
-            } else {
+          val showPureBlackDivider = SignalTheme.isPureBlack &&
+            layout.expansion.listWidth > layout.detailOnlyListWidth &&
+            layout.expansion.listWidth < layout.listOnlyListWidth
+          if (showPureBlackDivider && layout.partitionWidth > 0.dp) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .width(layout.partitionWidth)
+                .fillMaxHeight()
+            ) {
               VerticalDivider(
                 thickness = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant,
@@ -146,6 +140,16 @@ internal class ListDetailScene(
               } else {
                 LocalEmptyDetailContent.current()
               }
+            }
+
+            if (showPureBlackDivider && layout.partitionWidth == 0.dp) {
+              VerticalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier
+                  .align(Alignment.CenterStart)
+                  .testTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER)
+              )
             }
           }
         }

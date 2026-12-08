@@ -11,9 +11,8 @@
       android:layout_width="0dp"
       android:layout_height="wrap_content"
       android:padding="8dp"
-      android:text="@string/SubmitDebugLogActivity_your_log_will_be_posted_online"
-      android:textColor="@color/core_black"
-      android:background="@color/core_yellow"
+      android:text="@string/collie_debug_log_helper"
+      android:textColor="?attr/signal_text_primary"
       android:visibility="gone"
       app:layout_constraintTop_toTopOf="parent"
       app:layout_constraintStart_toStartOf="parent"
@@ -71,7 +70,7 @@
       android:layout_width="wrap_content"
       android:layout_height="wrap_content"
       app:barrierDirection="top"
-      app:constraint_referenced_ids="debug_log_submit_button,debug_log_search_nav" />
+      app:constraint_referenced_ids="debug_log_submit_button,debug_log_share_button,debug_log_search_nav" />
 
   <org.thoughtcrime.securesms.components.ConversationSearchBottomBar
       android:id="@+id/debug_log_search_nav"
@@ -261,9 +260,21 @@
       android:visibility="gone"
       app:circularProgressMaterialButton__label="@string/SubmitDebugLogActivity_submit"
       app:layout_constraintStart_toStartOf="parent"
-      app:layout_constraintEnd_toEndOf="parent"
+      app:layout_constraintEnd_toStartOf="@id/debug_log_share_button"
       app:layout_constraintBottom_toBottomOf="parent"
       tools:visibility="visible"/>
+
+  <org.thoughtcrime.securesms.util.views.CircularProgressMaterialButton
+      android:id="@+id/debug_log_share_button"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_margin="8dp"
+      android:paddingTop="8dp"
+      android:visibility="gone"
+      app:circularProgressMaterialButton__label="@string/SubmitDebugLogActivity_share"
+      app:layout_constraintStart_toEndOf="@id/debug_log_submit_button"
+      app:layout_constraintEnd_toEndOf="parent"
+      app:layout_constraintBottom_toBottomOf="parent" />
 
   <org.thoughtcrime.securesms.components.ProgressCard
       android:id="@+id/debug_log_progress_card"

@@ -6,15 +6,13 @@
 package org.thoughtcrime.securesms.registration.v2
 
 import android.content.Context
-import kotlinx.coroutines.suspendCancellableCoroutine
+import android.content.Intent
+import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity
 import org.signal.core.util.logging.Log
-import org.signal.core.util.orNull
 import org.signal.registration.ContactSupportController
 import org.thoughtcrime.securesms.R
-import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
 import org.thoughtcrime.securesms.util.CommunicationActions
 import org.thoughtcrime.securesms.util.SupportEmailUtil
-import kotlin.coroutines.resume
 
 /**
  * App-side implementation of the registration module's [ContactSupportController].
@@ -25,17 +23,8 @@ class AppContactSupportController : ContactSupportController {
     val TAG = Log.tag(AppContactSupportController::class.java)
   }
 
-  override suspend fun uploadDebugLog(): String? {
-    return suspendCancellableCoroutine { continuation ->
-      try {
-        SubmitDebugLogRepository().buildAndSubmitLog { result ->
-          continuation.resume(result.orNull())
-        }
-      } catch (e: Throwable) {
-        Log.w(TAG, "Failed to submit debug log.", e)
-        continuation.resume(null)
-      }
-    }
+  override fun openDebugLog(context: Context) {
+    context.startActivity(Intent(context, SubmitDebugLogActivity::class.java))
   }
 
   override fun sendSupportEmail(context: Context, subject: String, filter: String, debugLogUrl: String?) {

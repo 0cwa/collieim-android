@@ -76,7 +76,7 @@ class RemoteBackupsSettingsViewModel : ViewModel() {
       canBackUpUsingCellular = SignalStore.backup.backupWithCellular,
       canRestoreUsingCellular = SignalStore.backup.restoreWithCellular,
       internalUser = RemoteConfig.internalUser,
-      includeDebuglog = SignalStore.internal.includeDebuglogInBackup.takeIf { RemoteConfig.internalUser },
+      includeDebuglog = null,
       backupCreationError = SignalStore.backup.backupCreationError,
       lastMessageCutoffTime = SignalStore.backup.lastUsedMessageCutoffTime,
       isLinkedDevice = SignalStore.account.isLinkedDevice

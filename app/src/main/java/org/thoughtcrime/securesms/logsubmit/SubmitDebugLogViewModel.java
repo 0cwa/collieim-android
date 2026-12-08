@@ -11,7 +11,6 @@ import androidx.lifecycle.ViewModelProvider;
 
 import org.signal.core.util.Stopwatch;
 import org.signal.core.util.logging.Log;
-import org.signal.debuglogsviewer.DebugLogsViewer;
 import org.signal.remoteconfig.RemoteConfig;
 import org.thoughtcrime.securesms.database.LogDatabase;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
@@ -19,7 +18,6 @@ import org.thoughtcrime.securesms.util.SingleLiveEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -36,12 +34,10 @@ public class SubmitDebugLogViewModel extends ViewModel {
   private final SingleLiveEvent<Event>      event;
   private final SingleLiveEvent<Long>       slowPrefixWarning;
   private final long                        firstViewTime;
-  private final byte[]                      trace;
 
   private SubmitDebugLogViewModel() {
     this.repo              = new SubmitDebugLogRepository();
     this.mode              = new MutableLiveData<>();
-    this.trace             = new byte[0];
     this.firstViewTime     = System.currentTimeMillis();
     this.event             = new SingleLiveEvent<>();
     this.slowPrefixWarning = new SingleLiveEvent<>();
@@ -138,25 +134,16 @@ public class SubmitDebugLogViewModel extends ViewModel {
     return mode;
   }
 
-  @NonNull LiveData<Optional<String>> onSubmitClicked(DebugLogsViewer.LogReader logReader) {
-    mode.postValue(Mode.SUBMITTING);
-
-    MutableLiveData<Optional<String>> result = new MutableLiveData<>();
-
-    repo.submitLogFromReader(logReader, trace, value -> {
-      mode.postValue(Mode.NORMAL);
-      result.postValue(value);
-    });
-
-    return result;
-  }
-
   @NonNull LiveData<Event> getEvents() {
     return event;
   }
 
   @NonNull LiveData<Long> getSlowPrefixWarning() {
     return slowPrefixWarning;
+  }
+
+  long getFirstViewTime() {
+    return firstViewTime;
   }
 
   void onDiskSaveLocationReady(@Nullable Uri uri) {
@@ -176,7 +163,7 @@ public class SubmitDebugLogViewModel extends ViewModel {
   }
 
   enum Mode {
-    NORMAL, LOADING, SUBMITTING
+    NORMAL, LOADING
   }
 
   enum Event {

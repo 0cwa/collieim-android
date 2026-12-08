@@ -19,7 +19,6 @@ import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.navigateBack
 import org.signal.core.util.ResourceUtil
 import org.thoughtcrime.securesms.R
-import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
 import org.thoughtcrime.securesms.util.SupportEmailUtil
 
 class HelpViewModel(
@@ -38,7 +37,6 @@ class HelpViewModel(
   private val internalSideEffect = Channel<HelpScreenSideEffects>(Channel.BUFFERED)
   val sideEffect = internalSideEffect.receiveAsFlow()
 
-  private val submitDebugLogRepository = SubmitDebugLogRepository()
 
   fun onEvent(event: HelpScreenEvents) {
     when (event) {
@@ -86,20 +84,7 @@ class HelpViewModel(
       return
     }
 
-    viewModelScope.launch {
-      if (internalState.value.includeDebugLog) {
-        internalState.update { it.copy(isSubmitting = true) }
-
-        submitDebugLogRepository.buildAndSubmitLog { optionalUrl ->
-          val debugLogUrl = if (optionalUrl.isPresent) optionalUrl.get()
-          else application.getString(R.string.HelpFragment__could_not_upload_logs)
-
-          dispatchEmail(debugLogUrl)
-        }
-      } else {
-        dispatchEmail(debugLogUrl = null)
-      }
-    }
+    dispatchEmail(debugLogUrl = null)
   }
 
   private fun dispatchEmail(debugLogUrl: String?) {

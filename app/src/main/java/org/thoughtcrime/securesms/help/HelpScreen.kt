@@ -5,6 +5,9 @@
 
 package org.thoughtcrime.securesms.help
 
+import android.content.Intent
+import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
@@ -25,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -230,27 +232,8 @@ fun HelpScreenContent(
         }
 
         item {
-          Row(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Checkbox(
-              checked = state.includeDebugLog,
-              onCheckedChange = { onEvent(HelpScreenEvents.DebugLogsToggled(it)) }
-            )
-            Text(
-              text = stringResource(id = R.string.HelpFragment__include_debug_log),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = { onEvent(HelpScreenEvents.WhatIsDebugLogClick) }) {
-              Text(
-                text = stringResource(id = R.string.HelpFragment__whats_this),
-                color = MaterialTheme.colorScheme.primary
-              )
-            }
+          TextButton(onClick = { context.startActivity(Intent(context, SubmitDebugLogActivity::class.java)) }) {
+            Text(stringResource(R.string.collie_debug_log_open))
           }
         }
       }

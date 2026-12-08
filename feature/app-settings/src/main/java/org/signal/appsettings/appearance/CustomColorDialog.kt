@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -119,6 +120,7 @@ internal fun CustomColorDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
+    modifier = Modifier.safeDrawingPadding(),
     title = { Text(stringResource(R.string.preferences_appearance__choose_custom_color)) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

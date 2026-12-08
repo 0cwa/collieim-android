@@ -11,6 +11,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.color.DynamicColorsOptions
 import org.signal.core.ui.util.ThemeUtil
@@ -18,6 +19,13 @@ import com.google.android.material.R as MaterialR
 
 /** A device-local Appearance selection for an opaque, user-picked Material color seed. */
 object CustomThemeColor {
+
+  /** Option ID for the inline Custom swatch in the palette picker when no custom seed is active. */
+  const val CUSTOM_ID = "custom"
+
+  /** Default seed used to preview the inline Custom swatch when no custom color is active. */
+  @ColorInt
+  const val DEFAULT_PREVIEW_COLOR: Int = 0xFF7B4D88.toInt()
 
   private const val PREFIX = "custom:"
   private val rgbPattern = Regex("[0-9a-fA-F]{6}")
@@ -41,6 +49,21 @@ object CustomThemeColor {
 
   fun hex(@ColorInt color: Int): String = (color and 0xFFFFFF).toString(16).padStart(6, '0')
 
+  /**
+   * Derives a Material 3 [ColorScheme] for previewing [seed] at [dark] brightness, optionally applying [pureBlack]
+   * base surfaces in dark mode. Uses Material [DynamicColors] when available and falls back to a deterministic
+   * seed-derived scheme on hosts without dynamic color support (such as JVM tests or previews).
+   */
+  fun previewScheme(
+    context: Context,
+    @ColorInt seed: Int,
+    dark: Boolean,
+    pureBlack: Boolean = false
+  ): ColorScheme {
+    val base = scheme(context, seed, dark) ?: fallbackPreviewScheme(seed, dark)
+    return if (dark && pureBlack) base.withPureBlack() else base
+  }
+
   internal fun scheme(context: Context, @ColorInt seed: Int, dark: Boolean): ColorScheme? {
     val base = ContextThemeWrapper(context, if (dark) MaterialR.style.Theme_Material3_Dark else MaterialR.style.Theme_Material3_Light)
     val themed = DynamicColors.wrapContextIfAvailable(
@@ -51,6 +74,99 @@ object CustomThemeColor {
         .build()
     )
     return if (themed === base) null else schemeFromTheme(themed, dark)
+  }
+
+  private fun fallbackPreviewScheme(@ColorInt seed: Int, dark: Boolean): ColorScheme {
+    val opaqueSeed = seed or 0xFF000000.toInt()
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(opaqueSeed, hsl)
+    val hue = hsl[0]
+    val sat = hsl[1]
+    val light = hsl[2]
+
+    fun tone(h: Float, s: Float, l: Float): Color {
+      val wrappedHue = ((h % 360f) + 360f) % 360f
+      return Color(ColorUtils.HSLToColor(floatArrayOf(wrappedHue, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
+    }
+
+    val accentSat = if (sat < 0.08f) sat else sat.coerceIn(0.28f, 0.82f)
+    val secondarySat = accentSat * 0.45f
+    val tertiaryHue = (hue + 60f) % 360f
+    val tertiarySat = accentSat * 0.65f
+    val neutralSat = (sat * 0.14f).coerceAtMost(0.14f)
+    val neutralVariantSat = (sat * 0.22f).coerceAtMost(0.22f)
+
+    return if (dark) {
+      val primary = tone(hue, accentSat, (0.72f + light * 0.12f).coerceIn(0.70f, 0.84f))
+      darkColorScheme(
+        primary = primary,
+        onPrimary = tone(hue, accentSat, 0.16f),
+        primaryContainer = tone(hue, accentSat, (0.26f + light * 0.08f).coerceIn(0.24f, 0.36f)),
+        onPrimaryContainer = tone(hue, accentSat, 0.90f),
+        inversePrimary = tone(hue, accentSat, 0.40f),
+        secondary = tone(hue, secondarySat, 0.78f),
+        onSecondary = tone(hue, secondarySat, 0.18f),
+        secondaryContainer = tone(hue, secondarySat, 0.30f),
+        onSecondaryContainer = tone(hue, secondarySat, 0.90f),
+        tertiary = tone(tertiaryHue, tertiarySat, 0.78f),
+        onTertiary = tone(tertiaryHue, tertiarySat, 0.18f),
+        tertiaryContainer = tone(tertiaryHue, tertiarySat, 0.30f),
+        onTertiaryContainer = tone(tertiaryHue, tertiarySat, 0.90f),
+        background = tone(hue, neutralSat, 0.08f),
+        onBackground = tone(hue, neutralSat, 0.90f),
+        surface = tone(hue, neutralSat, 0.08f),
+        onSurface = tone(hue, neutralSat, 0.90f),
+        surfaceVariant = tone(hue, neutralVariantSat, 0.30f),
+        onSurfaceVariant = tone(hue, neutralVariantSat, 0.78f),
+        surfaceTint = primary,
+        inverseSurface = tone(hue, neutralSat, 0.90f),
+        inverseOnSurface = tone(hue, neutralSat, 0.20f),
+        surfaceDim = tone(hue, neutralSat, 0.08f),
+        surfaceBright = tone(hue, neutralSat, 0.24f),
+        surfaceContainerLowest = tone(hue, neutralSat, 0.05f),
+        surfaceContainerLow = tone(hue, neutralSat, 0.11f),
+        surfaceContainer = tone(hue, neutralSat, 0.14f),
+        surfaceContainerHigh = tone(hue, neutralSat, 0.18f),
+        surfaceContainerHighest = tone(hue, neutralSat, 0.22f),
+        outline = tone(hue, neutralVariantSat, 0.56f),
+        outlineVariant = tone(hue, neutralVariantSat, 0.30f)
+      )
+    } else {
+      val primary = tone(hue, accentSat, (0.32f + light * 0.14f).coerceIn(0.30f, 0.46f))
+      lightColorScheme(
+        primary = primary,
+        onPrimary = Color.White,
+        primaryContainer = tone(hue, accentSat * 0.85f, 0.88f),
+        onPrimaryContainer = tone(hue, accentSat, 0.14f),
+        inversePrimary = tone(hue, accentSat, 0.78f),
+        secondary = tone(hue, secondarySat, 0.40f),
+        onSecondary = Color.White,
+        secondaryContainer = tone(hue, secondarySat, 0.88f),
+        onSecondaryContainer = tone(hue, secondarySat, 0.14f),
+        tertiary = tone(tertiaryHue, tertiarySat, 0.40f),
+        onTertiary = Color.White,
+        tertiaryContainer = tone(tertiaryHue, tertiarySat, 0.88f),
+        onTertiaryContainer = tone(tertiaryHue, tertiarySat, 0.14f),
+        background = tone(hue, neutralSat, 0.98f),
+        onBackground = tone(hue, neutralSat, 0.11f),
+        surface = tone(hue, neutralSat, 0.98f),
+        onSurface = tone(hue, neutralSat, 0.11f),
+        surfaceVariant = tone(hue, neutralVariantSat, 0.90f),
+        onSurfaceVariant = tone(hue, neutralVariantSat, 0.30f),
+        surfaceTint = primary,
+        inverseSurface = tone(hue, neutralSat, 0.20f),
+        inverseOnSurface = tone(hue, neutralSat, 0.95f),
+        surfaceDim = tone(hue, neutralSat, 0.87f),
+        surfaceBright = tone(hue, neutralSat, 0.98f),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = tone(hue, neutralSat, 0.96f),
+        surfaceContainer = tone(hue, neutralSat, 0.94f),
+        surfaceContainerHigh = tone(hue, neutralSat, 0.92f),
+        surfaceContainerHighest = tone(hue, neutralSat, 0.90f),
+        outline = tone(hue, neutralVariantSat, 0.48f),
+        outlineVariant = tone(hue, neutralVariantSat, 0.78f)
+      )
+    }
   }
 
   internal fun schemeFromTheme(context: Context, dark: Boolean): ColorScheme {

@@ -5,6 +5,7 @@
 
 package org.signal.appsettings.appearance
 
+import androidx.annotation.ColorInt
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.Image
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -64,8 +64,12 @@ object AppearanceSettingsTestTags {
   const val ROW_THEME = "row-theme"
   const val ROW_DYNAMIC_COLORS = "row-dynamic-colors"
   const val ROW_COLOR = "row-color"
-  const val ROW_CUSTOM_COLOR = "row-custom-color"
+  const val PALETTE_SUBTITLE = "palette-subtitle"
+  const val PALETTE_SYSTEM_NOTE = "palette-system-note"
+  const val CUSTOM_COLOR_PREVIEW = "custom-color-preview"
+  const val CUSTOM_COLOR_PREVIEW_HEX = "custom-color-preview-hex"
   const val CUSTOM_COLOR_HEX = "custom-color-hex"
+  const val CUSTOM_COLOR_ERROR = "custom-color-error"
   const val CUSTOM_COLOR_APPLY = "custom-color-apply"
   const val ROW_PURE_BLACK = "row-pure-black"
   const val ROW_CHAT_COLOR_AND_WALLPAPER = "row-chat-color-and-wallpaper"
@@ -78,6 +82,9 @@ object AppearanceSettingsTestTags {
 
   /** Collie: one option of the color picker. */
   fun paletteOption(id: String): String = "palette-option-$id"
+
+  /** Collie: one quick preset seed dot in the custom color dialog. */
+  fun customColorPreset(@ColorInt seed: Int): String = "custom-color-preset-${CustomThemeColor.hex(seed)}"
 }
 
 /**
@@ -127,27 +134,25 @@ fun AppearanceSettingsScreen(
       }
 
       if (state.userThemingEnabled) {
+        val showCustomOption = state.customColorEnabled && state.isDynamicColorsAvailable
+        val activeCustomSelection = state.palette.takeIf { CustomThemeColor.fromSelection(it) != null }
         item {
           PalettePicker(
-            paletteIds = if (state.customColorEnabled && CustomThemeColor.fromSelection(state.palette) != null) state.availablePalettes + state.palette else state.availablePalettes,
+            paletteIds = if (showCustomOption) {
+              state.availablePalettes + (activeCustomSelection ?: CustomThemeColor.CUSTOM_ID)
+            } else {
+              state.availablePalettes
+            },
             selectedId = state.palette,
-            onSelected = {
-              if (state.customColorEnabled && CustomThemeColor.fromSelection(it) != null) editingColor = true
-              else onEvent(AppearanceSettingsEvent.PaletteSelected(it))
+            onSelected = { id ->
+              if (showCustomOption && (id == CustomThemeColor.CUSTOM_ID || CustomThemeColor.fromSelection(id) != null)) {
+                editingColor = true
+              } else {
+                onEvent(AppearanceSettingsEvent.PaletteSelected(id))
+              }
             },
             modifier = Modifier.testTag(AppearanceSettingsTestTags.ROW_COLOR)
           )
-        }
-
-        if (state.customColorEnabled && state.isDynamicColorsAvailable) {
-          item {
-            TextButton(
-              onClick = { editingColor = true },
-              modifier = Modifier.horizontalGutters().testTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR)
-            ) {
-              Text(stringResource(R.string.preferences_appearance__choose_custom_color).asCollieSettingTitle())
-            }
-          }
         }
 
         item {
@@ -223,6 +228,7 @@ fun AppearanceSettingsScreen(
     if (editingColor && state.userThemingEnabled && state.customColorEnabled && state.isDynamicColorsAvailable) {
       CustomColorDialog(
         initialColor = CustomThemeColor.fromSelection(state.palette) ?: MaterialTheme.colorScheme.primary.toArgb(),
+        pureBlack = state.pureBlack,
         onDismiss = { editingColor = false },
         onApply = {
           editingColor = false

@@ -26,10 +26,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.containsExactly
+import assertk.assertions.isEmpty
 import assertk.assertions.isLessThanOrEqualTo
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.core.ui.compose.Dialogs
+import org.signal.core.ui.compose.theme.CustomThemeColor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -155,25 +159,87 @@ class AppearanceSettingsScreenTest {
     scrollTo(AppearanceSettingsTestTags.ROW_DYNAMIC_COLORS)
 
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_COLOR).assertDoesNotExist()
-    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID)).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_PURE_BLACK).assertDoesNotExist()
     composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_DYNAMIC_COLORS).performClick()
     assertThat(events).contains(AppearanceSettingsEvent.DynamicColorsChanged(true))
   }
 
   @Test
-  fun `custom color button is hidden unless customColorEnabled is true`() {
-    setContent(AppearanceSettingsState(userThemingEnabled = true, customColorEnabled = false, isDynamicColorsAvailable = true))
+  fun `inline custom color swatch is hidden unless customColorEnabled and dynamic colors are enabled`() {
+    setContent(AppearanceSettingsState(userThemingEnabled = true, customColorEnabled = false, isDynamicColorsAvailable = true, availablePalettes = ALL_PALETTES))
 
-    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).assertDoesNotExist()
+    scrollTo(AppearanceSettingsTestTags.ROW_COLOR)
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID)).assertDoesNotExist()
   }
 
   @Test
-  fun `custom color button is shown when customColorEnabled and dynamic colors are enabled`() {
-    setContent(AppearanceSettingsState(userThemingEnabled = true, customColorEnabled = true, isDynamicColorsAvailable = true))
+  fun `inline custom color swatch is hidden when dynamic colors are unavailable`() {
+    setContent(AppearanceSettingsState(userThemingEnabled = true, customColorEnabled = true, isDynamicColorsAvailable = false, availablePalettes = ALL_PALETTES))
 
-    scrollTo(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR)
-    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).assertIsDisplayed()
+    scrollTo(AppearanceSettingsTestTags.ROW_COLOR)
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID)).assertDoesNotExist()
+  }
+
+  @Test
+  fun `inline custom color swatch opens dialog and applies chosen color`() {
+    setContent(AppearanceSettingsState(userThemingEnabled = true, customColorEnabled = true, isDynamicColorsAvailable = true, availablePalettes = ALL_PALETTES))
+
+    scrollTo(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID))
+    val customOption = composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID))
+    customOption.assertIsDisplayed().assertTextEquals("Custom").assertIsNotSelected()
+
+    customOption.performClick()
+    assertThat(events).isEmpty()
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX)
+      .performScrollTo()
+      .assertIsDisplayed()
+      .performTextReplacement("#00897b")
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_APPLY).performClick()
+
+    assertThat(events).containsExactly(AppearanceSettingsEvent.PaletteSelected("custom:00897b"))
+  }
+
+  @Test
+  fun `active custom color shows hex subtitle and reopens dialog on tap`() {
+    val customSelection = CustomThemeColor.selection(0xFF962864.toInt())
+    setContent(
+      AppearanceSettingsState(
+        userThemingEnabled = true,
+        customColorEnabled = true,
+        isDynamicColorsAvailable = true,
+        palette = customSelection,
+        availablePalettes = ALL_PALETTES
+      )
+    )
+
+    scrollTo(AppearanceSettingsTestTags.ROW_COLOR)
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.PALETTE_SUBTITLE).assertTextEquals("Custom · #962864")
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.PALETTE_SYSTEM_NOTE).assertDoesNotExist()
+
+    val customOption = composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.paletteOption(customSelection))
+    scrollTo(AppearanceSettingsTestTags.paletteOption(customSelection))
+    customOption.assertIsSelected().assertTextEquals("Custom")
+    customOption.performClick()
+
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_PREVIEW_HEX).assertTextEquals("#962864")
+  }
+
+  @Test
+  fun `system palette shows inline fallback note below subtitle`() {
+    setContent(
+      AppearanceSettingsState(
+        userThemingEnabled = true,
+        palette = "system",
+        availablePalettes = ALL_PALETTES
+      )
+    )
+
+    scrollTo(AppearanceSettingsTestTags.ROW_COLOR)
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.PALETTE_SUBTITLE).assertTextEquals("System")
+    composeTestRule.onNodeWithTag(AppearanceSettingsTestTags.PALETTE_SYSTEM_NOTE)
+      .assertIsDisplayed()
+      .assertTextEquals("Uses Collie when a system accent is unavailable.")
   }
 
   @Test

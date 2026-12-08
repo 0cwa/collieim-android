@@ -319,17 +319,25 @@ fun SignalTheme(
 
 /**
  * Collie: the colors a palette choice shows in a preview, in the same order as [UserPalette.swatch]: primary, secondary
- * container, tertiary and surface. [paletteId] is [UserPalettes.COLLIE_ID], [UserPalettes.SYSTEM_ID] or a built-in
- * palette ID. System uses the same scheme as [SignalTheme] where Dynamic Colors is supported and Collie elsewhere.
+ * container, tertiary and surface. [paletteId] is [UserPalettes.COLLIE_ID], [UserPalettes.SYSTEM_ID], a built-in
+ * palette ID, [CustomThemeColor.CUSTOM_ID], or a [CustomThemeColor.selection] ID. System uses the same scheme as
+ * [SignalTheme] where Dynamic Colors is supported and Collie elsewhere.
  */
 @Composable
 fun paletteSwatch(paletteId: String, isDarkMode: Boolean): List<Color> {
   UserPalettes.byId(paletteId)?.let { return it.swatch(isDarkMode) }
   val context = LocalContext.current
-  val customScheme = remember(context, paletteId, isDarkMode) {
-    CustomThemeColor.fromSelection(paletteId)?.let { CustomThemeColor.scheme(context, it, isDarkMode) }
+  val customSeed = if (paletteId == CustomThemeColor.CUSTOM_ID) {
+    CustomThemeColor.DEFAULT_PREVIEW_COLOR
+  } else {
+    CustomThemeColor.fromSelection(paletteId)
   }
-  customScheme?.let { return listOf(it.primary, it.secondaryContainer, it.tertiary, it.surface) }
+  if (customSeed != null) {
+    val customScheme = remember(context, customSeed, isDarkMode) {
+      CustomThemeColor.previewScheme(context, customSeed, isDarkMode)
+    }
+    return listOf(customScheme.primary, customScheme.secondaryContainer, customScheme.tertiary, customScheme.surface)
+  }
 
   val scheme = when {
     paletteId == UserPalettes.SYSTEM_ID && Build.VERSION.SDK_INT >= 34 -> {

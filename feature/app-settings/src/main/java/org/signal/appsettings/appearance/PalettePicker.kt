@@ -77,11 +77,24 @@ fun PalettePicker(
     )
 
     Text(
-      text = paletteName(selectedId),
+      text = paletteSubtitle(selectedId),
       style = MaterialTheme.typography.bodyMedium,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.padding(horizontal = gutter)
+      modifier = Modifier
+        .padding(horizontal = gutter)
+        .testTag(AppearanceSettingsTestTags.PALETTE_SUBTITLE)
     )
+
+    if (selectedId == UserPalettes.SYSTEM_ID) {
+      Text(
+        text = stringResource(R.string.preferences_appearance__color_system_fallback),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+          .padding(start = gutter, end = gutter, top = 2.dp)
+          .testTag(AppearanceSettingsTestTags.PALETTE_SYSTEM_NOTE)
+      )
+    }
 
     FlowRow(
       horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -92,10 +105,13 @@ fun PalettePicker(
         .selectableGroup()
     ) {
       paletteIds.forEach { id ->
+        val isCustom = id == CustomThemeColor.CUSTOM_ID || CustomThemeColor.fromSelection(id) != null
+        val isSelected = id == selectedId
         PaletteOption(
           name = paletteName(id),
           swatch = paletteSwatch(id, isDark),
-          selected = id == selectedId,
+          selected = isSelected,
+          showEditBadge = isCustom && !isSelected,
           onClick = { onSelected(id) },
           modifier = Modifier.testTag(AppearanceSettingsTestTags.paletteOption(id))
         )
@@ -109,6 +125,7 @@ private fun PaletteOption(
   name: String,
   swatch: List<Color>,
   selected: Boolean,
+  showEditBadge: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -141,6 +158,21 @@ private fun PaletteOption(
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(16.dp)
+          )
+        }
+      } else if (showEditBadge) {
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier = Modifier
+            .size(24.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+        ) {
+          Icon(
+            imageVector = SignalIcons.Edit.imageVector,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(14.dp)
           )
         }
       }
@@ -179,8 +211,23 @@ private fun PaletteSwatch(swatch: List<Color>, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun paletteSubtitle(id: String): String {
+  val customSeed = CustomThemeColor.fromSelection(id)
+  if (customSeed != null) {
+    return stringResource(
+      R.string.preferences_appearance__custom_color_subtitle,
+      stringResource(R.string.preferences_appearance__custom_color),
+      "#${CustomThemeColor.hex(customSeed)}"
+    )
+  }
+  return paletteName(id)
+}
+
+@Composable
 private fun paletteName(id: String): String {
-  if (CustomThemeColor.fromSelection(id) != null) return stringResource(R.string.preferences_appearance__custom_color)
+  if (id == CustomThemeColor.CUSTOM_ID || CustomThemeColor.fromSelection(id) != null) {
+    return stringResource(R.string.preferences_appearance__custom_color)
+  }
   return when (id) {
     UserPalettes.COLLIE_ID -> stringResource(R.string.preferences_appearance__color_collie)
     UserPalettes.SYSTEM_ID -> stringResource(R.string.preferences_appearance__color_system)

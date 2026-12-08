@@ -24,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -353,14 +354,26 @@ class UserPaletteThemeTest {
       }
       assertTrue(id, contrast(attrColor(activity, MaterialR.attr.colorOnSurface), BLACK) >= 4.5)
       assertTrue(id, contrast(attrColor(activity, MaterialR.attr.colorOnSurfaceVariant), BLACK) >= 4.5)
+      assertTrue(id, contrast(attrColor(activity, MaterialR.attr.colorOutlineVariant), BLACK) >= 2.0)
     }
+
+    val pureBlackFlags = mutableMapOf<String, Pair<Boolean, Boolean>>()
+    val elevatedSurfaces = mutableMapOf<String, Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color>>()
 
     compose.setContent {
       for ((id, pair) in activities) {
         CompositionLocalProvider(LocalContext provides pair.first) {
-          SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) { val black = MaterialTheme.colorScheme
+          SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+            val black = MaterialTheme.colorScheme
+            val blackFlag = SignalTheme.isPureBlack
+            val surface1 = SignalTheme.colors.colorSurface1
+            val surface2 = SignalTheme.colors.colorSurface2
             CompositionLocalProvider(LocalContext provides pair.second) {
-              SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) { schemes[id] = black to MaterialTheme.colorScheme }
+              SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+                schemes[id] = black to MaterialTheme.colorScheme
+                pureBlackFlags[id] = blackFlag to SignalTheme.isPureBlack
+                elevatedSurfaces[id] = surface1 to surface2
+              }
             }
           }
         }
@@ -373,6 +386,10 @@ class UserPaletteThemeTest {
       val activity = activities.getValue(id).first
       // Pure black changes exactly the base roles of the same choice's Compose scheme.
       assertSchemeEquals(reference.withPureBlack(), black)
+      assertTrue("$id SignalTheme.isPureBlack", pureBlackFlags.getValue(id).first)
+      assertFalse("$id reference SignalTheme.isPureBlack", pureBlackFlags.getValue(id).second)
+      assertNotEquals("$id colorSurface1 stays elevated", androidx.compose.ui.graphics.Color.Black, elevatedSurfaces.getValue(id).first)
+      assertNotEquals("$id colorSurface2 stays elevated", androidx.compose.ui.graphics.Color.Black, elevatedSurfaces.getValue(id).second)
       // View and Compose agree for Collie and the presets. System on API 34+ uses Android's own Compose scheme, whose
       // parity with the View theme is the existing System behavior and outside this check.
       if (id != ThemePalettes.SYSTEM || Build.VERSION.SDK_INT < 34) {
@@ -399,19 +416,49 @@ class UserPaletteThemeTest {
     val light = createActivity<NoActionBarActivity>().get()
     val preview = createActivity<MediaPreviewActivity>().get()
     var forcedDark: ColorScheme? = null
+    var forcedDarkPureBlack: Boolean? = null
 
     assertTrue(!pureBlackMarker(light))
     assertEquals(pilot.light.surface.toArgb(), attrColor(light, MaterialR.attr.colorSurface))
+    assertEquals(pilot.light.surfaceContainerHigh.toArgb(), attrColor(light, R.attr.navbar_container_color))
     assertTrue(!pureBlackMarker(preview))
     assertEquals(pilot.dark.surface.toArgb(), attrColor(preview, MaterialR.attr.colorSurface))
 
     compose.setContent {
       CompositionLocalProvider(LocalContext provides light) {
-        SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) { forcedDark = MaterialTheme.colorScheme }
+        SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+          forcedDark = MaterialTheme.colorScheme
+          forcedDarkPureBlack = SignalTheme.isPureBlack
+        }
       }
     }
     compose.waitForIdle()
     assertSchemeEquals(pilot.dark, forcedDark!!)
+    assertFalse(forcedDarkPureBlack!!)
+  }
+
+  @Test
+  @Config(qualifiers = "night")
+  fun `forced-light Compose inside a pure black dark activity is never pure black`() {
+    select(PILOT)
+    ThemePalettes.setPureBlack(context, true)
+    val dark = createActivity<NoActionBarActivity>().get()
+    var forcedLight: ColorScheme? = null
+    var forcedLightPureBlack: Boolean? = null
+
+    assertTrue(pureBlackMarker(dark))
+
+    compose.setContent {
+      CompositionLocalProvider(LocalContext provides dark) {
+        SignalTheme(isDarkMode = false, incognitoKeyboardEnabled = false) {
+          forcedLight = MaterialTheme.colorScheme
+          forcedLightPureBlack = SignalTheme.isPureBlack
+        }
+      }
+    }
+    compose.waitForIdle()
+    assertSchemeEquals(pilot.light, forcedLight!!)
+    assertFalse(forcedLightPureBlack!!)
   }
 
   @Test
@@ -672,15 +719,16 @@ class UserPaletteThemeTest {
     private const val PILOT = "teal_vibrant"
     private const val BLACK = 0xFF000000.toInt()
 
-    /** Base surfaces that Pure black replaces. */
+    /** Base surfaces and primary chrome that Pure black replaces. */
     private val BLACK_ATTRS = listOf(
       android.R.attr.colorBackground,
       MaterialR.attr.colorSurface,
       MaterialR.attr.colorSurfaceDim,
-      MaterialR.attr.colorSurfaceContainerLowest
+      MaterialR.attr.colorSurfaceContainerLowest,
+      R.attr.navbar_container_color
     )
 
-    /** Elevated containers, accents and foregrounds that Pure black keeps. */
+    /** Elevated containers, accents, borders and foregrounds that Pure black keeps. */
     private val KEPT_ATTRS = listOf(
       MaterialR.attr.colorSurfaceContainerLow,
       MaterialR.attr.colorSurfaceContainer,
@@ -689,8 +737,8 @@ class UserPaletteThemeTest {
       MaterialR.attr.colorPrimary,
       MaterialR.attr.colorOnSurface,
       MaterialR.attr.colorOnSurfaceVariant,
-      R.attr.signal_background_dialog,
-      R.attr.navbar_container_color
+      MaterialR.attr.colorOutlineVariant,
+      R.attr.signal_background_dialog
     )
 
     /** Every theme role the generator maps to a Compose role, with that role. */

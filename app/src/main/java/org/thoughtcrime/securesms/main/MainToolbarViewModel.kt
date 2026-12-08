@@ -70,6 +70,12 @@ class MainToolbarViewModel : ViewModel() {
     }
   }
 
+  fun setScrolled(isScrolled: Boolean) {
+    internalStateFlow.update {
+      it.copy(isScrolled = isScrolled)
+    }
+  }
+
   fun setSearchQuery(query: String) {
     internalStateFlow.update {
       it.copy(searchQuery = query)

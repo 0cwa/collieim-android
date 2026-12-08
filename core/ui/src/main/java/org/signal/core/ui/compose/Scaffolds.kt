@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
@@ -41,6 +42,7 @@ import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -51,6 +53,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.Hyphens
@@ -107,6 +110,8 @@ fun rememberIsSplitPaneSettings(): Boolean {
 @OptIn(ExperimentalMaterial3Api::class)
 object Scaffolds {
 
+  const val TEST_TAG_SCROLLED_PURE_BLACK_DIVIDER = "scaffold-scrolled-pure-black-divider"
+
   /**
    * Simple scaffold with a TopAppBar containing a navigation icon and optional title.
    *
@@ -143,7 +148,11 @@ object Scaffolds {
                 contentDescription = navigationContentDescription
               )
             }
-          }
+          },
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = if (SignalTheme.isPureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
+          )
         )
       },
       content = content
@@ -167,7 +176,7 @@ object Scaffolds {
     navigationContentDescription: String? = null,
     containerColor: Color = MaterialTheme.colorScheme.background,
     contentColor: Color = MaterialTheme.colorScheme.contentColorFor(containerColor).takeOrElse { MaterialTheme.colorScheme.onSurface },
-    scrolledContainerColor: Color = SignalTheme.colors.colorSurface2,
+    scrolledContainerColor: Color = if (SignalTheme.isPureBlack) Color.Black else SignalTheme.colors.colorSurface2,
     titleContent: @Composable (Float, String) -> Unit = { _, title ->
       Text(text = title, style = MaterialTheme.typography.titleLarge.copy(hyphens = Hyphens.Auto))
     },
@@ -235,34 +244,47 @@ object Scaffolds {
     scrollBehavior: TopAppBarScrollBehavior,
     navigationContentDescription: String? = null,
     containerColor: Color = MaterialTheme.colorScheme.background,
-    scrolledContainerColor: Color = SignalTheme.colors.colorSurface2,
+    scrolledContainerColor: Color = if (SignalTheme.isPureBlack) Color.Black else SignalTheme.colors.colorSurface2,
     actions: @Composable RowScope.() -> Unit = {}
   ) {
-    LargeTopAppBar(
-      title = {
-        Text(
-          text = title,
-          style = LocalTextStyle.current.copy(hyphens = Hyphens.Auto),
-          modifier = Modifier.expandedTitleInset(scrollBehavior.state)
-        )
-      },
-      navigationIcon = {
-        if (navigationIcon != null) {
-          IconButton(onClick = onNavigationClick) {
-            Icon(
-              imageVector = navigationIcon,
-              contentDescription = navigationContentDescription ?: stringResource(R.string.DefaultTopAppBar__navigate_up_content_description)
-            )
+    val isPureBlack = SignalTheme.isPureBlack
+    val isScrolled = rememberIsTopAppBarScrolled(scrollBehavior)
+    Box {
+      LargeTopAppBar(
+        title = {
+          Text(
+            text = title,
+            style = LocalTextStyle.current.copy(hyphens = Hyphens.Auto),
+            modifier = Modifier.expandedTitleInset(scrollBehavior.state)
+          )
+        },
+        navigationIcon = {
+          if (navigationIcon != null) {
+            IconButton(onClick = onNavigationClick) {
+              Icon(
+                imageVector = navigationIcon,
+                contentDescription = navigationContentDescription ?: stringResource(R.string.DefaultTopAppBar__navigate_up_content_description)
+              )
+            }
           }
-        }
-      },
-      actions = actions,
-      scrollBehavior = scrollBehavior,
-      colors = TopAppBarDefaults.topAppBarColors(
-        containerColor = containerColor,
-        scrolledContainerColor = scrolledContainerColor
+        },
+        actions = actions,
+        scrollBehavior = scrollBehavior,
+        colors = TopAppBarDefaults.topAppBarColors(
+          containerColor = containerColor,
+          scrolledContainerColor = scrolledContainerColor
+        )
       )
-    )
+      if (isPureBlack && isScrolled && scrolledContainerColor != Color.Transparent) {
+        HorizontalDivider(
+          thickness = 1.dp,
+          color = MaterialTheme.colorScheme.outlineVariant,
+          modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .testTag(TEST_TAG_SCROLLED_PURE_BLACK_DIVIDER)
+        )
+      }
+    }
   }
 
   /**
@@ -276,7 +298,7 @@ object Scaffolds {
     navigationIcon: ImageVector?,
     navigationContentDescription: String? = null,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    scrolledContainerColor: Color = SignalTheme.colors.colorSurface2,
+    scrolledContainerColor: Color = if (SignalTheme.isPureBlack) Color.Black else SignalTheme.colors.colorSurface2,
     actions: @Composable RowScope.() -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   ) {
@@ -312,20 +334,33 @@ object Scaffolds {
     titleContent: @Composable (Float, String) -> Unit,
     navigationIconContent: @Composable () -> Unit,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    scrolledContainerColor: Color = SignalTheme.colors.colorSurface2,
+    scrolledContainerColor: Color = if (SignalTheme.isPureBlack) Color.Black else SignalTheme.colors.colorSurface2,
     actions: @Composable RowScope.() -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
   ) {
-    TopAppBar(
-      title = { titleContent(scrollBehavior.state.contentOffset, title) },
-      navigationIcon = navigationIconContent,
-      scrollBehavior = scrollBehavior,
-      colors = TopAppBarDefaults.topAppBarColors(
-        containerColor = containerColor,
-        scrolledContainerColor = scrolledContainerColor
-      ),
-      actions = actions
-    )
+    val isPureBlack = SignalTheme.isPureBlack
+    val isScrolled = rememberIsTopAppBarScrolled(scrollBehavior)
+    Box {
+      TopAppBar(
+        title = { titleContent(scrollBehavior.state.contentOffset, title) },
+        navigationIcon = navigationIconContent,
+        scrollBehavior = scrollBehavior,
+        colors = TopAppBarDefaults.topAppBarColors(
+          containerColor = containerColor,
+          scrolledContainerColor = scrolledContainerColor
+        ),
+        actions = actions
+      )
+      if (isPureBlack && isScrolled && scrolledContainerColor != Color.Transparent) {
+        HorizontalDivider(
+          thickness = 1.dp,
+          color = MaterialTheme.colorScheme.outlineVariant,
+          modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .testTag(TEST_TAG_SCROLLED_PURE_BLACK_DIVIDER)
+        )
+      }
+    }
   }
 
   /**
@@ -384,6 +419,21 @@ object Scaffolds {
       }
     }
   }
+}
+
+/**
+ * Collie: true while content has scrolled underneath the top app bar, read through [derivedStateOf] so scrolling
+ * only recomposes when crossing the scrolled/unscrolled boundary.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberIsTopAppBarScrolled(scrollBehavior: TopAppBarScrollBehavior): Boolean {
+  return remember(scrollBehavior) {
+    derivedStateOf {
+      scrollBehavior.state.overlappedFraction > 0.01f ||
+        (scrollBehavior.isPinned && scrollBehavior.state.contentOffset < -0.5f)
+    }
+  }.value
 }
 
 /**

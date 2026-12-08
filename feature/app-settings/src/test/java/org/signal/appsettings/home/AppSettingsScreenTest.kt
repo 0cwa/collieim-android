@@ -6,8 +6,12 @@
 package org.signal.appsettings.home
 
 import android.app.Application
+import android.view.ContextThemeWrapper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
@@ -28,8 +32,10 @@ import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isLessThanOrEqualTo
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isTrue
 import org.junit.Rule
 import org.junit.Test
@@ -38,8 +44,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.appsettings.R
 import org.signal.appsettings.routes.AppSettingsRoute
+import org.signal.core.ui.compose.LocalSplitPaneSettingsEnabled
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.emoji.EmojiDependenciesRule
+import org.signal.core.ui.R as CoreUiR
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -386,6 +395,44 @@ class AppSettingsScreenTest {
     scrollTo(AppSettingsTestTags.ROW_COLLIE)
 
     composeTestRule.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).assertIsSelected()
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h700dp")
+  fun `split-pane settings sidebar uses true black chrome in Pure Black and elevated surface otherwise`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val pureBlackContext = ContextThemeWrapper(app, CoreUiR.style.ThemeOverlay_Collie_PureBlack)
+
+    var pureBlackContainer: Color? = null
+    var pureBlackScrolled: Color? = null
+    var regularDarkContainer: Color? = null
+    var regularDarkScrolled: Color? = null
+    var elevatedSurface1: Color? = null
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalSplitPaneSettingsEnabled provides true) {
+        CompositionLocalProvider(LocalContext provides pureBlackContext) {
+          SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+            pureBlackContainer = appSettingsContainerColor()
+            pureBlackScrolled = appSettingsScrolledContainerColor()
+            elevatedSurface1 = SignalTheme.colors.colorSurface1
+          }
+        }
+        CompositionLocalProvider(LocalContext provides app) {
+          SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+            regularDarkContainer = appSettingsContainerColor()
+            regularDarkScrolled = appSettingsScrolledContainerColor()
+          }
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    assertThat(pureBlackContainer).isEqualTo(Color.Black)
+    assertThat(pureBlackScrolled).isEqualTo(Color.Black)
+    assertThat(elevatedSurface1).isNotEqualTo(Color.Black)
+    assertThat(regularDarkContainer).isEqualTo(elevatedSurface1)
+    assertThat(regularDarkScrolled).isEqualTo(elevatedSurface1)
   }
 
   private fun setContent(

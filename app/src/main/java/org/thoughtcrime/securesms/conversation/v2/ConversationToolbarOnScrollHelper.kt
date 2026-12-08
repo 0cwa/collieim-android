@@ -44,7 +44,11 @@ class ConversationToolbarOnScrollHelper(
 
   @ColorRes
   private fun getActiveToolbarColor(hasWallpaper: Boolean): Int {
-    return if (hasWallpaper) R.color.conversation_toolbar_color_wallpaper_scrolled else MaterialR.attr.colorSurfaceContainer
+    return when {
+      hasWallpaper -> R.color.conversation_toolbar_color_wallpaper_scrolled
+      isPureBlack -> MaterialR.attr.colorSurface
+      else -> MaterialR.attr.colorSurfaceContainer
+    }
   }
 
   @ColorRes

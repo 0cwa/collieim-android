@@ -24,6 +24,7 @@ open class Material3OnScrollHelper(
   private val activity: FragmentActivity,
   private val setChatFolderColor: (Int) -> Unit = {},
   private val onSetToolbarColor: (Int) -> Unit = {},
+  private val onScrolledStateChanged: (Boolean) -> Unit = {},
   private val views: List<View> = emptyList(),
   private val viewStubs: List<Stub<out View>> = emptyList(),
   lifecycleOwner: LifecycleOwner
@@ -39,10 +40,12 @@ open class Material3OnScrollHelper(
     }
   }
 
+  protected val isPureBlack: Boolean = ThemeUtil.isPureBlackTheme(activity)
+
   open val activeColorSet: ColorSet = ColorSet.from(
     activity,
-    toolbarColorRes = MaterialR.attr.colorSurfaceContainer,
-    chatFolderColorRes = MaterialR.attr.colorSurface
+    toolbarColorRes = if (isPureBlack) MaterialR.attr.colorSurface else MaterialR.attr.colorSurfaceContainer,
+    chatFolderColorRes = if (isPureBlack) MaterialR.attr.colorSurfaceContainer else MaterialR.attr.colorSurface
   )
   open val inactiveColorSet: ColorSet = ColorSet.from(
     activity,
@@ -113,6 +116,7 @@ open class Material3OnScrollHelper(
 
     views.forEach { it.isActivated = isActive }
     viewStubs.filter { it.resolved() }.forEach { it.get().isActivated = isActive }
+    onScrolledStateChanged(isActive)
 
     if (animator?.isRunning == true) {
       animator?.reverse()

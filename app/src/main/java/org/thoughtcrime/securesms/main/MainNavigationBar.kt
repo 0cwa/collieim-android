@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.main
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -25,6 +27,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.drawText
@@ -56,10 +60,22 @@ import com.airbnb.lottie.compose.rememberLottieDynamicProperties
 import com.airbnb.lottie.compose.rememberLottieDynamicProperty
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Previews
+import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.compose.theme.colorAttribute
 import org.thoughtcrime.securesms.R
 
 private val LOTTIE_SIZE = 28.dp
+
+@VisibleForTesting
+object MainNavigationBarTestTags {
+  const val PURE_BLACK_BAR_DIVIDER = "main-nav-bar-pure-black-divider"
+  const val PURE_BLACK_RAIL_DIVIDER = "main-nav-rail-pure-black-divider"
+}
+
+@Composable
+internal fun mainNavigationBarContainerColor(): Color {
+  return if (SignalTheme.isPureBlack) Color.Black else colorAttribute(R.attr.navbar_container_color)
+}
 
 /**
  * Chats list bottom navigation bar.
@@ -69,40 +85,52 @@ fun MainNavigationBar(
   state: MainNavigationBarState,
   onDestinationSelected: (MainListRoute) -> Unit
 ) {
-  NavigationBar(
-    containerColor = colorAttribute(R.attr.navbar_container_color),
-    contentColor = MaterialTheme.colorScheme.onSurface,
-    modifier = Modifier.height(if (state.compact) 48.dp else 80.dp),
-    windowInsets = WindowInsets(0, 0, 0, 0)
-  ) {
-    state.destinations.forEach { destination ->
-      val badgeCount = when (destination) {
-        MainListRoute.Archive -> error("Not supported")
-        MainListRoute.Chats -> state.chatsCount
-        MainListRoute.Calls -> state.callsCount
-        MainListRoute.Stories -> state.storiesCount
-      }
+  val isPureBlack = SignalTheme.isPureBlack
+  Box {
+    NavigationBar(
+      containerColor = mainNavigationBarContainerColor(),
+      contentColor = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.height(if (state.compact) 48.dp else 80.dp),
+      windowInsets = WindowInsets(0, 0, 0, 0)
+    ) {
+      state.destinations.forEach { destination ->
+        val badgeCount = when (destination) {
+          MainListRoute.Archive -> error("Not supported")
+          MainListRoute.Chats -> state.chatsCount
+          MainListRoute.Calls -> state.callsCount
+          MainListRoute.Stories -> state.storiesCount
+        }
 
-      val selected = state.currentListLocation == destination
-      NavigationBarItem(
-        colors = NavigationBarItemDefaults.colors(
-          indicatorColor = colorAttribute(R.attr.navbar_active_indicator_color),
-          selectedTextColor = MaterialTheme.colorScheme.onSurface
-        ),
-        selected = selected,
-        icon = {
-          NavigationDestinationIcon(
-            destination = destination,
-            selected = selected
-          )
-        },
-        label = if (state.compact) null else {
-          { NavigationDestinationLabel(destination) }
-        },
-        onClick = {
-          onDestinationSelected(destination)
-        },
-        modifier = Modifier.drawNavigationBarBadge(count = badgeCount, compact = state.compact)
+        val selected = state.currentListLocation == destination
+        NavigationBarItem(
+          colors = NavigationBarItemDefaults.colors(
+            indicatorColor = colorAttribute(R.attr.navbar_active_indicator_color),
+            selectedTextColor = MaterialTheme.colorScheme.onSurface
+          ),
+          selected = selected,
+          icon = {
+            NavigationDestinationIcon(
+              destination = destination,
+              selected = selected
+            )
+          },
+          label = if (state.compact) null else {
+            { NavigationDestinationLabel(destination) }
+          },
+          onClick = {
+            onDestinationSelected(destination)
+          },
+          modifier = Modifier.drawNavigationBarBadge(count = badgeCount, compact = state.compact)
+        )
+      }
+    }
+    if (isPureBlack) {
+      HorizontalDivider(
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .testTag(MainNavigationBarTestTags.PURE_BLACK_BAR_DIVIDER)
       )
     }
   }
@@ -176,54 +204,66 @@ fun MainNavigationRail(
   mainFloatingActionButtonsCallback: MainFloatingActionButtonsCallback,
   onDestinationSelected: (MainListRoute) -> Unit
 ) {
-  NavigationRail(
-    containerColor = colorAttribute(R.attr.navbar_container_color)
-  ) {
-    Spacer(modifier = Modifier.height(40.dp).weight(1f, fill = false))
+  val isPureBlack = SignalTheme.isPureBlack
+  Box {
+    NavigationRail(
+      containerColor = mainNavigationBarContainerColor()
+    ) {
+      Spacer(modifier = Modifier.height(40.dp).weight(1f, fill = false))
 
-    MainFloatingActionButtons(
-      destination = state.currentListLocation,
-      callback = mainFloatingActionButtonsCallback,
-      modifier = Modifier.padding(vertical = 8.dp)
-    )
+      MainFloatingActionButtons(
+        destination = state.currentListLocation,
+        callback = mainFloatingActionButtonsCallback,
+        modifier = Modifier.padding(vertical = 8.dp)
+      )
 
-    Spacer(modifier = Modifier.height(40.dp).weight(1f, fill = false))
+      Spacer(modifier = Modifier.height(40.dp).weight(1f, fill = false))
 
-    val selectedDestination = if (state.currentListLocation == MainListRoute.Archive) {
-      MainListRoute.Chats
-    } else {
-      state.currentListLocation
-    }
-
-    state.destinations.forEachIndexed { idx, destination ->
-      val selected = selectedDestination == destination
-
-      Box {
-        NavigationRailItem(
-          colors = NavigationRailItemDefaults.colors(
-            indicatorColor = colorAttribute(R.attr.navbar_active_indicator_color)
-          ),
-          modifier = Modifier.padding(bottom = if (state.destinations.lastIndex == idx) 0.dp else 16.dp),
-          icon = {
-            NavigationDestinationIcon(
-              destination = destination,
-              selected = selected
-            )
-          },
-          label = {
-            NavigationDestinationLabel(destination)
-          },
-          selected = selected,
-          onClick = {
-            onDestinationSelected(destination)
-          }
-        )
-
-        NavigationRailCountIndicator(
-          state = state,
-          destination = destination
-        )
+      val selectedDestination = if (state.currentListLocation == MainListRoute.Archive) {
+        MainListRoute.Chats
+      } else {
+        state.currentListLocation
       }
+
+      state.destinations.forEachIndexed { idx, destination ->
+        val selected = selectedDestination == destination
+
+        Box {
+          NavigationRailItem(
+            colors = NavigationRailItemDefaults.colors(
+              indicatorColor = colorAttribute(R.attr.navbar_active_indicator_color)
+            ),
+            modifier = Modifier.padding(bottom = if (state.destinations.lastIndex == idx) 0.dp else 16.dp),
+            icon = {
+              NavigationDestinationIcon(
+                destination = destination,
+                selected = selected
+              )
+            },
+            label = {
+              NavigationDestinationLabel(destination)
+            },
+            selected = selected,
+            onClick = {
+              onDestinationSelected(destination)
+            }
+          )
+
+          NavigationRailCountIndicator(
+            state = state,
+            destination = destination
+          )
+        }
+      }
+    }
+    if (isPureBlack) {
+      VerticalDivider(
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier
+          .align(Alignment.CenterEnd)
+          .testTag(MainNavigationBarTestTags.PURE_BLACK_RAIL_DIVIDER)
+      )
     }
   }
 }

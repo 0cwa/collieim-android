@@ -6,16 +6,23 @@
 package org.signal.appsettings.routes
 
 import android.app.Application
+import android.view.ContextThemeWrapper
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
+import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import org.junit.Rule
@@ -24,8 +31,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.core.ui.compose.split.ListDetailEvents
+import org.signal.core.ui.compose.split.ListDetailSceneTestTags
 import org.signal.core.ui.compose.split.detailEntry
 import org.signal.core.ui.compose.theme.SignalTheme
+import org.signal.core.ui.R as CoreUiR
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -159,6 +168,60 @@ class AppSettingsNavigationTest {
     assertThat(closed).isEqualTo(0)
     assertThat(router.navigator.detail.value).isEqualTo(AppSettingsRoute.ChatsRoute.Chats)
     assertThat(router.losesEdits(AppSettingsNavigationEvent.Close)).isTrue()
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h700dp")
+  fun `split-pane settings navigation uses pure black background and hairline pane divider in Pure Black`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val pureBlackContext = ContextThemeWrapper(app, CoreUiR.style.ThemeOverlay_Collie_PureBlack)
+    var pureBlackContainer: Color? = null
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalContext provides pureBlackContext) {
+        SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+          pureBlackContainer = appSettingsNavigationContainerColor(isSplitPane = true)
+          AppSettingsNavigation(
+            router = router,
+            onClose = { closed++ },
+            home = { Text("Home") },
+            defaultDetailRoute = AppSettingsRoute.ChatsRoute.Chats,
+            detailEntries = {
+              detailEntry<AppSettingsRoute.ChatsRoute.Chats> { Text("Chats") }
+            }
+          )
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    assertThat(pureBlackContainer).isEqualTo(Color.Black)
+    composeTestRule.onNodeWithTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER).assertIsDisplayed()
+  }
+
+  @Test
+  @Config(qualifiers = "w800dp-h700dp")
+  fun `split-pane settings navigation keeps elevated surface and omits Pure Black divider outside Pure Black`() {
+    var darkContainer: Color? = null
+
+    composeTestRule.setContent {
+      SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+        darkContainer = appSettingsNavigationContainerColor(isSplitPane = true)
+        AppSettingsNavigation(
+          router = router,
+          onClose = { closed++ },
+          home = { Text("Home") },
+          defaultDetailRoute = AppSettingsRoute.ChatsRoute.Chats,
+          detailEntries = {
+            detailEntry<AppSettingsRoute.ChatsRoute.Chats> { Text("Chats") }
+          }
+        )
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    assertThat(darkContainer).isNotEqualTo(Color.Black)
+    composeTestRule.onNodeWithTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER).assertDoesNotExist()
   }
 
   private fun setContent(defaultDetailRoute: AppSettingsRoute, home: @Composable (AppSettingsRoute?) -> Unit = { Text("Home") }) {

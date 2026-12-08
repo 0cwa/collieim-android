@@ -4279,7 +4279,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     disassociatePinnedMessage(messageId)
     reassignCollapsedHead(messageId)
 
-    val protect = shouldSanitizeDeletedMessages()
+    // A caller that owns the secure-delete transaction marks the whole batch.
+    val protect = !skipSecureDelete && shouldSanitizeDeletedMessages()
     val db = writableDatabase
     val deletionOperation = {
       val deleted = db
@@ -4729,7 +4730,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     val threads = mutableSetOf<Long>()
     val unhandled = mutableListOf<SyncMessageId>()
 
-    writableDatabase.withFtsSecureDelete(SearchTable.FTS_TABLE_NAME) {
+    val db = writableDatabase
+    db.withFtsSecureDelete(SearchTable.FTS_TABLE_NAME) {
       for (message in messagesToDelete) {
         readableDatabase
           .select(ID, THREAD_ID)
@@ -4753,6 +4755,9 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
               unhandled += message
             }
           }
+      }
+      if (threads.isNotEmpty() && shouldSanitizeDeletedMessages()) {
+        CollieDeleteSanitizer.markPending(db)
       }
     }
 

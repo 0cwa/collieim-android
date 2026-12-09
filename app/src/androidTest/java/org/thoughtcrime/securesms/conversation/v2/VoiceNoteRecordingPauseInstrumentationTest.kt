@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.widget.TextView
+import androidx.core.view.ViewCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
@@ -55,10 +57,12 @@ class VoiceNoteRecordingPauseInstrumentationTest {
       clickVisibleRecorderControl(activity, R.id.record_pause_resume)
       assertPaused(activity, expected = true)
       assertControlDescription(activity, R.string.CollieVoiceNoteRecording__resume)
+      assertPausedChrome(activity, paused = true)
 
       clickVisibleRecorderControl(activity, R.id.record_pause_resume)
       assertPaused(activity, expected = false)
       assertControlDescription(activity, R.string.CollieVoiceNoteRecording__pause)
+      assertPausedChrome(activity, paused = false)
 
       // Give MediaRecorder time to produce a non-empty local clip before completing the recording.
       SystemClock.sleep(1_200)
@@ -111,6 +115,7 @@ class VoiceNoteRecordingPauseInstrumentationTest {
       waitForRecordingToStop(activity)
       onMain(activity) {
         assertFalse("Pause control should be hidden after cancel", it.findViewById<View>(R.id.record_pause_resume).isShown)
+        assertFalse("Paused badge should be hidden after cancel", it.findViewById<View>(R.id.record_paused_badge).isShown)
       }
     }
 
@@ -182,6 +187,21 @@ class VoiceNoteRecordingPauseInstrumentationTest {
     onMain(activity) {
       val view = it.findViewById<View>(R.id.record_pause_resume)
       assertEquals("Pause/resume accessible label", it.getString(stringId), view.contentDescription)
+    }
+  }
+
+  private fun assertPausedChrome(activity: MainActivity, paused: Boolean) {
+    onMain(activity) {
+      val button = it.findViewById<View>(R.id.record_pause_resume)
+      val badge = it.findViewById<TextView>(R.id.record_paused_badge)
+      val status = it.findViewById<TextView>(R.id.record_accessibility_status)
+      val expectedStatus = it.getString(
+        if (paused) R.string.CollieVoiceNoteRecording__paused else R.string.CollieVoiceNoteRecording__recording
+      )
+      assertEquals("Pause/resume selected state", paused, button.isSelected)
+      assertEquals("Pause/resume state description", expectedStatus, ViewCompat.getStateDescription(button))
+      assertEquals("Paused badge visibility", paused, badge.isShown)
+      assertEquals("Live region recording status", expectedStatus, status.text.toString())
     }
   }
 

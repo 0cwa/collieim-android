@@ -5,11 +5,14 @@
 
 package org.thoughtcrime.securesms.components.settings.conversation.group
 
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.signal.libsignal.zkgroup.groups.GroupMasterKey
 import org.thoughtcrime.securesms.groups.GroupId
+import org.thoughtcrime.securesms.recipients.Recipient
 
 class GroupSettingsStateTest {
 
@@ -19,14 +22,25 @@ class GroupSettingsStateTest {
 
   private fun createState(
     groupId: GroupId = v2GroupId,
+    threadId: Long = 1L,
     isActive: Boolean = true,
+    isTerminated: Boolean = false,
+    isBlocked: Boolean = false,
     isSelfAdmin: Boolean = true,
+    isSelfInGroup: Boolean = true,
     isAnnouncementGroup: Boolean = false
   ): GroupSettingsState {
+    val recipient = mockk<Recipient>(relaxed = true) {
+      every { this@mockk.isBlocked } returns isBlocked
+    }
     return GroupSettingsState(
       groupId = groupId,
+      recipient = recipient,
+      threadId = threadId,
       isActive = isActive,
+      isTerminated = isTerminated,
       isSelfAdmin = isSelfAdmin,
+      isSelfInGroup = isSelfInGroup,
       isAnnouncementGroup = isAnnouncementGroup
     )
   }
@@ -84,5 +98,33 @@ class GroupSettingsStateTest {
   @Test
   fun `isAnnouncementGroupRestricted is false for a normal group`() {
     assertFalse(createState(isAnnouncementGroup = false, isSelfAdmin = false).isAnnouncementGroupRestricted)
+  }
+
+  @Test
+  fun `canConfigureCollieOverrides is true for an active unblocked non-terminated group`() {
+    assertTrue(createState().canConfigureCollieOverrides)
+  }
+
+  @Test
+  fun `canConfigureCollieOverrides is false when group is blocked, terminated, or inactive`() {
+    assertFalse(createState(isBlocked = true).canConfigureCollieOverrides)
+    assertFalse(createState(isTerminated = true).canConfigureCollieOverrides)
+    assertFalse(createState(isActive = false).canConfigureCollieOverrides)
+  }
+
+  @Test
+  fun `canOpenGroupHub is true for an active joined v2 group with a thread`() {
+    assertTrue(createState().canOpenGroupHub)
+  }
+
+  @Test
+  fun `canOpenGroupHub is false for non-v2, blocked, terminated, inactive, pending, or threadless groups`() {
+    assertFalse(createState(groupId = v1GroupId).canOpenGroupHub)
+    assertFalse(createState(groupId = mmsGroupId).canOpenGroupHub)
+    assertFalse(createState(isBlocked = true).canOpenGroupHub)
+    assertFalse(createState(isTerminated = true).canOpenGroupHub)
+    assertFalse(createState(isActive = false).canOpenGroupHub)
+    assertFalse(createState(isSelfInGroup = false).canOpenGroupHub)
+    assertFalse(createState(threadId = -1L).canOpenGroupHub)
   }
 }

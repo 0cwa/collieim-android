@@ -27,6 +27,8 @@ data class GroupSettingsState(
   val isDeprecatedOrUnregistered: Boolean = false,
   val displayInternalRecipientDetails: Boolean = false,
   val starredMessagesEnabled: Boolean = false,
+  val starredMessagesCount: Int = 0,
+  val groupHubRoomCount: Int = 0,
   val disappearingMessagesLifespan: Int = 0,
   val canModifyBlockedState: Boolean = false,
   val isArchived: Boolean = false,
@@ -42,6 +44,7 @@ data class GroupSettingsState(
   val memberLabels: Map<RecipientId, StyledMemberLabel> = emptyMap(),
   val canSetOwnMemberLabel: Boolean = false,
   val isSelfAdmin: Boolean = false,
+  val isSelfInGroup: Boolean = true,
   val canAddToGroup: Boolean = false,
   val canEditGroupAttributes: Boolean = false,
   val isActive: Boolean = false,
@@ -66,6 +69,10 @@ data class GroupSettingsState(
 
   /** Disappearing messages can only be changed by those who can edit group attributes, and never on a blocked chat. */
   val canEditDisappearingMessages: Boolean = canEditGroupAttributes && !recipient.isBlocked
+
+  val canConfigureCollieOverrides: Boolean = isActive && !isTerminated && !recipient.isBlocked
+
+  val canOpenGroupHub: Boolean = groupId.isV2 && isSelfInGroup && canConfigureCollieOverrides && threadId > 0
 
   val canLeave: Boolean = isActive && groupId.isPush
 

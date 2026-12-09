@@ -12,15 +12,21 @@ package org.thoughtcrime.securesms.components.settings.conversation.shared
 
 import android.content.Context
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Previews
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.Rows.TextAndLabel
 import org.signal.core.ui.util.ExpirationUtil
 import org.thoughtcrime.securesms.R
 import kotlin.time.Duration.Companion.days
@@ -79,11 +85,34 @@ fun SoundsAndNotificationsRow(
 @Composable
 fun StarredMessagesRow(
   onClick: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  count: Int = 0
 ) {
   Rows.TextRow(
-    text = stringResource(R.string.ConversationSettingsFragment__starred_messages),
-    icon = painterResource(R.drawable.symbol_star_outline_24),
+    text = {
+      TextAndLabel(
+        text = stringResource(R.string.ConversationSettingsFragment__starred_messages).asCollieSettingTitle()
+      )
+    },
+    icon = {
+      Icon(
+        painter = painterResource(R.drawable.symbol_star_outline_24),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurface
+      )
+    },
+    trailingIcon = if (count > 0) {
+      {
+        Text(
+          text = count.toString(),
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          modifier = Modifier.padding(start = 16.dp)
+        )
+      }
+    } else {
+      null
+    },
     onClick = onClick,
     modifier = modifier
   )
@@ -179,6 +208,7 @@ private fun ChatSettingsRowsPreview() {
       SoundsAndNotificationsRow(onClick = {})
       SoundsAndNotificationsRow(enabled = false, onClick = {})
       StarredMessagesRow(onClick = {})
+      StarredMessagesRow(count = 3, onClick = {})
     }
   }
 }

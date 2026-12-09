@@ -10,20 +10,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.PreviewWrapper
 import org.signal.appsettings.R
@@ -37,6 +44,7 @@ import org.signal.core.ui.compose.Rows.TextAndLabel
 import org.signal.core.ui.compose.Scaffolds
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.ui.compose.SignalPreviewWrapper
+import org.signal.core.ui.compose.requestFocusWhenReady
 import org.signal.core.ui.R as CoreUiR
 
 @VisibleForTesting
@@ -120,6 +128,7 @@ private fun CustomDurationDialog(currentDays: Int?, onDismiss: () -> Unit, onApp
   var input by rememberSaveable { mutableStateOf(currentDays?.toString().orEmpty()) }
   val days = input.toIntOrNull()?.takeIf { it > 0 }
   val invalidInput = input.isNotEmpty() && days == null
+  val focusRequester = remember { FocusRequester() }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -129,13 +138,22 @@ private fun CustomDurationDialog(currentDays: Int?, onDismiss: () -> Unit, onApp
         value = input,
         onValueChange = { input = it },
         label = { Text(stringResource(R.string.preferences_storage__retention_days)) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        keyboardOptions = KeyboardOptions(
+          keyboardType = KeyboardType.Number,
+          imeAction = ImeAction.Done
+        ),
+        keyboardActions = KeyboardActions(onDone = { days?.let(onApply) }),
         singleLine = true,
         isError = invalidInput,
         supportingText = {
           if (invalidInput) Text(stringResource(R.string.preferences_storage__invalid_retention_days))
-        }
+        },
+        modifier = Modifier.focusRequester(focusRequester)
       )
+
+      LaunchedEffect(Unit) {
+        focusRequester.requestFocusWhenReady()
+      }
     },
     confirmButton = {
       TextButton(onClick = { days?.let(onApply) }, enabled = days != null) {
@@ -163,6 +181,7 @@ private fun ConfirmDurationDialog(
     title = stringResource(R.string.preferences_storage__delete_older_messages),
     body = "$deletionWarning $linkedDeviceWarning",
     confirm = stringResource(R.string.preferences_storage__delete),
+    confirmColor = MaterialTheme.colorScheme.error,
     dismiss = stringResource(android.R.string.cancel),
     onConfirm = { onEvent(KeepMessagesSettingsEvent.DurationConfirmed) },
     onDeny = { onEvent(KeepMessagesSettingsEvent.DialogDismissed) },

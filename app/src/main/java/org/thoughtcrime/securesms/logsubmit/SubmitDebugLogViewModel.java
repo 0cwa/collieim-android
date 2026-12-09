@@ -4,6 +4,7 @@ import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
@@ -15,13 +16,18 @@ import org.signal.debuglogsviewer.DebugLogsViewer;
 import org.signal.remoteconfig.RemoteConfig;
 import org.thoughtcrime.securesms.database.LogDatabase;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.service.KeyCachingService;
 import org.thoughtcrime.securesms.util.SingleLiveEvent;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 import io.reactivex.rxjava3.core.Observable;
+import io.reactivex.rxjava3.core.ObservableEmitter;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
 public class SubmitDebugLogViewModel extends ViewModel {
@@ -37,14 +43,40 @@ public class SubmitDebugLogViewModel extends ViewModel {
   private final SingleLiveEvent<Long>       slowPrefixWarning;
   private final long                        firstViewTime;
   private final byte[]                      trace;
+  private final BooleanSupplier             isLockedSupplier;
+  private final BooleanSupplier             showSlowDebugLogWarningSupplier;
+  private final Supplier<LogDatabase>       logDatabaseSupplier;
+  private final Runnable                    flushLogs;
+  private final LongSupplier                clock;
 
   private SubmitDebugLogViewModel() {
-    this.repo              = new SubmitDebugLogRepository();
-    this.mode              = new MutableLiveData<>();
-    this.trace             = new byte[0];
-    this.firstViewTime     = System.currentTimeMillis();
-    this.event             = new SingleLiveEvent<>();
-    this.slowPrefixWarning = new SingleLiveEvent<>();
+    this(new SubmitDebugLogRepository(),
+         KeyCachingService::isLocked,
+         RemoteConfig::showSlowDebugLogWarning,
+         () -> LogDatabase.getInstance(AppDependencies.getApplication()),
+         Log::blockUntilAllWritesFinished,
+         System::currentTimeMillis);
+  }
+
+  @VisibleForTesting
+  SubmitDebugLogViewModel(@NonNull SubmitDebugLogRepository repo,
+                          @NonNull BooleanSupplier isLockedSupplier,
+                          @NonNull BooleanSupplier showSlowDebugLogWarningSupplier,
+                          @NonNull Supplier<LogDatabase> logDatabaseSupplier,
+                          @NonNull Runnable flushLogs,
+                          @NonNull LongSupplier clock)
+  {
+    this.repo                            = repo;
+    this.mode                            = new MutableLiveData<>();
+    this.trace                           = new byte[0];
+    this.firstViewTime                   = clock.getAsLong();
+    this.event                           = new SingleLiveEvent<>();
+    this.slowPrefixWarning               = new SingleLiveEvent<>();
+    this.isLockedSupplier                = isLockedSupplier;
+    this.showSlowDebugLogWarningSupplier = showSlowDebugLogWarningSupplier;
+    this.logDatabaseSupplier             = logDatabaseSupplier;
+    this.flushLogs                       = flushLogs;
+    this.clock                           = clock;
   }
 
   @NonNull Observable<List<String>> getLogLinesObservable() {
@@ -53,14 +85,14 @@ public class SubmitDebugLogViewModel extends ViewModel {
       try {
         mode.postValue(Mode.LOADING);
 
-        long prefixStartTime = System.currentTimeMillis();
+        long prefixStartTime = clock.getAsLong();
         repo.getPrefixLogLines(prefixLines -> {
-          long prefixDurationMillis = System.currentTimeMillis() - prefixStartTime;
-          if (prefixDurationMillis > SLOW_PREFIX_THRESHOLD_MILLIS && RemoteConfig.showSlowDebugLogWarning()) {
-            slowPrefixWarning.postValue(prefixDurationMillis);
-          }
-
           try {
+            long prefixDurationMillis = clock.getAsLong() - prefixStartTime;
+            if (prefixDurationMillis > SLOW_PREFIX_THRESHOLD_MILLIS && shouldShowSlowPrefixWarning()) {
+              slowPrefixWarning.postValue(prefixDurationMillis);
+            }
+
             List<String> prefixStrings = new ArrayList<>();
             for (LogLine line : prefixLines) {
               prefixStrings.add(line.getText());
@@ -70,10 +102,15 @@ public class SubmitDebugLogViewModel extends ViewModel {
             }
             stopwatch.split("prefix");
 
-            Log.blockUntilAllWritesFinished();
+            if (isLockedSupplier.getAsBoolean()) {
+              completeWithPrefixOnly(emitter);
+              return;
+            }
+
+            flushLogs.run();
             stopwatch.split("flush");
 
-            LogDatabase logDatabase = LogDatabase.getInstance(AppDependencies.getApplication());
+            LogDatabase logDatabase = logDatabaseSupplier.get();
             logDatabase.logs().trimToSize();
             stopwatch.split("trim-old");
 
@@ -113,15 +150,20 @@ public class SubmitDebugLogViewModel extends ViewModel {
             } finally {
               logDatabase.getReadableDatabase().endTransaction();
             }
-          } catch (IllegalStateException ise) {
-            if (!emitter.isDisposed()) {
-              mode.postValue(Mode.NORMAL);
-              emitter.onComplete();
-            }
           } catch (Exception e) {
-            if (!emitter.isDisposed()) {
+            if (isLockedSupplier.getAsBoolean()) {
+              Log.w(TAG, "Unable to read persisted logs while locked; showing prefix logs only.", e);
+              completeWithPrefixOnly(emitter);
+            } else if (!emitter.isDisposed()) {
               Log.e(TAG, "Error loading log lines", e);
               emitter.onError(e);
+            }
+          } catch (AssertionError e) {
+            if (isLockedSupplier.getAsBoolean()) {
+              Log.w(TAG, "Keystore or log database unavailable while locked; showing prefix logs only.", e);
+              completeWithPrefixOnly(emitter);
+            } else {
+              throw e;
             }
           }
         });
@@ -132,6 +174,25 @@ public class SubmitDebugLogViewModel extends ViewModel {
         }
       }
     }).subscribeOn(Schedulers.io());
+  }
+
+  private boolean shouldShowSlowPrefixWarning() {
+    if (isLockedSupplier.getAsBoolean()) {
+      return false;
+    }
+    try {
+      return showSlowDebugLogWarningSupplier.getAsBoolean();
+    } catch (RuntimeException e) {
+      Log.w(TAG, "Unable to read slow debug log warning flag.", e);
+      return false;
+    }
+  }
+
+  private void completeWithPrefixOnly(@NonNull ObservableEmitter<List<String>> emitter) {
+    if (!emitter.isDisposed()) {
+      mode.postValue(Mode.NORMAL);
+      emitter.onComplete();
+    }
   }
 
   @NonNull LiveData<Mode> getMode() {

@@ -140,16 +140,23 @@ public class SubmitDebugLogRepository {
         outputStream.putNextEntry(new ZipEntry("log.txt"));
         outputStream.write(prefixLines.toString().getBytes(StandardCharsets.UTF_8));
 
-        try (LogDatabase.LogTable.Reader reader = LogDatabase.getInstance(context).logs().getAllBeforeTime(untilTime)) {
-          while (reader.hasNext()) {
-            outputStream.write(reader.next().getBytes());
-            outputStream.write("\n".getBytes());
-          }
-        } catch (IllegalStateException e) {
-          if (!KeyCachingService.isLocked()) {
-            Log.e(TAG, "Failed to read row!", e);
-            callback.accept(false);
-            return;
+        if (!KeyCachingService.isLocked()) {
+          try (LogDatabase.LogTable.Reader reader = LogDatabase.getInstance(context).logs().getAllBeforeTime(untilTime)) {
+            while (reader.hasNext()) {
+              outputStream.write(reader.next().getBytes());
+              outputStream.write("\n".getBytes());
+            }
+          } catch (IllegalStateException e) {
+            if (!KeyCachingService.isLocked()) {
+              Log.e(TAG, "Failed to read row!", e);
+              callback.accept(false);
+              return;
+            }
+          } catch (RuntimeException | AssertionError e) {
+            if (!KeyCachingService.isLocked()) {
+              throw e;
+            }
+            Log.w(TAG, "Unable to read persisted logs while locked; writing prefix logs only.", e);
           }
         }
 

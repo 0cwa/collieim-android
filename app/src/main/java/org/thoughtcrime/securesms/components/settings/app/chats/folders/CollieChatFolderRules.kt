@@ -264,6 +264,16 @@ object CollieChatFolderEvaluator {
 
   /** Whether [chat] shows in the non-ALL [folder], including its unread-only and muted filters. */
   fun matches(folder: ChatFolderRecord, chat: CollieChatFacts, allFolders: List<ChatFolderRecord> = emptyList()): Boolean {
+    val resolver = if (folder.criteria != null && allFolders.isNotEmpty()) {
+      folderResolver(allFolders)
+    } else {
+      FolderResolver.NONE
+    }
+    return matches(folder, chat, resolver)
+  }
+
+  /** Whether [chat] shows in the non-ALL [folder], reusing a prebuilt [resolver] for `chat.inFolder` lookups. */
+  fun matches(folder: ChatFolderRecord, chat: CollieChatFacts, resolver: FolderResolver): Boolean {
     if (folder.folderType == ChatFolderRecord.FolderType.ALL) return true
     val criteria = folder.criteria
     if (criteria != null) {
@@ -271,7 +281,6 @@ object CollieChatFolderEvaluator {
         spec = withFolderExceptions(criteria, folder),
         visibility = ChatFolderVisibility(showOnlyUnread = folder.showUnread, showMutedChats = folder.showMutedChats)
       )
-      val resolver = if (allFolders.isEmpty()) FolderResolver.NONE else folderResolver(allFolders)
       return ChatFolderCriteriaAdapter.evaluateChatFolderWithVisibility(
         criteria = resolved,
         item = SmartChatTabsCriteriaBridge.item(chat),
@@ -296,7 +305,9 @@ object CollieChatFolderEvaluator {
   }
 
   fun isUncategorized(chat: CollieChatFacts, folders: List<ChatFolderRecord>): Boolean {
-    return categorizingFolders(folders).none { matches(it, chat, folders) }
+    val categorizing = categorizingFolders(folders)
+    val resolver = if (categorizing.any { it.criteria != null }) folderResolver(folders) else FolderResolver.NONE
+    return categorizing.none { matches(it, chat, resolver) }
   }
 
   /** Whether [chat] shows in the built-in tab under [config]. */
@@ -321,10 +332,15 @@ object CollieChatFolderEvaluator {
 
   /** How many of [chats] the folder shows, split by chat kind. */
   fun countMatches(folder: ChatFolderRecord, chats: List<CollieChatFacts>, allFolders: List<ChatFolderRecord> = emptyList()): MatchCount {
+    val resolver = if (folder.criteria != null && allFolders.isNotEmpty()) {
+      folderResolver(allFolders)
+    } else {
+      FolderResolver.NONE
+    }
     var direct = 0
     var groups = 0
     var other = 0
-    chats.filter { matches(folder, it, allFolders) }.forEach {
+    chats.filter { matches(folder, it, resolver) }.forEach {
       when (it.kind) {
         CollieChatFacts.Kind.INDIVIDUAL -> direct++
         CollieChatFacts.Kind.GROUP_V2 -> groups++

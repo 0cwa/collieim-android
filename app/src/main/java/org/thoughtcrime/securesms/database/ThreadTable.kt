@@ -1109,13 +1109,15 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
   fun getUnarchivedConversationList(conversationFilter: ConversationFilter, pinned: Boolean, offset: Long, limit: Long, chatFolder: ChatFolderRecord): Cursor {
     val folderQuery = chatFolder.toQuery()
     val filterQuery = conversationFilter.toQuery()
-    val where = if (pinned) {
-      "$ARCHIVED = 0 AND $PINNED_ORDER NOT NULL $filterQuery $folderQuery"
-    } else {
-      "$ARCHIVED = 0 AND $PINNED_ORDER IS NULL AND $MEANINGFUL_MESSAGES != 0 $filterQuery $folderQuery"
+    val pinnedFirstDisabled = CollieChatFolderSql.isPinnedFirstDisabled(chatFolder)
+    val where = when {
+      pinnedFirstDisabled && pinned -> "0"
+      pinnedFirstDisabled -> "$ARCHIVED = 0 AND ($MEANINGFUL_MESSAGES != 0 OR $PINNED_ORDER NOT NULL) $filterQuery $folderQuery"
+      pinned -> "$ARCHIVED = 0 AND $PINNED_ORDER NOT NULL $filterQuery $folderQuery"
+      else -> "$ARCHIVED = 0 AND $PINNED_ORDER IS NULL AND $MEANINGFUL_MESSAGES != 0 $filterQuery $folderQuery"
     }
 
-    val query = if (pinned) {
+    val query = if (pinned && !pinnedFirstDisabled) {
       createQuery(where, PINNED_ORDER + " ASC", offset, limit)
     } else {
       val customOrderBy = if (CollieFlags.smartChatTabs && CollieFlags.criteriaRuleBuilder) {
@@ -1150,6 +1152,9 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
   }
 
   fun getPinnedConversationListCount(conversationFilter: ConversationFilter, chatFolder: ChatFolderRecord? = null): Int {
+    if (CollieChatFolderSql.isPinnedFirstDisabled(chatFolder)) {
+      return 0
+    }
     val filterQuery = conversationFilter.toQuery()
 
     return if (chatFolder == null || chatFolder.folderType == ChatFolderRecord.FolderType.ALL && !CollieChatFolderSql.isUncategorizedCatchAll(chatFolder)) {

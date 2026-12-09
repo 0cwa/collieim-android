@@ -28,6 +28,11 @@ import org.thoughtcrime.securesms.collie.criteria.SortDirection
 import org.thoughtcrime.securesms.collie.criteria.SortKey
 import org.thoughtcrime.securesms.collie.criteria.SortSpec
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFacts.Kind
+import org.thoughtcrime.securesms.conversationlist.AddToFolderBottomSheet
+import org.thoughtcrime.securesms.conversationlist.hasAdvancedCriteria
+import org.thoughtcrime.securesms.conversationlist.isThreadListAlreadyAdded
+import org.thoughtcrime.securesms.database.CollieChatFolderSql
+import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.CollieChatFolderValues
@@ -396,6 +401,250 @@ class CollieChatFolderRulesTest {
     } finally {
       unmockkStatic(SignalStore::class, AppDependencies::class)
       unmockkObject(SignalStore, AppDependencies)
+    }
+  }
+
+  @Test
+  fun `matches overload with prebuilt FolderResolver evaluates chat inFolder and countMatches reuses it`() {
+    val folderAId = ChatFolderId.generate()
+    val folderBId = ChatFolderId.generate()
+    val folderA = ChatFolderRecord(
+      id = 1,
+      name = "Books",
+      chatFolderId = folderAId,
+      criteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book")))))
+      )
+    )
+    val folderB = ChatFolderRecord(
+      id = 2,
+      name = "Derived",
+      chatFolderId = folderBId,
+      criteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_IN_FOLDER, CriteriaOperator.HAS_ANY, CriteriaValue.TextList(listOf(folderAId.toString()))))))
+      )
+    )
+    val bookClub = CollieChatFacts(1L, 10L, Kind.GROUP_V2, 6, isUnread = false, isMuted = false, title = "Book club")
+    val dana = CollieChatFacts(2L, 20L, Kind.INDIVIDUAL, 0, isUnread = false, isMuted = false, title = "Dana")
+
+    val allFolders = listOf(folderA, folderB)
+    val resolver = CollieChatFolderEvaluator.folderResolver(allFolders)
+    assertTrue(CollieChatFolderEvaluator.matches(folderB, bookClub, resolver))
+    assertFalse(CollieChatFolderEvaluator.matches(folderB, dana, resolver))
+
+    val count = CollieChatFolderEvaluator.countMatches(folderB, listOf(bookClub, dana), allFolders)
+    assertEquals(CollieChatFolderEvaluator.MatchCount(direct = 0, groups = 1, other = 0), count)
+  }
+
+  @Test
+  fun `catchAllQuery unions criteria folder thread IDs into one NOT IN clause alongside legacy folders`() {
+    mockkObject(CollieFlags, CollieChatFolderRulesStore)
+    try {
+      every { CollieFlags.smartChatTabs } returns true
+      every { CollieFlags.criteriaRuleBuilder } returns true
+      every { CollieChatFolderRulesStore.catchAll() } returns CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED)
+
+      val books = ChatFolderRecord(
+        id = 1,
+        name = "Books",
+        criteria = CollieCriteriaSpec(
+          domain = CriteriaDomain.CHAT,
+          matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book")))))
+        )
+      )
+      val groups = ChatFolderRecord(
+        id = 2,
+        name = "Groups",
+        criteria = CollieCriteriaSpec(
+          domain = CriteriaDomain.CHAT,
+          matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP)))))
+        )
+      )
+      val legacy = ChatFolderRecord(id = 3, name = "Legacy DMs", showIndividualChats = true)
+
+      val facts = listOf(
+        CollieChatFacts(10L, 100L, Kind.GROUP_V2, 5, isUnread = false, isMuted = false, title = "Book club"),
+        CollieChatFacts(20L, 200L, Kind.GROUP_V2, 8, isUnread = false, isMuted = false, title = "Family"),
+        CollieChatFacts(30L, 300L, Kind.INDIVIDUAL, 0, isUnread = false, isMuted = false, title = "Dana")
+      )
+
+      var factsLoadCount = 0
+      val sql = CollieChatFolderSql.catchAllQuery(
+        allFolders = listOf(books, groups, legacy),
+        factsProvider = {
+          factsLoadCount++
+          facts
+        },
+        folderQuery = { "AND (legacy_${it.id})" }
+      )
+
+      assertEquals(1, factsLoadCount)
+      assertEquals(
+        "AND (${ThreadTable.TABLE_NAME}.${ThreadTable.ID} NOT IN (10,20)) AND NOT COALESCE((1 AND (legacy_3)), 0)",
+        sql
+      )
+
+      // When criteria folders match zero chats, no NOT IN clause is emitted.
+      val emptyCriteriaSql = CollieChatFolderSql.catchAllQuery(
+        allFolders = listOf(books, legacy),
+        factsProvider = { listOf(facts.last()) },
+        folderQuery = { "AND (legacy_${it.id})" }
+      )
+      assertEquals("AND NOT COALESCE((1 AND (legacy_3)), 0)", emptyCriteriaSql)
+    } finally {
+      unmockkObject(CollieFlags, CollieChatFolderRulesStore)
+    }
+  }
+
+  @Test
+  fun `orderBy LAST_ACTIVITY ASC guards null and non-positive dates with COALESCE`() {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.smartChatTabs } returns true
+      every { CollieFlags.criteriaRuleBuilder } returns true
+
+      val ascSpec = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        sort = SortSpec(SortKey.LAST_ACTIVITY.wire, SortDirection.ASC, pinnedFirst = true)
+      )
+      val descSpec = ascSpec.copy(sort = SortSpec(SortKey.LAST_ACTIVITY.wire, SortDirection.DESC, pinnedFirst = true))
+
+      val ascOrder = CollieChatFolderSql.orderBy(ascSpec)
+      assertEquals(
+        "CASE WHEN COALESCE(${ThreadTable.TABLE_NAME}.${ThreadTable.DATE}, 0) <= 0 THEN 1 ELSE 0 END ASC, ${ThreadTable.TABLE_NAME}.${ThreadTable.DATE} ASC, ${ThreadTable.TABLE_NAME}.${ThreadTable.ID} ASC",
+        ascOrder
+      )
+      assertNull(CollieChatFolderSql.orderBy(descSpec))
+    } finally {
+      unmockkObject(CollieFlags)
+    }
+  }
+
+  @Test
+  fun `isPinnedFirstDisabled honors flags, folder type, and sort pinnedFirst`() {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.smartChatTabs } returns true
+      every { CollieFlags.criteriaRuleBuilder } returns true
+
+      val criteriaPinnedFalse = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        sort = SortSpec(SortKey.ALPHABETICAL.wire, SortDirection.ASC, pinnedFirst = false)
+      )
+      val criteriaPinnedTrue = criteriaPinnedFalse.copy(
+        sort = SortSpec(SortKey.ALPHABETICAL.wire, SortDirection.ASC, pinnedFirst = true)
+      )
+
+      val customDisabled = ChatFolderRecord(id = 1, name = "Alpha", criteria = criteriaPinnedFalse)
+      val customEnabled = ChatFolderRecord(id = 2, name = "Alpha Pinned", criteria = criteriaPinnedTrue)
+      val customNoCriteria = ChatFolderRecord(id = 3, name = "Simple")
+      val allChats = ChatFolderRecord(id = 4, name = "All", folderType = ChatFolderRecord.FolderType.ALL, criteria = criteriaPinnedFalse)
+
+      assertTrue(CollieChatFolderSql.isPinnedFirstDisabled(customDisabled))
+      assertFalse(CollieChatFolderSql.isPinnedFirstDisabled(customEnabled))
+      assertFalse(CollieChatFolderSql.isPinnedFirstDisabled(customNoCriteria))
+      assertFalse(CollieChatFolderSql.isPinnedFirstDisabled(allChats))
+      assertFalse(CollieChatFolderSql.isPinnedFirstDisabled(null))
+
+      every { CollieFlags.criteriaRuleBuilder } returns false
+      assertFalse(CollieChatFolderSql.isPinnedFirstDisabled(customDisabled))
+    } finally {
+      unmockkObject(CollieFlags)
+    }
+  }
+
+  @Test
+  fun `resolveChatTitle uses localized Note to Self label for self chat`() {
+    assertEquals("Note to Self", CollieChatFolderSql.resolveChatTitle(rawTitle = "Alice", isSelf = true, noteToSelfTitle = "Note to Self"))
+    assertEquals("Note to Self", CollieChatFolderSql.resolveChatTitle(rawTitle = null, isSelf = true, noteToSelfTitle = "Note to Self"))
+    assertEquals("Alice", CollieChatFolderSql.resolveChatTitle(rawTitle = "Alice", isSelf = true, noteToSelfTitle = null))
+    assertEquals("Book club", CollieChatFolderSql.resolveChatTitle(rawTitle = "Book club", isSelf = false, noteToSelfTitle = "Note to Self"))
+  }
+
+  @Test
+  fun `AddToFolderBottomSheet ignores stale legacy flags for advanced-criteria folders`() {
+    mockkObject(CollieFlags, CollieChatFolderRulesStore)
+    try {
+      every { CollieFlags.smartChatTabs } returns true
+      every { CollieFlags.criteriaRuleBuilder } returns true
+
+      val bookCriteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book")))))
+      )
+      val folderId = ChatFolderId.generate()
+      every { CollieChatFolderRulesStore.criteria(folderId) } returns bookCriteria
+
+      // Parcelable strips criteria on the record, leaving stale showGroupChats = true.
+      val parcelledConvertedFolder = ChatFolderRecord(
+        id = 10L,
+        name = "Books",
+        chatFolderId = folderId,
+        showGroupChats = true,
+        showIndividualChats = false,
+        includedChats = listOf(100L),
+        excludedChats = listOf(200L),
+        criteria = null
+      )
+      val parcelledIndividualFolder = parcelledConvertedFolder.copy(
+        showGroupChats = false,
+        showIndividualChats = true
+      )
+
+      assertTrue(hasAdvancedCriteria(parcelledConvertedFolder))
+      // Non-included group/direct chats can still be explicitly added despite stale legacy flags.
+      assertFalse(
+        isThreadListAlreadyAdded(
+          folder = parcelledConvertedFolder,
+          threadIds = listOf(300L),
+          threadTypes = listOf(AddToFolderBottomSheet.ThreadType.GROUP.value)
+        )
+      )
+      assertFalse(
+        isThreadListAlreadyAdded(
+          folder = parcelledIndividualFolder,
+          threadIds = listOf(301L),
+          threadTypes = listOf(AddToFolderBottomSheet.ThreadType.INDIVIDUAL.value)
+        )
+      )
+      // Explicitly included chat reports already added.
+      assertTrue(
+        isThreadListAlreadyAdded(
+          folder = parcelledConvertedFolder,
+          threadIds = listOf(100L),
+          threadTypes = listOf(AddToFolderBottomSheet.ThreadType.GROUP.value)
+        )
+      )
+      // Excluded chat is never already added.
+      assertFalse(
+        isThreadListAlreadyAdded(
+          folder = parcelledConvertedFolder,
+          threadIds = listOf(200L),
+          threadTypes = listOf(AddToFolderBottomSheet.ThreadType.GROUP.value)
+        )
+      )
+
+      // When criteriaRuleBuilder is off, legacy showGroupChats / showIndividualChats behavior applies.
+      every { CollieFlags.criteriaRuleBuilder } returns false
+      assertFalse(hasAdvancedCriteria(parcelledConvertedFolder))
+      assertTrue(
+        isThreadListAlreadyAdded(
+          folder = parcelledConvertedFolder,
+          threadIds = listOf(300L),
+          threadTypes = listOf(AddToFolderBottomSheet.ThreadType.GROUP.value)
+        )
+      )
+      assertTrue(
+        isThreadListAlreadyAdded(
+          folder = parcelledIndividualFolder,
+          threadIds = listOf(301L),
+          threadTypes = listOf(AddToFolderBottomSheet.ThreadType.INDIVIDUAL.value)
+        )
+      )
+    } finally {
+      unmockkObject(CollieFlags, CollieChatFolderRulesStore)
     }
   }
 }

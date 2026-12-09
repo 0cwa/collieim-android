@@ -244,6 +244,7 @@ class CollieSmartChatTabsDeviceTest {
         compose.onNodeWithTag(CollieRuleBuilderTestTags.itemAvatar(bookClubThread.toString()), useUnmergedTree = true).assertExists()
         compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge(bookClubThread.toString()), useUnmergedTree = true)
           .assertTextEquals(context.getString(R.string.CollieRuleBuilder__match))
+        compose.onNodeWithTag(CollieRuleBuilderTestTags.item(familyThread.toString())).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge(familyThread.toString()), useUnmergedTree = true)
           .assertTextEquals(context.getString(R.string.CollieRuleBuilder__match))
         captureCheckpoint("advanced-rules-editor")

@@ -191,7 +191,7 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
     protected int getTotalCount() {
       int unarchivedCount = threadTable.getUnarchivedConversationListCount(conversationFilter, chatFolder);
 
-      pinnedCount   = threadTable.getPinnedConversationListCount(conversationFilter, chatFolder);
+      pinnedCount   = CollieChatFolderSql.isPinnedFirstDisabled(chatFolder) ? 0 : threadTable.getPinnedConversationListCount(conversationFilter, chatFolder);
       archivedCount = threadTable.getArchivedConversationListCount(conversationFilter);
       unpinnedCount = unarchivedCount - pinnedCount;
       totalCount    = unarchivedCount;
@@ -233,27 +233,32 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
         return organizedAndArchive;
       }
 
-      if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasPinnedHeader()) {
-        MatrixCursor pinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
-        pinnedHeaderCursor.addRow(ConversationReader.PINNED_HEADER);
-        cursors.add(pinnedHeaderCursor);
-        limit--;
+      if (CollieChatFolderSql.isPinnedFirstDisabled(chatFolder)) {
+        Cursor mainCursor = threadTable.getUnarchivedConversationList(conversationFilter, false, offset, limit, chatFolder);
+        cursors.add(mainCursor);
+      } else {
+        if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasPinnedHeader()) {
+          MatrixCursor pinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
+          pinnedHeaderCursor.addRow(ConversationReader.PINNED_HEADER);
+          cursors.add(pinnedHeaderCursor);
+          limit--;
+        }
+
+        Cursor pinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, true, offset, limit, chatFolder);
+        cursors.add(pinnedCursor);
+        limit -= pinnedCursor.getCount();
+
+        if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasUnpinnedHeader()) {
+          MatrixCursor unpinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
+          unpinnedHeaderCursor.addRow(ConversationReader.UNPINNED_HEADER);
+          cursors.add(unpinnedHeaderCursor);
+          limit--;
+        }
+
+        long   unpinnedOffset = Math.max(0, offset - pinnedCount - getHeaderOffset());
+        Cursor unpinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, false, unpinnedOffset, limit, chatFolder);
+        cursors.add(unpinnedCursor);
       }
-
-      Cursor pinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, true, offset, limit, chatFolder);
-      cursors.add(pinnedCursor);
-      limit -= pinnedCursor.getCount();
-
-      if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasUnpinnedHeader()) {
-        MatrixCursor unpinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
-        unpinnedHeaderCursor.addRow(ConversationReader.UNPINNED_HEADER);
-        cursors.add(unpinnedHeaderCursor);
-        limit--;
-      }
-
-      long   unpinnedOffset = Math.max(0, offset - pinnedCount - getHeaderOffset());
-      Cursor unpinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, false, unpinnedOffset, limit, chatFolder);
-      cursors.add(unpinnedCursor);
 
       boolean shouldInsertConversationFilterFooter = offset + originalLimit >= totalCount && hasConversationFilterFooter();
       boolean shouldInsertArchivedFooter = offset + originalLimit >= totalCount - (shouldInsertConversationFilterFooter ? 1 : 0) && hasArchivedFooter();

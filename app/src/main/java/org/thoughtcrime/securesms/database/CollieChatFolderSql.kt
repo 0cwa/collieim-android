@@ -10,7 +10,9 @@ import org.signal.core.util.requireBoolean
 import org.signal.core.util.requireInt
 import org.signal.core.util.requireLong
 import org.signal.core.util.requireString
+import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.FolderResolver
 import org.thoughtcrime.securesms.collie.criteria.SortDirection
 import org.thoughtcrime.securesms.collie.criteria.SortKey
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
@@ -18,6 +20,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCh
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderEvaluator
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieGroupSizeRule
+import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.recipients.Recipient
 
@@ -64,6 +67,16 @@ object CollieChatFolderSql {
     return CollieFlags.smartChatTabs && folder != null && folder.folderType == ChatFolderRecord.FolderType.ALL && CollieChatFolderRulesStore.catchAll().isUncategorized
   }
 
+  /** Whether [folder]'s criteria sort mixes pinned chats into the main sorted list instead of keeping pinned chats first. */
+  @JvmStatic
+  fun isPinnedFirstDisabled(folder: ChatFolderRecord?): Boolean {
+    return CollieFlags.smartChatTabs &&
+      CollieFlags.criteriaRuleBuilder &&
+      folder != null &&
+      folder.folderType != ChatFolderRecord.FolderType.ALL &&
+      folder.criteria?.sort?.pinnedFirst == false
+  }
+
   /**
    * SQL condition (`AND ...`) for a folder whose membership is defined by device-local advanced [ChatFolderRecord.criteria].
    * Evaluates [folder] over active unarchived chats with folder exceptions, visibility filters, and `chat.inFolder` cycle guard.
@@ -71,15 +84,17 @@ object CollieChatFolderSql {
   fun criteriaQuery(
     folder: ChatFolderRecord,
     allFolders: List<ChatFolderRecord> = SignalDatabase.chatFolders.getCurrentChatFolders(),
-    facts: List<CollieChatFacts> = loadChatFacts(includeAllActive = true)
+    facts: List<CollieChatFacts> = loadChatFacts(includeAllActive = true),
+    resolver: FolderResolver? = null
   ): String {
     if (!CollieFlags.smartChatTabs || !CollieFlags.criteriaRuleBuilder || folder.criteria == null) {
       return ""
     }
 
+    val effectiveResolver = resolver ?: CollieChatFolderEvaluator.folderResolver(allFolders)
     val matchingIds = facts
       .asSequence()
-      .filter { CollieChatFolderEvaluator.matches(folder, it, allFolders) }
+      .filter { CollieChatFolderEvaluator.matches(folder, it, effectiveResolver) }
       .map { it.threadId }
       .toList()
 
@@ -105,7 +120,7 @@ object CollieChatFolderSql {
       SortKey.LAST_ACTIVITY -> if (sort.direction == SortDirection.DESC) {
         null
       } else {
-        "CASE WHEN $THREAD.${ThreadTable.DATE} = 0 THEN 1 ELSE 0 END ASC, $THREAD.${ThreadTable.DATE} ASC, $THREAD.${ThreadTable.ID} ASC"
+        "CASE WHEN COALESCE($THREAD.${ThreadTable.DATE}, 0) <= 0 THEN 1 ELSE 0 END ASC, $THREAD.${ThreadTable.DATE} ASC, $THREAD.${ThreadTable.ID} ASC"
       }
       SortKey.UNREAD_FIRST -> "($THREAD.${ThreadTable.UNREAD_COUNT} > 0 OR $THREAD.${ThreadTable.READ} = ${ThreadTable.ReadStatus.ForcedUnread.serialize()}) DESC, $THREAD.${ThreadTable.DATE} DESC, $THREAD.${ThreadTable.ID} ASC"
       SortKey.ALPHABETICAL -> "CASE WHEN $CHAT_TITLE_EXPR IS NULL THEN 1 ELSE 0 END ASC, LOWER($CHAT_TITLE_EXPR) $dir, $THREAD.${ThreadTable.DATE} DESC, $THREAD.${ThreadTable.ID} ASC"
@@ -127,16 +142,60 @@ object CollieChatFolderSql {
     }
 
     val allFolders = SignalDatabase.chatFolders.getCurrentChatFolders()
-    val categorizing = CollieChatFolderEvaluator.categorizingFolders(allFolders)
-    val sharedFacts by lazy { loadChatFacts(includeAllActive = true) }
-    return categorizing.joinToString(separator = " ") { folder ->
-      val query = if (CollieFlags.criteriaRuleBuilder && folder.criteria != null) {
-        criteriaQuery(folder, allFolders, sharedFacts)
-      } else {
-        folderQuery(folder)
-      }
-      "AND NOT COALESCE((1 $query), 0)"
+    return catchAllQuery(
+      allFolders = allFolders,
+      factsProvider = { loadChatFacts(includeAllActive = true) },
+      folderQuery = folderQuery
+    )
+  }
+
+  internal fun catchAllQuery(
+    allFolders: List<ChatFolderRecord>,
+    factsProvider: () -> List<CollieChatFacts>,
+    folderQuery: (ChatFolderRecord) -> String
+  ): String {
+    if (!CollieFlags.smartChatTabs || !CollieChatFolderRulesStore.catchAll().isUncategorized) {
+      return ""
     }
+
+    val categorizing = CollieChatFolderEvaluator.categorizingFolders(allFolders)
+    val criteriaFolders = if (CollieFlags.criteriaRuleBuilder) {
+      categorizing.filter { it.criteria != null }
+    } else {
+      emptyList()
+    }
+    val legacyFolders = if (CollieFlags.criteriaRuleBuilder) {
+      categorizing.filter { it.criteria == null }
+    } else {
+      categorizing
+    }
+
+    val clauses = mutableListOf<String>()
+    if (criteriaFolders.isNotEmpty()) {
+      val facts = factsProvider()
+      val resolver = CollieChatFolderEvaluator.folderResolver(allFolders)
+      val matchedThreadIds = LinkedHashSet<Long>()
+      for (folder in criteriaFolders) {
+        for (chat in facts) {
+          if (CollieChatFolderEvaluator.matches(folder, chat, resolver)) {
+            matchedThreadIds += chat.threadId
+          }
+        }
+      }
+      if (matchedThreadIds.isNotEmpty()) {
+        clauses += "AND ($THREAD.${ThreadTable.ID} NOT IN (${matchedThreadIds.joinToString(",")}))"
+      }
+    }
+
+    for (folder in legacyFolders) {
+      clauses += "AND NOT COALESCE((1 ${folderQuery(folder)}), 0)"
+    }
+
+    return clauses.joinToString(separator = " ")
+  }
+
+  internal fun resolveChatTitle(rawTitle: String?, isSelf: Boolean, noteToSelfTitle: String?): String? {
+    return if (isSelf && !noteToSelfTitle.isNullOrBlank()) noteToSelfTitle else rawTitle
   }
 
   /** Facts for every chat the conversation list shows (or every active unarchived chat when [includeAllActive] is true). */
@@ -146,6 +205,7 @@ object CollieChatFolderSql {
     }
     val now = System.currentTimeMillis()
     val selfRecipientId = runCatching { Recipient.self().id.toLong() }.getOrNull()
+    val noteToSelfTitle = runCatching { AppDependencies.application.getString(R.string.note_to_self) }.getOrNull()
     val visibilityFilter = if (includeAllActive) {
       ""
     } else {
@@ -177,6 +237,7 @@ object CollieChatFolderSql {
 
     return SignalDatabase.threads.readableDatabase.rawQuery(query, null).readToList { cursor ->
       val recipientId = cursor.requireLong("thread_recipient_id")
+      val isSelf = selfRecipientId != null && recipientId == selfRecipientId
       val kind = when (cursor.requireInt("recipient_type")) {
         RecipientTable.RecipientType.INDIVIDUAL.id -> CollieChatFacts.Kind.INDIVIDUAL
         RecipientTable.RecipientType.GV2.id -> CollieChatFacts.Kind.GROUP_V2
@@ -189,13 +250,17 @@ object CollieChatFolderSql {
         activeMemberCount = cursor.requireInt("member_count"),
         isUnread = cursor.requireBoolean("is_unread"),
         isMuted = cursor.requireBoolean("is_muted"),
-        title = cursor.requireString("chat_title"),
+        title = resolveChatTitle(
+          rawTitle = cursor.requireString("chat_title"),
+          isSelf = isSelf,
+          noteToSelfTitle = noteToSelfTitle
+        ),
         hasUnreadMention = cursor.requireBoolean("has_unread_mention"),
         isPinned = cursor.requireBoolean("is_pinned"),
         isInContacts = cursor.requireBoolean("is_in_contacts"),
         hasDisappearingTimer = cursor.requireBoolean("has_disappearing_timer"),
         lastActivityMs = cursor.requireLong("last_activity_ms").takeIf { it > 0L },
-        isSelf = selfRecipientId != null && recipientId == selfRecipientId
+        isSelf = isSelf
       )
     }
   }

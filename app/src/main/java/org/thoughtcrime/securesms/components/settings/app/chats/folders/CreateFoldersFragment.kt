@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -284,8 +282,13 @@ fun CreateFolderScreen(
     )
   }
 
-  Box(modifier = Modifier.fillMaxSize()) {
-    LazyColumn {
+  Column(modifier = modifier.fillMaxSize()) {
+    LazyColumn(
+      modifier = Modifier
+        .weight(1f)
+        .fillMaxWidth(),
+      contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
       item {
         TextField(
           value = state.currentFolder.folderRecord.name,
@@ -293,7 +296,7 @@ fun CreateFolderScreen(
           onValueChange = onNameChange,
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
           singleLine = true,
-          modifier = modifier
+          modifier = Modifier
             .fillMaxWidth()
             .focusRequester(focusRequester)
             .padding(top = 16.dp, bottom = 12.dp, start = 20.dp, end = 28.dp)
@@ -505,45 +508,48 @@ fun CreateFolderScreen(
           )
         }
       }
-
-      item { Spacer(modifier = Modifier.height(60.dp)) }
     }
 
-    val hasRuleProblem = state.hasCollieRuleProblem()
-    Buttons.MediumTonal(
-      colors = ButtonDefaults.filledTonalButtonColors(
-        contentColor = if (state.currentFolder.folderRecord.name.isBlank()) {
-          MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        } else {
-          MaterialTheme.colorScheme.onSurface
-        },
-        containerColor = if (state.currentFolder.folderRecord.name.isBlank()) {
-          MaterialTheme.colorScheme.surfaceVariant
-        } else {
-          MaterialTheme.colorScheme.primaryContainer
-        },
-        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
-      ),
-      enabled = hasChanges && !hasRuleProblem,
-      onClick = {
-        if (hasRuleProblem) {
-          return@MediumTonal
-        }
-        if (state.currentFolder.folderRecord.name.isBlank()) {
-          onShowToast()
-        } else {
-          onCreateConfirmed()
-        }
-      },
-      modifier = modifier
-        .align(Alignment.BottomEnd)
-        .padding(end = 16.dp, bottom = 16.dp)
-        .testTag(CollieSmartTabsTestTags.FOLDER_SAVE)
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)
     ) {
-      if (isNewFolder) {
-        Text(text = stringResource(R.string.CreateFoldersFragment__create))
-      } else {
-        Text(text = stringResource(R.string.CreateFoldersFragment__save))
+      val hasRuleProblem = state.hasCollieRuleProblem()
+      Buttons.MediumTonal(
+        colors = ButtonDefaults.filledTonalButtonColors(
+          contentColor = if (state.currentFolder.folderRecord.name.isBlank()) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+          } else {
+            MaterialTheme.colorScheme.onSurface
+          },
+          containerColor = if (state.currentFolder.folderRecord.name.isBlank()) {
+            MaterialTheme.colorScheme.surfaceVariant
+          } else {
+            MaterialTheme.colorScheme.primaryContainer
+          },
+          disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
+        ),
+        enabled = hasChanges && !hasRuleProblem,
+        onClick = {
+          if (hasRuleProblem) {
+            return@MediumTonal
+          }
+          if (state.currentFolder.folderRecord.name.isBlank()) {
+            onShowToast()
+          } else {
+            onCreateConfirmed()
+          }
+        },
+        modifier = Modifier
+          .align(Alignment.CenterEnd)
+          .testTag(CollieSmartTabsTestTags.FOLDER_SAVE)
+      ) {
+        if (isNewFolder) {
+          Text(text = stringResource(R.string.CreateFoldersFragment__create))
+        } else {
+          Text(text = stringResource(R.string.CreateFoldersFragment__save))
+        }
       }
     }
   }

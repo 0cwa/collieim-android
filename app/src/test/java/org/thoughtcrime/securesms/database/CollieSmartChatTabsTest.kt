@@ -321,6 +321,52 @@ class CollieSmartChatTabsTest {
     }
     assertEquals(family.threadId, orderedSize[0])
     assertEquals(bookClub.threadId, orderedSize[1])
+
+    // Pin Work: with pinnedFirst = true it stays in the pinned split; with pinnedFirst = false it sorts inline alphabetically at the end.
+    SignalDatabase.threads.pinConversations(listOf(work.threadId))
+    assertEquals(1, SignalDatabase.threads.getPinnedConversationListCount(ConversationFilter.OFF, sortedGroups()))
+    val pinnedFirstUnpinned = SignalDatabase.threads.getUnarchivedConversationList(ConversationFilter.OFF, pinned = false, offset = 0, limit = 20, chatFolder = sortedGroups()).use { cursor ->
+      val ids = mutableListOf<Long>()
+      while (cursor.moveToNext()) {
+        ids += cursor.getLong(cursor.getColumnIndexOrThrow(ThreadTable.ID))
+      }
+      ids
+    }
+    assertEquals(listOf(bookClub.threadId, family.threadId, nightShift.threadId), pinnedFirstUnpinned)
+
+    val mixedAlpha = sortedGroups().copy(criteria = sortedGroupsSpec.copy(sort = SortSpec(SortKey.ALPHABETICAL.wire, SortDirection.ASC, pinnedFirst = false)))
+    assertEquals(0, SignalDatabase.threads.getPinnedConversationListCount(ConversationFilter.OFF, mixedAlpha))
+    assertEquals(4, SignalDatabase.threads.getUnarchivedConversationListCount(ConversationFilter.OFF, mixedAlpha))
+    val pinnedSplitWhenDisabled = SignalDatabase.threads.getUnarchivedConversationList(ConversationFilter.OFF, pinned = true, offset = 0, limit = 20, chatFolder = mixedAlpha).use { it.count }
+    assertEquals(0, pinnedSplitWhenDisabled)
+    val orderedMixed = SignalDatabase.threads.getUnarchivedConversationList(ConversationFilter.OFF, pinned = false, offset = 0, limit = 20, chatFolder = mixedAlpha).use { cursor ->
+      val ids = mutableListOf<Long>()
+      while (cursor.moveToNext()) {
+        ids += cursor.getLong(cursor.getColumnIndexOrThrow(ThreadTable.ID))
+      }
+      ids
+    }
+    assertEquals(listOf(bookClub.threadId, family.threadId, nightShift.threadId, work.threadId), orderedMixed)
+  }
+
+  @Test
+  fun loadChatFactsPopulatesNoteToSelfTitleForSelfThread() {
+    recipients.insertOutgoingMessage(recipients.self)
+    val selfThread = SignalDatabase.threads.getThreadIdFor(recipients.self)!!
+    SignalDatabase.threads.update(selfThread, false)
+
+    val selfFacts = CollieChatFolderSql.loadChatFacts().single { it.threadId == selfThread }
+    assertTrue(selfFacts.isSelf)
+    assertEquals("Note to Self", selfFacts.title)
+
+    val noteSpec = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(
+        MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Note to Self"))))
+      )
+    )
+    val notesFolder = createFolder(ChatFolderRecord(name = "Notes", criteria = noteSpec))
+    assertTabs(notesFolder(), setOf(selfThread))
   }
 
   // region Helpers

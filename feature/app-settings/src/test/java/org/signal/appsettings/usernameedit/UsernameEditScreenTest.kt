@@ -9,16 +9,20 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
 import assertk.assertThat
 import assertk.assertions.contains
+import assertk.assertions.isLessThanOrEqualTo
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,19 +55,67 @@ class UsernameEditScreenTest {
   )
 
   @Test
-  fun givenNoGenerateNickname_whenIDisplayScreen_thenIExpectNoGenerateButton() {
-    setContent(UsernameEditState(canGenerateNickname = false))
+  fun givenNoGenerateNickname_whenIDisplayScreen_thenIExpectNoGenerateButtonOrAnnouncement() {
+    setContent(UsernameEditState(canGenerateNickname = false, generatedNickname = "Abcdef123456"))
 
     composeTestRule.onNodeWithText("Generate nickname").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(UsernameEditTestTags.GENERATE_NICKNAME_BUTTON).assertDoesNotExist()
+    composeTestRule.onNodeWithTag(UsernameEditTestTags.GENERATED_NICKNAME_ANNOUNCEMENT).assertDoesNotExist()
   }
 
   @Test
   fun givenCanGenerateNickname_whenIClickGenerate_thenIExpectGenerateNicknameClickedEvent() {
     setContent(UsernameEditState(canGenerateNickname = true))
 
-    composeTestRule.onNodeWithText("Generate nickname").performClick()
+    composeTestRule.onNodeWithTag(UsernameEditTestTags.GENERATE_NICKNAME_BUTTON).performClick()
 
     assertThat(events).contains(UsernameEditEvent.GenerateNicknameClicked)
+  }
+
+  @Test
+  fun givenCanGenerateNickname_whenIDisplayScreen_thenGenerateButtonIsPlacedAboveNicknameField() {
+    setContent(UsernameEditState(canGenerateNickname = true))
+
+    val generateBounds = composeTestRule.onNodeWithTag(UsernameEditTestTags.GENERATE_NICKNAME_BUTTON)
+      .assertIsDisplayed()
+      .assertIsEnabled()
+      .getUnclippedBoundsInRoot()
+    val fieldBounds = composeTestRule.onNodeWithTag(UsernameEditTestTags.NICKNAME_INPUT)
+      .assertIsDisplayed()
+      .getUnclippedBoundsInRoot()
+
+    assertThat(generateBounds.bottom).isLessThanOrEqualTo(fieldBounds.top)
+  }
+
+  @Test
+  fun givenGeneratedNickname_whenIDisplayScreen_thenPoliteLiveRegionAnnouncesIt() {
+    setContent(UsernameEditState(canGenerateNickname = true, nickname = "Abcdef123456", generatedNickname = "Abcdef123456"))
+
+    composeTestRule.onNodeWithTag(UsernameEditTestTags.GENERATED_NICKNAME_ANNOUNCEMENT)
+      .assertExists()
+      .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+      .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Generated nickname Abcdef123456")))
+  }
+
+  @Test
+  fun givenGeneratedNickname_whenCleared_thenPoliteLiveRegionClearsAnnouncement() {
+    var state by mutableStateOf(
+      UsernameEditState(canGenerateNickname = true, nickname = "Abcdef123456", generatedNickname = "Abcdef123456")
+    )
+    composeTestRule.setContent {
+      UsernameEditScreen(state = state, onEvent = { events += it })
+    }
+
+    composeTestRule.onNodeWithContentDescription("Generated nickname Abcdef123456").assertExists()
+
+    state = state.copy(nickname = "custom", generatedNickname = null)
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithContentDescription("Generated nickname Abcdef123456").assertDoesNotExist()
+    composeTestRule.onNodeWithTag(UsernameEditTestTags.GENERATED_NICKNAME_ANNOUNCEMENT)
+      .assertExists()
+      .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+      .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
   }
 
   @Test

@@ -7,8 +7,10 @@ package org.signal.appsettings.usernameedit
 
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -52,6 +54,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +84,8 @@ import org.signal.core.util.UsernameUtil
 object UsernameEditTestTags {
   const val SCROLLER = "scroller"
   const val USERNAME = "username"
+  const val GENERATE_NICKNAME_BUTTON = "generate-nickname-button"
+  const val GENERATED_NICKNAME_ANNOUNCEMENT = "generated-nickname-announcement"
   const val NICKNAME_INPUT = "nickname-input"
   const val DISCRIMINATOR_INPUT = "discriminator-input"
   const val RESERVING = "reserving"
@@ -153,6 +161,40 @@ fun UsernameEditScreen(
             .testTag(UsernameEditTestTags.USERNAME)
         )
 
+        if (state.canGenerateNickname) {
+          FlowRow(
+            horizontalArrangement = Arrangement.End,
+            itemVerticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalGutters()
+              .padding(top = 16.dp)
+          ) {
+            TextButton(
+              onClick = { onEvent(UsernameEditEvent.GenerateNicknameClicked) },
+              enabled = state.inputEnabled,
+              modifier = Modifier.testTag(UsernameEditTestTags.GENERATE_NICKNAME_BUTTON)
+            ) {
+              Text(stringResource(R.string.UsernameEditScreen__generate_nickname))
+            }
+          }
+
+          val announcement = state.generatedNickname?.let {
+            stringResource(R.string.UsernameEditScreen__generated_announcement, it)
+          }
+          Box(
+            modifier = Modifier
+              .size(1.dp)
+              .testTag(UsernameEditTestTags.GENERATED_NICKNAME_ANNOUNCEMENT)
+              .semantics {
+                liveRegion = LiveRegionMode.Polite
+                if (announcement != null) {
+                  contentDescription = announcement
+                }
+              }
+          )
+        }
+
         UsernameField(
           state = state,
           onEvent = onEvent,
@@ -161,18 +203,8 @@ fun UsernameEditScreen(
           modifier = Modifier
             .fillMaxWidth()
             .horizontalGutters()
-            .padding(top = 24.dp)
+            .padding(top = if (state.canGenerateNickname) 4.dp else 24.dp)
         )
-
-        if (state.canGenerateNickname) {
-          TextButton(
-            onClick = { onEvent(UsernameEditEvent.GenerateNicknameClicked) },
-            enabled = state.inputEnabled,
-            modifier = Modifier.align(Alignment.Start).horizontalGutters()
-          ) {
-            Text(stringResource(R.string.UsernameEditScreen__generate_nickname))
-          }
-        }
 
         val learnMore = stringResource(R.string.UsernameEditScreen__learn_more)
         val description = stringResource(R.string.UsernameEditScreen__usernames_let_others_message, learnMore)

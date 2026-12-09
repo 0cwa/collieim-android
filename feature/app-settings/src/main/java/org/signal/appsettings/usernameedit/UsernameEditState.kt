@@ -13,6 +13,8 @@ data class UsernameEditState(
   /** Whether the field shows the discriminator at all, which it only does once there is one to show. */
   val showDiscriminator: Boolean = false,
   val canGenerateNickname: Boolean = false,
+  /** Most recently generated nickname for polite accessibility announcements, cleared on manual nickname edits. */
+  val generatedNickname: String? = null,
   /** The username above the field: the one reserved for what's typed, or the user's current one. Null prompts them to choose one. */
   val username: String? = null,
   /** True while a username is being reserved for what's typed. */

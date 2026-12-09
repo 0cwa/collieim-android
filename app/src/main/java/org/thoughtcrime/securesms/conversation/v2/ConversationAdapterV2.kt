@@ -10,13 +10,13 @@ import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.appcompat.widget.AppCompatButton
 import androidx.core.view.children
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.RequestManager
+import com.google.android.material.button.MaterialButton
 import org.signal.core.util.concurrent.SignalExecutors
 import org.signal.core.util.logging.Log
 import org.signal.core.util.toOptional
@@ -151,12 +151,8 @@ class ConversationAdapterV2(
 
   init {
     registerFactory(FilteredMessage::class.java) { parent ->
-      FilteredMessageViewHolder(
-        AppCompatButton(parent.context).apply {
-          layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-          setText(R.string.ConversationTextFilters__reveal)
-        }
-      )
+      val view = CachedInflater.from(parent.context).inflate<View>(R.layout.collie_conversation_item_filtered_message, parent, false)
+      FilteredMessageViewHolder(view)
     }
 
     registerFactory(ThreadHeader::class.java, ::ThreadHeaderViewHolder, R.layout.conversation_item_thread_header)
@@ -230,10 +226,12 @@ class ConversationAdapterV2(
     override fun areContentsTheSame(newItem: FilteredMessage) = this == newItem
   }
 
-  private inner class FilteredMessageViewHolder(private val button: AppCompatButton) : MappingViewHolder<FilteredMessage>(button) {
+  private inner class FilteredMessageViewHolder(itemView: View) : MappingViewHolder<FilteredMessage>(itemView) {
+    private val revealButton: MaterialButton = itemView.findViewById(R.id.filtered_message_reveal_button)
+
     override fun bind(model: FilteredMessage) {
-      button.isEnabled = model.id != null
-      button.setOnClickListener {
+      revealButton.isEnabled = model.id != null
+      revealButton.setOnClickListener {
         val position = bindingAdapterPosition
         if (position != RecyclerView.NO_POSITION && model.id != null) {
           toggleFilteredMessage(model.id)

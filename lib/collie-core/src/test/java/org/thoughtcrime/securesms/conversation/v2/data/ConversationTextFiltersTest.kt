@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.conversation.v2.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,5 +39,26 @@ class ConversationTextFiltersTest {
     assertTrue(filters.matchesMessage("Neutral body") { sequenceOf("Neutral", "A SPOILER") })
     assertFalse(filters.matchesMessage("Neutral body") { sequenceOf("Neutral") })
     assertFalse(ConversationTextFilters().matchesMessage("Neutral body") { error("No rules need caption access") })
+  }
+
+  @Test
+  fun `ruleCount counts trimmed non-empty distinct lines`() {
+    assertEquals(0, ConversationTextFilters.ruleCount(null))
+    assertEquals(0, ConversationTextFilters.ruleCount(""))
+    assertEquals(0, ConversationTextFilters.ruleCount("  \n\r\n\t  "))
+    assertEquals(1, ConversationTextFilters.ruleCount("  spoiler  \n\nspoiler\r\n"))
+    assertEquals(2, ConversationTextFilters.ruleCount("spoiler\nmatch result\n  spoiler  "))
+  }
+
+  @Test
+  fun `activeRuleCount reflects deduplicated global and chat rules`() {
+    assertEquals(0, ConversationTextFilters().activeRuleCount)
+    assertEquals(
+      3,
+      ConversationTextFilters(
+        globalRules = "spoiler\n  alert \n\n",
+        chatRules = "alert\nmatch result\r\n"
+      ).activeRuleCount
+    )
   }
 }

@@ -2,4 +2,9 @@
 <resources>
     <string name="CollieSettings__text_filters">Text filters</string>
     <string name="CollieSettings__text_filters_summary">Collapse messages matching words or phrases you choose.</string>
+    <string name="CollieSettings__text_filters_off">Off</string>
+    <plurals name="CollieSettings__text_filters_active_count">
+        <item quantity="one">%d filter</item>
+        <item quantity="other">%d filters</item>
+    </plurals>
 </resources>

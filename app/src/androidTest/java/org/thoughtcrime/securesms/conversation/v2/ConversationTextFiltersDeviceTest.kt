@@ -10,9 +10,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.hamcrest.Matchers.allOf
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -89,7 +91,8 @@ class ConversationTextFiltersDeviceTest {
         }
 
         scrollToDescendant(R.id.conversation_item_recycler, withText(R.string.ConversationTextFilters__reveal), timeoutMs = 20_000)
-        onView(withText(R.string.ConversationTextFilters__reveal)).check(matches(isDisplayed()))
+        onView(allOf(withId(R.id.filtered_message_reveal_button), withText(R.string.ConversationTextFilters__reveal)))
+          .check(matches(isDisplayed()))
         scrollToDescendant(R.id.conversation_item_recycler, withText(replyText), timeoutMs = 20_000)
         onView(withText(replyText)).check(matches(isDisplayed()))
         onView(withText(originalText)).check(matches(isDisplayed()))

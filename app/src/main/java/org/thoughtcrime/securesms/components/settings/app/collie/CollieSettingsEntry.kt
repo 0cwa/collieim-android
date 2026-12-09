@@ -23,6 +23,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.TextFiltersDialog
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsRepository
 import org.thoughtcrime.securesms.components.settings.app.labs.LabsSettingsViewModel
+import org.thoughtcrime.securesms.conversation.v2.data.ConversationTextFilters
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.pin.RecoveryPinGuard
@@ -40,12 +41,14 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   var keepMusicPlayingWhileRecording by remember { mutableStateOf(SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording) }
   val authenticate = rememberBackupKeyPhoneAuthentication(stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key))
 
+  var globalTextFilters by remember { mutableStateOf(SignalStore.settings.globalTextFilters) }
   var editingTextFilters by rememberSaveable { mutableStateOf(false) }
   if (CollieFlags.textFilters && editingTextFilters) {
     TextFiltersDialog(
-      initialRules = SignalStore.settings.globalTextFilters,
+      initialRules = globalTextFilters,
       onSave = {
         SignalStore.settings.globalTextFilters = it
+        globalTextFilters = it
         editingTextFilters = false
       },
       onDismiss = { editingTextFilters = false }
@@ -67,6 +70,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     showHardening = CollieFlags.hardeningSettings,
     showUsbLock = CollieFlags.usbLock,
     onTextFiltersClick = if (CollieFlags.textFilters) ({ editingTextFilters = true }) else null,
+    textFiltersActiveCount = if (CollieFlags.textFilters) ConversationTextFilters.ruleCount(globalTextFilters) else 0,
     onAppUpdatesClick = { parentEventEmitter.navigateTo(AppSettingsRoute.AppUpdates) },
     showSwipeToArchive = CollieFlags.disableSwipeToArchive,
     swipeToArchive = swipeToArchive,

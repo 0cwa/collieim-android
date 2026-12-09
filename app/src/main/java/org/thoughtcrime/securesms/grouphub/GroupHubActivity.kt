@@ -63,6 +63,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -72,11 +73,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers
+import io.reactivex.rxjava3.disposables.Disposable
 import io.reactivex.rxjava3.schedulers.Schedulers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -112,6 +119,10 @@ class GroupHubActivity : PassphraseRequiredActivity() {
   private var snapshot by mutableStateOf<HubSnapshot?>(null)
   private var refreshFailed by mutableStateOf(false)
   private val snapshotMutex = Mutex()
+  private val refreshTriggers = MutableSharedFlow<Unit>(
+    extraBufferCapacity = 1,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST
+  )
 
   override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
     super.onCreate(savedInstanceState, ready)
@@ -124,6 +135,9 @@ class GroupHubActivity : PassphraseRequiredActivity() {
       finish()
       return
     }
+    lifecycleScope.launch {
+      refreshTriggers.collect { performRefresh() }
+    }
     setContent { SignalTheme { Content() } }
   }
 
@@ -135,23 +149,25 @@ class GroupHubActivity : PassphraseRequiredActivity() {
   private fun isCurrentAccount(): Boolean = accountId == SignalStore.account.aci?.toString()
 
   private fun refresh() {
-    lifecycleScope.launch {
-      try {
-        snapshotMutex.withLock {
-          snapshot = withContext(Dispatchers.IO) {
-            val chats = loadGroupHubChats()
-            HubSnapshot(store.read(), chats)
-          }
-          refreshFailed = false
+    refreshTriggers.tryEmit(Unit)
+  }
+
+  private suspend fun performRefresh() {
+    try {
+      snapshotMutex.withLock {
+        snapshot = withContext(Dispatchers.IO) {
+          val chats = loadGroupHubChats()
+          HubSnapshot(store.read(), chats)
         }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        if (isCurrentAccount()) {
-          refreshFailed = true
-        } else {
-          finish()
-        }
+        refreshFailed = false
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (isCurrentAccount()) {
+        refreshFailed = true
+      } else {
+        finish()
       }
     }
   }
@@ -179,15 +195,38 @@ class GroupHubActivity : PassphraseRequiredActivity() {
     val existingGenerals = data?.hubs.orEmpty().mapTo(mutableSetOf()) { it.general }
     val generalChoices = chats.filter { it.canBeGeneral && it.id !in existingGenerals }
 
-    DisposableEffect(Unit) {
-      val disposable = RxDatabaseObserver.conversationList
-        .throttleLatest(200, TimeUnit.MILLISECONDS, Schedulers.io())
-        .observeOn(AndroidSchedulers.mainThread())
-        .subscribe(
-          { if (isCurrentAccount()) refresh() },
-          { /* ignore observer error */ }
-        )
-      onDispose { disposable.dispose() }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+      var disposable: Disposable? = null
+      fun subscribeObserver() {
+        if (disposable != null) return
+        disposable = RxDatabaseObserver.conversationList
+          .skip(1)
+          .throttleLatest(200, TimeUnit.MILLISECONDS, Schedulers.io())
+          .observeOn(AndroidSchedulers.mainThread())
+          .subscribe(
+            { if (isCurrentAccount()) refresh() },
+            { /* ignore observer error */ }
+          )
+      }
+      val observer = LifecycleEventObserver { _, event ->
+        when (event) {
+          Lifecycle.Event.ON_START -> subscribeObserver()
+          Lifecycle.Event.ON_STOP -> {
+            disposable?.dispose()
+            disposable = null
+          }
+          else -> Unit
+        }
+      }
+      if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        subscribeObserver()
+      }
+      lifecycleOwner.lifecycle.addObserver(observer)
+      onDispose {
+        lifecycleOwner.lifecycle.removeObserver(observer)
+        disposable?.dispose()
+      }
     }
 
     LaunchedEffect(data, openingRequestedGeneral) {
@@ -621,7 +660,7 @@ class GroupHubActivity : PassphraseRequiredActivity() {
       if (hub.subgroups.isEmpty()) {
         item(key = "hub-no-rooms") {
           Text(
-            text = stringResource(R.string.GroupHub__no_subgroups),
+            text = stringResource(R.string.GroupHub__no_rooms),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -679,7 +718,9 @@ class GroupHubActivity : PassphraseRequiredActivity() {
     val generalDisplayName = generalChat?.displayName() ?: hub?.name ?: unnamedFallback
     val candidateChats = chats.filter { it.id != generalId }
     val hasCandidates = generalId != null && candidateChats.isNotEmpty()
-    val hasValidGeneral = hub != null || chats.any { it.canBeGeneral && it.id == generalId }
+    val hasValidGeneral = hub != null ||
+      (preselectedGeneral != null && chats.any { it.canBeGeneral && it.id == generalId }) ||
+      generalChoices.any { it.id == generalId }
     val isStep1 = step == 1 && fixedGeneral == null
 
     val handleBack = {
@@ -744,7 +785,7 @@ class GroupHubActivity : PassphraseRequiredActivity() {
                     step = 2
                     query = ""
                   },
-                  enabled = !busy && generalId != null && hasCandidates
+                  enabled = !busy && hasValidGeneral && hasCandidates
                 ) {
                   Text(stringResource(R.string.GroupHub__next))
                 }
@@ -1127,7 +1168,7 @@ class GroupHubActivity : PassphraseRequiredActivity() {
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.primary)
             .padding(horizontal = 6.dp, vertical = 2.dp)
-            .semantics { contentDescription = description },
+            .clearAndSetSemantics { contentDescription = description },
           contentAlignment = Alignment.Center
         ) {
           Text(

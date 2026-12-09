@@ -219,7 +219,8 @@ class GroupHubNavigationTest {
         compose.onAllNodes(hasContentDescription("3 unread messages")).fetchSemanticsNodes().isNotEmpty() &&
           compose.onAllNodes(hasContentDescription("Unread")).fetchSemanticsNodes().isNotEmpty()
       }
-      compose.onNodeWithText("3").assertIsDisplayed()
+      compose.onNodeWithContentDescription("3 unread messages").assertIsDisplayed()
+      compose.onNodeWithContentDescription("Unread").assertIsDisplayed()
       screenshot("after-hub-detail")
 
       // 6. Edit existing hub opens directly on Step 2 ("Edit rooms for Neighborhood General", no Back footer button).

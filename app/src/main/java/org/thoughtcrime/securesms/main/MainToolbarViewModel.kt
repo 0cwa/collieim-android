@@ -11,10 +11,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.reactivex.rxjava3.core.Flowable
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.rx3.asFlowable
@@ -32,13 +35,20 @@ import org.thoughtcrime.securesms.recipients.Recipient
 class MainToolbarViewModel : ViewModel() {
   private val internalStateFlow = MutableStateFlow(MainToolbarState())
   private val internalEvents = MutableSharedFlow<Event>()
+  private val groupHubRefreshTriggers = MutableSharedFlow<Unit>(
+    extraBufferCapacity = 1,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST
+  )
 
   val state: StateFlow<MainToolbarState> = internalStateFlow
 
   init {
     if (CollieFlags.groupHubs) {
       viewModelScope.launch(SignalDispatchers.IO) {
-        GroupHubStore.changes.collect {
+        merge(
+          GroupHubStore.changes.map { },
+          groupHubRefreshTriggers
+        ).collect {
           val count = GroupHubStore.configuredHubCountForCurrentAccount()
           internalStateFlow.update { it.copy(configuredHubsCount = count) }
         }
@@ -62,10 +72,7 @@ class MainToolbarViewModel : ViewModel() {
     }
 
     if (CollieFlags.groupHubs) {
-      viewModelScope.launch(SignalDispatchers.IO) {
-        val count = GroupHubStore.configuredHubCountForCurrentAccount()
-        internalStateFlow.update { it.copy(configuredHubsCount = count) }
-      }
+      groupHubRefreshTriggers.tryEmit(Unit)
     }
 
     internalStateFlow.update {

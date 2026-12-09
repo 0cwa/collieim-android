@@ -152,7 +152,14 @@ class AutoChatColorPaletteTest {
   fun `custom palette seeds resolve with contrast clamping for dark, saturated, and bright seeds`() {
     val darkSeed = 0xFF1B3A5C.toInt()
     val saturatedSeed = 0xFF336699.toInt()
-    val brightSeeds = listOf(Color.WHITE, Color.YELLOW, Color.CYAN, Color.GREEN)
+    val brightSeeds = listOf(
+      Color.WHITE,
+      Color.YELLOW,
+      0xFFFFEE58.toInt(),
+      0xFF00FEE5.toInt(),
+      Color.CYAN,
+      Color.GREEN
+    )
 
     for (darkMode in listOf(false, true)) {
       val resolvedDark = AutoChatColors.resolveColor(app, CustomThemeColor.selection(darkSeed), darkMode)
@@ -221,6 +228,13 @@ class AutoChatColorPaletteTest {
     assertEquals(0xFF, Color.alpha(semiTransparentBright))
     assertNotEquals(0xFFFFFF88.toInt(), semiTransparentBright)
     assertReadableInBothThemes(semiTransparentBright, "semi-transparent bright")
+
+    for (brightInput in listOf(0xFFFFEE58.toInt(), 0xFF00FEE5.toInt(), 0x80FFFFFF.toInt())) {
+      val clamped = AutoChatColors.clampForOutgoingTextContrast(brightInput)
+      assertEquals(0xFF, Color.alpha(clamped))
+      assertNotEquals(brightInput or (0xFF shl 24), clamped)
+      assertReadableInBothThemes(clamped, "clamped ${brightInput.toUInt().toString(16)}")
+    }
   }
 
   @Test
@@ -300,6 +314,18 @@ class AutoChatColorPaletteTest {
     val dark = AutoChatColors.resolveColor(mockApp, ThemePalettes.SYSTEM, isDark = true)
     assertEquals(readableDarkContainer, dark)
     assertReadableInBothThemes(dark, "system API 34+ dark")
+
+    for (brightSystemInput in listOf(0xFFFFFFFF.toInt(), 0xFFFFEE58.toInt(), 0xFF00FEE5.toInt(), 0x80FFFFFF.toInt())) {
+      every { mockApp.getColor(android.R.color.system_primary_light) } returns brightSystemInput
+      every { mockApp.getColor(android.R.color.system_primary_container_dark) } returns brightSystemInput
+
+      for (darkMode in listOf(false, true)) {
+        val clamped = AutoChatColors.resolveColor(mockApp, ThemePalettes.SYSTEM, isDark = darkMode)
+        assertEquals(0xFF, Color.alpha(clamped))
+        assertNotEquals(brightSystemInput or (0xFF shl 24), clamped)
+        assertReadableInBothThemes(clamped, "system API 34+ bright ${brightSystemInput.toUInt().toString(16)} (isDark=$darkMode)")
+      }
+    }
   }
 
   @Test
@@ -518,18 +544,32 @@ class AutoChatColorPaletteTest {
   }
 
   private fun assertReadableInBothThemes(background: Int, label: String) {
+    val foregroundResources = listOf(
+      "conversation_outgoing_body_color" to R.color.conversation_outgoing_body_color,
+      "conversation_item_sent_text_primary_color" to R.color.conversation_item_sent_text_primary_color
+    )
+
     for (mode in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
       val config = Configuration(app.resources.configuration).apply {
         uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
       }
       val themedContext = app.createConfigurationContext(config)
-      val foreground = ContextCompat.getColor(themedContext, R.color.conversation_item_sent_text_primary_color)
-      val visible = ColorUtils.compositeColors(foreground, background)
-      val contrast = ColorUtils.calculateContrast(visible, background)
-      assertTrue(
-        "$label must have >= 4.5:1 contrast (mode=$mode fg=${foreground.toUInt().toString(16)} bg=${background.toUInt().toString(16)} contrast=$contrast)",
-        contrast >= 4.5
-      )
+      if (mode == Configuration.UI_MODE_NIGHT_YES) {
+        assertEquals(
+          "Expected dark conversation_outgoing_body_color to be #E0FFFFFF",
+          0xE0FFFFFF.toInt(),
+          ContextCompat.getColor(themedContext, R.color.conversation_outgoing_body_color)
+        )
+      }
+      for ((fgName, fgRes) in foregroundResources) {
+        val foreground = ContextCompat.getColor(themedContext, fgRes)
+        val visible = ColorUtils.compositeColors(foreground, background)
+        val contrast = ColorUtils.calculateContrast(visible, background)
+        assertTrue(
+          "$label must have >= 4.5:1 contrast against $fgName (mode=$mode fg=${foreground.toUInt().toString(16)} bg=${background.toUInt().toString(16)} contrast=$contrast)",
+          contrast >= 4.5
+        )
+      }
     }
   }
 }

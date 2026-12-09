@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.os.Environment
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
@@ -192,6 +193,7 @@ class AutoChatColorPaletteDeviceTest {
       activity.intent = launcherIntent
     }
     instrumentation.waitForIdleSync()
+    awaitConversationRecycler(scenario)
   }
 
   private fun ensureConversationOpen(scenario: ActivityScenario<MainActivity>, conversationIntent: Intent) {
@@ -202,7 +204,31 @@ class AutoChatColorPaletteDeviceTest {
     }
     if (!hasConversation) {
       openConversation(scenario, conversationIntent)
+    } else {
+      awaitConversationRecycler(scenario)
     }
+  }
+
+  private fun awaitConversationRecycler(scenario: ActivityScenario<MainActivity>, timeoutMs: Long = 20_000L) {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    while (SystemClock.uptimeMillis() < deadline) {
+      var ready = false
+      scenario.onActivity { activity ->
+        val recycler = activity.findViewById<View>(R.id.conversation_item_recycler)
+        ready = recycler != null &&
+          recycler.isAttachedToWindow &&
+          recycler.isShown &&
+          recycler.isLaidOut &&
+          recycler.width > 0 &&
+          recycler.height > 0
+      }
+      if (ready) {
+        return
+      }
+      instrumentation.waitForIdleSync()
+      SystemClock.sleep(100)
+    }
+    throw AssertionError("Timed out waiting for conversation_item_recycler to be attached and laid out.")
   }
 
   private fun verifyConversationBubbleAndCapture(

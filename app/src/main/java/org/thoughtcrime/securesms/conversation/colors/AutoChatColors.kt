@@ -33,8 +33,8 @@ internal object AutoChatColors {
   internal const val COLLIE_REDWOOD: Int = 0xFF6F270F.toInt()
 
   private const val MIN_CONTRAST_RATIO = 4.5
-  private const val DARK_PRIMARY_TEXT_ALPHA_RATIO = 0.9
-  private const val ANDROID_SENT_TEXT_DARK_ALPHA = 0xE6
+  private const val ANDROID_OUTGOING_BODY_DARK_ALPHA = 0xE0
+  private const val SRGB_LINEAR_THRESHOLD = 0.04045
 
   fun resolve(): ChatColors {
     val context = ApplicationInstance.getOrNull()
@@ -126,7 +126,8 @@ internal object AutoChatColors {
 
   /**
    * Darkens overly bright colors by binary-searching an RGB scale factor so outgoing message text
-   * keeps at least 4.5:1 WCAG contrast in both light (`#FFFFFF`) and dark (`#E6FFFFFF` / 90% white) modes.
+   * keeps at least 4.5:1 WCAG contrast in both light (`#FFFFFF`) and dark (`#E0FFFFFF` outgoing
+   * body text, which also guarantees >= 4.5:1 against `#E6FFFFFF` sent primary text) modes.
    */
   @VisibleForTesting
   @ColorInt
@@ -160,38 +161,28 @@ internal object AutoChatColors {
   }
 
   private fun meetsOutgoingTextContrast(r: Int, g: Int, b: Int): Boolean {
-    return contrastAgainstNinetyPercentWhite(r, g, b) >= MIN_CONTRAST_RATIO &&
-      contrastAgainstAndroidDarkSentText(r, g, b) >= MIN_CONTRAST_RATIO
+    return contrastAgainstAndroidDarkOutgoingBodyText(r, g, b) >= MIN_CONTRAST_RATIO
   }
 
-  private fun contrastAgainstNinetyPercentWhite(r: Int, g: Int, b: Int): Double {
-    val tr = 255.0 * DARK_PRIMARY_TEXT_ALPHA_RATIO + r * (1.0 - DARK_PRIMARY_TEXT_ALPHA_RATIO)
-    val tg = 255.0 * DARK_PRIMARY_TEXT_ALPHA_RATIO + g * (1.0 - DARK_PRIMARY_TEXT_ALPHA_RATIO)
-    val tb = 255.0 * DARK_PRIMARY_TEXT_ALPHA_RATIO + b * (1.0 - DARK_PRIMARY_TEXT_ALPHA_RATIO)
-    val fgLum = relativeLuminance(tr, tg, tb, threshold = 0.03928)
-    val bgLum = relativeLuminance(r.toDouble(), g.toDouble(), b.toDouble(), threshold = 0.03928)
+  private fun contrastAgainstAndroidDarkOutgoingBodyText(r: Int, g: Int, b: Int): Double {
+    val invAlpha = 255 - ANDROID_OUTGOING_BODY_DARK_ALPHA
+    val cr = (255 * ANDROID_OUTGOING_BODY_DARK_ALPHA + r * invAlpha) / 255
+    val cg = (255 * ANDROID_OUTGOING_BODY_DARK_ALPHA + g * invAlpha) / 255
+    val cb = (255 * ANDROID_OUTGOING_BODY_DARK_ALPHA + b * invAlpha) / 255
+    val fgLum = relativeLuminance(cr.toDouble(), cg.toDouble(), cb.toDouble())
+    val bgLum = relativeLuminance(r.toDouble(), g.toDouble(), b.toDouble())
     return contrastRatio(fgLum, bgLum)
   }
 
-  private fun contrastAgainstAndroidDarkSentText(r: Int, g: Int, b: Int): Double {
-    val invAlpha = 255 - ANDROID_SENT_TEXT_DARK_ALPHA
-    val cr = (255 * ANDROID_SENT_TEXT_DARK_ALPHA + r * invAlpha) / 255
-    val cg = (255 * ANDROID_SENT_TEXT_DARK_ALPHA + g * invAlpha) / 255
-    val cb = (255 * ANDROID_SENT_TEXT_DARK_ALPHA + b * invAlpha) / 255
-    val fgLum = relativeLuminance(cr.toDouble(), cg.toDouble(), cb.toDouble(), threshold = 0.04045)
-    val bgLum = relativeLuminance(r.toDouble(), g.toDouble(), b.toDouble(), threshold = 0.04045)
-    return contrastRatio(fgLum, bgLum)
+  private fun relativeLuminance(r: Double, g: Double, b: Double): Double {
+    return 0.2126 * linearize(r) +
+      0.7152 * linearize(g) +
+      0.0722 * linearize(b)
   }
 
-  private fun relativeLuminance(r: Double, g: Double, b: Double, threshold: Double): Double {
-    return 0.2126 * linearize(r, threshold) +
-      0.7152 * linearize(g, threshold) +
-      0.0722 * linearize(b, threshold)
-  }
-
-  private fun linearize(channel: Double, threshold: Double): Double {
+  private fun linearize(channel: Double): Double {
     val s = channel / 255.0
-    return if (s <= threshold) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+    return if (s <= SRGB_LINEAR_THRESHOLD) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
   }
 
   private fun contrastRatio(l1: Double, l2: Double): Double {

@@ -224,4 +224,54 @@ class RuleBuilderStateTest {
     assertEquals(empty, RuleBuilderReducer.reduce(empty, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
     assertEquals(empty, RuleBuilderReducer.reduce(empty, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
   }
+
+  @Test
+  fun `set match mode is a no-op on nested groups mixed empty groups and already-selected mode`() {
+    val c1 = CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))
+    val c2 = CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE)
+    val c3 = CriteriaCondition(CriteriaField.CHAT_IS_PINNED, CriteriaOperator.IS_TRUE)
+
+    val nested = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(c1, c2)),
+          MatchGroup("g2", listOf(c3))
+        )
+      )
+    )
+    assertEquals(nested, RuleBuilderReducer.reduce(nested, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
+    assertEquals(nested, RuleBuilderReducer.reduce(nested, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
+
+    val mixedWithEmpty = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(c1)),
+          MatchGroup("g2", emptyList())
+        )
+      )
+    )
+    assertEquals(mixedWithEmpty, RuleBuilderReducer.reduce(mixedWithEmpty, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
+    assertEquals(mixedWithEmpty, RuleBuilderReducer.reduce(mixedWithEmpty, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
+
+    val flatAll = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("custom-all", listOf(c1, c2)))
+      )
+    )
+    assertEquals(flatAll, RuleBuilderReducer.reduce(flatAll, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
+
+    val flatAny = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("custom-any-1", listOf(c1)),
+          MatchGroup("custom-any-2", listOf(c2))
+        )
+      )
+    )
+    assertEquals(flatAny, RuleBuilderReducer.reduce(flatAny, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
+  }
 }

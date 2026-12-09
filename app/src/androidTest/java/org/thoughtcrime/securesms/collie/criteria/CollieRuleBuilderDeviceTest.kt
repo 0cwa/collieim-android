@@ -98,6 +98,9 @@ class CollieRuleBuilderDeviceTest {
     compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_MODE_ALL).performScrollTo().performClick()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_MODE_ALL).assertIsSelected()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.OR_PILL).assertDoesNotExist()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.PREVIEW_SHOW_ALL).performScrollTo()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_MODE_TOGGLE).performScrollTo()
+    holdForCapture("matched-mode")
 
     compose.onNodeWithTag(CollieRuleBuilderTestTags.SORT_DIRECTION).assertExists()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.SORT_KEY).performScrollTo().performClick()

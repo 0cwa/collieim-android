@@ -13,6 +13,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -284,17 +288,128 @@ class CollieRuleBuilderTest {
     compose.onNodeWithTag(CollieRuleBuilderTestTags.item("d5")).assertExists()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.PREVIEW_SHOW_ALL).performScrollTo().assertTextEquals("Show fewer")
 
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.item("d5")).assertIsNotSelected()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.item("d5")).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.itemAvatar("g1"), useUnmergedTree = true)
+      .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
     compose.onNodeWithTag(CollieRuleBuilderTestTags.item("d5")).performScrollTo().performClick()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.item("d5")).assertIsSelected()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.WHY_INSPECTOR).assertExists()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.clause(0, 0)).assertExists()
 
     compose.onNodeWithTag(CollieRuleBuilderTestTags.PREVIEW_SHOW_ALL).performScrollTo().performClick()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.item("d5")).assertDoesNotExist()
     compose.onNodeWithTag(CollieRuleBuilderTestTags.PREVIEW_SHOW_ALL).assertTextEquals("Show all (8)")
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.WHY_INSPECTOR).assertExists()
+    compose.onNode(
+      hasText("Direct 5") and hasAnyAncestor(hasTestTag(CollieRuleBuilderTestTags.WHY_INSPECTOR)),
+      useUnmergedTree = true
+    ).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.clause(0, 0)).assertExists()
+    compose.onNode(
+      hasText("Close") and hasAnyAncestor(hasTestTag(CollieRuleBuilderTestTags.WHY_INSPECTOR))
+    ).performScrollTo().performClick()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.WHY_INSPECTOR).assertDoesNotExist()
   }
 
   @Test
-  fun `sort selector hides direction for default and unread first`() {
+  fun `tapping already selected match mode segment does not dispatch SetMatchMode`() {
+    val c1 = CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))
+    val c2 = CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE)
+    val state = mutableStateOf(RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("g1", listOf(c1, c2))))))
+    val dispatched = mutableListOf<RuleBuilderEvent>()
+    compose.setContent {
+      SignalTheme {
+        CollieRuleBuilder(
+          state = state.value,
+          onEvent = {
+            dispatched += it
+            state.value = RuleBuilderReducer.reduce(state.value, it)
+          },
+          items = emptyList(),
+          itemLabel = { it.id },
+          modifier = Modifier.verticalScroll(rememberScrollState())
+        )
+      }
+    }
+
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_MODE_ALL).assertIsSelected().performClick()
+    assertTrue(dispatched.isEmpty())
+
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_MODE_ANY).performClick()
+    assertEquals(1, dispatched.size)
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_MODE_ANY).assertIsSelected().performClick()
+    assertEquals(1, dispatched.size)
+  }
+
+  @Test
+  fun `preview cap boundary hides show all at six items and displays Show all (7) at seven items`() {
+    val itemsState = mutableStateOf(
+      (1..6).map { i -> ChatCriteriaItem(id = "c$i", type = ChatType.DIRECT, title = "Chat $i", lastActivityMs = (10 - i).toLong()) }
+    )
+    val state = RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT))
+    compose.setContent {
+      SignalTheme {
+        CollieRuleBuilder(
+          state = state,
+          onEvent = {},
+          items = itemsState.value,
+          itemLabel = { (it as ChatCriteriaItem).title ?: it.id },
+          modifier = Modifier.verticalScroll(rememberScrollState())
+        )
+      }
+    }
+
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.item("c6")).assertExists()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.PREVIEW_SHOW_ALL).assertDoesNotExist()
+
+    compose.runOnIdle {
+      itemsState.value = itemsState.value + ChatCriteriaItem(id = "c7", type = ChatType.DIRECT, title = "Chat 7", lastActivityMs = 1L)
+    }
+
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.item("c7")).assertDoesNotExist()
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.PREVIEW_SHOW_ALL).performScrollTo().assertTextEquals("Show all (7)")
+  }
+
+  @Test
+  fun `preview moves matching chat hidden by visibility filter into Skipped group with Skipped badge`() {
+    val items = listOf(
+      ChatCriteriaItem(id = "group-unmuted", type = ChatType.GROUP, title = "Zeta", isMuted = false),
+      ChatCriteriaItem(id = "group-muted", type = ChatType.GROUP, title = "Alpha", isMuted = true),
+      ChatCriteriaItem(id = "direct-1", type = ChatType.DIRECT, title = "Middle", isMuted = false)
+    )
+    val state = RuleBuilderState(
+      CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))))),
+        sort = SortSpec(primary = SortKey.ALPHABETICAL.wire, direction = SortDirection.ASC, pinnedFirst = false)
+      )
+    )
+    compose.setContent {
+      SignalTheme {
+        CollieRuleBuilder(
+          state = state,
+          onEvent = {},
+          items = items,
+          itemLabel = { (it as ChatCriteriaItem).title ?: it.id },
+          visibility = ChatFolderVisibility(showOnlyUnread = false, showMutedChats = false),
+          modifier = Modifier.verticalScroll(rememberScrollState())
+        )
+      }
+    }
+
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_COUNT).assertTextEquals("Matches 1 of 3 chats")
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge("group-unmuted"), useUnmergedTree = true).assertTextEquals("Match")
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge("group-muted"), useUnmergedTree = true).assertTextEquals("Skipped")
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge("direct-1"), useUnmergedTree = true).assertTextEquals("Skipped")
+
+    fun topOf(id: String): Float = compose.onNodeWithTag(CollieRuleBuilderTestTags.item(id)).fetchSemanticsNode().positionInRoot.y
+    assertTrue(topOf("group-unmuted") < topOf("group-muted"))
+    assertTrue(topOf("group-muted") < topOf("direct-1"))
+  }
+
+  @Test
+  fun `sort selector hides direction for default unread first and unknown wire keys`() {
     val state = mutableStateOf(RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, sort = SortSpec(primary = SortKey.DEFAULT.wire))))
     compose.setContent {
       SignalTheme {
@@ -313,6 +428,11 @@ class CollieRuleBuilderTest {
 
     compose.runOnIdle {
       state.value = RuleBuilderReducer.reduce(state.value, RuleBuilderEvent.SetSort(SortSpec(primary = SortKey.UNREAD_FIRST.wire)))
+    }
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.SORT_DIRECTION).assertDoesNotExist()
+
+    compose.runOnIdle {
+      state.value = RuleBuilderReducer.reduce(state.value, RuleBuilderEvent.SetSort(SortSpec(primary = "future_unknown_sort_key")))
     }
     compose.onNodeWithTag(CollieRuleBuilderTestTags.SORT_DIRECTION).assertDoesNotExist()
 

@@ -55,6 +55,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -259,6 +263,8 @@ fun CollieRuleBuilder(
     }
 
     if (evaluations.isNotEmpty()) {
+      val inspectedEvaluation = state.inspectedItemId?.let { id -> evaluations.firstOrNull { it.first.id == id } }
+      val inspectedInVisibleList = inspectedEvaluation != null && visibleEvaluations.any { it.first.id == inspectedEvaluation.first.id }
       Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -314,6 +320,15 @@ fun CollieRuleBuilder(
           }
         }
       }
+      if (inspectedEvaluation != null && !inspectedInVisibleList) {
+        WhyInspector(
+          state = state,
+          dryRun = inspectedEvaluation.second,
+          formatter = formatter,
+          inspectedItemLabel = itemLabel(inspectedEvaluation.first),
+          onClose = { onEvent(RuleBuilderEvent.Inspect(null)) }
+        )
+      }
     }
   }
 }
@@ -330,7 +345,7 @@ private fun MatchModeSegmentedToggle(
   ) {
     SegmentedButton(
       selected = selectedMode == MatchMode.ALL,
-      onClick = { onSelectMode(MatchMode.ALL) },
+      onClick = { if (selectedMode != MatchMode.ALL) onSelectMode(MatchMode.ALL) },
       shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
       modifier = Modifier.testTag(CollieRuleBuilderTestTags.MATCH_MODE_ALL)
     ) {
@@ -342,7 +357,7 @@ private fun MatchModeSegmentedToggle(
     }
     SegmentedButton(
       selected = selectedMode == MatchMode.ANY,
-      onClick = { onSelectMode(MatchMode.ANY) },
+      onClick = { if (selectedMode != MatchMode.ANY) onSelectMode(MatchMode.ANY) },
       shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
       modifier = Modifier.testTag(CollieRuleBuilderTestTags.MATCH_MODE_ANY)
     ) {
@@ -616,7 +631,8 @@ private fun ItemRow(
     modifier = modifier
       .fillMaxWidth()
       .background(if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.2f) else Color.Transparent)
-      .clickable(onClick = onClick)
+      .clickable(role = Role.Button, onClick = onClick)
+      .semantics { this.selected = selected }
       .defaultMinSize(minHeight = 48.dp)
       .padding(horizontal = 12.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -626,6 +642,7 @@ private fun ItemRow(
       modifier = Modifier
         .size(28.dp)
         .clip(CircleShape)
+        .semantics { hideFromAccessibility() }
         .testTag(CollieRuleBuilderTestTags.itemAvatar(item.id)),
       contentAlignment = Alignment.Center
     ) {
@@ -680,6 +697,7 @@ private fun WhyInspector(
   dryRun: DryRun,
   formatter: CriteriaSummaryFormatter,
   modifier: Modifier = Modifier,
+  inspectedItemLabel: String? = null,
   onClose: () -> Unit
 ) {
   val spec = state.spec
@@ -687,6 +705,15 @@ private fun WhyInspector(
   Card(modifier = modifier.fillMaxWidth().testTag(CollieRuleBuilderTestTags.WHY_INSPECTOR), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Text(stringResource(R.string.CollieRuleBuilder__why_title), style = MaterialTheme.typography.titleSmall)
+      if (!inspectedItemLabel.isNullOrBlank()) {
+        Text(
+          text = inspectedItemLabel,
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.primary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis
+        )
+      }
       val decision = when (result.reason) {
         CriteriaReasonCode.ALWAYS_EXCLUDED -> stringResource(R.string.CollieRuleBuilder__reason_always_excluded)
         CriteriaReasonCode.ALWAYS_INCLUDED -> stringResource(R.string.CollieRuleBuilder__reason_always_included)

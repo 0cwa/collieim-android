@@ -100,6 +100,7 @@ object RuleBuilderReducer {
   }
 
   private fun applyMatchMode(state: RuleBuilderState, mode: MatchMode): RuleBuilderState {
+    if (!state.canChangeMatchMode || state.matchMode == mode) return state
     val spec = state.spec
     if (spec.matchGroups.isEmpty()) return state
     val flatPairs = spec.matchGroups.flatMapIndexed { groupIndex, group ->

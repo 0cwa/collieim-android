@@ -74,6 +74,9 @@ internal object ConversationOptionsMenu {
           hideMenuItem(menu, R.id.menu_accept)
         } else {
           hideMenuItem(menu, R.id.menu_unblock)
+          if (messageRequestState.isGroupAdmissionChecking) {
+            hideMenuItem(menu, R.id.menu_accept)
+          }
         }
 
         if (messageRequestState.reportedAsSpam) {

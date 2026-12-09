@@ -29,6 +29,7 @@ class MessageRequestsBottomView @JvmOverloads constructor(context: Context, attr
   private val title: TextView
   private val question: LearnMoreTextView
   private val accept: MaterialButton
+  private val refresh: MaterialButton
   private val block: MaterialButton
   private val unblock: MaterialButton
   private val delete: MaterialButton
@@ -42,6 +43,7 @@ class MessageRequestsBottomView @JvmOverloads constructor(context: Context, attr
     title = findViewById(R.id.message_request_title)
     question = findViewById(R.id.message_request_question)
     accept = findViewById(R.id.message_request_accept)
+    refresh = findViewById(R.id.message_request_refresh)
     block = findViewById(R.id.message_request_block)
     unblock = findViewById(R.id.message_request_unblock)
     delete = findViewById(R.id.message_request_delete)
@@ -88,12 +90,24 @@ class MessageRequestsBottomView @JvmOverloads constructor(context: Context, attr
 
       MessageRequestState.State.DEPRECATED_GROUP_V1 -> question.setText(R.string.MessageRequestBottomView_upgrade_this_group_to_activate_new_features)
       MessageRequestState.State.GROUP_V2_INVITE -> {
-        question.setText(R.string.MessageRequestBottomView_do_you_want_to_join_this_group_you_wont_see_their_messages)
+        question.setText(
+          when {
+            messageRequestState.isGroupAdmissionChecking -> R.string.MessageRequestBottomView_group_admission_checking
+            messageRequestState.isGroupAdmissionReview -> R.string.MessageRequestBottomView_group_admission_review
+            else -> R.string.MessageRequestBottomView_do_you_want_to_join_this_group_you_wont_see_their_messages
+          }
+        )
         accept.setText(R.string.MessageRequestBottomView_accept)
       }
 
       MessageRequestState.State.GROUP_V2_ADD -> {
-        question.setText(R.string.MessageRequestBottomView_join_this_group_they_wont_know_youve_seen_their_messages_until_you_accept)
+        question.setText(
+          when {
+            messageRequestState.isGroupAdmissionChecking -> R.string.MessageRequestBottomView_group_admission_checking
+            messageRequestState.isGroupAdmissionReview -> R.string.MessageRequestBottomView_group_admission_review
+            else -> R.string.MessageRequestBottomView_join_this_group_they_wont_know_youve_seen_their_messages_until_you_accept
+          }
+        )
         accept.setText(R.string.MessageRequestBottomView_accept)
       }
 
@@ -109,7 +123,8 @@ class MessageRequestsBottomView @JvmOverloads constructor(context: Context, attr
   }
 
   private fun updateButtonVisibility(messageState: MessageRequestState) {
-    accept.visible = !messageState.isBlocked
+    accept.visible = !messageState.isBlocked && !messageState.isGroupAdmissionChecking
+    refresh.visible = !messageState.isBlocked && messageState.isGroupAdmissionChecking
     block.visible = !messageState.isBlocked
     unblock.visible = messageState.isBlocked
     delete.visible = messageState.reportedAsSpam || messageState.isBlocked
@@ -145,15 +160,19 @@ class MessageRequestsBottomView @JvmOverloads constructor(context: Context, attr
 
   fun setWallpaperEnabled(isEnabled: Boolean) {
     val theme = resolveTheme(isEnabled)
-    listOf(delete, block, accept, unblock, report).forEach { it.backgroundTintList = ColorStateList.valueOf(theme.getButtonBackgroundColor(context)) }
+    listOf(delete, block, accept, refresh, unblock, report).forEach { it.backgroundTintList = ColorStateList.valueOf(theme.getButtonBackgroundColor(context)) }
     listOf(delete, block, report).forEach { it.setTextColor(theme.getButtonForegroundDenyColor(context)) }
-    listOf(accept, unblock).forEach { it.setTextColor(theme.getButtonForegroundAcceptColor(context)) }
+    listOf(accept, refresh, unblock).forEach { it.setTextColor(theme.getButtonForegroundAcceptColor(context)) }
 
     setBackgroundColor(theme.getContainerButtonBackgroundColor(context))
   }
 
   fun setAcceptOnClickListener(acceptOnClickListener: OnClickListener?) {
     accept.setOnClickListener(acceptOnClickListener)
+  }
+
+  fun setRefreshOnClickListener(refreshOnClickListener: OnClickListener?) {
+    refresh.setOnClickListener(refreshOnClickListener)
   }
 
   fun setDeleteOnClickListener(deleteOnClickListener: OnClickListener?) {

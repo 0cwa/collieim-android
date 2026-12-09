@@ -3532,6 +3532,13 @@ class ConversationFragment :
       .subscribeWithShowProgress("accept message request")
   }
 
+  private fun onRefreshGroupAdmission() {
+    messageRequestViewModel
+      .onRefreshGroupAdmission()
+      .subscribeWithShowProgress("refresh group admission")
+      .addTo(disposables)
+  }
+
   private fun onDeleteConversation() {
     val recipient = viewModel.recipientSnapshot
     if (recipient == null) {
@@ -3554,16 +3561,22 @@ class ConversationFragment :
         disabledInput.hideBusy()
         viewModel.refreshInputReadyState()
       }
-      .subscribeBy { result ->
-        when (result) {
-          is Result.Success -> Log.d(TAG, "$logMessage complete")
+      .subscribeBy(
+        onSuccess = { result ->
+          when (result) {
+            is Result.Success -> Log.d(TAG, "$logMessage complete")
 
-          is Result.Failure -> {
-            Log.d(TAG, "$logMessage failed ${result.failure}")
-            toast(GroupErrors.getUserDisplayMessage(result.failure))
+            is Result.Failure -> {
+              Log.d(TAG, "$logMessage failed ${result.failure}")
+              toast(GroupErrors.getUserDisplayMessage(result.failure))
+            }
           }
+        },
+        onError = { error ->
+          Log.w(TAG, "$logMessage failed", error)
+          toast(GroupErrors.getUserDisplayMessage(GroupChangeFailureReason.OTHER))
         }
-      }
+      )
   }
 
   private inner class BackPressedCallback : OnBackPressedCallback(false) {
@@ -5509,6 +5522,10 @@ class ConversationFragment :
 
     override fun onAcceptMessageRequestClicked(expectedGroupEpisode: String?) {
       onMessageRequestAccept(expectedGroupEpisode)
+    }
+
+    override fun onRefreshGroupAdmissionClicked() {
+      onRefreshGroupAdmission()
     }
 
     override fun onDeleteClicked() {

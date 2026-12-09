@@ -9,7 +9,9 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
+import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
@@ -118,12 +120,30 @@ class SystemChatColorDeviceTest {
     }
   }
 
-  private fun openConversation(scenario: ActivityScenario<MainActivity>, intent: Intent) {
+  private fun openConversation(
+    scenario: ActivityScenario<MainActivity>,
+    intent: Intent,
+    timeoutMs: Long = 20_000
+  ) {
     scenario.onActivity {
       val launcherIntent = it.intent
       instrumentation.callActivityOnNewIntent(it, Intent(intent))
       it.intent = launcherIntent
     }
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    val recyclerReady = AtomicBoolean(false)
+    while (SystemClock.uptimeMillis() < deadline) {
+      scenario.onActivity { activity ->
+        val recycler = activity.findViewById<View>(R.id.conversation_item_recycler)
+        recyclerReady.set(recycler != null && recycler.isShown && recycler.isLaidOut && recycler.width > 0 && recycler.height > 0)
+      }
+      if (recyclerReady.get()) {
+        break
+      }
+      instrumentation.waitForIdleSync()
+      SystemClock.sleep(100)
+    }
+    onView(withId(R.id.conversation_item_recycler)).check(matches(isDisplayed()))
   }
 
   private fun <T : Activity> withScreenSecurityTemporarilyDisabled(

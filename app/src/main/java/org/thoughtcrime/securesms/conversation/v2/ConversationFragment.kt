@@ -524,6 +524,16 @@ class ConversationFragment :
       _binding.conversationItemRecycler.removeOnScrollListener(it)
     }
     scrollListener = null
+    scrubberInsetLayoutListener?.let { listener ->
+      _binding.scrollToBottom.removeOnLayoutChangeListener(listener)
+      _binding.scrollToMention.removeOnLayoutChangeListener(listener)
+      _binding.conversationItemRecyclerFrame.removeOnLayoutChangeListener(listener)
+      _binding.conversationItemRecycler.removeOnLayoutChangeListener(listener)
+    }
+    scrubberInsetLayoutListener = null
+    conversationHistoryScrubber = null
+    showScrollToBottomButton = false
+    showScrollToMentionButton = false
 
     _binding.conversationItemRecycler.adapter = null
 
@@ -607,6 +617,9 @@ class ConversationFragment :
   private lateinit var conversationActivityResultContracts: ConversationActivityResultContracts
   private lateinit var scrollToPositionDelegate: ScrollToPositionDelegate
   private var conversationHistoryScrubber: ConversationHistoryScrubber? = null
+  private var scrubberInsetLayoutListener: View.OnLayoutChangeListener? = null
+  private var showScrollToBottomButton: Boolean = false
+  private var showScrollToMentionButton: Boolean = false
   private lateinit var adapter: ConversationAdapterV2
   private lateinit var typingIndicatorAdapter: ConversationTypingIndicatorAdapter
   private lateinit var recyclerViewColorizer: RecyclerViewColorizer
@@ -2121,6 +2134,7 @@ class ConversationFragment :
       connect(binding.conversationItemRecyclerFrame.id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
       applyTo(binding.root)
     }
+    updateHistoryScrubberBottomInset()
   }
 
   private fun presentIdentityRecordsState(identityRecordsState: IdentityRecordsState) {
@@ -2497,8 +2511,32 @@ class ConversationFragment :
     Log.d(TAG, "Update scroll state $scrollButtonState")
     binding.scrollToBottom.setUnreadCount(scrollButtonState.unreadCount)
     binding.scrollToMention.setUnreadCount(0)
-    binding.scrollToMention.isShown = scrollButtonState.hasMentions && scrollButtonState.showScrollButtons
-    binding.scrollToBottom.isShown = scrollButtonState.showScrollButtons
+    val showScrollToMention = scrollButtonState.hasMentions && scrollButtonState.showScrollButtons
+    val showScrollToBottom = scrollButtonState.showScrollButtons
+    binding.scrollToMention.isShown = showScrollToMention
+    binding.scrollToBottom.isShown = showScrollToBottom
+    if (CollieFlags.conversationHistoryScrubber) {
+      showScrollToMentionButton = showScrollToMention
+      showScrollToBottomButton = showScrollToBottom
+      updateHistoryScrubberBottomInset()
+    }
+  }
+
+  private fun updateHistoryScrubberBottomInset() {
+    if (!CollieFlags.conversationHistoryScrubber) return
+    val scrubber = conversationHistoryScrubber ?: return
+    val baseInset = maxOf(8.dp, binding.conversationItemRecycler.paddingBottom)
+    val highestScrollButton = when {
+      showScrollToMentionButton -> binding.scrollToMention
+      showScrollToBottomButton -> binding.scrollToBottom
+      else -> null
+    }
+    val frameBottom = binding.conversationItemRecyclerFrame.bottom
+    val scrollButtonInset = highestScrollButton
+      ?.takeIf { it.height > 0 && frameBottom > 0 }
+      ?.let { (frameBottom - it.top) + 8.dp }
+      ?: 0
+    scrubber.bottomInsetPx = maxOf(baseInset, scrollButtonInset)
   }
 
   private fun presentGroupCallJoinButton() {
@@ -2836,6 +2874,15 @@ class ConversationFragment :
         scrubber,
         FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
       )
+      val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        updateHistoryScrubberBottomInset()
+      }
+      scrubberInsetLayoutListener = layoutListener
+      binding.scrollToBottom.addOnLayoutChangeListener(layoutListener)
+      binding.scrollToMention.addOnLayoutChangeListener(layoutListener)
+      binding.conversationItemRecyclerFrame.addOnLayoutChangeListener(layoutListener)
+      binding.conversationItemRecycler.addOnLayoutChangeListener(layoutListener)
+      updateHistoryScrubberBottomInset()
       viewModel.observeHistoryTimestampRange()
         .observeOn(AndroidSchedulers.mainThread())
         .subscribeBy(onNext = { range ->
@@ -3388,6 +3435,7 @@ class ConversationFragment :
 
           val bottomPadding = bottomActionBar.measuredHeight + ((bottomActionBar.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: 18.dp)
           ViewUtil.setPaddingBottom(binding.conversationItemRecycler, bottomPadding)
+          updateHistoryScrubberBottomInset()
           binding.conversationItemRecycler.scrollBy(0, -(bottomPadding - additionalScrollOffset))
           animationsAllowed = true
         }
@@ -3400,6 +3448,7 @@ class ConversationFragment :
             inputPanel.setHideForSelection(false)
             val bottomPadding = resources.getDimensionPixelSize(R.dimen.conversation_bottom_padding)
             ViewUtil.setPaddingBottom(binding.conversationItemRecycler, bottomPadding)
+            updateHistoryScrubberBottomInset()
             binding.conversationItemRecycler.doOnPreDraw {
               it.scrollBy(0, scrollOffset)
             }

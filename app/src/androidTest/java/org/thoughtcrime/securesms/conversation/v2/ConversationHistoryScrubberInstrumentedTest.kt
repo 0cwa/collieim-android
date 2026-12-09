@@ -147,7 +147,9 @@ class ConversationHistoryScrubberInstrumentedTest {
       val density = scrubber.resources.displayMetrics.density
       val fraction = list.computeVerticalScrollOffset().toFloat() /
         maxOf(1, list.computeVerticalScrollRange() - list.computeVerticalScrollExtent())
-      val thumbY = 21f * density + fraction.coerceIn(0f, 1f) * (scrubber.height - 42f * density)
+      val thumbHeight = 42f * density
+      val trackBottom = maxOf(thumbHeight, scrubber.height - scrubber.bottomInsetPx.toFloat())
+      val thumbY = thumbHeight / 2f + fraction.coerceIn(0f, 1f) * maxOf(0f, trackBottom - thumbHeight)
       scrubber.updateFromScroll()
       scrubber.animate().cancel()
       scrubber.alpha = 1f

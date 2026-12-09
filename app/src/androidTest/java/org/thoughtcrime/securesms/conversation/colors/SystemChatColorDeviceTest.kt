@@ -67,7 +67,9 @@ class SystemChatColorDeviceTest {
       SignalDatabase.reactions.addReaction(MessageId(replyId), ReactionRecord("👍", recipient.id, timestamp, timestamp))
       val selected = Recipient.resolved(recipient.id).chatColors
       assertEquals(ChatColors.Id.System, selected.id)
-      val accent = harness.context.getColor(android.R.color.system_accent1_700)
+      val accent = SystemChatColor.clampForOutgoingContrast(
+        harness.context.getColor(android.R.color.system_accent1_700)
+      )
       assertEquals(accent, selected.asSingleColor())
 
       val intent = ConversationIntents.createBuilderSync(harness.context, recipient.id, threadId).build()

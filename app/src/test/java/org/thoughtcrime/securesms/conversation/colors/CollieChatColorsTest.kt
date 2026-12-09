@@ -2,6 +2,8 @@ package org.thoughtcrime.securesms.conversation.colors
 
 import android.app.Application
 import android.content.res.Configuration
+import android.content.res.Resources
+import android.graphics.Color
 import android.net.Uri
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
@@ -11,6 +13,8 @@ import io.mockk.every
 import io.mockk.mockk
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -109,11 +113,110 @@ class CollieChatColorsTest {
 
   @Test
   @Config(sdk = [30])
-  fun `system chat color falls back to the Collie palette on unsupported Android`() {
-    assertEquals(
-      ChatColorsPalette.Bubbles.default.asSingleColor(),
-      ChatColors.system().asSingleColor()
+  fun `system chat color falls back to autoDefault on unsupported Android`() {
+    val resolved = ChatColors.system().asSingleColor()
+    assertEquals(ChatColorsPalette.Bubbles.autoDefault.asSingleColor(), resolved)
+    assertNotEquals(ChatColorsPalette.Bubbles.default.asSingleColor(), resolved)
+  }
+
+  @Test
+  fun `system chat color constructor stores autoDefault as its fallback single color`() {
+    val system = ChatColors.system()
+    assertEquals(ChatColorsPalette.Bubbles.autoDefault.asSingleColor(), system.singleColor)
+    assertNotEquals(ChatColorsPalette.Bubbles.default.asSingleColor(), system.singleColor)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun `system chat color falls back to autoDefault when OS accent is transparent or unavailable`() {
+    val expectedFallback = ChatColorsPalette.Bubbles.autoDefault.asSingleColor()
+    val app = mockk<Application>()
+
+    every { app.getColor(android.R.color.system_accent1_700) } returns 0x00123456
+    ApplicationInstance.setForTests(app)
+    assertEquals(expectedFallback, ChatColors.system().asSingleColor())
+
+    every { app.getColor(android.R.color.system_accent1_700) } throws Resources.NotFoundException("missing accent")
+    assertEquals(expectedFallback, ChatColors.system().asSingleColor())
+
+    ApplicationInstance.clearForTests()
+    assertEquals(expectedFallback, ChatColors.system().asSingleColor())
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun `system chat color keeps readable dark OEM accent unchanged and forces opaque alpha`() {
+    val darkAccent = 0xFF215A47.toInt()
+    assertTrue(SystemChatColor.hasOutgoingTextContrast(darkAccent))
+    assertEquals(darkAccent, SystemChatColor.clampForOutgoingContrast(darkAccent))
+    assertEquals(darkAccent, SystemChatColor.clampForOutgoingContrast(0x80215A47.toInt()))
+
+    val app = mockk<Application>()
+    every { app.getColor(android.R.color.system_accent1_700) } returns darkAccent
+    ApplicationInstance.setForTests(app)
+    assertEquals(darkAccent, ChatColors.system().asSingleColor())
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun `system chat color clamps overly bright OEM accents proportionally to readable contrast`() {
+    val baseApp = ApplicationProvider.getApplicationContext<Application>()
+    val brightAccents = listOf(
+      0xFFFFFFFF.toInt(),
+      0xFFFFEE58.toInt(),
+      0xFF90CAF9.toInt(),
+      0xFF00FEE5.toInt(),
+      0xFFFFB74D.toInt()
     )
+
+    for (rawAccent in brightAccents) {
+      assertFalse(
+        "Raw accent ${rawAccent.toUInt().toString(16)} should fail contrast before clamping",
+        SystemChatColor.hasOutgoingTextContrast(rawAccent)
+      )
+
+      val mockApp = mockk<Application>()
+      every { mockApp.getColor(android.R.color.system_accent1_700) } returns rawAccent
+      ApplicationInstance.setForTests(mockApp)
+
+      val clamped = ChatColors.system().asSingleColor()
+      assertEquals(0xFF, Color.alpha(clamped))
+      assertNotEquals(rawAccent, clamped)
+      assertTrue(
+        "Clamped accent ${clamped.toUInt().toString(16)} must satisfy hasOutgoingTextContrast",
+        SystemChatColor.hasOutgoingTextContrast(clamped)
+      )
+
+      // Verify proportional channel darkening (largest channel ratio bounds the others within rounding).
+      val rawR = Color.red(rawAccent)
+      val rawG = Color.green(rawAccent)
+      val rawB = Color.blue(rawAccent)
+      val clampedR = Color.red(clamped)
+      val clampedG = Color.green(clamped)
+      val clampedB = Color.blue(clamped)
+      assertTrue(clampedR <= rawR && clampedG <= rawG && clampedB <= rawB)
+      val nonZeroRatios = listOf(
+        rawR to clampedR,
+        rawG to clampedG,
+        rawB to clampedB
+      ).filter { (raw, _) -> raw > 0 }.map { (raw, cl) -> cl.toDouble() / raw.toDouble() }
+      assertTrue(nonZeroRatios.max() - nonZeroRatios.min() <= 0.02)
+
+      // Verify >= 4.5:1 contrast against Android's outgoing primary text color in light and dark modes.
+      for (mode in listOf(Configuration.UI_MODE_NIGHT_NO, Configuration.UI_MODE_NIGHT_YES)) {
+        val config = Configuration(baseApp.resources.configuration).apply {
+          uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+        }
+        val themedContext = baseApp.createConfigurationContext(config)
+        val foreground = ContextCompat.getColor(themedContext, R.color.conversation_item_sent_text_primary_color)
+        val visible = ColorUtils.compositeColors(foreground, clamped)
+        val contrast = ColorUtils.calculateContrast(visible, clamped)
+        assertTrue(
+          "Clamped accent ${clamped.toUInt().toString(16)} (from ${rawAccent.toUInt().toString(16)}) must have >= 4.5:1 contrast in mode=$mode, got $contrast",
+          contrast >= 4.5
+        )
+      }
+    }
   }
 
   @Test

@@ -28,8 +28,10 @@ import org.thoughtcrime.securesms.database.model.databaseprotos.ChatColor
 import org.thoughtcrime.securesms.util.customizeOnDraw
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -218,7 +220,7 @@ class ChatColors(
     fun forColor(id: Id, @ColorInt color: Int): ChatColors = ChatColors(id, null, color)
 
     @JvmStatic
-    fun system(): ChatColors = ChatColors(Id.System, null, ChatColorsPalette.Bubbles.default.asSingleColor())
+    fun system(): ChatColors = ChatColors(Id.System, null, ChatColorsPalette.Bubbles.autoDefault.asSingleColor())
   }
 
   sealed class Id(val longValue: Long) : Parcelable {
@@ -313,10 +315,93 @@ class ChatColors(
 
 /** Resolves the Android wallpaper-derived accent independently of the app's selected palette. */
 internal object SystemChatColor {
-  fun getColor(): Int {
-    if (Build.VERSION.SDK_INT < 31) return ChatColorsPalette.Bubbles.default.asSingleColor()
+  private const val MIN_OUTGOING_TEXT_CONTRAST = 4.5
+  private const val CLAMP_SEARCH_ITERATIONS = 10
 
-    return ApplicationInstance.get().getColor(android.R.color.system_accent1_700)
+  @ColorInt
+  fun getColor(): Int {
+    if (Build.VERSION.SDK_INT < 31) return ChatColorsPalette.Bubbles.autoDefault.asSingleColor()
+
+    val rawColor = try {
+      ApplicationInstance.get().getColor(android.R.color.system_accent1_700)
+    } catch (_: RuntimeException) {
+      return ChatColorsPalette.Bubbles.autoDefault.asSingleColor()
+    }
+
+    if ((rawColor ushr 24) == 0) {
+      return ChatColorsPalette.Bubbles.autoDefault.asSingleColor()
+    }
+
+    return clampForOutgoingContrast(rawColor)
+  }
+
+  internal fun hasOutgoingTextContrast(@ColorInt color: Int): Boolean {
+    val red = (color ushr 16) and 0xFF
+    val green = (color ushr 8) and 0xFF
+    val blue = color and 0xFF
+    return hasOutgoingTextContrast(red, green, blue)
+  }
+
+  @ColorInt
+  internal fun clampForOutgoingContrast(@ColorInt color: Int): Int {
+    val red = (color ushr 16) and 0xFF
+    val green = (color ushr 8) and 0xFF
+    val blue = color and 0xFF
+    val opaqueColor = packOpaqueRgb(red, green, blue)
+    if (hasOutgoingTextContrast(red, green, blue)) {
+      return opaqueColor
+    }
+
+    // Darken bright OEM accents while preserving their RGB channel proportions.
+    var low = 0.0
+    var high = 1.0
+    repeat(CLAMP_SEARCH_ITERATIONS) {
+      val mid = (low + high) / 2.0
+      if (hasOutgoingTextContrast(floor(red * mid).toInt(), floor(green * mid).toInt(), floor(blue * mid).toInt())) {
+        low = mid
+      } else {
+        high = mid
+      }
+    }
+
+    return packOpaqueRgb(
+      floor(red * low).toInt(),
+      floor(green * low).toInt(),
+      floor(blue * low).toInt()
+    )
+  }
+
+  private fun hasOutgoingTextContrast(red: Int, green: Int, blue: Int): Boolean {
+    // Outgoing dark-theme primary text is 90% white (#E6FFFFFF). Flooring the composited
+    // 8-bit channels matches Android's ColorUtils.compositeColors quantization and guarantees
+    // >= 4.5:1 contrast in both dark mode (#E6FFFFFF) and light mode (#FFFFFFFF).
+    val textLuminance = relativeLuminance(
+      floor(255.0 * 0.9 + red * 0.1),
+      floor(255.0 * 0.9 + green * 0.1),
+      floor(255.0 * 0.9 + blue * 0.1)
+    )
+    val backgroundLuminance = relativeLuminance(red.toDouble(), green.toDouble(), blue.toDouble())
+    return (textLuminance + 0.05) / (backgroundLuminance + 0.05) >= MIN_OUTGOING_TEXT_CONTRAST
+  }
+
+  private fun relativeLuminance(red: Double, green: Double, blue: Double): Double {
+    return 0.2126 * srgbToLinear(red) +
+      0.7152 * srgbToLinear(green) +
+      0.0722 * srgbToLinear(blue)
+  }
+
+  private fun srgbToLinear(value: Double): Double {
+    val channel = value / 255.0
+    return if (channel <= 0.04045) {
+      channel / 12.92
+    } else {
+      ((channel + 0.055) / 1.055).pow(2.4)
+    }
+  }
+
+  @ColorInt
+  private fun packOpaqueRgb(red: Int, green: Int, blue: Int): Int {
+    return 0xFF000000.toInt() or ((red and 0xFF) shl 16) or ((green and 0xFF) shl 8) or (blue and 0xFF)
   }
 }
 

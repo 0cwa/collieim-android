@@ -603,3 +603,9 @@ kind = "feature"
 about = "Delayed confirmation dialogs before exposing phone number in privacy settings"
 edition = "beta"
 flag = "confirmPhoneNumberExposure"
+
+[layers.search-filter-chips]
+kind = "feature"
+about = "Inline search filter chips, date presets, per-field clear, and date-range validation"
+edition = "beta"
+flag = "searchFilterChips"

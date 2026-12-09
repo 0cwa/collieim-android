@@ -245,10 +245,15 @@ public class ConversationListFragment extends MainFragment implements Conversati
 
   private   SearchFilter                   activeSearchFilter = SearchFilter.EMPTY;
   private   ActivityResultLauncher<Intent> searchFilterContactPickerLauncher;
+  private   long                           pendingFilterStartDate   = -1;
+  private   long                           pendingFilterEndDate     = -1;
+  private   String                         pendingFilterAuthorId    = null;
+  private   boolean                        pendingReopenFilterSheet = true;
 
-  private static final String EXTRA_FILTER_START_DATE = "filter_start_date";
-  private static final String EXTRA_FILTER_END_DATE   = "filter_end_date";
-  private static final String EXTRA_FILTER_AUTHOR_ID  = "filter_author_id";
+  private static final String EXTRA_FILTER_START_DATE   = "filter_start_date";
+  private static final String EXTRA_FILTER_END_DATE     = "filter_end_date";
+  private static final String EXTRA_FILTER_AUTHOR_ID    = "filter_author_id";
+  private static final String EXTRA_REOPEN_FILTER_SHEET = "reopen_filter_sheet";
 
   private BannerManager bannerManager;
   private SignalProgressDialog progressDialog;
@@ -280,27 +285,46 @@ public class ConversationListFragment extends MainFragment implements Conversati
     searchFilterContactPickerLauncher = registerForActivityResult(
         new ActivityResultContracts.StartActivityForResult(),
         result -> {
-          Intent launchIntent = result.getData();
-          long   startDate    = launchIntent != null ? launchIntent.getLongExtra(EXTRA_FILTER_START_DATE, -1) : -1;
-          long   endDate      = launchIntent != null ? launchIntent.getLongExtra(EXTRA_FILTER_END_DATE, -1) : -1;
-          String authorStr    = launchIntent != null ? launchIntent.getStringExtra(EXTRA_FILTER_AUTHOR_ID) : null;
+          Intent  launchIntent = result.getData();
+          boolean reopenSheet  = launchIntent != null
+              ? launchIntent.getBooleanExtra(EXTRA_REOPEN_FILTER_SHEET, pendingReopenFilterSheet)
+              : pendingReopenFilterSheet;
+          long    startDate    = launchIntent != null
+              ? launchIntent.getLongExtra(EXTRA_FILTER_START_DATE, pendingFilterStartDate)
+              : pendingFilterStartDate;
+          long    endDate      = launchIntent != null
+              ? launchIntent.getLongExtra(EXTRA_FILTER_END_DATE, pendingFilterEndDate)
+              : pendingFilterEndDate;
+          String  authorStr    = launchIntent != null && launchIntent.hasExtra(EXTRA_FILTER_AUTHOR_ID)
+              ? launchIntent.getStringExtra(EXTRA_FILTER_AUTHOR_ID)
+              : pendingFilterAuthorId;
 
           RecipientId selectedAuthor = authorStr != null ? RecipientId.from(Long.parseLong(authorStr)) : null;
+          RecipientId pickedAuthor   = null;
           if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
             List<RecipientId> recipients = result.getData().getParcelableArrayListExtra(
                 org.thoughtcrime.securesms.search.SingleContactSelectionActivity.KEY_SELECTED_RECIPIENT
             );
             if (recipients != null && !recipients.isEmpty()) {
-              selectedAuthor = recipients.get(0);
+              pickedAuthor   = recipients.get(0);
+              selectedAuthor = pickedAuthor;
             }
           }
 
-          SearchFilterBottomSheet.show(
-              getParentFragmentManager(),
-              startDate != -1 ? startDate : null,
-              endDate != -1 ? endDate : null,
-              selectedAuthor
-          );
+          if (reopenSheet) {
+            SearchFilterBottomSheet.show(
+                getParentFragmentManager(),
+                startDate != -1 ? startDate : null,
+                endDate != -1 ? endDate : null,
+                selectedAuthor
+            );
+          } else if (pickedAuthor != null) {
+            applySearchFilter(new SearchFilter(
+                startDate != -1 ? startDate : activeSearchFilter.getStartDate(),
+                endDate != -1 ? endDate : activeSearchFilter.getEndDate(),
+                pickedAuthor
+            ));
+          }
         }
     );
   }
@@ -363,6 +387,17 @@ public class ConversationListFragment extends MainFragment implements Conversati
     });
 
     initializeSearchFilterListener();
+    if (mainToolbarViewModel.getState().getValue().getMode() == MainToolbarMode.SEARCH) {
+      SearchFilter toolbarFilter = mainToolbarViewModel.getState().getValue().getSearchFilter();
+      if (!toolbarFilter.isEmpty()) {
+        applySearchFilter(toolbarFilter);
+      } else if (!activeSearchFilter.isEmpty()) {
+        applySearchFilter(activeSearchFilter);
+      }
+    } else {
+      activeSearchFilter = SearchFilter.EMPTY;
+      contactSearchViewModel.setSearchFilter(SearchFilter.EMPTY);
+    }
 
     if (WindowSizeClassExtensionsKt.isHeightCompact(getWindowSizeClass(getResources()))) {
       ViewUtil.setBottomMargin(bottomActionBar, ViewUtil.getNavigationBarHeight(bottomActionBar));
@@ -748,27 +783,24 @@ public class ConversationListFragment extends MainFragment implements Conversati
               long   endDate     = result.getLong(SearchFilterBottomSheet.RESULT_END_DATE, -1);
               String authorIdStr = result.getString(SearchFilterBottomSheet.RESULT_AUTHOR_ID);
 
-              activeSearchFilter = new SearchFilter(
+              applySearchFilter(new SearchFilter(
                   startDate != -1 ? startDate : null,
                   endDate != -1 ? endDate : null,
                   authorIdStr != null ? RecipientId.from(Long.parseLong(authorIdStr)) : null
-              );
-              mainToolbarViewModel.setHasActiveSearchFilter(!activeSearchFilter.isEmpty());
-              contactSearchViewModel.setSearchFilter(activeSearchFilter);
+              ));
               break;
 
             case SearchFilterBottomSheet.ACTION_CLEAR:
-              activeSearchFilter = SearchFilter.EMPTY;
-              mainToolbarViewModel.setHasActiveSearchFilter(false);
-              contactSearchViewModel.setSearchFilter(activeSearchFilter);
+              applySearchFilter(SearchFilter.EMPTY);
               break;
 
             case SearchFilterBottomSheet.ACTION_SELECT_AUTHOR:
-              searchFilterContactPickerLauncher.launch(new Intent(requireContext(), org.thoughtcrime.securesms.search.SingleContactSelectionActivity.class)
-                  .putExtra(ContactSelectionArguments.DISPLAY_MODE, ContactSelectionDisplayMode.FLAG_PUSH | ContactSelectionDisplayMode.FLAG_ACTIVE_GROUPS)
-                  .putExtra(EXTRA_FILTER_START_DATE, result.getLong(SearchFilterBottomSheet.RESULT_START_DATE, -1))
-                  .putExtra(EXTRA_FILTER_END_DATE, result.getLong(SearchFilterBottomSheet.RESULT_END_DATE, -1))
-                  .putExtra(EXTRA_FILTER_AUTHOR_ID, result.getString(SearchFilterBottomSheet.RESULT_AUTHOR_ID)));
+              launchSearchAuthorPicker(
+                  true,
+                  result.getLong(SearchFilterBottomSheet.RESULT_START_DATE, -1),
+                  result.getLong(SearchFilterBottomSheet.RESULT_END_DATE, -1),
+                  result.getString(SearchFilterBottomSheet.RESULT_AUTHOR_ID)
+              );
               break;
           }
         }
@@ -1739,6 +1771,74 @@ public class ConversationListFragment extends MainFragment implements Conversati
     );
   }
 
+  public void launchSearchAuthorPicker(boolean reopenBottomSheetOnReturn) {
+    launchSearchAuthorPicker(
+        reopenBottomSheetOnReturn,
+        activeSearchFilter.getStartDate() != null ? activeSearchFilter.getStartDate() : -1L,
+        activeSearchFilter.getEndDate() != null ? activeSearchFilter.getEndDate() : -1L,
+        activeSearchFilter.getAuthor() != null ? activeSearchFilter.getAuthor().serialize() : null
+    );
+  }
+
+  private void launchSearchAuthorPicker(boolean reopenBottomSheetOnReturn, long startDate, long endDate, @Nullable String authorId) {
+    pendingReopenFilterSheet = reopenBottomSheetOnReturn;
+    pendingFilterStartDate   = startDate;
+    pendingFilterEndDate     = endDate;
+    pendingFilterAuthorId    = authorId;
+
+    int displayMode = CollieFlags.INSTANCE.getSearchFilterChips()
+        ? ContactSelectionDisplayMode.FLAG_PUSH | ContactSelectionDisplayMode.FLAG_SELF | ContactSelectionDisplayMode.FLAG_HIDE_NEW
+        : ContactSelectionDisplayMode.FLAG_PUSH | ContactSelectionDisplayMode.FLAG_ACTIVE_GROUPS;
+
+    Intent intent = new Intent(requireContext(), org.thoughtcrime.securesms.search.SingleContactSelectionActivity.class)
+        .putExtra(ContactSelectionArguments.DISPLAY_MODE, displayMode)
+        .putExtra(EXTRA_FILTER_START_DATE, startDate)
+        .putExtra(EXTRA_FILTER_END_DATE, endDate)
+        .putExtra(EXTRA_FILTER_AUTHOR_ID, authorId)
+        .putExtra(EXTRA_REOPEN_FILTER_SHEET, reopenBottomSheetOnReturn);
+
+    if (CollieFlags.INSTANCE.getSearchFilterChips()) {
+      intent.putExtra(org.thoughtcrime.securesms.search.SingleContactSelectionActivity.EXTRA_TITLE_RES, R.string.CollieSearch__from_author_title);
+    }
+
+    searchFilterContactPickerLauncher.launch(intent);
+  }
+
+  public void clearSearchAuthorFilter() {
+    applySearchFilter(new SearchFilter(
+        activeSearchFilter.getStartDate(),
+        activeSearchFilter.getEndDate(),
+        null
+    ));
+  }
+
+  public void clearSearchFilters() {
+    applySearchFilter(SearchFilter.EMPTY);
+  }
+
+  private void applySearchFilter(@NonNull SearchFilter filter) {
+    activeSearchFilter = filter;
+    contactSearchViewModel.setSearchFilter(filter);
+
+    RecipientId authorId = filter.getAuthor();
+    if (authorId == null) {
+      mainToolbarViewModel.setSearchFilter(filter, null);
+    } else {
+      RecipientId previousAuthor    = mainToolbarViewModel.getState().getValue().getSearchFilter().getAuthor();
+      String      currentAuthorName = mainToolbarViewModel.getState().getValue().getSearchFilterAuthorName();
+      mainToolbarViewModel.setSearchFilter(filter, Objects.equals(previousAuthor, authorId) ? currentAuthorName : null);
+
+      Context appContext = requireContext().getApplicationContext();
+      SimpleTask.run(getView() != null ? getViewLifecycleOwner().getLifecycle() : getLifecycle(), () -> {
+        return Recipient.resolved(authorId).getDisplayName(appContext);
+      }, displayName -> {
+        if (Objects.equals(activeSearchFilter.getAuthor(), authorId)) {
+          mainToolbarViewModel.setSearchFilter(activeSearchFilter, displayName);
+        }
+      });
+    }
+  }
+
   private void onSearchOpen() {
     chatListBackHandler.setEnabled(true);
   }
@@ -1748,9 +1848,7 @@ public class ConversationListFragment extends MainFragment implements Conversati
       setAdapter(defaultAdapter);
     }
 
-    activeSearchFilter = SearchFilter.EMPTY;
-    mainToolbarViewModel.setHasActiveSearchFilter(false);
-    contactSearchViewModel.setSearchFilter(activeSearchFilter);
+    applySearchFilter(SearchFilter.EMPTY);
 
     chatListBackHandler.setEnabled(false);
   }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -89,6 +90,8 @@ import org.thoughtcrime.securesms.main.setup.MainToolbarTitle
 import org.thoughtcrime.securesms.main.setup.StatusLine
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.recipients.rememberRecipientField
+import org.thoughtcrime.securesms.search.SearchFilter
+import org.thoughtcrime.securesms.search.SearchFilterChipBar
 import org.signal.core.ui.R as CoreUiR
 
 interface MainToolbarCallback {
@@ -116,6 +119,10 @@ interface MainToolbarCallback {
   fun onCloseActionModeClick()
   fun onSearchQueryUpdated(query: String)
   fun onSearchFilterClick()
+  fun onSearchAuthorFilterClick() = Unit
+  fun onSearchDateFilterClick() = Unit
+  fun onClearSearchAuthorFilterClick() = Unit
+  fun onClearSearchFiltersClick() = Unit
   fun onStarredMessagesClick()
   fun onNotificationProfileTooltipDismissed()
 
@@ -189,6 +196,8 @@ data class MainToolbarState(
   @StringRes val searchHint: Int = R.string.SearchToolbar_search,
   val searchQuery: String = "",
   val hasActiveSearchFilter: Boolean = false,
+  val searchFilter: SearchFilter = SearchFilter.EMPTY,
+  val searchFilterAuthorName: String? = null,
   val actionModeCount: Int = 0,
   val statusLine: StatusLine = StatusLine.None,
   val hasSetupItems: Boolean = false
@@ -237,13 +246,29 @@ fun MainToolbar(
               if (state == EnterExitState.Visible) 1f else 0f
             }
 
-            SearchToolbar(
-              state = state,
-              callback = callback,
+            Column(
               modifier = Modifier
+                .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.statusBarsCompat)
                 .circularReveal(visibility, revealOffset)
-            )
+                .background(color = state.toolbarColor ?: MaterialTheme.colorScheme.surface)
+            ) {
+              SearchToolbar(
+                state = state,
+                callback = callback
+              )
+
+              if (CollieFlags.searchFilterChips && SignalStore.labs.betterSearch && state.destination == MainListRoute.Chats) {
+                SearchFilterChipBar(
+                  searchFilter = state.searchFilter,
+                  authorName = state.searchFilterAuthorName,
+                  onSelectAuthorClick = callback::onSearchAuthorFilterClick,
+                  onClearAuthorClick = callback::onClearSearchAuthorFilterClick,
+                  onDateFilterClick = callback::onSearchDateFilterClick,
+                  onClearAllClick = callback::onClearSearchFiltersClick
+                )
+              }
+            }
           }
         }
       }

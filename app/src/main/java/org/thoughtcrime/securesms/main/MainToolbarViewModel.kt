@@ -26,6 +26,7 @@ import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.main.setup.StatusLine
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.recipients.Recipient
+import org.thoughtcrime.securesms.search.SearchFilter
 
 class MainToolbarViewModel : ViewModel() {
   private val internalStateFlow = MutableStateFlow(MainToolbarState())
@@ -133,8 +134,16 @@ class MainToolbarViewModel : ViewModel() {
       ""
     }
 
+    val clearSearch = newMode != MainToolbarMode.SEARCH
     internalStateFlow.update {
-      it.copy(mode = newMode, destination = destination ?: it.destination, searchQuery = newSearchQuery)
+      it.copy(
+        mode = newMode,
+        destination = destination ?: it.destination,
+        searchQuery = newSearchQuery,
+        searchFilter = if (clearSearch) SearchFilter.EMPTY else it.searchFilter,
+        searchFilterAuthorName = if (clearSearch) null else it.searchFilterAuthorName,
+        hasActiveSearchFilter = if (clearSearch) false else it.hasActiveSearchFilter
+      )
     }
 
     emitPossibleSearchStateChangeEvent(previousMode, newMode)
@@ -215,6 +224,16 @@ class MainToolbarViewModel : ViewModel() {
   fun setHasActiveSearchFilter(hasActiveSearchFilter: Boolean) {
     internalStateFlow.update {
       it.copy(hasActiveSearchFilter = hasActiveSearchFilter)
+    }
+  }
+
+  fun setSearchFilter(filter: SearchFilter, authorName: String?) {
+    internalStateFlow.update {
+      it.copy(
+        searchFilter = filter,
+        searchFilterAuthorName = if (filter.author != null) authorName else null,
+        hasActiveSearchFilter = !filter.isEmpty
+      )
     }
   }
 

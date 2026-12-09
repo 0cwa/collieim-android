@@ -137,4 +137,8 @@ object CollieFlags {
   /** Gates 5-second confirmation prompts before exposing phone number in TrailBlazer Beta. */
   val confirmPhoneNumberExposure: Boolean
     get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates inline search filter chips, date presets, per-field clear, and date-range validation in TrailBlazer Beta. */
+  val searchFilterChips: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
 }

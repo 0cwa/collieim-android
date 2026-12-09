@@ -4,7 +4,13 @@
 
 package org.thoughtcrime.securesms.conversation.colors
 
+import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.WindowManager
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.test.core.app.ActivityScenario
@@ -35,6 +41,9 @@ import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.testing.actions.scrollToDescendant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35)
@@ -51,6 +60,7 @@ class SystemChatColorDeviceTest {
   fun systemColorRendersAnOutgoingQuoteLinkAndReaction() {
     val recipient = Recipient.resolved(harness.others.single())
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(recipient)
+    val autoDefault = ChatColorsPalette.Bubbles.autoDefault
     val systemColor = ChatColors.system()
     val timestamp = System.currentTimeMillis()
     val original = OutgoingMessage.text(recipient, "Original note", expiresIn = 0, sentTimeMillis = timestamp - 1)
@@ -61,10 +71,24 @@ class SystemChatColorDeviceTest {
     val replyId = SignalDatabase.messages.insertMessageOutbox(reply, threadId).messageId
 
     try {
-      SignalDatabase.recipients.setColor(recipient.id, systemColor)
       SignalDatabase.messages.markAsSent(originalId)
       SignalDatabase.messages.markAsSent(replyId)
       SignalDatabase.reactions.addReaction(MessageId(replyId), ReactionRecord("👍", recipient.id, timestamp, timestamp))
+
+      val intent = ConversationIntents.createBuilderSync(harness.context, recipient.id, threadId).build()
+
+      SignalDatabase.recipients.setColor(recipient.id, autoDefault)
+      ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        openConversation(scenario, intent)
+        scrollToDescendant(R.id.conversation_item_recycler, withText(body), timeoutMs = 20_000)
+        onView(allOf(withId(R.id.quote_view), isDisplayed())).check(matches(hasDescendant(withText(original.body))))
+        onView(allOf(withId(R.id.reactions_view), isDisplayed())).check(matches(isDisplayed()))
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "00-before-auto-default-conversation")
+        }
+      }
+
+      SignalDatabase.recipients.setColor(recipient.id, systemColor)
       val selected = Recipient.resolved(recipient.id).chatColors
       assertEquals(ChatColors.Id.System, selected.id)
       val accent = SystemChatColor.clampForOutgoingContrast(
@@ -72,13 +96,8 @@ class SystemChatColorDeviceTest {
       )
       assertEquals(accent, selected.asSingleColor())
 
-      val intent = ConversationIntents.createBuilderSync(harness.context, recipient.id, threadId).build()
       ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-        scenario.onActivity {
-          val launcherIntent = it.intent
-          instrumentation.callActivityOnNewIntent(it, Intent(intent))
-          it.intent = launcherIntent
-        }
+        openConversation(scenario, intent)
         scrollToDescendant(R.id.conversation_item_recycler, withText(body), timeoutMs = 20_000)
         onView(allOf(withId(R.id.quote_view), isDisplayed())).check(matches(hasDescendant(withText(original.body))))
         onView(allOf(withId(R.id.reactions_view), isDisplayed())).check(matches(isDisplayed()))
@@ -88,11 +107,104 @@ class SystemChatColorDeviceTest {
           assertTrue(ColorUtils.calculateContrast(text.currentTextColor, accent) >= 4.5)
           assertTrue(ColorUtils.calculateContrast(text.linkTextColors.defaultColor, accent) >= 4.5)
         }
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          captureScreenshot(scenario, "01-system-chat-color-conversation")
+        }
       }
     } finally {
       SignalDatabase.messages.deleteMessage(replyId)
       SignalDatabase.messages.deleteMessage(originalId)
       SignalDatabase.recipients.clearColor(recipient.id)
+    }
+  }
+
+  private fun openConversation(scenario: ActivityScenario<MainActivity>, intent: Intent) {
+    scenario.onActivity {
+      val launcherIntent = it.intent
+      instrumentation.callActivityOnNewIntent(it, Intent(intent))
+      it.intent = launcherIntent
+    }
+  }
+
+  private fun <T : Activity> withScreenSecurityTemporarilyDisabled(
+    scenario: ActivityScenario<T>,
+    block: () -> Unit
+  ) {
+    val hadSecureFlag = AtomicBoolean()
+    scenario.onActivity { activity ->
+      hadSecureFlag.set(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+      activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    try {
+      block()
+    } finally {
+      scenario.onActivity { activity ->
+        if (hadSecureFlag.get()) {
+          activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+          activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+      }
+    }
+  }
+
+  private fun <T : Activity> awaitScreenshotFrame(scenario: ActivityScenario<T>) {
+    instrumentation.waitForIdleSync()
+
+    val frameCommitted = CountDownLatch(1)
+    val callback = Runnable { frameCommitted.countDown() }
+    scenario.onActivity { activity ->
+      val decor = activity.window.decorView
+      assertTrue("Conversation must use hardware rendering for frame capture", decor.isHardwareAccelerated)
+      decor.viewTreeObserver.registerFrameCommitCallback(callback)
+      decor.postInvalidateOnAnimation()
+    }
+    try {
+      assertTrue("Conversation did not submit its rendered frame", frameCommitted.await(15, TimeUnit.SECONDS))
+    } finally {
+      scenario.onActivity { activity ->
+        val observer = activity.window.decorView.viewTreeObserver
+        if (observer.isAlive) observer.unregisterFrameCommitCallback(callback)
+      }
+    }
+    instrumentation.uiAutomation.waitForIdle(500, 5_000)
+  }
+
+  private fun <T : Activity> captureScreenshot(
+    scenario: ActivityScenario<T>,
+    name: String
+  ) {
+    awaitScreenshotFrame(scenario)
+    val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot()) {
+      "Could not capture System chat color screenshot $name"
+    }
+    val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/collie-system-chat-color/"
+    try {
+      scenario.onActivity { activity ->
+        val resolver = activity.contentResolver
+        resolver.delete(
+          MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+          "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?",
+          arrayOf("$name.png", relativePath)
+        )
+        val uri = checkNotNull(
+          resolver.insert(
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            ContentValues().apply {
+              put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.png")
+              put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+              put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+              put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+          )
+        )
+        checkNotNull(resolver.openOutputStream(uri)).use {
+          assertTrue("Could not encode System chat color screenshot $name", bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+      }
+    } finally {
+      bitmap.recycle()
     }
   }
 }

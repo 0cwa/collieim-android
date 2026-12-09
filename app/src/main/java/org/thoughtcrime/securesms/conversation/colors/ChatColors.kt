@@ -130,6 +130,10 @@ class ChatColors(
   }
 
   fun getColors(): IntArray {
+    if (id == Id.System) {
+      return intArrayOf(asSingleColor())
+    }
+
     return linearGradient?.colors ?: if (singleColor != null) {
       intArrayOf(singleColor)
     } else {
@@ -173,6 +177,7 @@ class ChatColors(
     val otherChatColors: ChatColors = (other as? ChatColors) ?: return false
 
     if (id != otherChatColors.id) return false
+    if (id == Id.System) return true
     if (linearGradient != otherChatColors.linearGradient) return false
     if (singleColor != otherChatColors.singleColor) return false
 
@@ -180,6 +185,10 @@ class ChatColors(
   }
 
   override fun hashCode(): Int {
+    if (id == Id.System) {
+      return Objects.hashCode(id)
+    }
+
     return Objects.hashCode(linearGradient, singleColor, id)
   }
 
@@ -192,6 +201,10 @@ class ChatColors(
      */
     @JvmStatic
     fun forChatColor(id: Id, chatColor: ChatColor): ChatColors {
+      if (id == Id.System) {
+        return system()
+      }
+
       if (chatColor.singleColor == null && chatColor.linearGradient == null) {
         return ChatColorsPalette.Bubbles.autoDefault
       }
@@ -372,13 +385,14 @@ internal object SystemChatColor {
   }
 
   private fun hasOutgoingTextContrast(red: Int, green: Int, blue: Int): Boolean {
-    // Outgoing dark-theme primary text is 90% white (#E6FFFFFF). Flooring the composited
-    // 8-bit channels matches Android's ColorUtils.compositeColors quantization and guarantees
-    // >= 4.5:1 contrast in both dark mode (#E6FFFFFF) and light mode (#FFFFFFFF).
+    // Outgoing dark-theme body text is @color/conversation_outgoing_body_color (#E0FFFFFF, alpha 224),
+    // which is dimmer than @color/conversation_item_sent_text_primary_color (#E6FFFFFF) and light-mode
+    // white (#FFFFFFFF). Integer-dividing by 255 matches Android's ColorUtils.compositeColors(0xE0FFFFFF, color)
+    // quantization and guarantees >= 4.5:1 contrast across all three outgoing foreground colors.
     val textLuminance = relativeLuminance(
-      floor(255.0 * 0.9 + red * 0.1),
-      floor(255.0 * 0.9 + green * 0.1),
-      floor(255.0 * 0.9 + blue * 0.1)
+      ((255 * 224 + red * 31) / 255).toDouble(),
+      ((255 * 224 + green * 31) / 255).toDouble(),
+      ((255 * 224 + blue * 31) / 255).toDouble()
     )
     val backgroundLuminance = relativeLuminance(red.toDouble(), green.toDouble(), blue.toDouble())
     return (textLuminance + 0.05) / (backgroundLuminance + 0.05) >= MIN_OUTGOING_TEXT_CONTRAST

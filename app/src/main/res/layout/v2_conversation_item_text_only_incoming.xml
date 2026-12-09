@@ -58,13 +58,14 @@
     <!-- Starred source label (above bubble) -->
     <LinearLayout
         android:id="@+id/conversation_item_starred_source_wrapper"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
-        android:layout_marginBottom="4dp"
+        android:layout_marginEnd="8dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         tools:visibility="visible">
@@ -78,11 +79,27 @@
 
         <TextView
             android:id="@+id/conversation_item_starred_source"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:textAppearance="@style/Signal.Text.BodyMedium"
             android:textColor="?attr/signal_text_secondary"
             tools:text="Alice › Book Club" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/conversation_item_starred_unstar_button"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/CollieStarredMessages__unstar"
+            android:padding="14dp"
+            android:scaleType="fitCenter"
+            android:visibility="gone"
+            app:srcCompat="@drawable/symbol_star_24"
+            app:tint="?attr/signal_icon_tint_secondary"
+            tools:visibility="visible" />
 
     </LinearLayout>
 

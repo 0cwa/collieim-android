@@ -376,6 +376,7 @@ import org.thoughtcrime.securesms.sharing.MultiShareArgs
 import org.thoughtcrime.securesms.sharing.v2.ShareActivity
 import org.thoughtcrime.securesms.service.KeyCachingService
 import org.thoughtcrime.securesms.sms.MessageSender
+import org.thoughtcrime.securesms.starred.StarredMessagesActivity
 import org.thoughtcrime.securesms.stickers.StickerEventListener
 import org.thoughtcrime.securesms.stickers.StickerLocator
 import org.thoughtcrime.securesms.stickers.StickerPackInstallEvent
@@ -5195,6 +5196,10 @@ class ConversationFragment :
 
     override fun handleViewMedia() {
       startActivity(MediaOverviewActivity.forThread(requireContext(), args.threadId))
+    }
+
+    override fun onStarredMessages() {
+      startActivity(StarredMessagesActivity.createIntent(requireContext(), args.threadId))
     }
 
     override fun handleAddShortcut() {

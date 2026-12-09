@@ -310,7 +310,8 @@ private fun EmptyState(modifier: Modifier = Modifier) {
   }
 }
 
-private class StarredMessageClickListener(
+@androidx.annotation.VisibleForTesting
+internal class StarredMessageClickListener(
   private val onItemClick: (MessageRecord) -> Unit,
   private val onQuoteClick: (MessageRecord) -> Unit,
   private val onUnstarMessage: (Long) -> Unit,
@@ -319,6 +320,10 @@ private class StarredMessageClickListener(
 
   override fun onItemClick(item: MultiselectPart) {
     onItemClick(item.getMessageRecord())
+  }
+
+  override fun onUnstarMessageClicked(messageId: Long) {
+    onUnstarMessage(messageId)
   }
 
   override fun onItemLongClick(itemView: View, item: MultiselectPart) {

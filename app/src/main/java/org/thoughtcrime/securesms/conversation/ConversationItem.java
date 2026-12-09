@@ -46,6 +46,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStub;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -220,6 +221,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
   @Nullable private View                       starredSourceWrapper;
   @Nullable private TextView                   starredSourceView;
   @Nullable private AvatarImageView            starredSourceAvatar;
+  @Nullable private ImageButton                starredUnstarButton;
   private           AvatarImageView            contactPhoto;
   private           AlertView                  alertView;
   private           ReactionsConversationView  reactionsView;
@@ -840,6 +842,10 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
     }
 
     bodyBubble.setQuoteViewProjection(null);
+
+    if (starredUnstarButton != null) {
+      starredUnstarButton.setOnClickListener(null);
+    }
 
     requestManager = null;
   }
@@ -2156,6 +2162,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
         starredSourceWrapper = starredSourceStub.inflate();
         starredSourceView    = starredSourceWrapper.findViewById(R.id.conversation_item_starred_source);
         starredSourceAvatar  = starredSourceWrapper.findViewById(R.id.conversation_item_starred_source_avatar);
+        starredUnstarButton  = starredSourceWrapper.findViewById(R.id.conversation_item_starred_unstar_button);
         starredSourceStub    = null;
       }
 
@@ -2167,9 +2174,22 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
       if (starredSourceAvatar != null) {
         starredSourceAvatar.setAvatar(requestManager, current.getFromRecipient(), false);
       }
+      if (starredUnstarButton != null) {
+        final long messageId = current.getId();
+        starredUnstarButton.setVisibility(VISIBLE);
+        starredUnstarButton.setOnClickListener(v -> {
+          if (eventListener != null) {
+            eventListener.onUnstarMessageClicked(messageId);
+          }
+        });
+      }
     } else {
       if (starredSourceWrapper != null) {
         starredSourceWrapper.setVisibility(GONE);
+      }
+      if (starredUnstarButton != null) {
+        starredUnstarButton.setVisibility(GONE);
+        starredUnstarButton.setOnClickListener(null);
       }
     }
   }

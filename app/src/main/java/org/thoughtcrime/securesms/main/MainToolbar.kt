@@ -748,8 +748,9 @@ private fun CallDropdownItems(callFilter: CallLogFilter, callback: MainToolbarCa
   )
 }
 
+@androidx.annotation.VisibleForTesting
 @Composable
-private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCallback, onOptionSelected: () -> Unit) {
+internal fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCallback, onOptionSelected: () -> Unit) {
   if (state.hasPassphrase) {
     DropdownMenus.Item(
       leadingIconResId = CoreUiR.drawable.symbol_lock_24,
@@ -877,7 +878,7 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
       leadingIconResId = R.drawable.symbol_star_24,
       text = {
         Text(
-          text = stringResource(R.string.text_secure_normal__starred_messages)
+          text = stringResource(R.string.StarredMessagesActivity__starred_messages)
         )
       },
       onClick = {

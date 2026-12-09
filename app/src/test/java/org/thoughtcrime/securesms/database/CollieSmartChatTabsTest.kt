@@ -28,6 +28,17 @@ import org.signal.storageservice.storage.protos.groups.local.DecryptedGroup
 import org.signal.storageservice.storage.protos.groups.local.DecryptedMember
 import org.signal.storageservice.storage.protos.groups.local.DecryptedPendingMember
 import org.signal.storageservice.storage.protos.groups.local.DecryptedRequestingMember
+import org.thoughtcrime.securesms.collie.criteria.ChatType
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.CriteriaCondition
+import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
+import org.thoughtcrime.securesms.collie.criteria.CriteriaField
+import org.thoughtcrime.securesms.collie.criteria.CriteriaOperator
+import org.thoughtcrime.securesms.collie.criteria.CriteriaValue
+import org.thoughtcrime.securesms.collie.criteria.MatchGroup
+import org.thoughtcrime.securesms.collie.criteria.SortDirection
+import org.thoughtcrime.securesms.collie.criteria.SortKey
+import org.thoughtcrime.securesms.collie.criteria.SortSpec
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderId
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFoldersRepository
@@ -226,6 +237,92 @@ class CollieSmartChatTabsTest {
     assertEquals(folders(), CollieChatFolderTabs.visibleFolders(folders(), CollieChatFolderRulesStore.catchAll()))
   }
 
+  @Test
+  fun criteriaPersistenceStripsExceptionsAndDecodesLegacyOverlays() {
+    val folderId = ChatFolderId.generate()
+    val rawSpec = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book"))))),
+      alwaysIncludeIds = listOf("10"),
+      alwaysExcludeIds = listOf("20"),
+      sort = SortSpec(SortKey.ALPHABETICAL.wire, SortDirection.ASC, pinnedFirst = true)
+    )
+    CollieChatFolderRulesStore.setFolderRules(folderId, CollieGroupSizeRule(maxMembers = 6), rawSpec)
+
+    val loaded = CollieChatFolderRulesStore.criteria(folderId)
+    assertEquals(rawSpec.copy(alwaysIncludeIds = emptyList(), alwaysExcludeIds = emptyList()), loaded)
+    assertEquals(CollieGroupSizeRule(maxMembers = 6), CollieChatFolderRulesStore.groupSizeRule(folderId))
+
+    // Legacy overlay JSON without a "criteria" key still decodes cleanly.
+    val legacyJson = """{"catchAll":{"mode":"all","customName":"","hideWhenEmpty":true},"hasUsedUncategorized":false,"folders":{"$folderId":{"groupSizeRule":{"maxMembers":6}}}}"""
+    recipients.signalStore.collieChatFolders.overlayJson = legacyJson
+    assertEquals(CollieGroupSizeRule(maxMembers = 6), CollieChatFolderRulesStore.groupSizeRule(folderId))
+    assertEquals(null, CollieChatFolderRulesStore.criteria(folderId))
+  }
+
+  @Test
+  fun advancedCriteriaFiltersRuntimeThreadsCatchAllAndSortOrder() {
+    val bookSpec = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(
+        MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book"))))
+      )
+    )
+    val books = createFolder(ChatFolderRecord(name = "Books", showMutedChats = false, criteria = bookSpec))
+
+    val unreadOnlySpec = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(
+        MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE)))
+      )
+    )
+    val unreadCriteria = createFolder(ChatFolderRecord(name = "Unread Criteria", criteria = unreadOnlySpec))
+
+    val sortedGroupsSpec = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(
+        MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))))
+      ),
+      sort = SortSpec(SortKey.ALPHABETICAL.wire, SortDirection.ASC, pinnedFirst = true)
+    )
+    val sortedGroups = createFolder(ChatFolderRecord(name = "Alpha Groups", showMutedChats = true, criteria = sortedGroupsSpec))
+
+    ChatFoldersRepository.saveCatchAll(CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED))
+
+    assertTabs(books(), setOf(bookClub.threadId))
+    assertTabs(unreadCriteria(), setOf(directThread))
+    assertTabs(sortedGroups(), setOf(bookClub.threadId, family.threadId, work.threadId, nightShift.threadId))
+    // Unread-only criteria folder does NOT categorize directThread, so directThread stays in Other!
+    assertTabs(allChats(), setOf(directThread))
+
+    // Explicit include / exclude still apply on top of saved criteria.
+    SignalDatabase.chatFolders.addToFolder(books().id, listOf(directThread))
+    SignalDatabase.chatFolders.removeFromFolder(books().id, bookClub.threadId)
+    assertTabs(books(), setOf(directThread))
+
+    // Criteria sort (ALPHABETICAL ASC) orders getUnarchivedConversationList.
+    val orderedAlpha = SignalDatabase.threads.getUnarchivedConversationList(ConversationFilter.OFF, pinned = false, offset = 0, limit = 20, chatFolder = sortedGroups()).use { cursor ->
+      val ids = mutableListOf<Long>()
+      while (cursor.moveToNext()) {
+        ids += cursor.getLong(cursor.getColumnIndexOrThrow(ThreadTable.ID))
+      }
+      ids
+    }
+    assertEquals(listOf(bookClub.threadId, family.threadId, nightShift.threadId, work.threadId), orderedAlpha)
+
+    // Criteria sort (GROUP_SIZE DESC): Family (12) > Book club (6) > Work (4) / Night shift (4).
+    val sizeSorted = sortedGroups().copy(criteria = sortedGroupsSpec.copy(sort = SortSpec(SortKey.GROUP_SIZE.wire, SortDirection.DESC, pinnedFirst = true)))
+    val orderedSize = SignalDatabase.threads.getUnarchivedConversationList(ConversationFilter.OFF, pinned = false, offset = 0, limit = 20, chatFolder = sizeSorted).use { cursor ->
+      val ids = mutableListOf<Long>()
+      while (cursor.moveToNext()) {
+        ids += cursor.getLong(cursor.getColumnIndexOrThrow(ThreadTable.ID))
+      }
+      ids
+    }
+    assertEquals(family.threadId, orderedSize[0])
+    assertEquals(bookClub.threadId, orderedSize[1])
+  }
+
   // region Helpers
 
   private fun createSmallFromConflictingRecord(): () -> ChatFolderRecord {
@@ -264,10 +361,11 @@ class CollieSmartChatTabsTest {
 
   private fun kotlinThreads(folder: ChatFolderRecord): Set<Long> {
     val facts = CollieChatFolderSql.loadChatFacts()
+    val allFolders = folders()
     return if (folder.folderType == ChatFolderRecord.FolderType.ALL) {
-      facts.filter { CollieChatFolderEvaluator.matchesCatchAll(it, folders(), CollieChatFolderRulesStore.catchAll()) }
+      facts.filter { CollieChatFolderEvaluator.matchesCatchAll(it, allFolders, CollieChatFolderRulesStore.catchAll()) }
     } else {
-      facts.filter { CollieChatFolderEvaluator.matches(folder, it) }
+      facts.filter { CollieChatFolderEvaluator.matches(folder, it, allFolders) }
     }.map { it.threadId }.toSet()
   }
 

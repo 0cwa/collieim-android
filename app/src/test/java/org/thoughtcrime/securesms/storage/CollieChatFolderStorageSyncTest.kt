@@ -24,6 +24,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.core.util.UuidUtil
+import org.thoughtcrime.securesms.collie.criteria.ChatType
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.CriteriaCondition
+import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
+import org.thoughtcrime.securesms.collie.criteria.CriteriaField
+import org.thoughtcrime.securesms.collie.criteria.CriteriaOperator
+import org.thoughtcrime.securesms.collie.criteria.CriteriaValue
+import org.thoughtcrime.securesms.collie.criteria.MatchGroup
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderId
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFoldersRepository
@@ -165,6 +173,34 @@ class CollieChatFolderStorageSyncTest {
 
     assertTrue(matching.isPresent)
     assertArrayEquals(StorageSyncModels.localToRemoteChatFolder(local.copy(groupSizeRule = null), local.storageServiceId!!.raw).proto.encode(), matching.get().proto.encode())
+  }
+
+  @Test
+  fun criteriaNeverReachesStorageServiceAndTombstoneForgetsIt() {
+    val criteria = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP)))))
+    )
+    val base = ChatFolderRecord(id = 9, name = "Advanced", position = 1, showGroupChats = true, storageServiceProto = unknownFields)
+    val rawStorageId = StorageSyncHelper.generateKey()
+
+    val stock = StorageSyncModels.localToRemoteChatFolder(base, rawStorageId)
+    val withCriteria = StorageSyncModels.localToRemoteChatFolder(base.copy(criteria = criteria), rawStorageId)
+    assertArrayEquals(stock.proto.encode(), withCriteria.proto.encode())
+    assertArrayEquals(stock.serializedUnknowns, withCriteria.serializedUnknowns)
+
+    ChatFoldersRepository.createFolder(ChatFolderRecord(name = "Advanced", showGroupChats = true, groupSizeRule = CollieGroupSizeRule(maxMembers = 6), criteria = criteria), emptySet(), emptySet())
+    val stored = folder("Advanced")
+    assertEquals(criteria, stored.criteria)
+
+    // Remote groups-off drops groupSizeRule but preserves independent device-local criteria.
+    SignalDatabase.chatFolders.updateChatFolderFromStorageSync(remoteRecord(stored.chatFolderId, stored, includeGroups = false))
+    assertNull(CollieChatFolderRulesStore.groupSizeRule(stored.chatFolderId))
+    assertEquals(criteria, CollieChatFolderRulesStore.criteria(stored.chatFolderId))
+
+    // Storage Service tombstone forgets both groupSizeRule and criteria.
+    SignalDatabase.chatFolders.updateChatFolderFromStorageSync(remoteRecord(stored.chatFolderId, stored, deletedAt = System.currentTimeMillis()))
+    assertNull(CollieChatFolderRulesStore.criteria(stored.chatFolderId))
   }
 
   private fun createRuledFolder(name: String): ChatFolderId {

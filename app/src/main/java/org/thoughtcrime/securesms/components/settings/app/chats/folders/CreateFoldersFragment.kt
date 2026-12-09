@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -66,6 +68,8 @@ import org.signal.core.ui.compose.Scaffolds
 import org.signal.core.ui.compose.SignalIcons
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.AvatarImage
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderState
 import org.thoughtcrime.securesms.components.settings.app.appSettingsRouter
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
@@ -193,6 +197,9 @@ fun CreateFoldersEntry(
       onToggleShowMuted = { viewModel.toggleShowMutedChats(it) },
       onToggleDirectMessages = { viewModel.setShowIndividualChats(it) },
       onGroupRuleChange = { viewModel.updateCollieGroupRule(it) },
+      onEnterAdvancedRules = { viewModel.enterAdvancedCollieRules() },
+      onExitAdvancedRules = { viewModel.exitAdvancedCollieRules() },
+      onRuleBuilderEvent = { viewModel.onCollieRuleBuilderEvent(it) },
       onDeleteClicked = { viewModel.showDeleteDialog(true) },
       onDeleteConfirmed = {
         viewModel.deleteFolder(context)
@@ -242,6 +249,10 @@ fun CreateFolderScreen(
   onToggleShowMuted: (Boolean) -> Unit = {},
   onToggleDirectMessages: (Boolean) -> Unit = {},
   onGroupRuleChange: (CollieGroupRuleDraft) -> Unit = {},
+  onEnterAdvancedRules: () -> Unit = {},
+  onExitAdvancedRules: () -> Unit = {},
+  onRuleBuilderEvent: (RuleBuilderEvent) -> Unit = {},
+  previewItemAvatar: (@Composable (CollieChatFacts) -> Unit)? = null,
   onDeleteClicked: () -> Unit = {},
   onDeleteConfirmed: () -> Unit = {},
   onDeleteDismissed: () -> Unit = {},
@@ -291,18 +302,50 @@ fun CreateFolderScreen(
 
       if (CollieFlags.smartChatTabs) {
         item {
-          CollieAutomaticRulesSection(
-            state = state,
-            onToggleDirectMessages = onToggleDirectMessages,
-            onGroupRuleChange = onGroupRuleChange
-          )
+          val criteriaBuilderEnabled = CollieFlags.criteriaRuleBuilder
+          val activeRuleBuilderState = if (criteriaBuilderEnabled) {
+            state.collieRuleBuilderState ?: state.currentFolder.folderRecord.criteria?.let { remember(it) { RuleBuilderState(it) } }
+          } else {
+            null
+          }
+          if (activeRuleBuilderState != null) {
+            CollieAdvancedRulesSection(
+              state = state,
+              ruleBuilderState = activeRuleBuilderState,
+              onRuleBuilderEvent = onRuleBuilderEvent,
+              onExitAdvancedRules = onExitAdvancedRules,
+              previewItemAvatar = previewItemAvatar
+            )
+          } else {
+            CollieAutomaticRulesSection(
+              state = state,
+              onToggleDirectMessages = onToggleDirectMessages,
+              onGroupRuleChange = onGroupRuleChange,
+              headerAction = if (criteriaBuilderEnabled) {
+                {
+                  TextButton(
+                    onClick = onEnterAdvancedRules,
+                    modifier = Modifier.testTag(CollieSmartTabsTestTags.ADVANCED_RULES)
+                  ) {
+                    Text(text = stringResource(R.string.CollieSmartTabs__advanced_rules))
+                  }
+                }
+              } else {
+                null
+              }
+            )
+          }
           Dividers.Default()
         }
       }
 
       item {
         val smartTabs = CollieFlags.smartChatTabs
-        val hasRules = smartTabs && (state.currentFolder.folderRecord.showIndividualChats || state.currentFolder.folderRecord.showGroupChats)
+        val hasRules = smartTabs && (
+          state.currentFolder.folderRecord.showIndividualChats ||
+            state.currentFolder.folderRecord.showGroupChats ||
+            (CollieFlags.criteriaRuleBuilder && state.currentFolder.folderRecord.criteria != null)
+          )
         if (hasRules) {
           Text(
             text = stringResource(id = R.string.CollieSmartTabs__always_include).asCollieSettingTitle(),
@@ -466,6 +509,7 @@ fun CreateFolderScreen(
       item { Spacer(modifier = Modifier.height(60.dp)) }
     }
 
+    val hasRuleProblem = state.hasCollieRuleProblem()
     Buttons.MediumTonal(
       colors = ButtonDefaults.filledTonalButtonColors(
         contentColor = if (state.currentFolder.folderRecord.name.isBlank()) {
@@ -480,9 +524,9 @@ fun CreateFolderScreen(
         },
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant
       ),
-      enabled = hasChanges,
+      enabled = hasChanges && !hasRuleProblem,
       onClick = {
-        if (CollieFlags.smartChatTabs && state.collieGroupRuleDraft.problem != null) {
+        if (hasRuleProblem) {
           return@MediumTonal
         }
         if (state.currentFolder.folderRecord.name.isBlank()) {
@@ -494,6 +538,7 @@ fun CreateFolderScreen(
       modifier = modifier
         .align(Alignment.BottomEnd)
         .padding(end = 16.dp, bottom = 16.dp)
+        .testTag(CollieSmartTabsTestTags.FOLDER_SAVE)
     ) {
       if (isNewFolder) {
         Text(text = stringResource(R.string.CreateFoldersFragment__create))

@@ -9,31 +9,48 @@ import android.content.res.Resources
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.signal.appsettings.asCollieSettingTitle
+import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Previews
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.avatar.AvatarImage
+import org.thoughtcrime.securesms.collie.criteria.ChatCriteriaItem
+import org.thoughtcrime.securesms.collie.criteria.ChatFolderVisibility
+import org.thoughtcrime.securesms.collie.criteria.CriteriaField
+import org.thoughtcrime.securesms.collie.criteria.SmartChatTabsCriteriaBridge
+import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilder
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderState
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 /**
  * The group chat choice being edited, with the raw text of its member count fields, so a half-typed bound can be
@@ -109,16 +126,20 @@ data class CollieGroupRuleDraft(
 /** A one-line description of what a folder holds, such as "Direct messages · Groups (≤ 6) · +1 included". */
 fun collieFolderSummary(folder: ChatFolderRecord, resources: Resources): String {
   val parts = mutableListOf<String>()
-  if (folder.showIndividualChats) {
-    parts += resources.getString(R.string.CollieSmartTabs__summary_direct)
-  }
+  if (CollieFlags.criteriaRuleBuilder && folder.criteria != null) {
+    parts += resources.getString(R.string.CollieSmartTabs__advanced_rules)
+  } else {
+    if (folder.showIndividualChats) {
+      parts += resources.getString(R.string.CollieSmartTabs__summary_direct)
+    }
 
-  val rule = folder.groupSizeRule
-  when {
-    rule != null && rule.minMembers != null && rule.maxMembers != null -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups_range, rule.minMembers, rule.maxMembers)
-    rule?.maxMembers != null -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups_max, rule.maxMembers)
-    rule?.minMembers != null -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups_min, rule.minMembers)
-    folder.showGroupChats -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups)
+    val rule = folder.groupSizeRule
+    when {
+      rule != null && rule.minMembers != null && rule.maxMembers != null -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups_range, rule.minMembers, rule.maxMembers)
+      rule?.maxMembers != null -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups_max, rule.maxMembers)
+      rule?.minMembers != null -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups_min, rule.minMembers)
+      folder.showGroupChats -> parts += resources.getString(R.string.CollieSmartTabs__summary_groups)
+    }
   }
 
   if (folder.includedChats.isNotEmpty()) {
@@ -172,17 +193,26 @@ fun collieFolderPreview(state: ChatFoldersSettingsState): ChatFolderRecord {
 fun CollieAutomaticRulesSection(
   state: ChatFoldersSettingsState,
   onToggleDirectMessages: (Boolean) -> Unit,
-  onGroupRuleChange: (CollieGroupRuleDraft) -> Unit
+  onGroupRuleChange: (CollieGroupRuleDraft) -> Unit,
+  headerAction: (@Composable () -> Unit)? = null
 ) {
   val folder = state.currentFolder.folderRecord
   val draft = state.collieGroupRuleDraft
 
   Column {
-    Text(
-      text = stringResource(R.string.CollieSmartTabs__automatic_rules).asCollieSettingTitle(),
-      style = MaterialTheme.typography.titleMedium,
-      modifier = Modifier.padding(top = 16.dp, bottom = 4.dp, start = 24.dp)
-    )
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 16.dp, bottom = 4.dp, start = 24.dp, end = 16.dp)
+    ) {
+      Text(
+        text = stringResource(R.string.CollieSmartTabs__automatic_rules).asCollieSettingTitle(),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.weight(1f)
+      )
+      headerAction?.invoke()
+    }
 
     Row(
       verticalAlignment = Alignment.CenterVertically,
@@ -239,6 +269,108 @@ fun CollieAutomaticRulesSection(
       modifier = Modifier
         .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 8.dp)
         .testTag(CollieSmartTabsTestTags.MATCH_COUNT)
+    )
+  }
+}
+
+/**
+ * Advanced criteria rule builder for a chat folder, with live preview over [ChatFoldersSettingsState.collieChatFacts],
+ * synced folder exceptions re-attached for previewing, and a header button to return to simple rules.
+ */
+@Composable
+fun CollieAdvancedRulesSection(
+  state: ChatFoldersSettingsState,
+  ruleBuilderState: RuleBuilderState,
+  onRuleBuilderEvent: (RuleBuilderEvent) -> Unit,
+  onExitAdvancedRules: () -> Unit,
+  previewItemAvatar: (@Composable (CollieChatFacts) -> Unit)? = null
+) {
+  val folder = state.currentFolder.folderRecord
+  val previewFolder = collieFolderPreview(state)
+  val effectiveState = remember(ruleBuilderState, previewFolder.includedChats, previewFolder.excludedChats) {
+    ruleBuilderState.copy(
+      spec = CollieChatFolderEvaluator.withFolderExceptions(ruleBuilderState.spec, previewFolder)
+    )
+  }
+  val factsByThreadId = remember(state.collieChatFacts) {
+    state.collieChatFacts.associateBy { it.threadId.toString() }
+  }
+  val previewItems = remember(state.collieChatFacts) {
+    state.collieChatFacts.map { SmartChatTabsCriteriaBridge.item(it) }
+  }
+  val folderResolver = remember(state.folders) {
+    CollieChatFolderEvaluator.folderResolver(state.folders)
+  }
+  val folderNamesById = remember(state.folders) {
+    state.folders
+      .filter { it.folderType != ChatFolderRecord.FolderType.ALL }
+      .associate { it.chatFolderId.toString() to it.name }
+  }
+  val visibility = remember(folder.showUnread, folder.showMutedChats) {
+    ChatFolderVisibility(showOnlyUnread = folder.showUnread, showMutedChats = folder.showMutedChats)
+  }
+  val noteToSelfLabel = stringResource(R.string.note_to_self)
+
+  Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(top = 16.dp, bottom = 4.dp, start = 24.dp, end = 16.dp)
+    ) {
+      Text(
+        text = stringResource(R.string.CollieSmartTabs__automatic_rules).asCollieSettingTitle(),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.weight(1f)
+      )
+      TextButton(
+        onClick = onExitAdvancedRules,
+        modifier = Modifier.testTag(CollieSmartTabsTestTags.SIMPLE_RULES)
+      ) {
+        Text(text = stringResource(R.string.CollieSmartTabs__simple_rules))
+      }
+    }
+
+    CollieRuleBuilder(
+      state = effectiveState,
+      onEvent = onRuleBuilderEvent,
+      items = previewItems,
+      itemLabel = { item ->
+        val facts = factsByThreadId[item.id]
+        when {
+          facts?.isSelf == true -> noteToSelfLabel
+          !facts?.title.isNullOrBlank() -> facts!!.title!!
+          else -> (item as? ChatCriteriaItem)?.title?.takeIf { it.isNotBlank() } ?: item.id
+        }
+      },
+      folders = folderResolver,
+      folderId = folder.chatFolderId.toString(),
+      visibility = visibility,
+      valueLabel = { field, value ->
+        if (field == CriteriaField.CHAT_IN_FOLDER) folderNamesById[value] ?: value else value
+      },
+      showSort = true,
+      itemAvatar = { item ->
+        val facts = factsByThreadId[item.id]
+        if (facts != null && previewItemAvatar != null) {
+          previewItemAvatar(facts)
+        } else if (LocalInspectionMode.current || facts == null || facts.recipientId <= 0L) {
+          Icon(
+            imageVector = ImageVector.vectorResource(
+              if (facts?.kind == CollieChatFacts.Kind.GROUP_V2) R.drawable.symbol_group_light_20 else R.drawable.symbol_person_fill_24
+            ),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+          )
+        } else {
+          AvatarImage(
+            recipientId = RecipientId.from(facts.recipientId),
+            modifier = Modifier.fillMaxSize(),
+            useProfile = false
+          )
+        }
+      }
     )
   }
 }

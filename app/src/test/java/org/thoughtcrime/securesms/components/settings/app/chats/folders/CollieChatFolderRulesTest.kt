@@ -5,12 +5,33 @@
 
 package org.thoughtcrime.securesms.components.settings.app.chats.folders
 
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.thoughtcrime.securesms.collie.criteria.ChatType
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.CriteriaCondition
+import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
+import org.thoughtcrime.securesms.collie.criteria.CriteriaField
+import org.thoughtcrime.securesms.collie.criteria.CriteriaOperator
+import org.thoughtcrime.securesms.collie.criteria.CriteriaValue
+import org.thoughtcrime.securesms.collie.criteria.MatchGroup
+import org.thoughtcrime.securesms.collie.criteria.SortDirection
+import org.thoughtcrime.securesms.collie.criteria.SortKey
+import org.thoughtcrime.securesms.collie.criteria.SortSpec
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFacts.Kind
+import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.keyvalue.CollieChatFolderValues
+import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 class CollieChatFolderRulesTest {
 
@@ -190,5 +211,191 @@ class CollieChatFolderRulesTest {
     assertEquals(2L, CollieChatFolderEvaluator.selectTab(visible, 1L) { it })
     assertEquals(3L, CollieChatFolderEvaluator.selectTab(visible, 3L) { it })
     assertNull(CollieChatFolderEvaluator.selectTab(emptyList<Long>(), 1L) { it })
+  }
+
+  @Test
+  fun `countGraphemes counts multi-codepoint emoji as one character`() {
+    assertEquals(0, CollieCatchAllConfig.countGraphemes(""))
+    assertEquals(5, CollieCatchAllConfig.countGraphemes("Later"))
+    assertEquals(1, CollieCatchAllConfig.countGraphemes(family))
+    assertEquals(32, CollieCatchAllConfig.countGraphemes("a".repeat(31) + family))
+  }
+
+  @Test
+  fun `isUnreadOnlyCriteria mirrors Desktop unread triage detection`() {
+    val unreadGroup = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE))))
+    )
+    val mentionGroup = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_HAS_UNREAD_MENTION, CriteriaOperator.IS_TRUE))))
+    )
+    val exceptRead = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))))),
+      except = listOf(CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_FALSE))
+    )
+    val mixed = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(
+        MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE))),
+        MatchGroup("g2", listOf(CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))))
+      )
+    )
+
+    assertTrue(CollieChatFolderEvaluator.isUnreadOnlyCriteria(unreadGroup))
+    assertTrue(CollieChatFolderEvaluator.isUnreadOnlyCriteria(mentionGroup))
+    assertTrue(CollieChatFolderEvaluator.isUnreadOnlyCriteria(exceptRead))
+    assertFalse(CollieChatFolderEvaluator.isUnreadOnlyCriteria(mixed))
+    assertFalse(CollieChatFolderEvaluator.isUnreadOnlyCriteria(CollieCriteriaSpec.empty(CriteriaDomain.CHAT)))
+  }
+
+  @Test
+  fun `isReadyCriteria rejects empty groups and incomplete conditions`() {
+    val empty = CollieCriteriaSpec.empty(CriteriaDomain.CHAT)
+    val onlyAlwaysInclude = empty.copy(alwaysIncludeIds = listOf("1"))
+    val emptyGroup = CollieCriteriaSpec(domain = CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("g1", emptyList())))
+    val incompleteTitle = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("")))))
+    )
+    val valid = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book")))))
+    )
+
+    assertFalse(CollieChatFolderEvaluator.isReadyCriteria(empty))
+    assertTrue(CollieChatFolderEvaluator.isReadyCriteria(onlyAlwaysInclude))
+    assertFalse(CollieChatFolderEvaluator.isReadyCriteria(emptyGroup))
+    assertFalse(CollieChatFolderEvaluator.isReadyCriteria(incompleteTitle))
+    assertTrue(CollieChatFolderEvaluator.isReadyCriteria(valid))
+  }
+
+  @Test
+  fun `criteria evaluation attaches folder exceptions, visibility, and folder cycles`() {
+    val folderAId = ChatFolderId.generate()
+    val folderBId = ChatFolderId.generate()
+    val titleCriteria = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book")))))
+    )
+    val folderA = ChatFolderRecord(
+      id = 1,
+      name = "Books",
+      chatFolderId = folderAId,
+      includedChats = listOf(2L),
+      excludedChats = listOf(3L),
+      showMutedChats = false,
+      criteria = titleCriteria
+    )
+    val folderB = ChatFolderRecord(
+      id = 2,
+      name = "Derived",
+      chatFolderId = folderBId,
+      criteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_IN_FOLDER, CriteriaOperator.HAS_ANY, CriteriaValue.TextList(listOf(folderAId.toString())))))
+        )
+      )
+    )
+    val bookClub = CollieChatFacts(1L, 10L, Kind.GROUP_V2, 6, isUnread = false, isMuted = false, title = "Book club")
+    val alwaysIncluded = CollieChatFacts(2L, 20L, Kind.INDIVIDUAL, 0, isUnread = false, isMuted = false, title = "Dana")
+    val alwaysExcluded = CollieChatFacts(3L, 30L, Kind.GROUP_V2, 6, isUnread = false, isMuted = false, title = "Bookworm")
+    val mutedBook = CollieChatFacts(4L, 40L, Kind.GROUP_V2, 6, isUnread = false, isMuted = true, title = "Book quiet")
+    val allFolders = listOf(folderA, folderB)
+
+    assertTrue(CollieChatFolderEvaluator.matches(folderA, bookClub, allFolders))
+    assertTrue(CollieChatFolderEvaluator.matches(folderA, alwaysIncluded, allFolders))
+    assertFalse(CollieChatFolderEvaluator.matches(folderA, alwaysExcluded, allFolders))
+    assertFalse(CollieChatFolderEvaluator.matches(folderA, mutedBook, allFolders))
+    assertTrue(CollieChatFolderEvaluator.matches(folderB, bookClub, allFolders))
+    assertFalse(CollieChatFolderEvaluator.matches(folderB, mutedBook, allFolders))
+
+    // Self-referential cycle fails closed without stack overflow.
+    val cyclic = folderA.copy(
+      criteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_IN_FOLDER, CriteriaOperator.HAS_ANY, CriteriaValue.TextList(listOf(folderAId.toString()))))))
+      )
+    )
+    assertFalse(CollieChatFolderEvaluator.matches(cyclic, bookClub, listOf(cyclic)))
+  }
+
+  @Test
+  fun `criteria changes mark state unsaved and gate save readiness`() {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.smartChatTabs } returns true
+      every { CollieFlags.criteriaRuleBuilder } returns true
+
+      val original = ChatFolderRecord(id = 1, name = "Work", showGroupChats = true)
+      val emptyCriteria = CollieCriteriaSpec.empty(CriteriaDomain.CHAT)
+      val validCriteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP)))))
+      )
+
+      val enteredEmpty = ChatFoldersSettingsState(
+        originalFolder = ChatFolder(original),
+        currentFolder = ChatFolder(original.copy(criteria = emptyCriteria)),
+        collieGroupRuleDraft = CollieGroupRuleDraft.from(original)
+      )
+      assertTrue(enteredEmpty.hasUnsavedCollieRuleChanges())
+      assertTrue(enteredEmpty.hasCollieRuleProblem())
+      assertFalse(enteredEmpty.shouldInitializeFolder())
+
+      val enteredValid = enteredEmpty.copy(currentFolder = ChatFolder(original.copy(criteria = validCriteria)))
+      assertTrue(enteredValid.hasUnsavedCollieRuleChanges())
+      assertFalse(enteredValid.hasCollieRuleProblem())
+    } finally {
+      unmockkObject(CollieFlags)
+    }
+  }
+
+  @Test
+  fun `rules store round-trips criteria JSON, strips exceptions, and reads legacy overlays`() {
+    val folderId = ChatFolderId.generate()
+    var storedJson: String? = null
+    val values = mockk<CollieChatFolderValues>(relaxed = true)
+    every { values.overlayJson } answers { storedJson }
+    every { values.overlayJson = any() } answers { storedJson = firstArg() }
+
+    mockkObject(SignalStore, AppDependencies)
+    mockkStatic(SignalStore::class, AppDependencies::class)
+    try {
+      every { SignalStore.collieChatFolders } returns values
+      every { AppDependencies.databaseObserver } returns mockk(relaxed = true)
+
+      val spec = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book"))))),
+        alwaysIncludeIds = listOf("10"),
+        alwaysExcludeIds = listOf("20"),
+        sort = SortSpec(SortKey.ALPHABETICAL.wire, SortDirection.ASC, pinnedFirst = true)
+      )
+      CollieChatFolderRulesStore.setFolderRules(folderId, CollieGroupSizeRule(maxMembers = 6), spec)
+
+      assertEquals(spec.copy(alwaysIncludeIds = emptyList(), alwaysExcludeIds = emptyList()), CollieChatFolderRulesStore.criteria(folderId))
+      assertEquals(CollieGroupSizeRule(maxMembers = 6), CollieChatFolderRulesStore.groupSizeRule(folderId))
+
+      // Clearing groupSizeRule preserves criteria; pruning drops both.
+      CollieChatFolderRulesStore.setGroupSizeRule(folderId, null)
+      assertNull(CollieChatFolderRulesStore.groupSizeRule(folderId))
+      assertEquals(spec.copy(alwaysIncludeIds = emptyList(), alwaysExcludeIds = emptyList()), CollieChatFolderRulesStore.criteria(folderId))
+
+      CollieChatFolderRulesStore.prune(folderId)
+      assertNull(CollieChatFolderRulesStore.criteria(folderId))
+      assertNull(CollieChatFolderRulesStore.groupSizeRule(folderId))
+
+      // Legacy overlay JSON without a "criteria" key still decodes cleanly.
+      storedJson = """{"catchAll":{"mode":"all","customName":"","hideWhenEmpty":true},"hasUsedUncategorized":false,"folders":{"$folderId":{"groupSizeRule":{"maxMembers":6}}}}"""
+      assertEquals(CollieGroupSizeRule(maxMembers = 6), CollieChatFolderRulesStore.groupSizeRule(folderId))
+      assertNull(CollieChatFolderRulesStore.criteria(folderId))
+    } finally {
+      unmockkStatic(SignalStore::class, AppDependencies::class)
+      unmockkObject(SignalStore, AppDependencies)
+    }
   }
 }

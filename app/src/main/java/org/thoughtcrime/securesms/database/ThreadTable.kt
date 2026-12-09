@@ -1118,7 +1118,16 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
     val query = if (pinned) {
       createQuery(where, PINNED_ORDER + " ASC", offset, limit)
     } else {
-      createQuery(where, offset, limit, preferPinned = false)
+      val customOrderBy = if (CollieFlags.smartChatTabs && CollieFlags.criteriaRuleBuilder) {
+        CollieChatFolderSql.orderBy(chatFolder.criteria)
+      } else {
+        null
+      }
+      if (customOrderBy != null) {
+        createQuery(where, customOrderBy, offset, limit)
+      } else {
+        createQuery(where, offset, limit, preferPinned = false)
+      }
     }
 
     return readableDatabase.rawQuery(query, null)
@@ -2428,6 +2437,10 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
 
     if (this.folderType == ChatFolderRecord.FolderType.ALL) {
       return if (CollieFlags.smartChatTabs) CollieChatFolderSql.catchAllQuery { folder -> folder.toQuery() } else ""
+    }
+
+    if (CollieFlags.smartChatTabs && CollieFlags.criteriaRuleBuilder && this.criteria != null) {
+      return CollieChatFolderSql.criteriaQuery(this)
     }
 
     val includedChatsQuery: MutableList<String> = mutableListOf()

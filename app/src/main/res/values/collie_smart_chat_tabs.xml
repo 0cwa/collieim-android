@@ -23,6 +23,12 @@
     <string name="CollieSmartTabs__mode_uncategorized_description">Replace \"All chats\" with a tab for chats that don\'t match any other tab.</string>
     <!-- Label of the text field for the catch-all tab name -->
     <string name="CollieSmartTabs__tab_name">Tab name</string>
+    <!-- Character count below the catch-all tab name field, e.g. "5 / 32" -->
+    <string name="CollieSmartTabs__tab_name_count">%1$d / %2$d</string>
+    <!-- Content description for the button that clears the catch-all tab name -->
+    <string name="CollieSmartTabs__clear_tab_name">Clear tab name</string>
+    <!-- Error shown when saving the catch-all tab settings fails -->
+    <string name="CollieSmartTabs__save_error">Could not save your tab. Try again.</string>
     <!-- Switch title: hide the catch-all tab when it has no chats -->
     <string name="CollieSmartTabs__hide_when_empty">Hide tab when empty</string>
     <!-- Description of the hide when empty switch -->
@@ -60,6 +66,10 @@
 
     <!-- Section header for the rules that pick chats for a folder automatically -->
     <string name="CollieSmartTabs__automatic_rules">Automatic rules</string>
+    <!-- Button to switch from simple chat-type/group-size rules to the advanced criteria rule builder -->
+    <string name="CollieSmartTabs__advanced_rules">Advanced rules</string>
+    <!-- Button to switch from the advanced criteria rule builder back to simple rules -->
+    <string name="CollieSmartTabs__simple_rules">Simple rules</string>
     <!-- Switch title: the folder includes every direct message -->
     <string name="CollieSmartTabs__direct_messages">Direct messages</string>
     <!-- Title above the choice of which groups the folder includes -->

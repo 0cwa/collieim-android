@@ -7,7 +7,11 @@ package org.thoughtcrime.securesms.components.settings.app.chats.folders
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.signal.core.util.logging.Log
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaJson
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
@@ -26,7 +30,10 @@ object CollieChatFolderRulesStore {
   }
 
   @Serializable
-  data class FolderRules(val groupSizeRule: CollieGroupSizeRule? = null)
+  data class FolderRules(
+    val groupSizeRule: CollieGroupSizeRule? = null,
+    val criteria: JsonObject? = null
+  )
 
   @Serializable
   data class Overlay(
@@ -64,24 +71,58 @@ object CollieChatFolderRulesStore {
 
   fun groupSizeRule(chatFolderId: ChatFolderId): CollieGroupSizeRule? = overlay().folders[chatFolderId.toString()]?.groupSizeRule
 
+  fun criteria(chatFolderId: ChatFolderId): CollieCriteriaSpec? {
+    val raw = overlay().folders[chatFolderId.toString()]?.criteria ?: return null
+    return try {
+      CollieCriteriaJson.parse(raw)
+        .takeIf { it.domain == CriteriaDomain.CHAT }
+        ?.let { CollieChatFolderEvaluator.stripExceptions(it) }
+    } catch (e: IllegalArgumentException) {
+      Log.w(TAG, "Unreadable chat folder criteria, ignoring", e)
+      null
+    }
+  }
+
   fun setCatchAll(config: CollieCatchAllConfig) {
     val sanitized = config.copy(customName = CollieCatchAllConfig.capCatchAllName(config.customName.trim()))
     update { it.copy(catchAll = sanitized, hasUsedUncategorized = it.hasUsedUncategorized || it.catchAll.isUncategorized || sanitized.isUncategorized) }
   }
 
-  /** Stores [rule] for the folder, or forgets the folder's rule when null. */
+  /** Stores both [groupSizeRule] and device-local [criteria] (with explicit includes/excludes stripped), or forgets the entry when both are null. */
+  fun setFolderRules(chatFolderId: ChatFolderId, groupSizeRule: CollieGroupSizeRule?, criteria: CollieCriteriaSpec?) {
+    val key = chatFolderId.toString()
+    val encodedCriteria = criteria
+      ?.takeIf { it.domain == CriteriaDomain.CHAT }
+      ?.let { CollieCriteriaJson.toJson(CollieChatFolderEvaluator.stripExceptions(it)) }
+    update { overlay ->
+      val folders = if (groupSizeRule == null && encodedCriteria == null) {
+        overlay.folders - key
+      } else {
+        overlay.folders + (key to FolderRules(groupSizeRule = groupSizeRule, criteria = encodedCriteria))
+      }
+      overlay.copy(folders = folders)
+    }
+  }
+
+  /** Stores [rule] for the folder while keeping any stored criteria, or forgets the folder's entry when both are null. */
   fun setGroupSizeRule(chatFolderId: ChatFolderId, rule: CollieGroupSizeRule?) {
     val key = chatFolderId.toString()
     update { overlay ->
-      val folders = if (rule == null) overlay.folders - key else overlay.folders + (key to FolderRules(rule))
+      val existingCriteria = overlay.folders[key]?.criteria
+      val folders = if (rule == null && existingCriteria == null) {
+        overlay.folders - key
+      } else {
+        overlay.folders + (key to FolderRules(groupSizeRule = rule, criteria = existingCriteria))
+      }
       overlay.copy(folders = folders)
     }
   }
 
   /** Forgets the rules of a folder that was deleted here or by a Storage Service tombstone. */
   fun prune(chatFolderId: ChatFolderId) {
-    if (overlay().folders.containsKey(chatFolderId.toString())) {
-      setGroupSizeRule(chatFolderId, null)
+    val key = chatFolderId.toString()
+    if (overlay().folders.containsKey(key)) {
+      update { it.copy(folders = it.folders - key) }
     }
   }
 

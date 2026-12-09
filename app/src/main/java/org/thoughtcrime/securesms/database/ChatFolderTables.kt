@@ -552,7 +552,7 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
     val folder = remoteChatFolderRecordToLocal(record)
     if (CollieFlags.smartChatTabs && !folder.showGroupChats) {
       // Another device turned groups off for this folder, so a local group-size rule no longer applies.
-      CollieChatFolderRulesStore.prune(folder.chatFolderId)
+      CollieChatFolderRulesStore.setGroupSizeRule(folder.chatFolderId, null)
     }
     updateFolder(folder)
   }
@@ -707,7 +707,11 @@ class ChatFolderTables(context: Context?, databaseHelper: SignalDatabase?) : Dat
   }
 
   private fun ChatFolderRecord.withCollieRules(): ChatFolderRecord {
-    return if (!CollieFlags.smartChatTabs || folderType == ChatFolderRecord.FolderType.ALL) this else copy(groupSizeRule = CollieChatFolderRulesStore.groupSizeRule(chatFolderId))
+    if (!CollieFlags.smartChatTabs || folderType == ChatFolderRecord.FolderType.ALL) return this
+    return copy(
+      groupSizeRule = CollieChatFolderRulesStore.groupSizeRule(chatFolderId),
+      criteria = if (CollieFlags.criteriaRuleBuilder) CollieChatFolderRulesStore.criteria(chatFolderId) else null
+    )
   }
 
   private fun Collection<Long>.toContentValues(chatFolderId: Long, membershipType: MembershipType): List<ContentValues> {

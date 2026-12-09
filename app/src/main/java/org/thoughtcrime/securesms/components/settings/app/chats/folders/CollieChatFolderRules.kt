@@ -9,6 +9,19 @@ import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import org.thoughtcrime.securesms.collie.criteria.ChatFolderCriteria
+import org.thoughtcrime.securesms.collie.criteria.ChatFolderCriteriaAdapter
+import org.thoughtcrime.securesms.collie.criteria.ChatFolderVisibility
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.CriteriaField
+import org.thoughtcrime.securesms.collie.criteria.CriteriaOperator
+import org.thoughtcrime.securesms.collie.criteria.CriteriaValidator
+import org.thoughtcrime.securesms.collie.criteria.FolderResolver
+import org.thoughtcrime.securesms.collie.criteria.GroupSizeRule
+import org.thoughtcrime.securesms.collie.criteria.ResolvedFolder
+import org.thoughtcrime.securesms.collie.criteria.SmartChatFolderConfig
+import org.thoughtcrime.securesms.collie.criteria.SmartChatTabsCriteriaBridge
+import org.thoughtcrime.securesms.collie.criteria.SortKey
 import java.text.BreakIterator
 
 /**
@@ -96,6 +109,17 @@ data class CollieCatchAllConfig(
 
     fun capCatchAllName(name: String): String = takeGraphemes(name, NAME_LIMIT)
 
+    /** Counts extended grapheme clusters in [text], matching [takeGraphemes]. */
+    fun countGraphemes(text: String): Int {
+      val iterator = BreakIterator.getCharacterInstance()
+      iterator.setText(text)
+      var count = 0
+      while (iterator.next() != BreakIterator.DONE) {
+        count++
+      }
+      return count
+    }
+
     /** The first [limit] extended grapheme clusters of [text]. */
     fun takeGraphemes(text: String, limit: Int): String {
       val iterator = BreakIterator.getCharacterInstance()
@@ -123,7 +147,14 @@ data class CollieChatFacts(
   /** Rows in `group_membership` for a group, 0 for anything else or when membership is unknown. */
   val activeMemberCount: Int,
   val isUnread: Boolean,
-  val isMuted: Boolean
+  val isMuted: Boolean,
+  val title: String? = null,
+  val hasUnreadMention: Boolean = false,
+  val isPinned: Boolean = false,
+  val isInContacts: Boolean = false,
+  val hasDisappearingTimer: Boolean = false,
+  val lastActivityMs: Long? = null,
+  val isSelf: Boolean = false
 ) {
   enum class Kind {
     INDIVIDUAL,
@@ -134,6 +165,85 @@ data class CollieChatFacts(
 
 /** Kotlin twin of the folder SQL, used for live previews and checked against the SQL in tests. */
 object CollieChatFolderEvaluator {
+
+  /** Attaches the synced folder's explicit include/exclude thread IDs onto a device-local criteria spec. */
+  fun withFolderExceptions(spec: CollieCriteriaSpec, folder: ChatFolderRecord): CollieCriteriaSpec {
+    return spec.copy(
+      alwaysIncludeIds = folder.includedChats.map(Long::toString),
+      alwaysExcludeIds = folder.excludedChats.map(Long::toString)
+    )
+  }
+
+  /** Strips explicit chat ID overrides so synced folder records remain the sole source of truth for exceptions. */
+  fun stripExceptions(spec: CollieCriteriaSpec): CollieCriteriaSpec {
+    return if (spec.alwaysIncludeIds.isEmpty() && spec.alwaysExcludeIds.isEmpty()) {
+      spec
+    } else {
+      spec.copy(alwaysIncludeIds = emptyList(), alwaysExcludeIds = emptyList())
+    }
+  }
+
+  /**
+   * True when every chat matched by [spec] must be unread (matching Collie Desktop `isUnreadOnlyCriteria`).
+   * Unread-only triage folders do not count as categorizing folders for the catch-all tab.
+   */
+  fun isUnreadOnlyCriteria(spec: CollieCriteriaSpec): Boolean {
+    return spec.except.any { condition ->
+      condition.knownField == CriteriaField.CHAT_IS_UNREAD && condition.knownOperator == CriteriaOperator.IS_FALSE
+    } || (
+      spec.matchGroups.isNotEmpty() &&
+        spec.matchGroups.all { group ->
+          group.conditions.any { condition ->
+            condition.knownOperator == CriteriaOperator.IS_TRUE &&
+              (condition.knownField == CriteriaField.CHAT_IS_UNREAD || condition.knownField == CriteriaField.CHAT_HAS_UNREAD_MENTION)
+          }
+        }
+      )
+  }
+
+  /**
+   * True when [spec] has at least one matching source (match group or always-included chat), no empty match groups,
+   * every condition is valid, and `nearestToArea` sorts carry a valid anchor (matching Collie Desktop `isReadyCriteria`).
+   */
+  fun isReadyCriteria(spec: CollieCriteriaSpec): Boolean {
+    if (spec.matchGroups.isEmpty() && spec.alwaysIncludeIds.isEmpty()) return false
+    if (spec.matchGroups.any { it.conditions.isEmpty() }) return false
+    val allConditions = spec.matchGroups.flatMap { it.conditions } + spec.except
+    if (allConditions.any { CriteriaValidator.conditionIssue(spec.domain, it) != null }) return false
+    if (spec.sort.knownKey == SortKey.NEAREST_TO_AREA) {
+      val anchor = spec.sort.anchor ?: return false
+      if (anchor.lat !in -90.0..90.0 || anchor.lng !in -180.0..180.0) return false
+    }
+    return true
+  }
+
+  /** Builds a [FolderResolver] for `chat.inFolder` over all active non-ALL folders. */
+  fun folderResolver(folders: List<ChatFolderRecord>): FolderResolver {
+    val byId = folders
+      .filter { it.folderType != ChatFolderRecord.FolderType.ALL && it.deletedTimestampMs == 0L }
+      .associate { folder ->
+        val resolved = if (folder.criteria != null) {
+          ResolvedFolder(
+            spec = withFolderExceptions(folder.criteria, folder),
+            visibility = ChatFolderVisibility(showOnlyUnread = folder.showUnread, showMutedChats = folder.showMutedChats)
+          )
+        } else {
+          ChatFolderCriteriaAdapter.fromChatFolderConfig(
+            SmartChatFolderConfig(
+              includeAllIndividualChats = folder.showIndividualChats,
+              includeAllGroupChats = folder.showGroupChats,
+              groupSizeRule = folder.groupSizeRule?.let { GroupSizeRule(it.minMembers ?: if (it.maxMembers == null) 1 else null, it.maxMembers) },
+              includedChats = folder.includedChats.map(Long::toString),
+              excludedChats = folder.excludedChats.map(Long::toString),
+              showOnlyUnread = folder.showUnread,
+              showMutedChats = folder.showMutedChats
+            )
+          ).asResolvedFolder()
+        }
+        folder.chatFolderId.toString() to resolved
+      }
+    return FolderResolver { id -> byId[id] }
+  }
 
   /** Explicit exclusion, then explicit inclusion, then the chat-type and group-size rules. */
   fun matchesBase(folder: ChatFolderRecord, chat: CollieChatFacts): Boolean {
@@ -153,8 +263,22 @@ object CollieChatFolderEvaluator {
   }
 
   /** Whether [chat] shows in the non-ALL [folder], including its unread-only and muted filters. */
-  fun matches(folder: ChatFolderRecord, chat: CollieChatFacts): Boolean {
+  fun matches(folder: ChatFolderRecord, chat: CollieChatFacts, allFolders: List<ChatFolderRecord> = emptyList()): Boolean {
     if (folder.folderType == ChatFolderRecord.FolderType.ALL) return true
+    val criteria = folder.criteria
+    if (criteria != null) {
+      val resolved = ChatFolderCriteria(
+        spec = withFolderExceptions(criteria, folder),
+        visibility = ChatFolderVisibility(showOnlyUnread = folder.showUnread, showMutedChats = folder.showMutedChats)
+      )
+      val resolver = if (allFolders.isEmpty()) FolderResolver.NONE else folderResolver(allFolders)
+      return ChatFolderCriteriaAdapter.evaluateChatFolderWithVisibility(
+        criteria = resolved,
+        item = SmartChatTabsCriteriaBridge.item(chat),
+        folders = resolver,
+        folderId = folder.chatFolderId.toString()
+      ).visible
+    }
     if (!matchesBase(folder, chat)) return false
     if (folder.showUnread && !chat.isUnread) return false
     if (!folder.showMutedChats && chat.isMuted) return false
@@ -163,11 +287,16 @@ object CollieChatFolderEvaluator {
 
   /** Folders that make a chat "categorized". Unread-only folders are triage views, not categories. */
   fun categorizingFolders(folders: List<ChatFolderRecord>): List<ChatFolderRecord> {
-    return folders.filter { it.folderType != ChatFolderRecord.FolderType.ALL && !it.showUnread && it.deletedTimestampMs == 0L }
+    return folders.filter { folder ->
+      folder.folderType != ChatFolderRecord.FolderType.ALL &&
+        !folder.showUnread &&
+        folder.deletedTimestampMs == 0L &&
+        (folder.criteria == null || !isUnreadOnlyCriteria(folder.criteria))
+    }
   }
 
   fun isUncategorized(chat: CollieChatFacts, folders: List<ChatFolderRecord>): Boolean {
-    return categorizingFolders(folders).none { matches(it, chat) }
+    return categorizingFolders(folders).none { matches(it, chat, folders) }
   }
 
   /** Whether [chat] shows in the built-in tab under [config]. */
@@ -191,11 +320,11 @@ object CollieChatFolderEvaluator {
   }
 
   /** How many of [chats] the folder shows, split by chat kind. */
-  fun countMatches(folder: ChatFolderRecord, chats: List<CollieChatFacts>): MatchCount {
+  fun countMatches(folder: ChatFolderRecord, chats: List<CollieChatFacts>, allFolders: List<ChatFolderRecord> = emptyList()): MatchCount {
     var direct = 0
     var groups = 0
     var other = 0
-    chats.filter { matches(folder, it) }.forEach {
+    chats.filter { matches(folder, it, allFolders) }.forEach {
       when (it.kind) {
         CollieChatFacts.Kind.INDIVIDUAL -> direct++
         CollieChatFacts.Kind.GROUP_V2 -> groups++

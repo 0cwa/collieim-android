@@ -28,7 +28,7 @@ object ChatFoldersRepository {
 
     SignalDatabase.chatFolders.createFolder(updatedFolder)
     if (CollieFlags.smartChatTabs) {
-      CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+      saveLocalRules(updatedFolder)
     }
     StorageSyncHelper.scheduleSyncForDataChange()
   }
@@ -43,7 +43,7 @@ object ChatFoldersRepository {
 
     SignalDatabase.chatFolders.updateFolder(updatedFolder)
     if (CollieFlags.smartChatTabs) {
-      CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+      saveLocalRules(updatedFolder)
     }
     scheduleSync(updatedFolder.id)
   }
@@ -82,6 +82,14 @@ object ChatFoldersRepository {
       }
     }
     CollieChatFolderRulesStore.setCatchAll(config)
+  }
+
+  private fun saveLocalRules(folder: ChatFolderRecord) {
+    if (CollieFlags.criteriaRuleBuilder) {
+      CollieChatFolderRulesStore.setFolderRules(folder.chatFolderId, folder.collieRuleToStore(), folder.criteria)
+    } else {
+      CollieChatFolderRulesStore.setGroupSizeRule(folder.chatFolderId, folder.collieRuleToStore())
+    }
   }
 
   /** The folder's rule as stored: a rule only applies while the folder includes groups. */

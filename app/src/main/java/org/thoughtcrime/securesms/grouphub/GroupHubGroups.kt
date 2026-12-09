@@ -3,6 +3,7 @@ package org.thoughtcrime.securesms.grouphub
 import org.signal.core.models.recipients.RecipientId
 import org.thoughtcrime.securesms.database.GroupTable
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.groups.v2.GroupInviteLinkUrl
 import org.thoughtcrime.securesms.recipients.Recipient
 
@@ -13,7 +14,9 @@ internal data class GroupHubChat(
   val name: String?,
   val canBeGeneral: Boolean,
   val canPost: Boolean,
-  val inviteLink: String?
+  val inviteLink: String?,
+  val unreadCount: Int = 0,
+  val isForcedUnread: Boolean = false
 )
 
 /** Resolve only existing Signal group conversations and use their current local group state. */
@@ -34,6 +37,7 @@ internal fun loadGroupHubChats(): List<GroupHubChat> {
         } else {
           null
         }
+        val threadRecord = SignalDatabase.threads.getThreadRecord(threadId)
         add(
           GroupHubChat(
             id = group.id.toString(),
@@ -42,7 +46,9 @@ internal fun loadGroupHubChats(): List<GroupHubChat> {
             name = group.title?.takeIf(String::isNotBlank),
             canBeGeneral = group.isV2Group,
             canPost = !group.isAnnouncementGroup || level == GroupTable.MemberLevel.ADMINISTRATOR,
-            inviteLink = inviteLink
+            inviteLink = inviteLink,
+            unreadCount = threadRecord?.unreadCount?.coerceAtLeast(0) ?: 0,
+            isForcedUnread = threadRecord?.read == ThreadTable.ReadStatus.ForcedUnread
           )
         )
       }

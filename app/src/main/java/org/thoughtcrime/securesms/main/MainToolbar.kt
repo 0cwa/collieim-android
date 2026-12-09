@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -191,7 +192,8 @@ data class MainToolbarState(
   val hasActiveSearchFilter: Boolean = false,
   val actionModeCount: Int = 0,
   val statusLine: StatusLine = StatusLine.None,
-  val hasSetupItems: Boolean = false
+  val hasSetupItems: Boolean = false,
+  val configuredHubsCount: Int = 0
 ) {
   enum class ProxyState(@DrawableRes val icon: Int) {
     NONE(-1),
@@ -464,6 +466,18 @@ private fun PrimaryToolbar(
           Icon(
             imageVector = ImageVector.vectorResource(R.drawable.symbol_story_archive_24),
             contentDescription = stringResource(R.string.StoryArchive__story_archive)
+          )
+        }
+      }
+
+      if (CollieFlags.groupHubs && state.destination == MainListRoute.Chats && state.configuredHubsCount > 0) {
+        IconButtons.IconButton(
+          onClick = callback::onGroupHubsClick,
+          modifier = Modifier.testTag("main_toolbar_group_hubs")
+        ) {
+          Icon(
+            imageVector = SignalIcons.Group.imageVector,
+            contentDescription = stringResource(R.string.GroupHub__title)
           )
         }
       }

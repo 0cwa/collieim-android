@@ -1,7 +1,12 @@
 package org.thoughtcrime.securesms.grouphub
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 /** Device-local encrypted data, scoped to the account that created it. */
@@ -27,12 +32,14 @@ internal class GroupHubStore(
       hubs.add(hub)
     }
     writeHubs(accounts, hubs)
+    _changes.update { it + 1 }
   }
 
   fun delete(general: String) = synchronized(lock) {
     checkCurrentAccount()
     val accounts = readAccounts()
     writeHubs(accounts, readHubs(accounts).filterNot { it.general == general })
+    _changes.update { it + 1 }
   }
 
   private fun readAccounts(): JSONObject {
@@ -81,7 +88,17 @@ internal class GroupHubStore(
     check(currentAccountId() == accountId)
   }
 
-  private companion object {
-    val lock = Any()
+  companion object {
+    private val lock = Any()
+    private val _changes = MutableStateFlow(0L)
+    val changes: StateFlow<Long> = _changes.asStateFlow()
+
+    fun configuredHubCountForCurrentAccount(): Int {
+      if (!CollieFlags.groupHubs) return 0
+      return runCatching {
+        val accountId = SignalStore.account.aci?.toString() ?: return 0
+        GroupHubStore(accountId).read().size
+      }.getOrDefault(0)
+    }
   }
 }

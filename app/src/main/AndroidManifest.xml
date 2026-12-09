@@ -435,7 +435,8 @@
         <activity
             android:name=".grouphub.GroupHubActivity"
             android:exported="false"
-            android:theme="@style/Theme.Signal.DayNight.NoActionBar" />
+            android:theme="@style/Theme.Signal.DayNight.NoActionBar"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".calls.new.NewCallActivity"

@@ -23,6 +23,8 @@ import org.signal.core.util.concurrent.SignalDispatchers
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
 import org.thoughtcrime.securesms.calls.log.CallLogFilter
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
+import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.grouphub.GroupHubStore
 import org.thoughtcrime.securesms.main.setup.StatusLine
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -32,6 +34,17 @@ class MainToolbarViewModel : ViewModel() {
   private val internalEvents = MutableSharedFlow<Event>()
 
   val state: StateFlow<MainToolbarState> = internalStateFlow
+
+  init {
+    if (CollieFlags.groupHubs) {
+      viewModelScope.launch(SignalDispatchers.IO) {
+        GroupHubStore.changes.collect {
+          val count = GroupHubStore.configuredHubCountForCurrentAccount()
+          internalStateFlow.update { it.copy(configuredHubsCount = count) }
+        }
+      }
+    }
+  }
 
   fun setSetupStatus(statusLine: StatusLine, hasSetupItems: Boolean) {
     internalStateFlow.update { it.copy(statusLine = statusLine, hasSetupItems = hasSetupItems) }
@@ -45,6 +58,13 @@ class MainToolbarViewModel : ViewModel() {
 
       internalStateFlow.update {
         it.copy(self = self)
+      }
+    }
+
+    if (CollieFlags.groupHubs) {
+      viewModelScope.launch(SignalDispatchers.IO) {
+        val count = GroupHubStore.configuredHubCountForCurrentAccount()
+        internalStateFlow.update { it.copy(configuredHubsCount = count) }
       }
     }
 

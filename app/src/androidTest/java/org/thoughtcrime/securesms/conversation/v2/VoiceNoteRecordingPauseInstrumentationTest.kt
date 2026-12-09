@@ -2,12 +2,19 @@ package org.thoughtcrime.securesms.conversation.v2
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.media.AudioManager
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
+import android.view.animation.AnimationUtils
+import android.view.animation.Transformation
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,15 +32,19 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.ScreenLockController
 import org.thoughtcrime.securesms.audio.AudioWaveFormGenerator
 import org.thoughtcrime.securesms.components.MicrophoneRecorderView
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.io.Closeable
+import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /** Exercises the actual locked voice-note recorder and pause control against an offline local chat. */
@@ -51,23 +62,35 @@ class VoiceNoteRecordingPauseInstrumentationTest {
 
   @Test
   fun lockedRecordingCanPauseResumeAndSend() {
-    withChat { activity ->
-      startAndLockVoiceNoteRecording(requireStableTarget = true) { action -> onMain(activity, action) }
+    val captureProof = InstrumentationRegistry.getArguments().getString(PROOF_CAPTURE_ARG) == "true"
+    withProofCaptureSettings(captureProof) {
+      withChat { activity ->
+        startAndLockVoiceNoteRecording(requireStableTarget = true) { action -> onMain(activity, action) }
 
-      clickVisibleRecorderControl(activity, R.id.record_pause_resume)
-      assertPaused(activity, expected = true)
-      assertControlDescription(activity, R.string.CollieVoiceNoteRecording__resume)
-      assertPausedChrome(activity, paused = true)
+        if (captureProof) {
+          awaitActiveRecordingFrame(activity)
+          captureProofScreenshot(activity, "01-recording-active-locked.png")
+        }
 
-      clickVisibleRecorderControl(activity, R.id.record_pause_resume)
-      assertPaused(activity, expected = false)
-      assertControlDescription(activity, R.string.CollieVoiceNoteRecording__pause)
-      assertPausedChrome(activity, paused = false)
+        clickVisibleRecorderControl(activity, R.id.record_pause_resume)
+        assertPaused(activity, expected = true)
+        assertControlDescription(activity, R.string.CollieVoiceNoteRecording__resume)
+        assertPausedChrome(activity, paused = true)
 
-      // Give MediaRecorder time to produce a non-empty local clip before completing the recording.
-      SystemClock.sleep(1_200)
-      clickVisibleRecorderControl(activity, R.id.send_button)
-      waitForRecordingToStop(activity)
+        if (captureProof) {
+          captureProofScreenshot(activity, "02-recording-paused-badge.png")
+        }
+
+        clickVisibleRecorderControl(activity, R.id.record_pause_resume)
+        assertPaused(activity, expected = false)
+        assertControlDescription(activity, R.string.CollieVoiceNoteRecording__pause)
+        assertPausedChrome(activity, paused = false)
+
+        // Give MediaRecorder time to produce a non-empty local clip before completing the recording.
+        SystemClock.sleep(1_200)
+        clickVisibleRecorderControl(activity, R.id.send_button)
+        waitForRecordingToStop(activity)
+      }
     }
   }
 
@@ -215,6 +238,130 @@ class VoiceNoteRecordingPauseInstrumentationTest {
       if (recording) SystemClock.sleep(100)
     }
     assertFalse("Recording should finish after send/cancel", recording)
+  }
+
+  private fun withProofCaptureSettings(enabled: Boolean, block: () -> Unit) {
+    if (!enabled) {
+      block()
+      return
+    }
+    val previousScreenSecurity = SignalStore.settings.isScreenSecurityEnabled
+    val previousAutoLock = ScreenLockController.autoLock
+    val previousLockAtStart = ScreenLockController.lockScreenAtStart
+    try {
+      SignalStore.settings.isScreenSecurityEnabled = false
+      ScreenLockController.enableAutoLock(false)
+      ScreenLockController.lockScreenAtStart = false
+      block()
+    } finally {
+      var failure: Throwable? = null
+      for (restore in listOf(
+        { SignalStore.settings.isScreenSecurityEnabled = previousScreenSecurity },
+        { ScreenLockController.enableAutoLock(previousAutoLock) },
+        { ScreenLockController.lockScreenAtStart = previousLockAtStart }
+      )) {
+        try {
+          restore()
+        } catch (error: Throwable) {
+          if (failure == null) failure = error else failure.addSuppressed(error)
+        }
+      }
+      failure?.let { throw it }
+    }
+  }
+
+  private fun awaitActiveRecordingFrame(activity: MainActivity) {
+    val deadline = SystemClock.elapsedRealtime() + TimeUnit.SECONDS.toMillis(3)
+    val transformation = Transformation()
+    var ready = false
+    while (!ready && SystemClock.elapsedRealtime() < deadline) {
+      onMain(activity) {
+        val timer = it.findViewById<TextView>(R.id.record_time)
+        val mic = it.findViewById<ImageView>(R.id.microphone)
+        val pauseButton = it.findViewById<View>(R.id.record_pause_resume)
+        val timerText = timer.text?.toString().orEmpty()
+        val elapsedVisible = timer.isShown && timerText.isNotEmpty() && timerText != "00:00" && timerText != "0:00"
+        val animation = mic.animation
+        val micOpaque = mic.isShown && mic.alpha >= 0.99f && if (animation == null) {
+          true
+        } else if (animation.hasStarted()) {
+          transformation.clear()
+          animation.getTransformation(AnimationUtils.currentAnimationTimeMillis(), transformation)
+          transformation.alpha >= 0.99f
+        } else {
+          false
+        }
+        ready = elapsedVisible && micOpaque && pauseButton.isShown
+      }
+      if (!ready) SystemClock.sleep(50)
+    }
+  }
+
+  private fun captureProofScreenshot(activity: MainActivity, filename: String) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    var hadFlagSecure = false
+    try {
+      onMain(activity) {
+        hadFlagSecure = (it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+        if (hadFlagSecure) {
+          it.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+      }
+      awaitCommittedFrame(activity)
+      val screenshot = requireNotNull(instrumentation.uiAutomation.takeScreenshot()) {
+        "uiAutomation.takeScreenshot() returned null for $filename"
+      }
+      try {
+        var nonBlackPixels = 0
+        for (y in 0 until screenshot.height step 8) {
+          for (x in 0 until screenshot.width step 8) {
+            if (screenshot.getPixel(x, y) != Color.BLACK) nonBlackPixels++
+          }
+        }
+        assertTrue("Screenshot $filename must contain visible app content", nonBlackPixels > 100)
+        val additionalOutput = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+        val outputParents = listOfNotNull(harness.context.getExternalFilesDir(null), additionalOutput).distinct()
+        assertTrue("No external output directory available for $filename", outputParents.isNotEmpty())
+        for (parent in outputParents) {
+          val directory = File(parent, PROOF_SUBDIR)
+          assertTrue("Failed to create proof directory $directory", directory.isDirectory || directory.mkdirs())
+          File(directory, filename).outputStream().use { stream ->
+            assertTrue("Failed to compress $filename", screenshot.compress(Bitmap.CompressFormat.PNG, 100, stream))
+          }
+        }
+      } finally {
+        screenshot.recycle()
+      }
+    } finally {
+      if (hadFlagSecure) {
+        onMain(activity) { it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+      }
+    }
+  }
+
+  private fun awaitCommittedFrame(activity: MainActivity) {
+    val frameCommitted = CountDownLatch(1)
+    onMain(activity) {
+      assertEquals(
+        "FLAG_SECURE must be cleared during proof screenshot capture",
+        0,
+        it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE
+      )
+      val decor = it.window.decorView
+      assertTrue("Proof capture requires an attached hardware-rendered window", decor.isAttachedToWindow && decor.isHardwareAccelerated)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        decor.viewTreeObserver.registerFrameCommitCallback { frameCommitted.countDown() }
+      } else {
+        decor.post { frameCommitted.countDown() }
+      }
+      decor.invalidate()
+    }
+    assertTrue("Rendered frame did not commit before screenshot capture", frameCommitted.await(5, TimeUnit.SECONDS))
+  }
+
+  companion object {
+    private const val PROOF_CAPTURE_ARG = "voiceNotePauseProof"
+    private const val PROOF_SUBDIR = "voice-note-pause-proof"
   }
 }
 

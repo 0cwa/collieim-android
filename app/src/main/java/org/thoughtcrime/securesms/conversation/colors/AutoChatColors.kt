@@ -24,7 +24,8 @@ import com.google.android.material.R as MaterialR
 
 /**
  * Resolves the `Auto` outgoing chat bubble color when no chat wallpaper is set,
- * following the active Appearance palette and effective Light/Dark mode.
+ * following the active Appearance palette and effective Light/Dark mode,
+ * falling back to [COLLIE_REDWOOD] when system dynamic colors are unavailable.
  */
 internal object AutoChatColors {
 
@@ -100,7 +101,7 @@ internal object AutoChatColors {
 
   @ColorInt
   private fun resolveSystemColor(context: Context, isDark: Boolean): Int {
-    if (Build.VERSION.SDK_INT < 31) {
+    if (Build.VERSION.SDK_INT < 31 || !DynamicTheme.isDynamicColorsAvailable()) {
       return COLLIE_REDWOOD
     }
 

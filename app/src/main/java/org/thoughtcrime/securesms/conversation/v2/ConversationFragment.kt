@@ -1156,6 +1156,18 @@ class ConversationFragment :
 
     initializeConversationThreadUi()
 
+    lastObservedChatColors = viewModel.chatColorsSnapshot.chatColors
+    disposables += viewModel.chatColorsState
+      .subscribeBy { updatedColors ->
+        val shouldRebind = lastObservedChatColors != updatedColors
+        lastObservedChatColors = updatedColors
+        presentChatColors(updatedColors)
+        if (shouldRebind && adapter.itemCount > 0) {
+          adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
+      }
+    viewModel.refreshChatColors()
+
     val conversationToolbarOnScrollHelper = ConversationToolbarOnScrollHelper(
       requireActivity(),
       listOf(binding.toolbarBackground),
@@ -1766,19 +1778,6 @@ class ConversationFragment :
       .observeOn(AndroidSchedulers.mainThread())
       .distinctUntilChanged { r1, r2 -> r1 === r2 || r1.hasSameContent(r2) }
       .subscribeBy(onNext = this::onRecipientChanged)
-
-    lastObservedChatColors = viewModel.chatColorsSnapshot.chatColors
-    disposables += viewModel.chatColorsState
-      .subscribeBy { data ->
-        val updatedColors = data.chatColors ?: return@subscribeBy
-        val changed = lastObservedChatColors != null && lastObservedChatColors != updatedColors
-        lastObservedChatColors = updatedColors
-        presentChatColors(updatedColors)
-        if (changed && adapter.itemCount > 0) {
-          adapter.notifyItemRangeChanged(0, adapter.itemCount)
-        }
-      }
-    viewModel.refreshChatColors()
 
     collectFlowOnViewLifecycle(mainNavigationViewModel.conversationJumps.filter { it.threadId == args.threadId }) {
       moveToPosition(it.position)

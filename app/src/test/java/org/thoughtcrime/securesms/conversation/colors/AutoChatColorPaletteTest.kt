@@ -6,25 +6,33 @@
 package org.thoughtcrime.securesms.conversation.colors
 
 import android.app.Application
+import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Rect
+import android.util.TypedValue
+import android.view.ContextThemeWrapper
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.test.core.app.ApplicationProvider
+import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.DynamicColorsOptions
 import im.molly.app.base.ApplicationInstance
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
+import io.reactivex.rxjava3.core.BackpressureStrategy
 import io.reactivex.rxjava3.subjects.BehaviorSubject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -46,7 +54,7 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.ChatColorsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.keyvalue.WallpaperValues
-import org.thoughtcrime.securesms.recipients.Recipient
+import org.thoughtcrime.securesms.util.DynamicTheme
 import org.thoughtcrime.securesms.util.ThemePalettes
 import org.thoughtcrime.securesms.wallpaper.ChatWallpaper
 import org.thoughtcrime.securesms.wallpaper.GradientChatWallpaper
@@ -72,11 +80,13 @@ class AutoChatColorPaletteTest {
     PlainTextKeyValueStore.init(prefs, 0)
     ThemePalettes.setStoredId(app, null)
     AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+    CustomThemeColor.clearThemeColorCache()
   }
 
   @After
   fun tearDown() {
     unmockkAll()
+    CustomThemeColor.clearThemeColorCache()
     ThemePalettes.setStoredId(app, null)
     AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
     ApplicationInstance.clearForTests()
@@ -173,7 +183,7 @@ class AutoChatColorPaletteTest {
     val expectedLightPrimary = 0xFF285580.toInt()
     val expectedDarkContainer = 0xFF1D4064.toInt()
 
-    mockkStatic(CustomThemeColor::class)
+    mockkObject(CustomThemeColor)
     every {
       CustomThemeColor.resolveThemeColor(app, seed, false, com.google.android.material.R.attr.colorPrimary)
     } returns expectedLightPrimary
@@ -183,6 +193,77 @@ class AutoChatColorPaletteTest {
 
     assertEquals(expectedLightPrimary, AutoChatColors.resolveColor(app, CustomThemeColor.selection(seed), isDark = false))
     assertEquals(expectedDarkContainer, AutoChatColors.resolveColor(app, CustomThemeColor.selection(seed), isDark = true))
+  }
+
+  @Test
+  fun `clampForOutgoingTextContrast handles edge cases and enforces opaque 4_5 contrast`() {
+    val transparentBlack = AutoChatColors.clampForOutgoingTextContrast(0x00000000)
+    assertEquals(0xFF000000.toInt(), transparentBlack)
+    assertEquals(0xFF, Color.alpha(transparentBlack))
+    assertReadableInBothThemes(transparentBlack, "0x00000000")
+
+    val opaqueBlack = AutoChatColors.clampForOutgoingTextContrast(0xFF000000.toInt())
+    assertEquals(0xFF000000.toInt(), opaqueBlack)
+    assertEquals(0xFF, Color.alpha(opaqueBlack))
+    assertReadableInBothThemes(opaqueBlack, "0xFF000000")
+
+    val opaqueWhite = AutoChatColors.clampForOutgoingTextContrast(0xFFFFFFFF.toInt())
+    assertNotEquals(0xFFFFFFFF.toInt(), opaqueWhite)
+    assertEquals(0xFF, Color.alpha(opaqueWhite))
+    assertReadableInBothThemes(opaqueWhite, "0xFFFFFFFF")
+
+    val semiTransparentDark = AutoChatColors.clampForOutgoingTextContrast(0x801A3B5C.toInt())
+    assertEquals(0xFF1A3B5C.toInt(), semiTransparentDark)
+    assertEquals(0xFF, Color.alpha(semiTransparentDark))
+    assertReadableInBothThemes(semiTransparentDark, "semi-transparent dark")
+
+    val semiTransparentBright = AutoChatColors.clampForOutgoingTextContrast(0x80FFFF88.toInt())
+    assertEquals(0xFF, Color.alpha(semiTransparentBright))
+    assertNotEquals(0xFFFFFF88.toInt(), semiTransparentBright)
+    assertReadableInBothThemes(semiTransparentBright, "semi-transparent bright")
+  }
+
+  @Test
+  fun `CustomThemeColor resolveThemeColor caches per seed dark attr contrast and rejects non-color typed values`() {
+    val seed = 0xFF336699.toInt()
+    val attr = com.google.android.material.R.attr.colorPrimary
+    val lightThemedContext = ContextThemeWrapper(app, com.google.android.material.R.style.Theme_Material3_Light)
+    val darkThemedContext = ContextThemeWrapper(app, com.google.android.material.R.style.Theme_Material3_Dark)
+
+    var currentContrast = 0.0f
+    var activeThemedContext: Context = lightThemedContext
+    val uiModeManager = mockk<UiModeManager> {
+      every { contrast } answers { currentContrast }
+    }
+    val mockContext = mockk<Context>(relaxed = true) {
+      every { resources } returns app.resources
+      every { getSystemService(UiModeManager::class.java) } returns uiModeManager
+    }
+
+    mockkStatic(DynamicColors::class)
+    every { DynamicColors.wrapContextIfAvailable(any<Context>(), any<DynamicColorsOptions>()) } answers { activeThemedContext }
+
+    // First call resolves and populates cache; second call with same key hits cache without re-wrapping.
+    val firstColor = CustomThemeColor.resolveThemeColor(mockContext, seed, dark = false, attr = attr)
+    assertTrue("Expected resolved Material colorPrimary", firstColor != null && Color.alpha(firstColor) == 0xFF)
+    assertEquals(firstColor, CustomThemeColor.resolveThemeColor(mockContext, seed, dark = false, attr = attr))
+    verify(exactly = 1) { DynamicColors.wrapContextIfAvailable(any<Context>(), any<DynamicColorsOptions>()) }
+
+    // Changing system contrast misses cache and resolves the new contrast entry.
+    currentContrast = 1.0f
+    activeThemedContext = darkThemedContext
+    val highContrastColor = CustomThemeColor.resolveThemeColor(mockContext, seed, dark = false, attr = attr)
+    assertTrue("Expected distinct resolved color for new contrast", highContrastColor != null && highContrastColor != firstColor)
+    verify(exactly = 2) { DynamicColors.wrapContextIfAvailable(any<Context>(), any<DynamicColorsOptions>()) }
+
+    // Non-color TypedValue (e.g. boolean attribute with resourceId == 0) returns null and is NOT cached.
+    val nonColorAttr = com.google.android.material.R.attr.isMaterialTheme
+    val probe = TypedValue()
+    assertTrue(darkThemedContext.theme.resolveAttribute(nonColorAttr, probe, true))
+    assertEquals(0, probe.resourceId)
+    assertNull(CustomThemeColor.resolveThemeColor(mockContext, seed, dark = false, attr = nonColorAttr))
+    assertNull(CustomThemeColor.resolveThemeColor(mockContext, seed, dark = false, attr = nonColorAttr))
+    verify(exactly = 4) { DynamicColors.wrapContextIfAvailable(any<Context>(), any<DynamicColorsOptions>()) }
   }
 
   @Test
@@ -240,6 +321,20 @@ class AutoChatColorPaletteTest {
   fun `system palette on API 30 falls back to Collie Redwood`() {
     assertEquals(AutoChatColors.COLLIE_REDWOOD, AutoChatColors.resolveColor(app, ThemePalettes.SYSTEM, isDark = false))
     assertEquals(AutoChatColors.COLLIE_REDWOOD, AutoChatColors.resolveColor(app, ThemePalettes.SYSTEM, isDark = true))
+  }
+
+  @Test
+  @Config(sdk = [31, 34, 35])
+  fun `system palette falls back to Collie Redwood when DynamicTheme reports dynamic colors unavailable`() {
+    mockkStatic(DynamicTheme::class)
+    every { DynamicTheme.isDynamicColorsAvailable() } returns false
+
+    val mockApp = mockk<Application>(relaxed = true)
+    every { mockApp.getColor(any()) } returns 0xFF2D4B6E.toInt()
+
+    assertEquals(AutoChatColors.COLLIE_REDWOOD, AutoChatColors.resolveColor(mockApp, ThemePalettes.SYSTEM, isDark = false))
+    assertEquals(AutoChatColors.COLLIE_REDWOOD, AutoChatColors.resolveColor(mockApp, ThemePalettes.SYSTEM, isDark = true))
+    verify(exactly = 0) { mockApp.getColor(any()) }
   }
 
   @Test
@@ -303,6 +398,32 @@ class AutoChatColorPaletteTest {
     assertEquals(0xFF3D4852.toInt(), updatedAutoModel.chatColors.asSingleColor())
   }
 
+  @Test
+  fun `ChatColorSelectionRepository Global ignores stale snapshotted Id Auto stored in SignalStore`() {
+    val staleAuto = ChatColors.forColor(ChatColors.Id.Auto, 0xFF112233.toInt())
+    val (wallpaperValues, chatColorsValues) = mockSignalStoreForRecipients(
+      globalWallpaper = null,
+      globalChatColors = staleAuto
+    )
+    val repository = ChatColorSelectionRepository.create(app, null)
+
+    ThemePalettes.setStoredId(app, "teal_vibrant")
+    AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
+
+    val resolvedWithoutWallpaper = awaitChatColors(repository)
+    assertEquals(ChatColors.Id.Auto, resolvedWithoutWallpaper.id)
+    assertEquals(0xFF006B5F.toInt(), resolvedWithoutWallpaper.asSingleColor())
+
+    every { wallpaperValues.wallpaper } returns SingleColorChatWallpaper.NAVY
+    val resolvedWithWallpaper = awaitChatColors(repository)
+    assertEquals(ChatColorsPalette.Bubbles.BLUE.withId(ChatColors.Id.Auto), resolvedWithWallpaper)
+
+    // Explicit non-Auto global color is still respected.
+    val explicitGlobal = ChatColorsPalette.Bubbles.CRIMSON
+    every { chatColorsValues.chatColors } returns explicitGlobal
+    assertEquals(explicitGlobal, awaitChatColors(repository))
+  }
+
   private fun awaitChatColors(repository: ChatColorSelectionRepository): ChatColors {
     val latch = CountDownLatch(1)
     val ref = AtomicReference<ChatColors>()
@@ -325,30 +446,39 @@ class AutoChatColorPaletteTest {
     val refreshSubject = BehaviorSubject.createDefault(Unit)
     val boundsSubject = BehaviorSubject.createDefault(Rect(0, 0, 1080, 1920))
 
-    val emissions = mutableListOf<ChatColors?>()
+    val emissions = mutableListOf<ChatColors>()
     val disposable = ConversationViewModel
-      .buildChatColorsDataObservable(recipientSubject, refreshSubject, boundsSubject)
-      .subscribe { emissions += it.chatColors }
+      .buildChatColorsStateFlowable(
+        ConversationViewModel
+          .buildChatColorsDataObservable(recipientSubject, refreshSubject, boundsSubject)
+          .toFlowable(BackpressureStrategy.LATEST)
+      )
+      .subscribe { emissions += it }
 
     try {
       assertEquals(1, emissions.size)
-      assertEquals(AutoChatColors.COLLIE_REDWOOD, emissions.last()?.asSingleColor())
+      assertEquals(AutoChatColors.COLLIE_REDWOOD, emissions.last().asSingleColor())
 
       // Refreshing without a palette change does not emit a duplicate value.
       refreshSubject.onNext(Unit)
+      assertEquals(1, emissions.size)
+
+      // Keyboard open/close (chatBounds-only changes) must not trigger redundant chatColorsState emissions.
+      boundsSubject.onNext(Rect(0, 0, 1080, 1200))
+      boundsSubject.onNext(Rect(0, 0, 1080, 1920))
       assertEquals(1, emissions.size)
 
       // Switching palette and firing refresh updates chatColors even though recipientSubject emitted nothing new.
       ThemePalettes.setStoredId(app, "blue_tonal_spot")
       refreshSubject.onNext(Unit)
       assertEquals(2, emissions.size)
-      assertEquals(0xFF485D92.toInt(), emissions.last()?.asSingleColor())
+      assertEquals(0xFF485D92.toInt(), emissions.last().asSingleColor())
 
       // Switching Light -> Dark and firing refresh updates again.
       AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
       refreshSubject.onNext(Unit)
       assertEquals(3, emissions.size)
-      assertEquals(0xFF2F4578.toInt(), emissions.last()?.asSingleColor())
+      assertEquals(0xFF2F4578.toInt(), emissions.last().asSingleColor())
     } finally {
       disposable.dispose()
     }

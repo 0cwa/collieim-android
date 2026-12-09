@@ -625,6 +625,7 @@ class ConversationFragment :
   private lateinit var adapter: ConversationAdapterV2
   private lateinit var typingIndicatorAdapter: ConversationTypingIndicatorAdapter
   private lateinit var recyclerViewColorizer: RecyclerViewColorizer
+  private var lastObservedChatColors: ChatColors? = null
   private lateinit var attachmentManager: AttachmentManager
   private lateinit var multiselectItemDecoration: MultiselectItemDecoration
   private lateinit var conversationHeaderPositionDecoration: ConversationHeaderPositionDecoration
@@ -1304,6 +1305,7 @@ class ConversationFragment :
 
   override fun onResume() {
     super.onResume()
+    viewModel.refreshChatColors()
     linkPreviewViewModel.refreshImagePreference()
     if (CollieFlags.textFilters) {
       adapter.refreshTextFilters((viewModel.recipientSnapshot?.id ?: args.recipientId).toLong())
@@ -1764,6 +1766,19 @@ class ConversationFragment :
       .observeOn(AndroidSchedulers.mainThread())
       .distinctUntilChanged { r1, r2 -> r1 === r2 || r1.hasSameContent(r2) }
       .subscribeBy(onNext = this::onRecipientChanged)
+
+    lastObservedChatColors = viewModel.chatColorsSnapshot.chatColors
+    disposables += viewModel.chatColorsState
+      .subscribeBy { data ->
+        val updatedColors = data.chatColors ?: return@subscribeBy
+        val changed = lastObservedChatColors != null && lastObservedChatColors != updatedColors
+        lastObservedChatColors = updatedColors
+        presentChatColors(updatedColors)
+        if (changed && adapter.itemCount > 0) {
+          adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
+      }
+    viewModel.refreshChatColors()
 
     collectFlowOnViewLifecycle(mainNavigationViewModel.conversationJumps.filter { it.threadId == args.threadId }) {
       moveToPosition(it.position)

@@ -5,12 +5,17 @@
 package org.signal.core.ui.compose.theme
 
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.util.TypedValue
 import android.view.ContextThemeWrapper
+import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.color.DynamicColorsOptions
@@ -62,6 +67,46 @@ object CustomThemeColor {
   ): ColorScheme {
     val base = scheme(context, seed, dark) ?: fallbackPreviewScheme(seed, dark)
     return if (dark && pureBlack) base.withPureBlack() else base
+  }
+
+  /**
+   * Resolves a Material color attribute from the personalized dynamic theme for [seed],
+   * or null when dynamic color wrapping is unavailable or [attr] cannot be resolved.
+   */
+  @JvmStatic
+  @ColorInt
+  fun resolveThemeColor(context: Context, @ColorInt seed: Int, dark: Boolean, @AttrRes attr: Int): Int? {
+    val nightMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+    val currentConfig = context.resources?.configuration
+    val configured = if (currentConfig != null && (currentConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != nightMode) {
+      val updated = Configuration(currentConfig).apply {
+        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
+      }
+      context.createConfigurationContext(updated)
+    } else {
+      context
+    }
+    val base = ContextThemeWrapper(configured, if (dark) MaterialR.style.Theme_Material3_Dark else MaterialR.style.Theme_Material3_Light)
+    val themed = DynamicColors.wrapContextIfAvailable(
+      base,
+      DynamicColorsOptions.Builder()
+        .setThemeOverlay(MaterialR.style.ThemeOverlay_Material3_PersonalizedColors)
+        .setContentBasedSource(seed)
+        .build()
+    )
+    if (themed === base) return null
+    val typedValue = TypedValue()
+    if (!themed.theme.resolveAttribute(attr, typedValue, true)) return null
+    val resolved = try {
+      if (typedValue.resourceId != 0) {
+        ContextCompat.getColor(themed, typedValue.resourceId)
+      } else {
+        typedValue.data
+      }
+    } catch (_: Resources.NotFoundException) {
+      return null
+    }
+    return resolved.takeIf { (resolved ushr 24) != 0 }
   }
 
   internal fun scheme(context: Context, @ColorInt seed: Int, dark: Boolean): ColorScheme? {

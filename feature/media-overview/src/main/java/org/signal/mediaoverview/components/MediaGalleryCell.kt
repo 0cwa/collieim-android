@@ -70,6 +70,7 @@ internal fun MediaGalleryCell(
   isSelected: Boolean,
   showFileSize: Boolean,
   isContextMenuOpen: Boolean,
+  attachmentRemovalEnabled: Boolean,
   sharedElements: MediaOverviewSharedElements,
   onEvent: (MediaOverviewEvent) -> Unit,
   modifier: Modifier = Modifier
@@ -137,7 +138,11 @@ internal fun MediaGalleryCell(
     )
 
     if (isContextMenuOpen) {
-      MediaContextMenu(item = item, onEvent = onEvent)
+      MediaContextMenu(
+        item = item,
+        attachmentRemovalEnabled = attachmentRemovalEnabled,
+        onEvent = onEvent
+      )
     }
   }
 }

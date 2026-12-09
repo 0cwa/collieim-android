@@ -8,7 +8,9 @@ package org.thoughtcrime.securesms.mediaoverview.v2
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
@@ -23,6 +25,7 @@ import org.signal.core.models.database.AttachmentId
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.util.DimensionUnit
 import org.signal.core.util.concurrent.SignalDispatchers
+import org.signal.core.util.logging.Log
 import org.signal.core.util.readToList
 import org.signal.mediaoverview.MediaOverviewAction
 import org.signal.mediaoverview.MediaOverviewItem
@@ -32,12 +35,14 @@ import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.DatabaseObserver
 import org.thoughtcrime.securesms.database.MediaTable
+import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.SignalDatabase
-import org.thoughtcrime.securesms.mediaoverview.MediaActions
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobs.AttachmentDownloadJob
 import org.thoughtcrime.securesms.jobs.MultiDeviceDeleteSyncJob
 import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.mediaoverview.MediaActions
 import org.thoughtcrime.securesms.mediapreview.MediaIntentFactory
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.util.AttachmentUtil
@@ -52,6 +57,22 @@ import java.util.Locale
 class MediaOverviewRepository(
   private val context: Context = AppDependencies.application
 ) {
+
+  companion object {
+    private val TAG = Log.tag(MediaOverviewRepository::class)
+  }
+
+  data class TabSelection(
+    val sizes: Map<MediaOverviewItem.Key, Long>,
+    val removableKeys: Set<MediaOverviewItem.Key>
+  )
+
+  data class RemovalSummary(
+    val total: Int,
+    val removed: Int,
+    val skipped: Int,
+    val failed: Int
+  )
 
   fun observeTitle(threadId: Long): Flow<String> {
     return flow {
@@ -149,6 +170,43 @@ class MediaOverviewRepository(
     }
   }
 
+  /** Every item in [tab], mapped to its size, plus which keys are eligible for local attachment removal. */
+  suspend fun getAllSelection(threadId: Long, tab: MediaOverviewState.Tab, sorting: MediaOverviewState.Sorting): TabSelection {
+    return withContext(SignalDispatchers.Default) {
+      query(threadId, tab, sorting, limit = 0, offset = 0).use { cursor ->
+        val idColumn = cursor.getColumnIndexOrThrow(AttachmentTable.ID)
+        val sizeColumn = cursor.getColumnIndexOrThrow(AttachmentTable.DATA_SIZE)
+        val messageIdColumn = cursor.getColumnIndexOrThrow(MediaTable.MEDIA_MESSAGE_ID)
+        val dataFileColumn = cursor.getColumnIndexOrThrow(AttachmentTable.DATA_FILE)
+        val transferStateColumn = cursor.getColumnIndexOrThrow(AttachmentTable.TRANSFER_STATE)
+        val linkPreviewsColumn = cursor.getColumnIndexOrThrow(MessageTable.LINK_PREVIEWS)
+        val removalEnabled = CollieFlags.attachmentRemoval
+
+        val sizes = LinkedHashMap<MediaOverviewItem.Key, Long>()
+        val removable = LinkedHashSet<MediaOverviewItem.Key>()
+        while (cursor.moveToNext()) {
+          val isAttachment = !cursor.isNull(idColumn)
+          val key = if (isAttachment) {
+            MediaOverviewItem.Key.Attachment(AttachmentId(cursor.getLong(idColumn)))
+          } else {
+            MediaOverviewItem.Key.Message(cursor.getLong(messageIdColumn))
+          }
+          sizes[key] = cursor.getLong(sizeColumn)
+          if (
+            removalEnabled &&
+            isAttachment &&
+            cursor.isNull(linkPreviewsColumn) &&
+            !cursor.isNull(dataFileColumn) &&
+            cursor.getInt(transferStateColumn) == AttachmentTable.TRANSFER_PROGRESS_DONE
+          ) {
+            removable += key
+          }
+        }
+        TabSelection(sizes = sizes, removableKeys = removable)
+      }
+    }
+  }
+
   fun isOptimizeStorageEnabled(): Boolean = SignalStore.backup.optimizeStorage
 
   suspend fun download(key: MediaOverviewItem.Key) {
@@ -164,6 +222,54 @@ class MediaOverviewRepository(
       if (deletedMessageRecords.isNotEmpty()) {
         MultiDeviceDeleteSyncJob.enqueueMessageDeletes(deletedMessageRecords)
       }
+    }
+  }
+
+  /**
+   * Removes local attachment data for [keys] while preserving parent messages. Never deletes
+   * messages or enqueues linked-device delete sync jobs.
+   */
+  suspend fun removeAttachments(keys: Collection<MediaOverviewItem.Key>, onProgress: (Int) -> Unit): RemovalSummary {
+    return withContext(SignalDispatchers.IO) {
+      val distinctKeys = keys.distinct()
+      if (!CollieFlags.attachmentRemoval) {
+        return@withContext RemovalSummary(
+          total = distinctKeys.size,
+          removed = 0,
+          skipped = distinctKeys.size,
+          failed = 0
+        )
+      }
+
+      var removed = 0
+      var skipped = 0
+      var failed = 0
+
+      distinctKeys.forEachIndexed { index, key ->
+        ensureActive()
+        try {
+          val attachmentId = (key as? MediaOverviewItem.Key.Attachment)?.attachmentId
+          val wasRemoved = attachmentId != null && SignalDatabase.attachments.removeAttachmentLocally(attachmentId)
+          if (wasRemoved) {
+            removed++
+          } else {
+            skipped++
+          }
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: Exception) {
+          Log.w(TAG, "Unable to remove selected attachment", e)
+          failed++
+        }
+        onProgress(index + 1)
+      }
+
+      RemovalSummary(
+        total = distinctKeys.size,
+        removed = removed,
+        skipped = skipped,
+        failed = failed
+      )
     }
   }
 
@@ -292,7 +398,8 @@ class MediaOverviewRepository(
       isNoteToSelf = sender.isSelf && thread.isSelf,
       linkUrl = link?.url,
       linkTitle = link?.title,
-      archiveHint = if (showArchiveHint && (kind == MediaOverviewItem.Kind.AUDIO || kind == MediaOverviewItem.Kind.DOCUMENT)) attachment?.toArchiveHint() else null
+      archiveHint = if (showArchiveHint && (kind == MediaOverviewItem.Kind.AUDIO || kind == MediaOverviewItem.Kind.DOCUMENT)) attachment?.toArchiveHint() else null,
+      canRemoveAttachment = MediaActions.canOfferAttachmentRemoval(record)
     )
   }
 }

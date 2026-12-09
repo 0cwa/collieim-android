@@ -46,6 +46,8 @@ sealed interface MediaOverviewEvent {
 
   data object ContextMenuSaveClicked : MediaOverviewEvent
 
+  data object ContextMenuRemoveAttachmentClicked : MediaOverviewEvent
+
   data object ContextMenuDeleteClicked : MediaOverviewEvent
 
   /** The user chose to start a multi-selection with the long-pressed item. */
@@ -61,11 +63,17 @@ sealed interface MediaOverviewEvent {
   /** The user tapped select all on the multi-select bar. */
   data object SelectAllClicked : MediaOverviewEvent
 
+  /** The user tapped remove attachments on the multi-select bar. */
+  data object RemoveSelectedAttachmentsClicked : MediaOverviewEvent
+
   /** The user tapped delete on the multi-select bar. */
   data object DeleteSelectedClicked : MediaOverviewEvent
 
   /** The user closed multi-select, by the close icon or by pressing back. */
   data object SelectionCleared : MediaOverviewEvent
+
+  /** The user confirmed removing attachments in [MediaOverviewState.Dialog.ConfirmRemoveAttachments]. */
+  data object RemoveAttachmentsConfirmed : MediaOverviewEvent
 
   /** The user confirmed deleting the media in [MediaOverviewState.Dialog.ConfirmDelete]. */
   data object DeleteConfirmed : MediaOverviewEvent

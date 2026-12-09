@@ -41,7 +41,9 @@ data class MediaOverviewItem(
   val linkUrl: String? = null,
   val linkTitle: String? = null,
   /** Only set when the internal archive state hint is enabled. */
-  val archiveHint: ArchiveHint? = null
+  val archiveHint: ArchiveHint? = null,
+  /** True when the local attachment file can be removed while keeping its parent message. */
+  val canRemoveAttachment: Boolean = false
 ) {
 
   val hasAttachment: Boolean

@@ -228,6 +228,179 @@ class MediaOverviewScreenTest {
   }
 
   @Test
+  fun `the context menu shows remove attachment when enabled and eligible`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val item = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first { it.canRemoveAttachment }
+    setContent(state.copy(attachmentRemovalEnabled = true, contextMenuItem = item))
+
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.CONTEXT_MENU_REMOVE_ATTACHMENT).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.CONTEXT_MENU_REMOVE_ATTACHMENT).performClick()
+
+    assertThat(events).contains(MediaOverviewEvent.ContextMenuRemoveAttachmentClicked)
+  }
+
+  @Test
+  fun `the context menu hides remove attachment when disabled`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val eligible = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first { it.canRemoveAttachment }
+    setContent(state.copy(attachmentRemovalEnabled = false, contextMenuItem = eligible))
+
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.CONTEXT_MENU_REMOVE_ATTACHMENT).assertDoesNotExist()
+  }
+
+  @Test
+  fun `the context menu hides remove attachment for offloaded items even when enabled`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val offloaded = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first { it.isOffloaded }
+    setContent(state.copy(attachmentRemovalEnabled = true, contextMenuItem = offloaded))
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.scroller(Tab.MEDIA)).performScrollToNode(hasTestTag(MediaOverviewTestTags.item(offloaded.key)))
+
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.CONTEXT_MENU_DELETE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.CONTEXT_MENU_REMOVE_ATTACHMENT).assertDoesNotExist()
+  }
+
+  @Test
+  fun `the multi-select bar shows remove files when enabled with eligible selection`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val item = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first { it.canRemoveAttachment }
+    setContent(
+      state.copy(
+        canShareSelection = true,
+        attachmentRemovalEnabled = true,
+        selection = mapOf(item.key to item.size),
+        removableSelectionKeys = setOf(item.key)
+      )
+    )
+
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SAVE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SHARE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_SELECT_ALL).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_REMOVE_ATTACHMENTS).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_DELETE).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_REMOVE_ATTACHMENTS).performClick()
+
+    assertThat(events).contains(MediaOverviewEvent.RemoveSelectedAttachmentsClicked)
+  }
+
+  @Test
+  fun `the multi-select bar hides remove files when disabled`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val item = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first { it.canRemoveAttachment }
+    setContent(
+      state.copy(
+        attachmentRemovalEnabled = false,
+        selection = mapOf(item.key to item.size),
+        removableSelectionKeys = setOf(item.key)
+      )
+    )
+
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_REMOVE_ATTACHMENTS).assertDoesNotExist()
+  }
+
+  @Test
+  fun `the multi-select bar hides remove files when selection has no removable keys`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val offloaded = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first { it.isOffloaded }
+    setContent(
+      state.copy(
+        attachmentRemovalEnabled = true,
+        selection = mapOf(offloaded.key to offloaded.size),
+        removableSelectionKeys = emptySet()
+      )
+    )
+
+    composeTestRule.onNodeWithTag(MediaOverviewTestTags.BOTTOM_BAR_REMOVE_ATTACHMENTS).assertDoesNotExist()
+  }
+
+  @Test
+  fun `confirming attachment removal emits RemoveAttachmentsConfirmed without dismissing first`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    val item = MediaOverviewPreviewFixtures.items(Tab.MEDIA).first { it.canRemoveAttachment }
+    setContent(state.copy(attachmentRemovalEnabled = true, dialog = Dialog.ConfirmRemoveAttachments(setOf(item.key))))
+
+    composeTestRule.onNodeWithText("Remove attachment?").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Remove attachment").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(Dialogs.TEST_TAG_ALERT_DIALOG_CONFIRM_BUTTON).performClick()
+
+    assertThat(events).contains(MediaOverviewEvent.RemoveAttachmentsConfirmed)
+    assertThat(events).doesNotContain(MediaOverviewEvent.DialogDismissed)
+  }
+
+  @Test
+  fun `attachment removal progress dialog renders plural title and counter`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    setContent(
+      state.copy(
+        attachmentRemovalEnabled = true,
+        dialog = Dialog.RemoveAttachmentsProgress(processed = 2, total = 5)
+      )
+    )
+
+    composeTestRule.onNodeWithText("Removing attachments…").assertIsDisplayed()
+    composeTestRule.onNodeWithText("2 of 5").assertIsDisplayed()
+  }
+
+  @Test
+  fun `attachment removal progress dialog renders singular title for one attachment`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    setContent(
+      state.copy(
+        attachmentRemovalEnabled = true,
+        dialog = Dialog.RemoveAttachmentsProgress(processed = 0, total = 1)
+      )
+    )
+
+    composeTestRule.onNodeWithText("Removing attachment…").assertIsDisplayed()
+    composeTestRule.onNodeWithText("0 of 1").assertIsDisplayed()
+  }
+
+  @Test
+  fun `attachment removal result dialog renders partial summary and dismisses cleanly`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    setContent(
+      state.copy(
+        attachmentRemovalEnabled = true,
+        dialog = Dialog.RemoveAttachmentsResult(total = 3, removed = 2, skipped = 1, failed = 0)
+      )
+    )
+
+    composeTestRule.onNodeWithText("Some attachments were kept").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Removed 2 of 3 attachments. Your messages and text were kept.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("1 attachment was already removed or is no longer eligible. 0 could not be removed. You can select the remaining files and try again.").assertIsDisplayed()
+    composeTestRule.onNodeWithTag(Dialogs.TEST_TAG_MESSAGE_DIALOG_DISMISS_BUTTON).performClick()
+
+    assertThat(events).contains(MediaOverviewEvent.DialogDismissed)
+  }
+
+  @Test
+  fun `attachment removal result dialog renders singular copy for one attachment`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    setContent(
+      state.copy(
+        attachmentRemovalEnabled = true,
+        dialog = Dialog.RemoveAttachmentsResult(total = 1, removed = 1, skipped = 0, failed = 0)
+      )
+    )
+
+    composeTestRule.onNodeWithText("Message kept").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Removed 1 of 1 attachment. Your message and text were kept.").assertIsDisplayed()
+  }
+
+  @Test
+  fun `attachment removal error dialog renders singular title when one attachment fails`() {
+    val state = MediaOverviewPreviewFixtures.state()
+    setContent(
+      state.copy(
+        attachmentRemovalEnabled = true,
+        dialog = Dialog.RemoveAttachmentsResult(total = 1, removed = 0, skipped = 0, failed = 1)
+      )
+    )
+
+    composeTestRule.onNodeWithText("Could not remove attachment").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Removed 0 of 1 attachment. Your message and text were kept.").assertIsDisplayed()
+  }
+
+  @Test
   fun `an empty tab says there is no media`() {
     setContent(MediaOverviewState(title = "Alice"), media = emptyMap())
 

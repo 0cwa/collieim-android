@@ -14,6 +14,7 @@ import java.time.YearMonth
 data class MediaOverviewState(
   val isAllThreads: Boolean = false,
   val canShareSelection: Boolean = false,
+  val attachmentRemovalEnabled: Boolean = false,
   /** The conversation's display name. Unused when [isAllThreads], which has a fixed title. */
   val title: String = "",
   val selectedTab: Tab = Tab.MEDIA,
@@ -22,6 +23,8 @@ data class MediaOverviewState(
   val detailLayout: Boolean = false,
   /** The selected items, mapped to their sizes. */
   val selection: Map<MediaOverviewItem.Key, Long> = emptyMap(),
+  /** Selected items eligible for local attachment removal. */
+  val removableSelectionKeys: Set<MediaOverviewItem.Key> = emptySet(),
   /** The item whose long-press menu is open, if any. */
   val contextMenuItem: MediaOverviewItem? = null,
   val audioPlayback: AudioPlayback? = null,
@@ -33,6 +36,9 @@ data class MediaOverviewState(
 
   val selectedKeys: Set<MediaOverviewItem.Key>
     get() = selection.keys
+
+  val canRemoveSelectedAttachments: Boolean
+    get() = attachmentRemovalEnabled && selection.isNotEmpty() && removableSelectionKeys.any { it in selection }
 
   val selectedTotalSize: Long
     get() = selection.values.sum()
@@ -101,6 +107,17 @@ data class MediaOverviewState(
     data class ConfirmDelete(val keys: Set<MediaOverviewItem.Key>) : Dialog
 
     data class DeleteProgress(val processed: Int, val total: Int) : Dialog
+
+    data class ConfirmRemoveAttachments(val keys: Set<MediaOverviewItem.Key>) : Dialog
+
+    data class RemoveAttachmentsProgress(val processed: Int, val total: Int) : Dialog
+
+    data class RemoveAttachmentsResult(
+      val total: Int,
+      val removed: Int,
+      val skipped: Int,
+      val failed: Int
+    ) : Dialog
 
     /** Waiting on every item in the tab to be looked up before selecting all of them. */
     data object SelectAllLoading : Dialog

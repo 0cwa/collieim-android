@@ -89,6 +89,7 @@ enum class SignalIcons(private val icon: SignalIcon) : SignalIcon by icon {
   Favorite(icon(R.drawable.symbol_favorite_24)),
   FavoriteOff(icon(R.drawable.symbol_favorite_off_24)),
   File(icon(R.drawable.symbol_file_24)),
+  FileSlash(icon(R.drawable.symbol_file_slash_24)),
   FlashAuto(icon(R.drawable.symbol_flash_auto_24)),
   FlashOff(icon(R.drawable.symbol_flash_slash_24)),
   FlashOn(icon(R.drawable.symbol_flash_24)),

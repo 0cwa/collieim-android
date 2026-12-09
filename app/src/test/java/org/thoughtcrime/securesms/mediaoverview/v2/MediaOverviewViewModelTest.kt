@@ -22,6 +22,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -69,6 +70,7 @@ class MediaOverviewViewModelTest {
     Dispatchers.setMain(testDispatcher)
     mockkObject(CollieFlags)
     every { CollieFlags.shareSelectedStorageMedia } returns true
+    every { CollieFlags.attachmentRemoval } returns true
 
     every { repository.observeTitle(any()) } returns flowOf("Book Club")
     every { repository.mediaChanges() } returns mediaChanges
@@ -87,6 +89,18 @@ class MediaOverviewViewModelTest {
     }
     coEvery { repository.createConversationIntent(any()) } returns mockk<Intent>()
     coEvery { repository.delete(any(), any()) } returns Unit
+    coEvery { repository.getAllSelection(any(), any(), any()) } coAnswers {
+      val sizes = repository.getAllKeysWithSizes(firstArg(), secondArg(), thirdArg())
+      MediaOverviewRepository.TabSelection(
+        sizes = sizes,
+        removableKeys = sizes.keys.filterIsInstance<MediaOverviewItem.Key.Attachment>().toSet()
+      )
+    }
+    coEvery { repository.removeAttachments(any(), any()) } answers {
+      val keys = firstArg<Collection<MediaOverviewItem.Key>>().distinct()
+      secondArg<(Int) -> Unit>().invoke(keys.size)
+      MediaOverviewRepository.RemovalSummary(total = keys.size, removed = keys.size, skipped = 0, failed = 0)
+    }
     coEvery { repository.download(any()) } returns Unit
   }
 
@@ -483,6 +497,159 @@ class MediaOverviewViewModelTest {
     coVerify(exactly = 0) { repository.getShareableMedia(any()) }
   }
 
+  @Test
+  fun `removing a single attachment from the context menu confirms, removes locally, and reports result`() = runTest(testDispatcher) {
+    val image = image(1)
+    val viewModel = createViewModel()
+    val progressSnapshots = mutableListOf<Dialog>()
+    coEvery { repository.removeAttachments(setOf(image.key), any()) } answers {
+      progressSnapshots += viewModel.state.value.dialog
+      secondArg<(Int) -> Unit>().invoke(1)
+      progressSnapshots += viewModel.state.value.dialog
+      MediaOverviewRepository.RemovalSummary(total = 1, removed = 1, skipped = 0, failed = 0)
+    }
+
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(image))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuRemoveAttachmentClicked)
+
+    assertThat(viewModel.state.value.contextMenuKey).isNull()
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmRemoveAttachments(setOf(image.key)))
+    coVerify(exactly = 0) { repository.removeAttachments(any(), any()) }
+
+    viewModel.onEvent(MediaOverviewEvent.RemoveAttachmentsConfirmed)
+
+    coVerify(exactly = 1) { repository.removeAttachments(setOf(image.key), any()) }
+    coVerify(exactly = 0) { repository.delete(any(), any()) }
+    assertThat(progressSnapshots).containsExactly(
+      Dialog.RemoveAttachmentsProgress(processed = 0, total = 1),
+      Dialog.RemoveAttachmentsProgress(processed = 1, total = 1)
+    )
+    assertThat(viewModel.state.value.dialog).isEqualTo(
+      Dialog.RemoveAttachmentsResult(total = 1, removed = 1, skipped = 0, failed = 0)
+    )
+  }
+
+  @Test
+  fun `cancelling attachment removal keeps the selection and does not remove`() = runTest(testDispatcher) {
+    val image = image(1)
+    val viewModel = createViewModel()
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(image))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+
+    viewModel.onEvent(MediaOverviewEvent.RemoveSelectedAttachmentsClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmRemoveAttachments(setOf(image.key)))
+
+    viewModel.onEvent(MediaOverviewEvent.DialogDismissed)
+
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    assertThat(viewModel.state.value.selectedKeys).isEqualTo(setOf(image.key))
+    assertThat(viewModel.state.value.removableSelectionKeys).isEqualTo(setOf(image.key))
+    coVerify(exactly = 0) { repository.removeAttachments(any(), any()) }
+  }
+
+  @Test
+  fun `removing selected attachments filters to eligible items, clears selection, and surfaces partial outcomes`() = runTest(testDispatcher) {
+    val removable = image(1, canRemoveAttachment = true)
+    val secondRemovable = image(2, canRemoveAttachment = true)
+    val offloaded = image(3, transferState = MediaOverviewItem.TransferState.OFFLOADED, canRemoveAttachment = false)
+    coEvery { repository.removeAttachments(setOf(removable.key, secondRemovable.key), any()) } answers {
+      secondArg<(Int) -> Unit>().invoke(1)
+      secondArg<(Int) -> Unit>().invoke(2)
+      MediaOverviewRepository.RemovalSummary(total = 2, removed = 1, skipped = 1, failed = 0)
+    }
+    val viewModel = createViewModel()
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(removable))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+    viewModel.onEvent(MediaOverviewEvent.ItemClicked(secondRemovable))
+    viewModel.onEvent(MediaOverviewEvent.ItemClicked(offloaded))
+
+    assertThat(viewModel.state.value.canRemoveSelectedAttachments).isTrue()
+
+    viewModel.onEvent(MediaOverviewEvent.RemoveSelectedAttachmentsClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmRemoveAttachments(setOf(removable.key, secondRemovable.key)))
+
+    viewModel.onEvent(MediaOverviewEvent.RemoveAttachmentsConfirmed)
+
+    coVerify(exactly = 1) { repository.removeAttachments(setOf(removable.key, secondRemovable.key), any()) }
+    coVerify(exactly = 0) { repository.delete(any(), any()) }
+    assertThat(viewModel.state.value.selectedKeys).isEmpty()
+    assertThat(viewModel.state.value.removableSelectionKeys).isEmpty()
+    assertThat(viewModel.state.value.dialog).isEqualTo(
+      Dialog.RemoveAttachmentsResult(total = 2, removed = 1, skipped = 1, failed = 0)
+    )
+  }
+
+  @Test
+  fun `SelectAllClicked tracks only eligible keys for attachment removal`() = runTest(testDispatcher) {
+    val first = image(1)
+    val offloadedKey = MediaOverviewItem.Key.Attachment(AttachmentId(2))
+    val linkKey = MediaOverviewItem.Key.Message(3)
+    coEvery { repository.getAllSelection(THREAD_ID, Tab.ALL, Sorting.NEWEST) } returns MediaOverviewRepository.TabSelection(
+      sizes = mapOf(first.key to 100L, offloadedKey to 200L, linkKey to 0L),
+      removableKeys = setOf(first.key)
+    )
+    val viewModel = createViewModel(tab = Tab.ALL)
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(first))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+
+    viewModel.onEvent(MediaOverviewEvent.SelectAllClicked)
+    viewModel.onEvent(MediaOverviewEvent.RemoveSelectedAttachmentsClicked)
+
+    assertThat(viewModel.state.value.selection.keys).isEqualTo(setOf(first.key, offloadedKey, linkKey))
+    assertThat(viewModel.state.value.removableSelectionKeys).isEqualTo(setOf(first.key))
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmRemoveAttachments(setOf(first.key)))
+  }
+
+  @Test
+  fun `when attachmentRemoval is false, attachment removal is disabled and events do nothing`() = runTest(testDispatcher) {
+    every { CollieFlags.attachmentRemoval } returns false
+    val first = image(1, canRemoveAttachment = true)
+    val viewModel = createViewModel()
+    assertThat(viewModel.state.value.attachmentRemovalEnabled).isFalse()
+
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(first))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuRemoveAttachmentClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(first))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuSelectClicked)
+    assertThat(viewModel.state.value.canRemoveSelectedAttachments).isFalse()
+
+    viewModel.onEvent(MediaOverviewEvent.RemoveSelectedAttachmentsClicked)
+    viewModel.onEvent(MediaOverviewEvent.RemoveAttachmentsConfirmed)
+
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    coVerify(exactly = 0) { repository.removeAttachments(any(), any()) }
+  }
+
+  @Test
+  fun `ContextMenuRemoveAttachmentClicked without an open context menu does nothing`() = runTest(testDispatcher) {
+    val viewModel = createViewModel()
+
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuRemoveAttachmentClicked)
+
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    coVerify(exactly = 0) { repository.removeAttachments(any(), any()) }
+  }
+
+  @Test
+  fun `cancellation during attachment removal clears the progress dialog`() = runTest(testDispatcher) {
+    val image = image(1)
+    val viewModel = createViewModel()
+    var sawProgress = false
+    coEvery { repository.removeAttachments(setOf(image.key), any()) } coAnswers {
+      sawProgress = viewModel.state.value.dialog is Dialog.RemoveAttachmentsProgress
+      throw CancellationException("cancelled during removal")
+    }
+
+    viewModel.onEvent(MediaOverviewEvent.ItemLongClicked(image))
+    viewModel.onEvent(MediaOverviewEvent.ContextMenuRemoveAttachmentClicked)
+    viewModel.onEvent(MediaOverviewEvent.RemoveAttachmentsConfirmed)
+
+    assertThat(sawProgress).isTrue()
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+  }
+
   private fun createViewModel(threadId: Long = THREAD_ID, tab: Tab? = null): MediaOverviewViewModel {
     val viewModel = MediaOverviewViewModel(threadId, repository)
     tab?.let { viewModel.onEvent(MediaOverviewEvent.TabSelected(it)) }
@@ -492,9 +659,16 @@ class MediaOverviewViewModelTest {
   private fun image(
     id: Long,
     transferState: MediaOverviewItem.TransferState = MediaOverviewItem.TransferState.DONE,
-    hasDisplayUri: Boolean = true
+    hasDisplayUri: Boolean = true,
+    canRemoveAttachment: Boolean = transferState == MediaOverviewItem.TransferState.DONE
   ): MediaOverviewItem {
-    return item(id, MediaOverviewItem.Kind.IMAGE, transferState = transferState, hasDisplayUri = hasDisplayUri)
+    return item(
+      id,
+      MediaOverviewItem.Kind.IMAGE,
+      transferState = transferState,
+      hasDisplayUri = hasDisplayUri,
+      canRemoveAttachment = canRemoveAttachment
+    )
   }
 
   private fun item(
@@ -504,7 +678,8 @@ class MediaOverviewViewModelTest {
     transferState: MediaOverviewItem.TransferState = MediaOverviewItem.TransferState.DONE,
     hasUri: Boolean = true,
     hasDisplayUri: Boolean = hasUri,
-    linkUrl: String? = null
+    linkUrl: String? = null,
+    canRemoveAttachment: Boolean = kind != MediaOverviewItem.Kind.LINK && transferState == MediaOverviewItem.TransferState.DONE && hasUri
   ): MediaOverviewItem {
     val uri = if (hasUri) mockk<Uri>() else null
     return MediaOverviewItem(
@@ -519,7 +694,8 @@ class MediaOverviewViewModelTest {
       uri = uri,
       displayUri = if (hasDisplayUri) uri ?: mockk() else null,
       transferState = transferState,
-      linkUrl = linkUrl
+      linkUrl = linkUrl,
+      canRemoveAttachment = canRemoveAttachment
     )
   }
 

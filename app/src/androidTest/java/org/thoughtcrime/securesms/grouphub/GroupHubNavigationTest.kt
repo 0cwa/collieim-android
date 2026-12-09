@@ -12,7 +12,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -122,7 +124,7 @@ class GroupHubNavigationTest {
       awaitConversation(general.threadId) { conversation ->
         conversation.findConversationTitle()?.performClick() == true
       }
-      awaitText("Group hub")
+      scrollToGroupInfoHub()
       screenshot("group-hub-group-info")
       clickGroupInfoHub()
       awaitText("Hub name")
@@ -213,8 +215,24 @@ class GroupHubNavigationTest {
     compose.waitUntil(15_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
   }
 
-  private fun clickGroupInfoHub() {
+  private fun scrollToGroupInfoHub() {
+    val soundsTitle = harness.context.getString(R.string.ConversationSettingsFragment__sounds_and_notifications)
+    val groupInfoScroller = hasScrollAction() and hasAnyDescendant(hasText(soundsTitle))
+    compose.waitUntil(15_000) {
+      compose.onAllNodes(hasText("Group hub")).fetchSemanticsNodes().isNotEmpty() ||
+        compose.onAllNodes(groupInfoScroller).fetchSemanticsNodes().isNotEmpty()
+    }
+    if (compose.onAllNodes(hasText("Group hub")).fetchSemanticsNodes().isEmpty()) {
+      val scrollerId = compose.onNode(groupInfoScroller).fetchSemanticsNode().id
+      val scrollerIndex = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().indexOfFirst { it.id == scrollerId }
+      check(scrollerIndex >= 0) { "Conversation settings scroller disappeared before scrolling to Group hub" }
+      compose.onAllNodes(hasScrollAction())[scrollerIndex].performScrollToNode(hasText("Group hub"))
+    }
     awaitText("Group hub")
+  }
+
+  private fun clickGroupInfoHub() {
+    scrollToGroupInfoHub()
     compose.onNodeWithText("Group hub").performClick()
   }
 

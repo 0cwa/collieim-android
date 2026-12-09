@@ -176,7 +176,7 @@ class ConversationSettingsRepository(
       return flowOf(0)
     }
 
-    return RxDatabaseObserver.starredMessages
+    return RxDatabaseObserver.conversation(threadId)
       .toObservable()
       .asFlow()
       .map { getStarredMessageCount(threadId) }

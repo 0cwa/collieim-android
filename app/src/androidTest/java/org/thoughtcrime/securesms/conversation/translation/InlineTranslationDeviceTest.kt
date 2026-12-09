@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.conversation.translation
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Binder
@@ -25,7 +26,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -525,7 +528,7 @@ class InlineTranslationDeviceTest {
     try {
       preferences.write(direction)
       ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
-        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)).click()
+        findConversationSetting(device, context, context.getString(R.string.InlineTranslation__title)).click()
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.InlineTranslation__selected_unavailable))), 15_000L))
         assertFalse(device.hasObject(By.text(context.getString(R.string.InlineTranslation__via_english))))
       }
@@ -668,7 +671,7 @@ class InlineTranslationDeviceTest {
     try {
       preferences.write(removed)
       ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
-        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)).click()
+        findConversationSetting(device, context, context.getString(R.string.InlineTranslation__title)).click()
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.InlineTranslation__selected_unavailable))), 15_000L))
         if (fixture == "empty") {
           assertTrue(device.hasObject(By.text(context.getString(R.string.InlineTranslation__no_directions))))
@@ -690,9 +693,12 @@ class InlineTranslationDeviceTest {
     val viaEnglish = pair.mode == TranslationMode.VIA_ENGLISH
     val direction = By.text(if (viaEnglish) context.getString(R.string.InlineTranslation__via_english) else "$source → $target")
     ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
-      checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)) {
-        "The beta conversation settings did not expose incoming translation"
-      }.click()
+      findConversationSetting(
+        device = device,
+        context = context,
+        title = context.getString(R.string.InlineTranslation__title),
+        failureMessage = "The beta conversation settings did not expose incoming translation"
+      ).click()
 
       val ready = device.wait(Until.findObject(direction), 5_000L) ?: run {
         checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__set_up))), 10_000L)) {
@@ -712,6 +718,28 @@ class InlineTranslationDeviceTest {
         checkNotNull(device.wait(Until.findObject(By.text(target)), 15_000L)).click()
       }
     }
+  }
+
+  private fun findConversationSetting(
+    device: UiDevice,
+    context: Context,
+    title: String,
+    failureMessage: String = "Conversation settings did not expose \"$title\""
+  ): UiObject2 {
+    val selector = By.text(title)
+    device.wait(Until.hasObject(By.text(context.getString(R.string.ConversationSettingsFragment__sounds_and_notifications))), 15_000L)
+    device.findObject(selector)?.let { return it }
+    val scroller = device.wait(Until.findObject(By.scrollable(true)), 5_000L)
+    if (scroller != null) {
+      repeat(12) {
+        device.findObject(selector)?.let { return it }
+        if (!scroller.scroll(Direction.DOWN, 0.6f)) {
+          return@repeat
+        }
+        device.waitForIdle()
+      }
+    }
+    return checkNotNull(device.wait(Until.findObject(selector), 5_000L)) { failureMessage }
   }
 
   private data class RouteFixture(val direction: TranslationDirection, val original: String, val expected: String)

@@ -17,6 +17,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -263,6 +265,13 @@ class AppSettingsNavigationDeviceTest {
 
     val intent = ConversationSettingsActivity.forRecipient(harness.context, harness.self)
     ActivityScenario.launch<ConversationSettingsActivity>(intent).use { scenario ->
+      compose.waitUntil(15_000) {
+        compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().singleOrNull()?.let { node ->
+          val rows = node.config.getOrNull(SemanticsProperties.CollectionInfo)?.rowCount ?: 0
+          rows > 0 && node.boundsInRoot.width > 0f && node.boundsInRoot.height > 0f
+        } == true
+      }
+      compose.onNode(hasScrollAction()).performScrollToNode(hasText("Timer-change notices"))
       compose.waitUntil(15_000) {
         compose.onAllNodesWithText("Timer-change notices").fetchSemanticsNodes().isNotEmpty()
       }

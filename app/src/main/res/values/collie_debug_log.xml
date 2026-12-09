@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="CollieDebugLog__info_banner">Save a copy of your debug log. You can share it with Collie support if you choose.</string>
+    <string name="CollieDebugLog__open_support">Open Collie support</string>
+    <string name="CollieDebugLog__save_button">Save debug log</string>
+    <string name="CollieDebugLog__share_button">Share</string>
+    <string name="CollieDebugLog__saved_title">Debug log saved</string>
+    <string name="CollieDebugLog__saved_subtitle">%1$s · %2$s</string>
+    <string name="CollieDebugLog__open_file">Open</string>
+    <string name="CollieDebugLog__copy_name">Copy name</string>
+    <string name="CollieDebugLog__copied">Copied</string>
+    <string name="CollieDebugLog__error_save">Couldn\'t save the debug log. Please try again.</string>
+    <string name="CollieDebugLog__error_share">Couldn\'t prepare the debug log to share. Please try again.</string>
+    <string name="CollieDebugLog__error_no_text_viewer">No app is installed to open text files.</string>
+    <string name="CollieDebugLog__error_no_browser">No browser is installed to open Collie support.</string>
+    <string name="CollieDebugLog__dismiss_error">Dismiss</string>
+    <string name="CollieDebugLog__share_chooser_title">Share debug log</string>
+    <string name="CollieDebugLog__email_chooser_title">Send support email</string>
+    <string name="CollieDebugLog__clipboard_label">Debug log filename</string>
+
+    <string name="CollieDebugLog__self_verification_title">Automatic Key Verification is currently unavailable</string>
+    <string name="CollieDebugLog__self_verification_body">Automatic Key Verification could not complete on this device. Open your local debug log to review diagnostic details, or contact Collie support for help.</string>
+    <string name="CollieDebugLog__open_debug_log">Open debug log</string>
+    <string name="CollieDebugLog__no_thanks">No thanks</string>
+
+    <string name="CollieDebugLog__contact_support_title">Debug log</string>
+    <string name="CollieDebugLog__contact_support_body">Save a copy of your debug log. You can share it with Collie support if you choose.</string>
+
+    <string name="CollieDebugLog__help_include_local_log_note">Debug log stays on this device until you share it.</string>
+    <string name="CollieDebugLog__help_email_debug_log_attached">Debug log attached: %1$s</string>
+    <string name="CollieDebugLog__help_could_not_prepare_log">Couldn\'t prepare the debug log. You can save it from Help &gt; Debug log.</string>
+</resources>

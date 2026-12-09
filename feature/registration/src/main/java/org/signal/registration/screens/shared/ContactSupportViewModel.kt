@@ -11,7 +11,7 @@ import org.signal.registration.ContactSupportController
  * Intended to be used to drive [ContactSupportDialog]
  */
 class ContactSupportViewModel(
-  private val controller: ContactSupportController
+  @Suppress("UNUSED_PARAMETER") private val controller: ContactSupportController
 ) : EventDrivenViewModel<ContactSupportEvents>(TAG, shouldLogEvents = true) {
 
   companion object {
@@ -23,18 +23,9 @@ class ContactSupportViewModel(
 
   override suspend fun processEvent(event: ContactSupportEvents) {
     when (event) {
-      is ContactSupportEvents.SubmitWithDebugLog -> submitWithLogs()
-      is ContactSupportEvents.SubmitWithoutDebugLog -> _state.value = ContactSupportState(sendEmail = true)
+      is ContactSupportEvents.OpenDebugLog -> _state.value = ContactSupportState(pendingAction = ContactSupportAction.OPEN_DEBUG_LOG)
+      is ContactSupportEvents.OpenCollieSupport -> _state.value = ContactSupportState(pendingAction = ContactSupportAction.OPEN_COLLIE_SUPPORT)
       is ContactSupportEvents.Cancel -> _state.value = ContactSupportState()
     }
-  }
-
-  private suspend fun submitWithLogs() {
-    _state.value = _state.value.copy(showAsProgress = true)
-    val debugLogUrl = controller.uploadDebugLog()
-    if (debugLogUrl == null) {
-      Log.w(TAG, "Failed to upload a debug log. Continuing without one.")
-    }
-    _state.value = ContactSupportState(sendEmail = true, debugLogUrl = debugLogUrl)
   }
 }

@@ -18,14 +18,25 @@ import kotlinx.coroutines.launch
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.navigateBack
 import org.signal.core.util.ResourceUtil
+import org.signal.core.util.concurrent.SignalExecutors
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport
+import org.thoughtcrime.securesms.logsubmit.SavedDebugLog
 import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
 import org.thoughtcrime.securesms.util.SupportEmailUtil
+import java.util.Optional
+import java.util.concurrent.atomic.AtomicBoolean
 
 class HelpViewModel(
   startCategoryIndex: Int,
   application: Application,
-  private val parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
+  private val parentEventEmitter: (AppSettingsNavigationEvent) -> Unit,
+  private val exportDebugLog: (Long, (Optional<SavedDebugLog>) -> Unit) -> Unit = { untilTime, callback ->
+    SubmitDebugLogRepository().exportLogForSharing(untilTime, callback)
+  },
+  private val pruneStaleShareFiles: () -> Unit = {
+    SignalExecutors.BOUNDED.execute { CollieDebugLogSupport.pruneStaleShareFiles(application) }
+  }
 ) : AndroidViewModel(application) {
 
   private val internalState = MutableStateFlow(
@@ -38,7 +49,11 @@ class HelpViewModel(
   private val internalSideEffect = Channel<HelpScreenSideEffects>(Channel.BUFFERED)
   val sideEffect = internalSideEffect.receiveAsFlow()
 
-  private val submitDebugLogRepository = SubmitDebugLogRepository()
+  private val exportInFlight = AtomicBoolean(false)
+
+  init {
+    pruneStaleShareFiles()
+  }
 
   fun onEvent(event: HelpScreenEvents) {
     when (event) {
@@ -53,7 +68,9 @@ class HelpViewModel(
   }
 
   fun onScreenResumed() {
-    internalState.update { it.copy(isSubmitting = false) }
+    if (!exportInFlight.get()) {
+      internalState.update { it.copy(isSubmitting = false) }
+    }
   }
 
   private fun onProblemChanged(text: String) {
@@ -75,6 +92,10 @@ class HelpViewModel(
   }
 
   private fun onNextClick() {
+    if (internalState.value.isSubmitting || exportInFlight.get()) {
+      return
+    }
+
     if (!state.value.isFormValid) {
       internalState.update { it.copy(displayValidationErrors = true) }
       viewModelScope.launch {
@@ -88,21 +109,29 @@ class HelpViewModel(
 
     viewModelScope.launch {
       if (internalState.value.includeDebugLog) {
+        if (!exportInFlight.compareAndSet(false, true)) {
+          return@launch
+        }
         internalState.update { it.copy(isSubmitting = true) }
 
-        submitDebugLogRepository.buildAndSubmitLog { optionalUrl ->
-          val debugLogUrl = if (optionalUrl.isPresent) optionalUrl.get()
-          else application.getString(R.string.HelpFragment__could_not_upload_logs)
-
-          dispatchEmail(debugLogUrl)
+        exportDebugLog(System.currentTimeMillis()) { optionalSaved ->
+          if (optionalSaved.isPresent) {
+            dispatchEmail(savedDebugLog = optionalSaved.get())
+          } else {
+            exportInFlight.set(false)
+            viewModelScope.launch {
+              internalSideEffect.send(HelpScreenSideEffects.ShowSnackbar(R.string.CollieDebugLog__help_could_not_prepare_log))
+              internalState.update { it.copy(isSubmitting = false) }
+            }
+          }
         }
       } else {
-        dispatchEmail(debugLogUrl = null)
+        dispatchEmail(savedDebugLog = null)
       }
     }
   }
 
-  private fun dispatchEmail(debugLogUrl: String?) {
+  private fun dispatchEmail(savedDebugLog: SavedDebugLog?) {
     val context = application
     val state = internalState.value
     val englishCategories: Array<String> = ResourceUtil.getEnglishResources(context)
@@ -110,11 +139,9 @@ class HelpViewModel(
     val categoryLabel = englishCategories.getOrElse(state.categoryIndex) { "" }
 
     val suffix = buildString {
-      if (debugLogUrl != null) {
+      if (savedDebugLog != null) {
         append("\n")
-        append(context.getString(R.string.HelpFragment__debug_log))
-        append(" ")
-        append(debugLogUrl)
+        append(context.getString(R.string.CollieDebugLog__help_email_debug_log_attached, savedDebugLog.displayName))
       }
       state.selectedFeeling?.let { feeling ->
         append("\n\n")
@@ -134,8 +161,23 @@ class HelpViewModel(
     )
 
     viewModelScope.launch {
-      internalSideEffect.send(HelpScreenSideEffects.OpenEmail(subject = subject, body = body))
-      internalState.update { it.copy(isSubmitting = false) }
+      try {
+        if (savedDebugLog != null) {
+          internalSideEffect.send(
+            HelpScreenSideEffects.OpenEmailWithAttachment(
+              subject = subject,
+              body = body,
+              attachmentUri = savedDebugLog.uri,
+              displayName = savedDebugLog.displayName
+            )
+          )
+        } else {
+          internalSideEffect.send(HelpScreenSideEffects.OpenEmail(subject = subject, body = body))
+        }
+      } finally {
+        exportInFlight.set(false)
+        internalState.update { it.copy(isSubmitting = false) }
+      }
     }
   }
 }

@@ -117,6 +117,7 @@ import org.thoughtcrime.securesms.keyvalue.SettingsValues.NotificationDeliveryMe
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.logging.CustomSignalProtocolLogger;
 import org.thoughtcrime.securesms.logging.PersistentLogger;
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport;
 import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity;
 import org.thoughtcrime.securesms.messageprocessingalarm.RoutineMessageFetchReceiver;
 import org.thoughtcrime.securesms.migrations.ApplicationMigrations;
@@ -423,6 +424,8 @@ public class ApplicationContext extends Application implements AppForegroundObse
       Log.d(TAG, "Replacing active notifications with may-have-messages notification");
       FcmFetchManager.postMayHaveMessagesNotification(this);
     }
+
+    SignalExecutors.BOUNDED.execute(() -> CollieDebugLogSupport.clearShareDirectory(this));
 
     ThreadUtil.runOnMainDelayed(() -> {
       AppDependencies.getJobManager().shutdown(TimeUnit.SECONDS.toMillis(10));

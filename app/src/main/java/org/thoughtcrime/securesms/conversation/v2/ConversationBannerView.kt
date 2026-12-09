@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import androidx.appcompat.widget.LinearLayoutCompat
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.transition.addListener
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import org.signal.core.models.recipients.RecipientId
@@ -27,8 +28,10 @@ import org.thoughtcrime.securesms.banner.BannerManager
 import org.thoughtcrime.securesms.components.identity.UnverifiedBannerView
 import org.thoughtcrime.securesms.components.voice.VoiceNotePlayerView
 import org.thoughtcrime.securesms.conversation.ConversationMessage
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationBanner
 import org.thoughtcrime.securesms.database.identity.IdentityRecordList
 import org.thoughtcrime.securesms.database.model.IdentityRecord
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.profiles.spoofing.ReviewBannerView
 import org.thoughtcrime.securesms.util.IdentityUtil
@@ -59,7 +62,13 @@ class ConversationBannerView @JvmOverloads constructor(
   private val reviewBannerStub: Stub<ReviewBannerView> by lazy { ViewUtil.findStubById(this, R.id.review_banner_stub) }
   private val voiceNotePlayerStub: Stub<View> by lazy { ViewUtil.findStubById(this, R.id.voice_note_player_stub) }
   private val pinnedMessageStub: Stub<ComposeView> by lazy { ViewUtil.findStubById(this, R.id.pinned_message_stub) }
+  private val inlineTranslationBannerStub: Stub<ComposeView> by lazy { ViewUtil.findStubById(this, R.id.inline_translation_banner_stub) }
 
+  private var inlineTranslationBannerHasWallpaper: Boolean? = null
+  private var onTurnOffInlineTranslation: (() -> Unit)? = null
+  private var inlineTranslationBannerLayoutListenerAttached = false
+
+  var onInlineTranslationBannerLayoutChanged: (() -> Unit)? = null
   var listener: Listener? = null
 
   init {
@@ -178,6 +187,55 @@ class ConversationBannerView @JvmOverloads constructor(
 
   fun hidePinnedMessageStub() {
     hide(pinnedMessageStub)
+  }
+
+  fun inlineTranslationBannerHeight(): Int {
+    return if (inlineTranslationBannerStub.isVisible) {
+      inlineTranslationBannerStub.get().height.coerceAtLeast(0)
+    } else {
+      0
+    }
+  }
+
+  fun showInlineTranslationBanner(hasWallpaper: Boolean, onTurnOff: () -> Unit) {
+    if (!CollieFlags.inlineTranslation) return
+    onTurnOffInlineTranslation = onTurnOff
+    val view = inlineTranslationBannerStub.get()
+    if (!inlineTranslationBannerLayoutListenerAttached) {
+      inlineTranslationBannerLayoutListenerAttached = true
+      view.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if (bottom - top != oldBottom - oldTop) {
+          onInlineTranslationBannerLayoutChanged?.invoke()
+        }
+      }
+    }
+    val wasVisible = view.visible
+    if (inlineTranslationBannerHasWallpaper != hasWallpaper || !wasVisible) {
+      inlineTranslationBannerHasWallpaper = hasWallpaper
+      view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+      view.setContent {
+        SignalTheme {
+          InlineTranslationBanner(
+            hasWallpaper = hasWallpaper,
+            onTurnOff = { onTurnOffInlineTranslation?.invoke() }
+          )
+        }
+      }
+      view.visible = true
+      if (!wasVisible) {
+        onInlineTranslationBannerLayoutChanged?.invoke()
+      }
+    }
+  }
+
+  fun hideInlineTranslationBanner() {
+    val wasVisible = inlineTranslationBannerStub.isVisible
+    inlineTranslationBannerHasWallpaper = null
+    onTurnOffInlineTranslation = null
+    hide(inlineTranslationBannerStub)
+    if (wasVisible) {
+      onInlineTranslationBannerLayoutChanged?.invoke()
+    }
   }
 
   private fun <V : View> show(stub: Stub<V>, bind: V.() -> Unit = {}) {

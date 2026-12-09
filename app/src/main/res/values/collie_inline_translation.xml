@@ -9,10 +9,21 @@
     <string name="InlineTranslation__no_directions">Set up Collieglot and install a language pack to enable translation.</string>
     <string name="InlineTranslation__selected_unavailable">This chat’s selected direction is unavailable.</string>
     <string name="InlineTranslation__set_up">Set up Collieglot</string>
-    <string name="InlineTranslation__translated_message">Translation: %1$s</string>
     <string name="InlineTranslation__via_english">Translate via English</string>
     <string name="InlineTranslation__via_english_pair">%1$s via English</string>
     <string name="InlineTranslation__choose_source">Choose a source language</string>
     <string name="InlineTranslation__choose_target">Choose a target language for %1$s</string>
     <string name="InlineTranslation__back">Back</string>
+    <string name="InlineTranslation__active_banner">Translating messages on this device</string>
+    <string name="InlineTranslation__turn_off">Turn off</string>
+    <string name="InlineTranslation__menu_translate">Translate messages</string>
+    <string name="InlineTranslation__menu_turn_off">Turn off translation</string>
+    <string name="InlineTranslation__header_translated">Translated</string>
+    <string name="InlineTranslation__header_translating">Translating…</string>
+    <string name="InlineTranslation__hide">Hide translation</string>
+    <string name="InlineTranslation__cancel">Cancel</string>
+    <string name="InlineTranslation__error_unavailable">Translation unavailable</string>
+    <string name="InlineTranslation__retry">Retry</string>
+    <string name="InlineTranslation__dismiss">Dismiss</string>
+    <string name="InlineTranslation__ready">Translation ready</string>
 </resources>

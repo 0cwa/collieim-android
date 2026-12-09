@@ -44,13 +44,41 @@ import java.util.Locale
 @Composable
 internal fun InlineTranslationSetting(recipientId: RecipientId) {
   val context = LocalContext.current
+  if (!CollieglotIdentity.configured) return
+
+  val settings = remember(context, recipientId) { InlineTranslationPreferences(context, recipientId) }
+  var selected by remember(settings) { mutableStateOf(settings.read()) }
+  var showDialog by remember { mutableStateOf(false) }
+  val off = stringResource(R.string.InlineTranslation__off)
+  val locale = context.resources.configuration.locales[0]
+
+  Rows.TextRow(
+    text = stringResource(R.string.InlineTranslation__title).asCollieSettingTitle(),
+    label = AnnotatedString(selected?.label(locale) ?: off),
+    onClick = { showDialog = true }
+  )
+  if (!showDialog) return
+
+  InlineTranslationPickerDialog(
+    recipientId = recipientId,
+    onDismiss = { showDialog = false },
+    onSelected = { selected = it }
+  )
+}
+
+@Composable
+internal fun InlineTranslationPickerDialog(
+  recipientId: RecipientId,
+  onDismiss: () -> Unit,
+  onSelected: (TranslationDirection?) -> Unit = {}
+) {
+  val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val identity = remember(context) { CollieglotIdentity(context) }
   if (!CollieglotIdentity.configured) return
 
   val settings = remember(context, recipientId) { InlineTranslationPreferences(context, recipientId) }
   var selected by remember(settings) { mutableStateOf(settings.read()) }
-  var showDialog by remember { mutableStateOf(false) }
   var refresh by remember { mutableIntStateOf(0) }
   var choices by remember { mutableStateOf<ProviderChoices?>(null) }
   var choosingPivot by remember { mutableStateOf(false) }
@@ -59,18 +87,6 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
   val onboarding = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
   val off = stringResource(R.string.InlineTranslation__off)
   val locale = context.resources.configuration.locales[0]
-
-  Rows.TextRow(
-    text = stringResource(R.string.InlineTranslation__title).asCollieSettingTitle(),
-    label = AnnotatedString(selected?.label(locale) ?: off),
-    onClick = {
-      choices = null
-      choosingPivot = false
-      pivotSource = null
-      showDialog = true
-    }
-  )
-  if (!showDialog) return
 
   LaunchedEffect(identity, lifecycle, refresh) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -82,7 +98,8 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
   fun select(direction: TranslationDirection?) {
     settings.write(direction)
     selected = direction
-    showDialog = false
+    onSelected(direction)
+    onDismiss()
   }
 
   fun selectReady(direction: TranslationDirection) {
@@ -90,7 +107,7 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
   }
 
   AlertDialog(
-    onDismissRequest = { showDialog = false },
+    onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.InlineTranslation__title)) },
     text = {
       val scroll = remember(choosingPivot, pivotSource) { ScrollState(0) }
@@ -157,7 +174,7 @@ internal fun InlineTranslationSetting(recipientId: RecipientId) {
       }
     },
     confirmButton = {
-      TextButton(onClick = { showDialog = false }) {
+      TextButton(onClick = onDismiss) {
         Text(stringResource(android.R.string.cancel))
       }
     }

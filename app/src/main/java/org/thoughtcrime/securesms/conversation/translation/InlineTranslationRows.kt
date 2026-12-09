@@ -13,24 +13,32 @@ import android.content.SharedPreferences
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewTreeObserver
-import android.widget.TextView
 import androidx.core.content.ContextCompat
-import androidx.core.view.isVisible
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.thoughtcrime.securesms.R
+import org.signal.core.models.recipients.RecipientId
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageRecord
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
-import org.signal.core.models.recipients.RecipientId
+import org.thoughtcrime.securesms.flags.CollieFlags
+import java.util.Collections
+
+internal data class InlineTranslationDismissKey(val id: Long, val revision: Long, val bodyHash: Int) {
+  companion object {
+    fun from(message: InlineTranslationMessage): InlineTranslationDismissKey =
+      InlineTranslationDismissKey(message.id, message.revision, message.body.hashCode())
+  }
+}
 
 /** Owns translation only for the rows currently visible in this conversation. */
 internal class InlineTranslationRows(
@@ -38,25 +46,35 @@ internal class InlineTranslationRows(
   private val owner: LifecycleOwner,
   recipientId: RecipientId,
   private val threadId: Long,
-  private val foregroundHost: () -> Boolean
+  private val foregroundHost: () -> Boolean,
+  private val translateRunner: (suspend (TranslationDirection, InlineTranslationMessage, () -> Boolean, () -> Boolean) -> String?)? = null,
+  private val isCurrentInDb: (InlineTranslationMessage) -> Boolean = InlineTranslationMessage::isCurrentInDatabase,
+  private val isRowOnScreen: ((View) -> Boolean)? = null,
+  private val readDirection: (() -> TranslationDirection?)? = null,
+  private val hasWindowFocus: () -> Boolean = recycler::hasWindowFocus,
+  private val isEnabled: () -> Boolean = { CollieFlags.inlineTranslation && CollieglotIdentity.configured },
+  private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : DefaultLifecycleObserver, ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnWindowFocusChangeListener {
   private val context = recycler.context.applicationContext
   private val identity = CollieglotIdentity(context)
   private val settings = InlineTranslationPreferences(context, recipientId)
   private val scope = owner.lifecycleScope
-  private val rows = LinkedHashMap<View, Row>()
+  private val rows: MutableMap<View, Row> = Collections.synchronizedMap(LinkedHashMap())
+  private val dismissedMessages: MutableSet<InlineTranslationDismissKey> = Collections.synchronizedSet(HashSet())
   private val visibleRect = Rect()
   private val requestLock = Mutex()
   private var session: InlineTranslationSession? = null
   private var attemptedSession = false
   private var resumed = false
+  private var lastDirection: TranslationDirection? = null
 
   @Volatile
   private var permitted = false
 
   private val preferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
     if (key == settings.key || key == null) {
-      reset()
+      lastDirection = activeDirection()
+      reset(clearDismissals = true)
       recycler.invalidate()
     }
   }
@@ -64,7 +82,7 @@ internal class InlineTranslationRows(
   private val packageListener = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       if (intent.data?.schemeSpecificPart != CollieglotIdentity.PACKAGE) return
-      reset()
+      reset(clearDismissals = true)
       recycler.invalidate()
     }
   }
@@ -73,11 +91,15 @@ internal class InlineTranslationRows(
     owner.lifecycle.addObserver(this)
   }
 
-  fun bind(view: View, text: TextView, record: MessageRecord) {
+  fun bind(view: View, output: InlineTranslationRowView, record: MessageRecord) {
     val message = InlineTranslationMessage.from(record)?.takeIf { it.threadId == threadId }
     if (rows[view]?.message == message) return
     unbind(view)
-    if (message != null) rows[view] = Row(view, text, message)
+    if (message != null) {
+      rows[view] = Row(view, output, message)
+    } else {
+      output.render(InlineTranslationUiState.Hidden)
+    }
   }
 
   fun unbind(view: View) {
@@ -85,7 +107,7 @@ internal class InlineTranslationRows(
   }
 
   override fun onResume(owner: LifecycleOwner) {
-    if (!CollieglotIdentity.configured) return
+    if (!isEnabled()) return
     resumed = true
     settings.preferences.registerOnSharedPreferenceChangeListener(preferencesListener)
     ContextCompat.registerReceiver(
@@ -113,34 +135,48 @@ internal class InlineTranslationRows(
     context.unregisterReceiver(packageListener)
     recycler.viewTreeObserver.removeOnPreDrawListener(this)
     recycler.viewTreeObserver.removeOnWindowFocusChangeListener(this)
-    reset()
+    reset(clearDismissals = false)
   }
 
   override fun onDestroy(owner: LifecycleOwner) {
-    reset()
+    reset(clearDismissals = true)
     rows.clear()
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
-    if (!hasFocus) reset() else recycler.invalidate()
+    if (!hasFocus) reset(clearDismissals = false) else recycler.invalidate()
   }
 
   override fun onPreDraw(): Boolean {
-    val direction = settings.read()
-    val canTranslate = resumed && direction != null && recycler.hasWindowFocus() && foregroundHost()
-    if (permitted && !canTranslate) reset()
+    val direction = activeDirection()
+    val canTranslate = resumed && direction != null && hasWindowFocus() && foregroundHost()
+    if (direction != lastDirection) {
+      if (lastDirection != null) {
+        reset(clearDismissals = true)
+      }
+      lastDirection = direction
+    } else if (permitted && !canTranslate) {
+      reset(clearDismissals = false)
+    }
     permitted = canTranslate
     if (direction != null && canTranslate) {
-      for (row in rows.values) {
+      val snapshot = synchronized(rows) { rows.values.toList() }
+      for (row in snapshot) {
         if (row.isOnScreen()) row.show(direction) else row.clear()
       }
     }
     return true
   }
 
-  private fun reset() {
+  private fun activeDirection(): TranslationDirection? = readDirection?.invoke() ?: settings.read()
+
+  private fun reset(clearDismissals: Boolean = false) {
     permitted = false
-    for (row in rows.values) row.clear()
+    if (clearDismissals) {
+      dismissedMessages.clear()
+    }
+    val snapshot = synchronized(rows) { rows.values.toList() }
+    for (row in snapshot) row.clear()
     val old = session
     session = null
     attemptedSession = false
@@ -150,7 +186,7 @@ internal class InlineTranslationRows(
   private suspend fun getSession(mode: TranslationMode): InlineTranslationSession? {
     session?.let { return it.takeIf(InlineTranslationSession::isCurrent) }
     if (attemptedSession || !permitted) return null
-    val endpoint = withContext(Dispatchers.IO) { identity.service() }
+    val endpoint = withContext(ioDispatcher) { identity.service() }
     if (!permitted || endpoint == null) {
       attemptedSession = true
       return null
@@ -158,7 +194,7 @@ internal class InlineTranslationRows(
 
     val candidate = InlineTranslationSession(context, identity, endpoint, mode) { invalidated, refresh ->
       if (session === invalidated) {
-        reset()
+        reset(clearDismissals = false)
         attemptedSession = !refresh
         recycler.invalidate()
       }
@@ -176,34 +212,80 @@ internal class InlineTranslationRows(
     return null
   }
 
-  private inner class Row(val view: View, val output: TextView, val message: InlineTranslationMessage) {
+  private inner class Row(val view: View, val output: InlineTranslationRowView, val message: InlineTranslationMessage) {
+    private val dismissKey = InlineTranslationDismissKey.from(message)
     private var job: Job? = null
     private var attempted = false
 
     @Volatile
     private var visible = false
 
-    fun show(direction: TranslationDirection) {
+    fun show(direction: TranslationDirection, announceResult: Boolean = false) {
+      if (rows[view] !== this) return
       visible = true
+      if (dismissKey in dismissedMessages) {
+        renderState(InlineTranslationUiState.Hidden)
+        return
+      }
       if (attempted) return
       attempted = true
+      if (translateRunner != null || session != null || !attemptedSession) {
+        renderState(InlineTranslationUiState.Pending)
+      }
       job = scope.launch {
-        requestLock.withLock {
-          if (!mayRender(direction)) return@withLock
-          val remote = getSession(direction.mode) ?: return@withLock
-          val translated = remote.translate(
-            direction,
-            message.body,
-            isCurrentMessage = message::isCurrentInDatabase,
-            maySend = { canSend(direction) },
-            stillVisible = { mayRender(direction) }
-          ) ?: return@withLock
+        try {
+          requestLock.withLock {
+            if (!mayRender(direction) || dismissKey in dismissedMessages) {
+              renderState(InlineTranslationUiState.Hidden)
+              return@withLock
+            }
 
-          val current = remote.revalidate(direction) && withContext(Dispatchers.IO) { message.isCurrentInDatabase() }
-          if (current && mayRender(direction) && session === remote && remote.isCurrent()) {
-            output.text = context.getString(R.string.InlineTranslation__translated_message, translated)
-            output.isVisible = true
+            if (translateRunner != null) {
+              val translated = translateRunner.invoke(
+                direction,
+                message,
+                { canSend(direction) },
+                { mayRender(direction) }
+              )
+              if (translated == null) {
+                showUnavailableIfStillEligible(direction, announceResult)
+                return@withLock
+              }
+              val current = withContext(ioDispatcher) { isCurrentInDb(message) }
+              if (current && mayRender(direction) && dismissKey !in dismissedMessages) {
+                renderState(InlineTranslationUiState.Translated(translated), announceResult = announceResult)
+              } else {
+                renderState(InlineTranslationUiState.Hidden)
+              }
+              return@withLock
+            }
+
+            val remote = getSession(direction.mode)
+            if (remote == null) {
+              showUnavailableIfStillEligible(direction, announceResult)
+              return@withLock
+            }
+            val translated = remote.translate(
+              direction,
+              message.body,
+              isCurrentMessage = { isCurrentInDb(message) },
+              maySend = { canSend(direction) },
+              stillVisible = { mayRender(direction) }
+            )
+            if (translated == null) {
+              showUnavailableIfStillEligible(direction, announceResult)
+              return@withLock
+            }
+
+            val current = remote.revalidate(direction) && withContext(ioDispatcher) { isCurrentInDb(message) }
+            if (current && mayRender(direction) && dismissKey !in dismissedMessages && session === remote && remote.isCurrent()) {
+              renderState(InlineTranslationUiState.Translated(translated), announceResult = announceResult)
+            } else {
+              showUnavailableIfStillEligible(direction, announceResult)
+            }
           }
+        } catch (e: CancellationException) {
+          throw e
         }
       }
     }
@@ -213,17 +295,74 @@ internal class InlineTranslationRows(
       job?.cancel()
       job = null
       attempted = false
-      if (output.isVisible) {
-        output.isVisible = false
-        output.text = null
+      val bound = rows[view]
+      if (bound == null || bound === this) {
+        output.render(InlineTranslationUiState.Hidden)
       }
     }
 
-    fun isOnScreen(): Boolean = view.isAttachedToWindow && view.isShown && view.getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty
+    fun isOnScreen(): Boolean = isRowOnScreen?.invoke(view)
+      ?: (view.isAttachedToWindow && view.isShown && view.getGlobalVisibleRect(visibleRect) && !visibleRect.isEmpty)
 
-    private fun mayRender(direction: TranslationDirection): Boolean = canSend(direction) && recycler.hasWindowFocus() && foregroundHost() && isOnScreen()
+    private fun dismiss() {
+      if (rows[view] !== this) return
+      dismissedMessages.add(dismissKey)
+      clear()
+    }
 
-    private fun canSend(direction: TranslationDirection): Boolean = visible && permitted && settings.read() == direction
+    private fun retry() {
+      if (rows[view] !== this) return
+      dismissedMessages.remove(dismissKey)
+      val existing = session
+      if (existing != null && !existing.isCurrent()) {
+        session = null
+        existing.close()
+      }
+      attemptedSession = false
+      job?.cancel()
+      job = null
+      attempted = false
+      val direction = activeDirection()
+      if (direction != null && permitted && isOnScreen()) {
+        show(direction, announceResult = true)
+      } else {
+        recycler.invalidate()
+      }
+    }
+
+    private suspend fun showUnavailableIfStillEligible(direction: TranslationDirection, announceResult: Boolean = false) {
+      if (!mayRender(direction) || dismissKey in dismissedMessages) {
+        renderState(InlineTranslationUiState.Hidden)
+        return
+      }
+      val stillInDb = withContext(ioDispatcher) { isCurrentInDb(message) }
+      if (stillInDb && mayRender(direction) && dismissKey !in dismissedMessages) {
+        renderState(InlineTranslationUiState.Unavailable, announceResult = announceResult)
+      } else {
+        renderState(InlineTranslationUiState.Hidden)
+      }
+    }
+
+    private fun renderState(state: InlineTranslationUiState, announceResult: Boolean = false) {
+      if (rows[view] !== this) return
+      if (state == InlineTranslationUiState.Hidden) {
+        output.render(InlineTranslationUiState.Hidden)
+      } else {
+        output.render(
+          state = state,
+          onHideOrCancel = ::dismiss,
+          onRetry = ::retry,
+          onDismiss = ::dismiss,
+          announceResult = announceResult
+        )
+      }
+    }
+
+    private fun mayRender(direction: TranslationDirection): Boolean =
+      canSend(direction) && hasWindowFocus() && foregroundHost() && isOnScreen()
+
+    private fun canSend(direction: TranslationDirection): Boolean =
+      rows[view] === this && visible && permitted && activeDirection() == direction && dismissKey !in dismissedMessages
   }
 }
 

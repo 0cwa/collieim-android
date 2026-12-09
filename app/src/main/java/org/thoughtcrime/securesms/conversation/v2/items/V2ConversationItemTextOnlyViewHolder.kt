@@ -201,6 +201,10 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
       }
     }
     binding.footerDate.setOnLongClickListener(passthroughClickListener)
+    binding.translation?.apply {
+      canInteract = { conversationContext.selectedItems.isEmpty() }
+      onInteractionBlocked = { conversationContext.clickListener.onItemClick(getMultiselectPartForLatestTouch()) }
+    }
   }
 
   override fun invalidateChatColorsDrawable(coordinateRoot: ViewGroup) {
@@ -420,9 +424,10 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
 
   private fun presentBody() {
     val bodyTextColor = themeDelegate.getBodyTextColor(conversationMessage)
+    val bubbleBackgroundColor = themeDelegate.getBodyBubbleColor(conversationMessage)
     binding.body.setTextColor(bodyTextColor)
     binding.body.setLinkTextColor(bodyTextColor)
-    binding.translation?.setTextColor(bodyTextColor)
+    binding.translation?.applyBubbleColors(bodyTextColor, bubbleBackgroundColor)
 
     val record = conversationMessage.messageRecord
     var styledText: Spannable = conversationMessage.getDisplayBody(context)

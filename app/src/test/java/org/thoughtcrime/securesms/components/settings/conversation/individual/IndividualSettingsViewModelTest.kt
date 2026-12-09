@@ -68,6 +68,7 @@ class IndividualSettingsViewModelTest {
 
   private val repository = mockk<ConversationSettingsRepository>(relaxUnitFun = true)
   private val recipientFlow = MutableStateFlow(individual())
+  private val allCallingDisabledFlow = MutableStateFlow(false)
 
   @Before
   fun setUp() {
@@ -77,9 +78,11 @@ class IndividualSettingsViewModelTest {
     every { repository.isStarredMessagesEnabled() } returns false
     every { repository.isInternalRecipientDetailsEnabled() } returns false
     every { repository.isStoriesFeatureEnabled() } returns false
+    every { repository.isAllCallingDisabled() } answers { allCallingDisabledFlow.value }
     every { repository.isBlockable(any()) } returns true
     every { repository.observeRecipient(RECIPIENT_ID) } returns recipientFlow
     every { repository.observeStoryViewState(RECIPIENT_ID) } returns flowOf(StoryViewState.NONE)
+    every { repository.observeAllCallingDisabled() } returns allCallingDisabledFlow
     every { repository.observeGroupsInCommon(RECIPIENT_ID) } returns flowOf(emptyList())
     every { repository.observeCalls(any<Flow<Long>>(), any()) } returns flowOf(emptyList())
     every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns flowOf(0)
@@ -129,6 +132,43 @@ class IndividualSettingsViewModelTest {
     assertTrue(callBar.isSearchAvailable)
     assertFalse(callBar.isMessageAvailable)
     assertFalse(callBar.isAddToStoryAvailable)
+    assertTrue(callBar.isVideoEnabled)
+    assertTrue(callBar.isAudioEnabled)
+    assertFalse(callBar.isCallingDisabled)
+  }
+
+  @Test
+  fun `device calling disabled keeps call buttons visible but disables them and survives recipient updates`() = runTest(testDispatcher) {
+    allCallingDisabledFlow.value = true
+
+    val viewModel = createViewModel()
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isVideoAvailable)
+      assertTrue(isAudioAvailable)
+      assertFalse(isVideoEnabled)
+      assertFalse(isAudioEnabled)
+      assertTrue(isCallingDisabled)
+      assertTrue(isMuteAvailable)
+      assertTrue(isSearchAvailable)
+    }
+
+    recipientFlow.value = individual(isMuted = true)
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isMuted)
+      assertFalse(isVideoEnabled)
+      assertFalse(isAudioEnabled)
+      assertTrue(isCallingDisabled)
+    }
+
+    allCallingDisabledFlow.value = false
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isVideoEnabled)
+      assertTrue(isAudioEnabled)
+      assertFalse(isCallingDisabled)
+    }
   }
 
   @Test

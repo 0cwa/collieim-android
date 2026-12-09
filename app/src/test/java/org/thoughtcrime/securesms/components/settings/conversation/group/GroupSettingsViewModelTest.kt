@@ -61,6 +61,7 @@ class GroupSettingsViewModelTest {
 
   private val repository = mockk<ConversationSettingsRepository>(relaxUnitFun = true)
   private val detailsFlow = MutableStateFlow(groupDetails())
+  private val allCallingDisabledFlow = MutableStateFlow(false)
 
   @Before
   fun setUp() {
@@ -71,10 +72,12 @@ class GroupSettingsViewModelTest {
     every { repository.isGroupHubsEnabled() } returns false
     every { repository.isInternalRecipientDetailsEnabled() } returns false
     every { repository.isStoriesFeatureEnabled() } returns false
+    every { repository.isAllCallingDisabled() } answers { allCallingDisabledFlow.value }
     every { repository.isAddToStoryAvailable() } returns true
     every { repository.isBlockable(any()) } returns true
     every { repository.observeGroupDetails(GROUP_ID) } returns detailsFlow
     every { repository.observeStoryViewState(GROUP_ID) } returns flowOf(StoryViewState.NONE)
+    every { repository.observeAllCallingDisabled() } returns allCallingDisabledFlow
     every { repository.observeCalls(any<Flow<Long>>(), any()) } returns flowOf(emptyList())
     every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns flowOf(0)
     coEvery { repository.getThreadId(GROUP_ID) } returns THREAD_ID
@@ -129,6 +132,37 @@ class GroupSettingsViewModelTest {
     assertTrue(callBar.isSearchAvailable)
     assertTrue(callBar.isAddToStoryAvailable)
     assertFalse(callBar.isAudioAvailable)
+    assertTrue(callBar.isVideoEnabled)
+    assertFalse(callBar.isCallingDisabled)
+  }
+
+  @Test
+  fun `device calling disabled keeps group video button visible but disables it and reacts to live toggles`() = runTest(testDispatcher) {
+    allCallingDisabledFlow.value = true
+
+    val viewModel = createViewModel()
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isVideoAvailable)
+      assertFalse(isVideoEnabled)
+      assertTrue(isCallingDisabled)
+      assertTrue(isMuteAvailable)
+      assertTrue(isAddToStoryAvailable)
+    }
+
+    detailsFlow.value = groupDetails(title = "Updated group")
+
+    with(viewModel.state.value.callBar) {
+      assertFalse(isVideoEnabled)
+      assertTrue(isCallingDisabled)
+    }
+
+    allCallingDisabledFlow.value = false
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isVideoEnabled)
+      assertFalse(isCallingDisabled)
+    }
   }
 
   @Test

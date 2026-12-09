@@ -22,6 +22,7 @@ import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.storageservice.storage.protos.groups.AccessControl;
 import org.signal.storageservice.storage.protos.groups.local.DecryptedGroup;
 import org.thoughtcrime.securesms.R;
+import org.thoughtcrime.securesms.calls.permissions.CallPermissions;
 import org.thoughtcrime.securesms.components.settings.conversation.ConversationSettingsNavigator;
 import org.thoughtcrime.securesms.conversation.colors.ColorizerV2;
 import org.thoughtcrime.securesms.database.GroupTable;
@@ -29,6 +30,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.model.GroupRecord;
 import org.thoughtcrime.securesms.database.model.IdentityRecord;
 import org.thoughtcrime.securesms.database.model.StoryViewState;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.groups.GroupId;
 import org.thoughtcrime.securesms.groups.LiveGroup;
 import org.thoughtcrime.securesms.groups.memberlabel.MemberLabel;
@@ -66,6 +68,7 @@ final class RecipientDialogViewModel extends ViewModel {
   private final MutableLiveData<Boolean>               adminActionBusy;
   private final MutableLiveData<StoryViewState>        storyViewState;
   private final MutableLiveData<RecipientDetailsState> recipientDetailsState;
+  private final MutableLiveData<Boolean>               allCallingDisabled;
   private final CompositeDisposable                    disposables;
   private final boolean                                isDeprecatedOrUnregistered;
 
@@ -78,6 +81,7 @@ final class RecipientDialogViewModel extends ViewModel {
     this.adminActionBusy            = new MutableLiveData<>(false);
     this.storyViewState             = new MutableLiveData<>();
     this.recipientDetailsState      = new MutableLiveData<>();
+    this.allCallingDisabled         = new MutableLiveData<>(CallPermissions.isAllCallingDisabled());
     this.disposables                = new CompositeDisposable();
     this.isDeprecatedOrUnregistered = SignalStore.misc().isClientDeprecated() || SignalStore.account().isUnauthorizedReceived();
 
@@ -128,6 +132,12 @@ final class RecipientDialogViewModel extends ViewModel {
 
     Disposable recipientDisposable = liveRecipient.observable().subscribe(this::updateRecipientDetailsState);
     disposables.add(recipientDisposable);
+
+    if (CollieFlags.INSTANCE.getCallSafety()) {
+      Disposable callPermissionsDisposable = CallPermissions.observeAllCallingDisabled()
+                                                            .subscribe(allCallingDisabled::postValue);
+      disposables.add(callPermissionsDisposable);
+    }
   }
 
   private void updateRecipientDetailsState(@NonNull Recipient recipient) {
@@ -191,6 +201,10 @@ final class RecipientDialogViewModel extends ViewModel {
 
   LiveData<RecipientDetailsState> getRecipientDetails() {
     return recipientDetailsState;
+  }
+
+  LiveData<Boolean> getAllCallingDisabled() {
+    return allCallingDisabled;
   }
 
   void onNoteToSelfClicked(@NonNull Activity activity) {

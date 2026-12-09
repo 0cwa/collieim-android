@@ -2,9 +2,11 @@
 package org.thoughtcrime.securesms.calls.permissions
 
 import android.os.SystemClock
+import io.reactivex.rxjava3.core.Observable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.rx3.asObservable
 import org.signal.core.models.ServiceId
 import org.signal.core.models.recipients.RecipientId
 import org.thoughtcrime.securesms.database.RecipientTable
@@ -41,6 +43,19 @@ object CallPermissions {
   fun settings(): CallPermissionSettings {
     val state = state()
     return CallPermissionSettings(state != null, state?.allCallingDisabled ?: true, state?.directDefault ?: CallPermission.BLOCK, state?.groupDefault ?: CallPermission.BLOCK, epoch.get())
+  }
+
+  @JvmStatic
+  fun isAllCallingDisabled(): Boolean = CollieFlags.callSafety && settings().allCallingDisabled
+
+  @JvmStatic
+  fun observeAllCallingDisabled(): Observable<Boolean> {
+    if (!CollieFlags.callSafety) {
+      return Observable.just(false)
+    }
+    return changes.asObservable()
+      .map { isAllCallingDisabled() }
+      .distinctUntilChanged()
   }
 
   @JvmStatic

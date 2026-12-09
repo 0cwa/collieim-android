@@ -10,10 +10,12 @@ import android.text.style.StyleSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStub;
+import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.recyclerview.widget.RecyclerView;
@@ -56,6 +58,9 @@ final class MessageHeaderViewHolder extends RecyclerView.ViewHolder implements I
   private final TextView      receivedDate;
   private final TextView      expiresIn;
   private final TextView      transport;
+  private final View          sendingDeviceContainer;
+  private final TextView      sendingDevice;
+  private final ImageButton   sendingDeviceCopy;
   private final TextView      errorText;
   private final View          resendButton;
   private final View          messageMetadata;
@@ -76,17 +81,20 @@ final class MessageHeaderViewHolder extends RecyclerView.ViewHolder implements I
     this.colorizer      = colorizer;
     this.callbacks      = callbacks;
 
-    sentDate              = itemView.findViewById(R.id.message_details_header_sent_time);
-    receivedDate          = itemView.findViewById(R.id.message_details_header_received_time);
-    expiresIn             = itemView.findViewById(R.id.message_details_header_expires_in);
-    transport             = itemView.findViewById(R.id.message_details_header_transport);
-    errorText             = itemView.findViewById(R.id.message_details_header_error_text);
-    resendButton          = itemView.findViewById(R.id.message_details_header_resend_button);
-    messageMetadata       = itemView.findViewById(R.id.message_details_header_message_metadata);
-    internalDetailsButton = itemView.findViewById(R.id.message_details_header_internal_details_button);
-    updateStub            = itemView.findViewById(R.id.message_details_header_message_view_update);
-    sentStub              = itemView.findViewById(R.id.message_details_header_message_view_sent_multimedia);
-    receivedStub          = itemView.findViewById(R.id.message_details_header_message_view_received_multimedia);
+    sentDate               = itemView.findViewById(R.id.message_details_header_sent_time);
+    receivedDate           = itemView.findViewById(R.id.message_details_header_received_time);
+    expiresIn              = itemView.findViewById(R.id.message_details_header_expires_in);
+    transport              = itemView.findViewById(R.id.message_details_header_transport);
+    sendingDeviceContainer = itemView.findViewById(R.id.message_details_header_sending_device_container);
+    sendingDevice          = itemView.findViewById(R.id.message_details_header_sending_device);
+    sendingDeviceCopy      = itemView.findViewById(R.id.message_details_header_sending_device_copy);
+    errorText              = itemView.findViewById(R.id.message_details_header_error_text);
+    resendButton           = itemView.findViewById(R.id.message_details_header_resend_button);
+    messageMetadata        = itemView.findViewById(R.id.message_details_header_message_metadata);
+    internalDetailsButton  = itemView.findViewById(R.id.message_details_header_internal_details_button);
+    updateStub             = itemView.findViewById(R.id.message_details_header_message_view_update);
+    sentStub               = itemView.findViewById(R.id.message_details_header_message_view_sent_multimedia);
+    receivedStub           = itemView.findViewById(R.id.message_details_header_message_view_received_multimedia);
   }
 
   void bind(@NonNull LifecycleOwner lifecycleOwner, @NonNull ConversationMessage conversationMessage) {
@@ -96,6 +104,7 @@ final class MessageHeaderViewHolder extends RecyclerView.ViewHolder implements I
     bindSentReceivedDates(messageRecord);
     bindExpirationTime(lifecycleOwner, messageRecord);
     bindTransport(messageRecord);
+    bindSendingDevice(messageRecord);
     bindInternalDetails(messageRecord);
   }
 
@@ -270,6 +279,37 @@ final class MessageHeaderViewHolder extends RecyclerView.ViewHolder implements I
     transport.setText(formatBoldString(R.string.message_details_header_via, transportText));
   }
 
+  @VisibleForTesting
+  void bindSendingDevice(@NonNull MessageRecord messageRecord) {
+    Integer deviceId = messageRecord.getVerifiedSourceDeviceId();
+    if (deviceId == null) {
+      sendingDeviceContainer.setVisibility(View.GONE);
+      sendingDevice.setVisibility(View.GONE);
+      sendingDeviceCopy.setVisibility(View.GONE);
+      sendingDevice.setText(null);
+      sendingDevice.setOnLongClickListener(null);
+      sendingDeviceCopy.setOnClickListener(null);
+      return;
+    }
+
+    Context context   = itemView.getContext();
+    int     valueRes  = deviceId == 1 ? R.string.MessageDetailsHeader__sending_device_primary
+                                      : R.string.MessageDetailsHeader__sending_device_linked;
+    String  valueText = context.getString(valueRes, deviceId);
+    String  rawId     = String.valueOf(deviceId);
+
+    sendingDevice.setText(formatBoldItalicLabel(R.string.MessageDetailsHeader__sending_device_id, valueText));
+    sendingDevice.setOnLongClickListener(v -> {
+      copyToClipboard(rawId);
+      return true;
+    });
+    sendingDeviceCopy.setOnClickListener(v -> copyToClipboard(rawId));
+
+    sendingDeviceContainer.setVisibility(View.VISIBLE);
+    sendingDevice.setVisibility(View.VISIBLE);
+    sendingDeviceCopy.setVisibility(View.VISIBLE);
+  }
+
   private CharSequence formatBoldString(int boldTextRes, CharSequence otherText) {
     SpannableStringBuilder builder  = new SpannableStringBuilder();
     StyleSpan              boldSpan = new StyleSpan(android.graphics.Typeface.BOLD);
@@ -277,6 +317,17 @@ final class MessageHeaderViewHolder extends RecyclerView.ViewHolder implements I
 
     builder.append(boldText).append(" ").append(otherText);
     builder.setSpan(boldSpan, 0, boldText.length(), Spanned.SPAN_INCLUSIVE_EXCLUSIVE);
+
+    return builder;
+  }
+
+  private CharSequence formatBoldItalicLabel(int labelTextRes, CharSequence otherText) {
+    SpannableStringBuilder builder   = new SpannableStringBuilder();
+    CharSequence           labelText = itemView.getContext().getString(labelTextRes);
+
+    builder.append(labelText).append(" ").append(otherText);
+    builder.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), 0, labelText.length(), Spanned.SPAN_INCLUSIVE_EXCLUSIVE);
+    builder.setSpan(new StyleSpan(android.graphics.Typeface.ITALIC), 0, labelText.length(), Spanned.SPAN_INCLUSIVE_EXCLUSIVE);
 
     return builder;
   }

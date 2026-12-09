@@ -76,6 +76,11 @@ class MessageSourceProvenanceAcquisitionTest {
 
     val messageId = SignalDatabase.messages.getMessageFor(timestamp, senderId)!!.id
     assertSource(messageId, MessageSourceKind.INCOMING_CIPHER.databaseValue, 7)
+
+    val loaded = MessageTable.withAttachmentData(SignalDatabase.messages.getMessageRecord(messageId))
+    assertThat(loaded.sourceKind).isEqualTo(MessageSourceKind.INCOMING_CIPHER)
+    assertThat(loaded.sourceDeviceId).isEqualTo(7)
+    assertThat(loaded.verifiedSourceDeviceId).isEqualTo(7)
   }
 
   @Test
@@ -116,6 +121,11 @@ class MessageSourceProvenanceAcquisitionTest {
     val threadId = SignalDatabase.threads.getThreadIdIfExistsFor(destination.id)
     val messageId = checkNotNull(SignalDatabase.messages.getMessageIdOrNull(SyncMessageId(recipients.self, timestamp), threadId))
     assertSource(messageId, MessageSourceKind.SYNCED_SENT_TRANSCRIPT.databaseValue, 9)
+
+    val loaded = MessageTable.withAttachmentData(SignalDatabase.messages.getMessageRecord(messageId))
+    assertThat(loaded.sourceKind).isEqualTo(MessageSourceKind.SYNCED_SENT_TRANSCRIPT)
+    assertThat(loaded.sourceDeviceId).isEqualTo(9)
+    assertThat(loaded.verifiedSourceDeviceId).isEqualTo(9)
   }
 
   private fun assertSource(messageId: Long, expectedKind: Int, expectedDeviceId: Int?) {

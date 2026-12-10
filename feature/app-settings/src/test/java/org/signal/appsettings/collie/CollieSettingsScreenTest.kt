@@ -511,11 +511,13 @@ class CollieSettingsScreenTest {
   @Test
   fun `text filters row renders with summary and invokes its callback`() {
     var clicked = false
+    var activeCount by mutableStateOf(0)
     composeTestRule.setContent {
       CollieSettingsScreen(
         state = LabsSettingsState(),
         onEvent = {},
-        onTextFiltersClick = { clicked = true }
+        onTextFiltersClick = { clicked = true },
+        textFiltersActiveCount = activeCount
       )
     }
 
@@ -523,7 +525,14 @@ class CollieSettingsScreenTest {
     scrollTo(tag)
     composeTestRule.onNodeWithTag(tag).assertIsDisplayed().performClick()
     composeTestRule.onNodeWithText("Collapse messages matching words or phrases you choose.").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Off").assertIsDisplayed()
     assertThat(clicked).isTrue()
+
+    composeTestRule.runOnIdle { activeCount = 1 }
+    composeTestRule.onNodeWithText("1 filter").assertIsDisplayed()
+
+    composeTestRule.runOnIdle { activeCount = 3 }
+    composeTestRule.onNodeWithText("3 filters").assertIsDisplayed()
   }
 
   @Test

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewWrapper
 import androidx.compose.ui.unit.LayoutDirection
@@ -24,6 +25,7 @@ import org.signal.appsettings.labs.LabsSettingsState
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dividers
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.Rows.TextAndLabel
 import org.signal.core.ui.compose.Scaffolds
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.ui.compose.SignalPreviewWrapper
@@ -82,6 +84,7 @@ fun CollieSettingsScreen(
   onSwipeToArchiveChanged: (Boolean) -> Unit = {},
   onUsbLockClicked: () -> Unit = {},
   onTextFiltersClick: (() -> Unit)? = null,
+  textFiltersActiveCount: Int = 0,
   showBluetoothVoiceNoteInput: Boolean = false
 ) {
   Scaffolds.Settings(
@@ -162,9 +165,27 @@ fun CollieSettingsScreen(
 
         if (onTextFiltersClick != null) {
           item {
+            val countLabel = if (textFiltersActiveCount > 0) {
+              pluralStringResource(R.plurals.CollieSettings__text_filters_active_count, textFiltersActiveCount, textFiltersActiveCount)
+            } else {
+              stringResource(R.string.CollieSettings__text_filters_off)
+            }
+
             Rows.TextRow(
-              text = stringResource(R.string.CollieSettings__text_filters),
-              label = stringResource(R.string.CollieSettings__text_filters_summary),
+              text = {
+                TextAndLabel(
+                  text = stringResource(R.string.CollieSettings__text_filters),
+                  label = stringResource(R.string.CollieSettings__text_filters_summary)
+                )
+              },
+              trailingIcon = {
+                Text(
+                  text = countLabel,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.padding(start = 16.dp)
+                )
+              },
               onClick = onTextFiltersClick,
               modifier = Modifier.testTag(CollieSettingsTestTags.ROW_TEXT_FILTERS)
             )

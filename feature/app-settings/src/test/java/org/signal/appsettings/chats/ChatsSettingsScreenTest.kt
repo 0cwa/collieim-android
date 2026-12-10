@@ -124,10 +124,47 @@ class ChatsSettingsScreenTest {
 
   @Test
   fun webPreviewImageDescriptionExplainsThatPagesAreStillFetched() {
-    setContent(createState())
+    setContent(createState(generateLinkPreviews = true))
 
+    composeTestRule.onNodeWithTag(ChatsSettingsTestTags.ROW_WEB_LINK_PREVIEW_IMAGES).assertIsEnabled()
     composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images)).assertIsDisplayed()
     composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_summary)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_requires_link_previews)).assertDoesNotExist()
+  }
+
+  @Test
+  fun givenLinkPreviewsOff_whenRegisteredAndUpToDate_thenWebPreviewImagesExplainsWhyItIsDisabled() {
+    setContent(createState(generateLinkPreviews = false))
+
+    composeTestRule.onNodeWithTag(ChatsSettingsTestTags.ROW_WEB_LINK_PREVIEW_IMAGES).assertIsNotEnabled()
+    composeTestRule.onNodeWithText("Turn on link previews to use this.").assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_summary)).assertDoesNotExist()
+
+    val imagesTitle = composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images), useUnmergedTree = true)
+      .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+    val disabledReason = composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_requires_link_previews), useUnmergedTree = true)
+      .fetchSemanticsNode().config[SemanticsProperties.Text].single()
+
+    assertThat(imagesTitle.spanStyles.any { it.start == 0 && it.end == imagesTitle.length && it.item.fontStyle == FontStyle.Italic }).isTrue()
+    assertThat(disabledReason.spanStyles.any { it.item.fontStyle == FontStyle.Italic }).isFalse()
+  }
+
+  @Test
+  fun givenUnregisteredAndLinkPreviewsOff_thenWebPreviewImagesKeepsStandardSummary() {
+    setContent(createState(userUnregistered = true, generateLinkPreviews = false))
+
+    composeTestRule.onNodeWithTag(ChatsSettingsTestTags.ROW_WEB_LINK_PREVIEW_IMAGES).assertIsNotEnabled()
+    composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_summary)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_requires_link_previews)).assertDoesNotExist()
+  }
+
+  @Test
+  fun givenDeprecatedClientAndLinkPreviewsOff_thenWebPreviewImagesKeepsStandardSummary() {
+    setContent(createState(clientDeprecated = true, generateLinkPreviews = false))
+
+    composeTestRule.onNodeWithTag(ChatsSettingsTestTags.ROW_WEB_LINK_PREVIEW_IMAGES).assertIsNotEnabled()
+    composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_summary)).assertIsDisplayed()
+    composeTestRule.onNodeWithText(context.getString(R.string.ChatsSettingsScreen__web_link_preview_images_requires_link_previews)).assertDoesNotExist()
   }
 
   @Test

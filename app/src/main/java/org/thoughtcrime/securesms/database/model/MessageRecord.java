@@ -119,6 +119,8 @@ public abstract class MessageRecord extends DisplayRecord {
   private final long                     collapsedHeadId;
   private final MessageExtras            messageExtras;
   private final boolean                  starred;
+  private final @NonNull  MessageSourceKind sourceKind;
+  private final @Nullable Integer           sourceDeviceId;
 
   protected Boolean isJumboji = null;
 
@@ -146,6 +148,45 @@ public abstract class MessageRecord extends DisplayRecord {
                 @Nullable MessageExtras messageExtras,
                 boolean starred)
   {
+    this(id, body, fromRecipient, fromDeviceId, toRecipient,
+         dateSent, dateReceived, dateServer, threadId,
+         deliveryStatus, hasDeliveryReceipt, type,
+         mismatches, networkFailures, subscriptionId,
+         expiresIn, expireStarted, expireTimerVersion,
+         hasReadReceipt, unidentified, reactions,
+         notifiedTimestamp, viewed, receiptTimestamp,
+         originalMessageId, revisionNumber, pinnedUntil,
+         deletedBy, collapsedState, collapsedHeadId,
+         messageExtras, starred,
+         MessageSourceKind.UNKNOWN, null);
+  }
+
+  MessageRecord(long id, String body, Recipient fromRecipient, int fromDeviceId, Recipient toRecipient,
+                long dateSent, long dateReceived, long dateServer, long threadId,
+                int deliveryStatus, boolean hasDeliveryReceipt, long type,
+                Set<IdentityKeyMismatch> mismatches,
+                Set<NetworkFailure> networkFailures,
+                int subscriptionId,
+                long expiresIn,
+                long expireStarted,
+                int expireTimerVersion,
+                boolean hasReadReceipt,
+                boolean unidentified,
+                @NonNull List<ReactionRecord> reactions,
+                long notifiedTimestamp,
+                boolean viewed,
+                long receiptTimestamp,
+                @Nullable MessageId originalMessageId,
+                int revisionNumber,
+                long pinnedUntil,
+                @Nullable RecipientId deletedBy,
+                CollapsedState collapsedState,
+                long collapsedHeadId,
+                @Nullable MessageExtras messageExtras,
+                boolean starred,
+                @NonNull MessageSourceKind sourceKind,
+                @Nullable Integer sourceDeviceId)
+  {
     super(body, fromRecipient, toRecipient, dateSent, dateReceived,
           threadId, deliveryStatus, hasDeliveryReceipt, type,
           hasReadReceipt, viewed);
@@ -170,6 +211,8 @@ public abstract class MessageRecord extends DisplayRecord {
     this.collapsedHeadId     = collapsedHeadId;
     this.messageExtras       = messageExtras;
     this.starred             = starred;
+    this.sourceKind          = Objects.requireNonNull(sourceKind);
+    this.sourceDeviceId      = sourceDeviceId;
   }
 
   public abstract boolean isMms();
@@ -775,6 +818,21 @@ public abstract class MessageRecord extends DisplayRecord {
 
   public int getFromDeviceId() {
     return authorDeviceId;
+  }
+
+  public @NonNull MessageSourceKind getSourceKind() {
+    return sourceKind;
+  }
+
+  public @Nullable Integer getSourceDeviceId() {
+    return sourceDeviceId;
+  }
+
+  public @Nullable Integer getVerifiedSourceDeviceId() {
+    if (sourceKind != MessageSourceKind.UNKNOWN && sourceDeviceId != null && sourceDeviceId > 0) {
+      return sourceDeviceId;
+    }
+    return null;
   }
 
   public long getType() {

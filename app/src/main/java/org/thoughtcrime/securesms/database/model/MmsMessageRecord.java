@@ -124,10 +124,69 @@ public class MmsMessageRecord extends MessageRecord {
                           @Nullable MessageExtras messageExtras,
                           boolean starred)
   {
+    this(id, fromRecipient, fromDeviceId, toRecipient, dateSent, dateReceived, dateServer, hasDeliveryReceipt, threadId, body, slideDeck,
+         mailbox, mismatches, failures, subscriptionId, expiresIn, expireStarted, expireTimerVersion, viewOnce, hasReadReceipt,
+         quote, contacts, linkPreviews, unidentified, reactions, mentionsSelf, notifiedTimestamp, viewed, receiptTimestamp,
+         messageRanges, storyType, parentStoryId, giftBadge, payment, call, poll, scheduledDate, latestRevisionId, originalMessageId,
+         revisionNumber, isRead, pinnedUntil, deletedBy, collapsedState, collapsedHeadId, messageExtras, starred,
+         MessageSourceKind.UNKNOWN, null);
+  }
+
+  public MmsMessageRecord(long id,
+                          Recipient fromRecipient,
+                          int fromDeviceId,
+                          Recipient toRecipient,
+                          long dateSent,
+                          long dateReceived,
+                          long dateServer,
+                          boolean hasDeliveryReceipt,
+                          long threadId,
+                          String body,
+                          @NonNull SlideDeck slideDeck,
+                          long mailbox,
+                          Set<IdentityKeyMismatch> mismatches,
+                          Set<NetworkFailure> failures,
+                          int subscriptionId,
+                          long expiresIn,
+                          long expireStarted,
+                          int expireTimerVersion,
+                          boolean viewOnce,
+                          boolean hasReadReceipt,
+                          @Nullable Quote quote,
+                          @NonNull List<Contact> contacts,
+                          @NonNull List<LinkPreview> linkPreviews,
+                          boolean unidentified,
+                          @NonNull List<ReactionRecord> reactions,
+                          boolean mentionsSelf,
+                          long notifiedTimestamp,
+                          boolean viewed,
+                          long receiptTimestamp,
+                          @Nullable BodyRangeList messageRanges,
+                          @NonNull StoryType storyType,
+                          @Nullable ParentStoryId parentStoryId,
+                          @Nullable GiftBadge giftBadge,
+                          @Nullable Payment payment,
+                          @Nullable CallTable.Call call,
+                          @Nullable PollRecord poll,
+                          long scheduledDate,
+                          @Nullable MessageId latestRevisionId,
+                          @Nullable MessageId originalMessageId,
+                          int revisionNumber,
+                          boolean isRead,
+                          long pinnedUntil,
+                          @Nullable RecipientId deletedBy,
+                          @NonNull CollapsedState collapsedState,
+                          long collapsedHeadId,
+                          @Nullable MessageExtras messageExtras,
+                          boolean starred,
+                          @NonNull MessageSourceKind sourceKind,
+                          @Nullable Integer sourceDeviceId)
+  {
     super(id, body, fromRecipient, fromDeviceId, toRecipient,
           dateSent, dateReceived, dateServer, threadId, Status.STATUS_NONE, hasDeliveryReceipt,
           mailbox, mismatches, failures, subscriptionId, expiresIn, expireStarted, expireTimerVersion, hasReadReceipt,
-          unidentified, reactions, notifiedTimestamp, viewed, receiptTimestamp, originalMessageId, revisionNumber, pinnedUntil, deletedBy, collapsedState, collapsedHeadId, messageExtras, starred);
+          unidentified, reactions, notifiedTimestamp, viewed, receiptTimestamp, originalMessageId, revisionNumber, pinnedUntil, deletedBy, collapsedState, collapsedHeadId, messageExtras, starred,
+          sourceKind, sourceDeviceId);
 
     this.slideDeck        = slideDeck;
     this.quote            = quote;
@@ -331,7 +390,8 @@ public class MmsMessageRecord extends MessageRecord {
                                 incomingType, getIdentityKeyMismatches(), getNetworkFailures(), getSubscriptionId(), getExpiresIn(), getExpireStarted(), getExpireTimerVersion(), isViewOnce(),
                                 hasReadReceipt(), getQuote(), getSharedContacts(), getLinkPreviews(), isUnidentified(), getReactions(), mentionsSelf,
                                 getNotifiedTimestamp(), isViewed(), getReceiptTimestamp(), getMessageRanges(), getStoryType(), getParentStoryId(), getGiftBadge(), getPayment(), getCall(), getPoll(), getScheduledDate(), getLatestRevisionId(),
-                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred());
+                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred(),
+                                getSourceKind(), getSourceDeviceId());
   }
 
   public @NonNull MmsMessageRecord withReactions(@NonNull List<ReactionRecord> reactions) {
@@ -339,7 +399,8 @@ public class MmsMessageRecord extends MessageRecord {
                                 getType(), getIdentityKeyMismatches(), getNetworkFailures(), getSubscriptionId(), getExpiresIn(), getExpireStarted(), getExpireTimerVersion(), isViewOnce(),
                                 hasReadReceipt(), getQuote(), getSharedContacts(), getLinkPreviews(), isUnidentified(), reactions, mentionsSelf,
                                 getNotifiedTimestamp(), isViewed(), getReceiptTimestamp(), getMessageRanges(), getStoryType(), getParentStoryId(), getGiftBadge(), getPayment(), getCall(), getPoll(), getScheduledDate(), getLatestRevisionId(),
-                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred());
+                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred(),
+                                getSourceKind(), getSourceDeviceId());
   }
 
   public @NonNull MmsMessageRecord withoutQuote() {
@@ -347,7 +408,8 @@ public class MmsMessageRecord extends MessageRecord {
                                 getType(), getIdentityKeyMismatches(), getNetworkFailures(), getSubscriptionId(), getExpiresIn(), getExpireStarted(), getExpireTimerVersion(), isViewOnce(),
                                 hasReadReceipt(), null, getSharedContacts(), getLinkPreviews(), isUnidentified(), getReactions(), mentionsSelf,
                                 getNotifiedTimestamp(), isViewed(), getReceiptTimestamp(), getMessageRanges(), getStoryType(), getParentStoryId(), getGiftBadge(), getPayment(), getCall(), getPoll(), getScheduledDate(), getLatestRevisionId(),
-                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred());
+                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred(),
+                                getSourceKind(), getSourceDeviceId());
   }
 
   public @NonNull MmsMessageRecord withAttachments(@NonNull List<DatabaseAttachment> attachments) {
@@ -369,7 +431,8 @@ public class MmsMessageRecord extends MessageRecord {
                                 getType(), getIdentityKeyMismatches(), getNetworkFailures(), getSubscriptionId(), getExpiresIn(), getExpireStarted(), getExpireTimerVersion(), isViewOnce(),
                                 hasReadReceipt(), quote, contacts, linkPreviews, isUnidentified(), getReactions(), mentionsSelf,
                                 getNotifiedTimestamp(), isViewed(), getReceiptTimestamp(), getMessageRanges(), getStoryType(), getParentStoryId(), getGiftBadge(), getPayment(), getCall(), getPoll(), getScheduledDate(), getLatestRevisionId(),
-                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred());
+                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred(),
+                                getSourceKind(), getSourceDeviceId());
   }
 
   public @NonNull MmsMessageRecord withPayment(@NonNull Payment payment) {
@@ -377,7 +440,8 @@ public class MmsMessageRecord extends MessageRecord {
                                 getType(), getIdentityKeyMismatches(), getNetworkFailures(), getSubscriptionId(), getExpiresIn(), getExpireStarted(), getExpireTimerVersion(), isViewOnce(),
                                 hasReadReceipt(), getQuote(), getSharedContacts(), getLinkPreviews(), isUnidentified(), getReactions(), mentionsSelf,
                                 getNotifiedTimestamp(), isViewed(), getReceiptTimestamp(), getMessageRanges(), getStoryType(), getParentStoryId(), getGiftBadge(), payment, getCall(), getPoll(), getScheduledDate(), getLatestRevisionId(),
-                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred());
+                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred(),
+                                getSourceKind(), getSourceDeviceId());
   }
 
 
@@ -386,7 +450,8 @@ public class MmsMessageRecord extends MessageRecord {
                                 getType(), getIdentityKeyMismatches(), getNetworkFailures(), getSubscriptionId(), getExpiresIn(), getExpireStarted(), getExpireTimerVersion(), isViewOnce(),
                                 hasReadReceipt(), getQuote(), getSharedContacts(), getLinkPreviews(), isUnidentified(), getReactions(), mentionsSelf,
                                 getNotifiedTimestamp(), isViewed(), getReceiptTimestamp(), getMessageRanges(), getStoryType(), getParentStoryId(), getGiftBadge(), getPayment(), call, getPoll(), getScheduledDate(), getLatestRevisionId(),
-                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred());
+                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred(),
+                                getSourceKind(), getSourceDeviceId());
   }
 
   public @NonNull MmsMessageRecord withPoll(@Nullable PollRecord poll) {
@@ -394,7 +459,8 @@ public class MmsMessageRecord extends MessageRecord {
                                 getType(), getIdentityKeyMismatches(), getNetworkFailures(), getSubscriptionId(), getExpiresIn(), getExpireStarted(), getExpireTimerVersion(), isViewOnce(),
                                 hasReadReceipt(), getQuote(), getSharedContacts(), getLinkPreviews(), isUnidentified(), getReactions(), mentionsSelf,
                                 getNotifiedTimestamp(), isViewed(), getReceiptTimestamp(), getMessageRanges(), getStoryType(), getParentStoryId(), getGiftBadge(), getPayment(), getCall(), poll, getScheduledDate(), getLatestRevisionId(),
-                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred());
+                                getOriginalMessageId(), getRevisionNumber(), isRead(), getPinnedUntil(), getDeletedBy(), getCollapsedState(), getCollapsedHeadId(), getMessageExtras(), isStarred(),
+                                getSourceKind(), getSourceDeviceId());
   }
 
   private static @NonNull List<Contact> updateContacts(@NonNull List<Contact> contacts, @NonNull Map<AttachmentId, DatabaseAttachment> attachmentIdMap) {

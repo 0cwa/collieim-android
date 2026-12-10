@@ -27,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -36,6 +38,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentActivity
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.compose.Buttons
 import org.signal.core.ui.compose.ComposeFullScreenDialogFragment
@@ -43,8 +46,10 @@ import org.signal.core.ui.compose.Dialogs
 import org.signal.core.ui.compose.Dividers
 import org.signal.core.ui.viewModel
 import org.signal.core.util.Util
+import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.model.MessageRecord
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.messagedetails.InternalMessageDetailsViewModel.AttachmentInfo
 import org.thoughtcrime.securesms.messagedetails.InternalMessageDetailsViewModel.ViewState
 import org.thoughtcrime.securesms.recipients.ui.bottomsheet.RecipientBottomSheetDialogFragment
@@ -89,7 +94,7 @@ class InternalMessageDetailsFragment : ComposeFullScreenDialogFragment() {
 }
 
 @Composable
-private fun Content(
+internal fun Content(
   state: ViewState,
   onOffloadLocalData: (Long) -> Unit = {},
   onDeleteFromCdn: (Long, Boolean) -> Unit = { _, _ -> }
@@ -150,6 +155,23 @@ private fun Content(
         }
       )
 
+      val verifiedSourceDeviceId = state.sourceDeviceId?.takeIf { state.sourceKind != MessageSourceKind.UNKNOWN && it > 0 }
+      val sendingDeviceString = when {
+        verifiedSourceDeviceId == null -> "N/A"
+        verifiedSourceDeviceId == 1 -> stringResource(R.string.MessageDetailsHeader__sending_device_primary, verifiedSourceDeviceId)
+        else -> stringResource(R.string.MessageDetailsHeader__sending_device_linked, verifiedSourceDeviceId)
+      }
+
+      ClickToCopyRow(
+        name = stringResource(R.string.MessageDetailsHeader__sending_device_id).asCollieSettingTitle(),
+        value = sendingDeviceString,
+        valueToCopy = verifiedSourceDeviceId?.toString() ?: sendingDeviceString
+      )
+      ClickToCopyRow(
+        name = stringResource(R.string.InternalMessageDetails__source_kind).asCollieSettingTitle(),
+        value = state.sourceKind.name
+      )
+
       Spacer(modifier = Modifier.height(8.dp))
 
       Text(
@@ -186,9 +208,15 @@ private fun Content(
 
 @Composable
 private fun DetailRow(name: String, value: String, onClick: () -> Unit) {
+  DetailRow(name = AnnotatedString(name), value = value, onClick = onClick)
+}
+
+@Composable
+private fun DetailRow(name: AnnotatedString, value: String, onClick: () -> Unit) {
   val formattedString = buildAnnotatedString {
     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-      append("$name: ")
+      append(name)
+      append(": ")
     }
     withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
       append(value)
@@ -206,6 +234,11 @@ private fun DetailRow(name: String, value: String, onClick: () -> Unit) {
 
 @Composable
 private fun ClickToCopyRow(name: String, value: String, valueToCopy: String = value) {
+  ClickToCopyRow(name = AnnotatedString(name), value = value, valueToCopy = valueToCopy)
+}
+
+@Composable
+private fun ClickToCopyRow(name: AnnotatedString, value: String, valueToCopy: String = value) {
   val context: Context = LocalContext.current
 
   DetailRow(
@@ -387,6 +420,8 @@ private fun ContentPreview() {
       serverSentTimestamp = 4,
       to = RecipientId.from(1),
       from = RecipientId.from(2),
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = 1,
       attachments = emptyList()
     )
   )

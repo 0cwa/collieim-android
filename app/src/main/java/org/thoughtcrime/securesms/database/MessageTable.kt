@@ -61,6 +61,7 @@ import org.signal.core.util.readToSingleObject
 import org.signal.core.util.requireBlob
 import org.signal.core.util.requireBoolean
 import org.signal.core.util.requireInt
+import org.signal.core.util.requireIntOrNull
 import org.signal.core.util.requireLong
 import org.signal.core.util.requireLongOrNull
 import org.signal.core.util.requireNonNullString
@@ -103,6 +104,7 @@ import org.thoughtcrime.securesms.database.model.Mention
 import org.thoughtcrime.securesms.database.model.MessageExportStatus
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.MessageRecord
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.ParentStoryId
 import org.thoughtcrime.securesms.database.model.ParentStoryId.DirectReply
@@ -439,7 +441,9 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       DELETED_BY,
       STARRED,
       COLLAPSED_STATE,
-      COLLAPSED_HEAD_ID
+      COLLAPSED_HEAD_ID,
+      SOURCE_KIND,
+      SOURCE_DEVICE_ID
     )
 
     private val MMS_PROJECTION: Array<String> = MMS_PROJECTION_BASE
@@ -7320,6 +7324,8 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
       val collapsedHeadId = cursor.requireLong(COLLAPSED_HEAD_ID)
       val messageExtraBytes = cursor.requireBlob(MESSAGE_EXTRAS)
       val messageExtras = messageExtraBytes?.let { MessageExtras.ADAPTER.decode(it) }
+      val sourceKind = MessageSourceKind.fromDatabaseValue(cursor.requireInt(SOURCE_KIND))
+      val sourceDeviceId = cursor.requireIntOrNull(SOURCE_DEVICE_ID)
 
       if (!SignalStore.settings.isReadReceiptsEnabled) {
         hasReadReceipt = false
@@ -7416,7 +7422,9 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
         collapsedState,
         collapsedHeadId,
         messageExtras,
-        isStarred
+        isStarred,
+        sourceKind,
+        sourceDeviceId
       )
     }
 

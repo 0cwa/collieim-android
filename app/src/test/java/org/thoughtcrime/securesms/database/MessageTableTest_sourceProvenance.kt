@@ -21,11 +21,15 @@ import org.signal.core.util.readToSingleObject
 import org.signal.core.util.requireInt
 import org.signal.core.util.requireIntOrNull
 import org.signal.core.models.recipients.RecipientId
+import org.thoughtcrime.securesms.database.model.InMemoryMessageRecord
 import org.thoughtcrime.securesms.database.model.MessageSourceKind
+import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import org.thoughtcrime.securesms.payments.Payment
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testutil.RecipientTestRule
+import io.mockk.mockk
 
 @Suppress("ClassName")
 @RunWith(RobolectricTestRunner::class)
@@ -60,6 +64,16 @@ class MessageTableTest_sourceProvenance {
     ).get().messageId
 
     assertSource(id, MessageSourceKind.INCOMING_CIPHER.databaseValue, 7)
+
+    val record = SignalDatabase.messages.getMessageRecord(id)
+    assertThat(record.sourceKind).isEqualTo(MessageSourceKind.INCOMING_CIPHER)
+    assertThat(record.sourceDeviceId).isEqualTo(7)
+    assertThat(record.verifiedSourceDeviceId).isEqualTo(7)
+
+    val withAttachments = MessageTable.withAttachmentData(record)
+    assertThat(withAttachments.sourceKind).isEqualTo(MessageSourceKind.INCOMING_CIPHER)
+    assertThat(withAttachments.sourceDeviceId).isEqualTo(7)
+    assertThat(withAttachments.verifiedSourceDeviceId).isEqualTo(7)
   }
 
   @Test
@@ -77,6 +91,11 @@ class MessageTableTest_sourceProvenance {
     ).get().messageId
 
     assertSource(id, MessageSourceKind.UNKNOWN.databaseValue, null)
+
+    val record = MessageTable.withAttachmentData(SignalDatabase.messages.getMessageRecord(id))
+    assertThat(record.sourceKind).isEqualTo(MessageSourceKind.UNKNOWN)
+    assertThat(record.sourceDeviceId).isNull()
+    assertThat(record.verifiedSourceDeviceId).isNull()
   }
 
   @Test
@@ -91,6 +110,16 @@ class MessageTableTest_sourceProvenance {
     ).messageId
 
     assertSource(id, MessageSourceKind.SYNCED_SENT_TRANSCRIPT.databaseValue, 9)
+
+    val record = SignalDatabase.messages.getMessageRecord(id)
+    assertThat(record.sourceKind).isEqualTo(MessageSourceKind.SYNCED_SENT_TRANSCRIPT)
+    assertThat(record.sourceDeviceId).isEqualTo(9)
+    assertThat(record.verifiedSourceDeviceId).isEqualTo(9)
+
+    val withAttachments = MessageTable.withAttachmentData(record)
+    assertThat(withAttachments.sourceKind).isEqualTo(MessageSourceKind.SYNCED_SENT_TRANSCRIPT)
+    assertThat(withAttachments.sourceDeviceId).isEqualTo(9)
+    assertThat(withAttachments.verifiedSourceDeviceId).isEqualTo(9)
   }
 
   @Test
@@ -108,6 +137,73 @@ class MessageTableTest_sourceProvenance {
       .run()
       .readToSingleObject { it.requireIntOrNull(MessageTable.FROM_DEVICE_ID) }
     assertThat(legacyFromDeviceId).isNotNull()
+
+    val record = MessageTable.withAttachmentData(SignalDatabase.messages.getMessageRecord(id))
+    assertThat(record.fromDeviceId).isEqualTo(legacyFromDeviceId)
+    assertThat(record.sourceKind).isEqualTo(MessageSourceKind.UNKNOWN)
+    assertThat(record.sourceDeviceId).isNull()
+    assertThat(record.verifiedSourceDeviceId).isNull()
+  }
+
+  @Test
+  fun mmsMessageRecordCopyMethodsPreserveSourceProvenance() {
+    val original = FakeMessageRecords.buildMediaMmsMessageRecord(
+      recipientDeviceId = 1,
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = 5
+    )
+
+    val copies: List<MmsMessageRecord> = listOf(
+      original.withIncomingType(),
+      original.withReactions(emptyList()),
+      original.withoutQuote(),
+      original.withAttachments(emptyList()),
+      original.withPayment(mockk<Payment>()),
+      original.withCall(null),
+      original.withPoll(null)
+    )
+
+    copies.forEach { copy ->
+      assertThat(copy.sourceKind).isEqualTo(MessageSourceKind.INCOMING_CIPHER)
+      assertThat(copy.sourceDeviceId).isEqualTo(5)
+      assertThat(copy.verifiedSourceDeviceId).isEqualTo(5)
+    }
+  }
+
+  @Test
+  fun verifiedSourceDeviceIdRejectsUnknownNullZeroAndNegative() {
+    val unknownWithId = FakeMessageRecords.buildMediaMmsMessageRecord(
+      recipientDeviceId = 3,
+      sourceKind = MessageSourceKind.UNKNOWN,
+      sourceDeviceId = 3
+    )
+    assertThat(unknownWithId.verifiedSourceDeviceId).isNull()
+
+    val zeroDeviceId = FakeMessageRecords.buildMediaMmsMessageRecord(
+      recipientDeviceId = 3,
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = 0
+    )
+    assertThat(zeroDeviceId.verifiedSourceDeviceId).isNull()
+
+    val negativeDeviceId = FakeMessageRecords.buildMediaMmsMessageRecord(
+      recipientDeviceId = 3,
+      sourceKind = MessageSourceKind.SYNCED_SENT_TRANSCRIPT,
+      sourceDeviceId = -1
+    )
+    assertThat(negativeDeviceId.verifiedSourceDeviceId).isNull()
+
+    val nullDeviceId = FakeMessageRecords.buildMediaMmsMessageRecord(
+      recipientDeviceId = 3,
+      sourceKind = MessageSourceKind.INCOMING_CIPHER,
+      sourceDeviceId = null
+    )
+    assertThat(nullDeviceId.verifiedSourceDeviceId).isNull()
+
+    val inMemory = InMemoryMessageRecord.RemovedContactHidden(threadId)
+    assertThat(inMemory.sourceKind).isEqualTo(MessageSourceKind.UNKNOWN)
+    assertThat(inMemory.sourceDeviceId).isNull()
+    assertThat(inMemory.verifiedSourceDeviceId).isNull()
   }
 
   private fun assertSource(messageId: Long, expectedKind: Int, expectedDeviceId: Int?) {

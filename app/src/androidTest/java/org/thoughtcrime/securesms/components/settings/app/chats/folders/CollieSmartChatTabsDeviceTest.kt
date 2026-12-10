@@ -9,7 +9,10 @@ import android.app.Activity
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -17,9 +20,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.ViewActions.click
@@ -47,6 +52,7 @@ import org.signal.storageservice.storage.protos.groups.Member
 import org.signal.storageservice.storage.protos.groups.local.DecryptedGroup
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilderTestTags
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.database.GroupReceiptTable
 import org.thoughtcrime.securesms.database.MessageType
@@ -164,7 +170,17 @@ class CollieSmartChatTabsDeviceTest {
         onView(withText(context.getString(R.string.CollieSmartTabs__edit_catch_all_tab))).inRoot(isPlatformPopup()).perform(click())
         awaitNode(CollieSmartTabsTestTags.MODE_UNCATEGORIZED)
         compose.onNodeWithTag(CollieSmartTabsTestTags.MODE_UNCATEGORIZED).assertIsSelected()
-        compose.onNodeWithTag(CollieSmartTabsTestTags.SAVE).performClick()
+        compose.onNodeWithTag(CollieSmartTabsTestTags.SAVE).assertIsNotEnabled()
+        compose.onNodeWithTag(CollieSmartTabsTestTags.NAME_COUNT, useUnmergedTree = true).assertTextEquals("0 / 32")
+        compose.onNodeWithTag(CollieSmartTabsTestTags.NAME).performTextReplacement("Later")
+        closeSoftKeyboard()
+        compose.onNodeWithTag(CollieSmartTabsTestTags.NAME_COUNT, useUnmergedTree = true).assertTextEquals("5 / 32")
+        compose.onNodeWithTag(CollieSmartTabsTestTags.NAME_CLEAR, useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag(CollieSmartTabsTestTags.SAVE).assertIsEnabled()
+        captureCheckpoint("catch-all-polished")
+        compose.onNodeWithTag(CollieSmartTabsTestTags.NAME_CLEAR, useUnmergedTree = true).performClick()
+        compose.onNodeWithTag(CollieSmartTabsTestTags.SAVE).assertIsNotEnabled()
+        compose.onNodeWithTag(CollieSmartTabsTestTags.CANCEL).performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag(CollieSmartTabsTestTags.SAVE).fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty() }
       }
 
@@ -196,15 +212,48 @@ class CollieSmartChatTabsDeviceTest {
       compose.waitUntil(15_000) { matchCount().startsWith("Matches 2 chats (direct: 0, groups: 2)") }
       captureCheckpoint("small-rule")
       compose.onNodeWithTag(CollieSmartTabsTestTags.MAX_FIELD).performTextReplacement("")
+      closeSoftKeyboard()
+      compose.waitForIdle()
       pressBack()
-      compose.onNodeWithText(context.getString(R.string.CreateFoldersFragment__discard_changes_title)).assertIsDisplayed()
+      val discardTitle = context.getString(R.string.CreateFoldersFragment__discard_changes_title)
+      compose.waitUntil(10_000) { compose.onAllNodesWithText(discardTitle).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
+      compose.onNodeWithText(discardTitle).assertIsDisplayed()
       captureCheckpoint("rule-discard")
       compose.onNodeWithText(context.getString(android.R.string.cancel)).performClick()
       compose.onNodeWithTag(CollieSmartTabsTestTags.MAX_FIELD).performTextReplacement("6")
+      closeSoftKeyboard()
 
       compose.onNode(hasTestTag(CollieSmartTabsTestTags.GROUPS_PREFIX + "large")).performClick()
       compose.waitUntil(15_000) { matchCount().startsWith("Matches 1 chat (direct: 0, groups: 1)") }
       captureCheckpoint("large-rule")
+    }
+  }
+
+  @Test
+  fun advancedRulesBuilderInFolderEditor() {
+    assumeTrue("Requires TrailBlazer Beta criteriaRuleBuilder", CollieFlags.criteriaRuleBuilder)
+    val smallFolderId = SignalDatabase.chatFolders.getCurrentChatFolders().single { it.chatFolderId == smallId }.id
+    ActivityScenario.launch<Activity>(AppSettingsActivity.createChatFolder(context, smallFolderId, null)).use {
+      withScreenSecurityDisabled {
+        awaitNode(CollieSmartTabsTestTags.ADVANCED_RULES)
+        compose.onNodeWithTag(CollieSmartTabsTestTags.ADVANCED_RULES).performClick()
+        awaitNode(CollieSmartTabsTestTags.SIMPLE_RULES)
+        awaitNode(CollieRuleBuilderTestTags.MATCH_MODE_TOGGLE)
+        compose.onNodeWithTag(CollieRuleBuilderTestTags.MATCH_MODE_ALL).assertIsSelected()
+        compose.onNodeWithTag(CollieRuleBuilderTestTags.item(bookClubThread.toString())).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag(CollieRuleBuilderTestTags.itemAvatar(bookClubThread.toString()), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge(bookClubThread.toString()), useUnmergedTree = true)
+          .assertTextEquals(context.getString(R.string.CollieRuleBuilder__match))
+        compose.onNodeWithTag(CollieRuleBuilderTestTags.item(familyThread.toString())).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge(familyThread.toString()), useUnmergedTree = true)
+          .assertTextEquals(context.getString(R.string.CollieRuleBuilder__match))
+        captureCheckpoint("advanced-rules-editor")
+
+        compose.onNodeWithTag(CollieSmartTabsTestTags.SIMPLE_RULES).performScrollTo().performClick()
+        awaitNode(CollieSmartTabsTestTags.MATCH_COUNT)
+        compose.onNodeWithTag(CollieSmartTabsTestTags.GROUPS_PREFIX + "small").assertIsSelected()
+        captureCheckpoint("back-to-simple-rules")
+      }
     }
   }
 

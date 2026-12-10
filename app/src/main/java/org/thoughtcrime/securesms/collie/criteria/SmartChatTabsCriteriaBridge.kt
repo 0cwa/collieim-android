@@ -48,13 +48,20 @@ object SmartChatTabsCriteriaBridge {
 
   fun item(facts: CollieChatFacts): ChatCriteriaItem = ChatCriteriaItem(
     id = facts.threadId.toString(),
-    type = when (facts.kind) {
-      CollieChatFacts.Kind.INDIVIDUAL -> ChatType.DIRECT
-      CollieChatFacts.Kind.GROUP_V2 -> ChatType.GROUP
-      CollieChatFacts.Kind.OTHER -> "other"
+    type = when {
+      facts.kind == CollieChatFacts.Kind.INDIVIDUAL && facts.isSelf -> ChatType.NOTE_TO_SELF
+      facts.kind == CollieChatFacts.Kind.INDIVIDUAL -> ChatType.DIRECT
+      facts.kind == CollieChatFacts.Kind.GROUP_V2 -> ChatType.GROUP
+      else -> "other"
     },
-    groupMemberCount = facts.activeMemberCount,
+    title = facts.title,
+    groupMemberCount = if (facts.kind == CollieChatFacts.Kind.GROUP_V2 && facts.activeMemberCount > 0) facts.activeMemberCount else null,
     isUnread = facts.isUnread,
-    isMuted = facts.isMuted
+    hasUnreadMention = facts.hasUnreadMention,
+    isMuted = facts.isMuted,
+    isPinned = facts.isPinned,
+    isInContacts = facts.isInContacts,
+    hasDisappearingTimer = facts.hasDisappearingTimer,
+    lastActivityMs = facts.lastActivityMs
   )
 }

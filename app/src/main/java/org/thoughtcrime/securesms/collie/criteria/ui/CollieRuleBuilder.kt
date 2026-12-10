@@ -134,6 +134,8 @@ fun interface AreaPicker {
  * @param valueLabel names free values (ACIs, group ids, folder ids) in summaries.
  * @param areaPicker map picker for `story.geoArea`; without one the area cannot be changed here.
  * @param itemAvatar optional composable rendering the leading avatar inside a 28dp circular container.
+ * @param fieldOptions optional host-provided option ids for discrete fields (e.g. active folder ids for `chat.inFolder`).
+ * @param availableFields optional override for the fields offered in the condition picker (filtered to `spec.domain`).
  */
 @Composable
 fun CollieRuleBuilder(
@@ -148,7 +150,9 @@ fun CollieRuleBuilder(
   valueLabel: (CriteriaField, String) -> String = { _, value -> value },
   areaPicker: AreaPicker? = null,
   showSort: Boolean = true,
-  itemAvatar: (@Composable (CriteriaItem) -> Unit)? = null
+  itemAvatar: (@Composable (CriteriaItem) -> Unit)? = null,
+  fieldOptions: Map<CriteriaField, List<String>> = emptyMap(),
+  availableFields: List<CriteriaField>? = null
 ) {
   if (!CollieFlags.criteriaRuleBuilder) return
   val context = LocalContext.current
@@ -167,7 +171,9 @@ fun CollieRuleBuilder(
   var showAllPreview by rememberSaveable { mutableStateOf(false) }
   val visibleEvaluations = if (showAllPreview) evaluations else evaluations.take(INITIAL_PREVIEW_LIMIT)
   val issues = remember(spec) { CriteriaValidator.validate(spec) }
-  val fields = remember(spec.domain) { CriteriaField.forDomain(spec.domain) }
+  val fields = remember(spec.domain, availableFields) {
+    (availableFields ?: CriteriaField.forDomain(spec.domain)).filter { it.domain == spec.domain }
+  }
 
   Column(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(text = stringResource(R.string.CollieRuleBuilder__rules).asCollieSettingTitle(), style = MaterialTheme.typography.titleMedium)
@@ -211,6 +217,7 @@ fun CollieRuleBuilder(
           ConditionRow(
             condition = condition,
             fields = fields,
+            fieldOptions = fieldOptions,
             formatter = formatter,
             areaPicker = areaPicker,
             incomplete = CriteriaValidator.conditionIssue(spec.domain, condition) != null,
@@ -240,6 +247,7 @@ fun CollieRuleBuilder(
           ConditionRow(
             condition = condition,
             fields = fields,
+            fieldOptions = fieldOptions,
             formatter = formatter,
             areaPicker = areaPicker,
             incomplete = CriteriaValidator.conditionIssue(spec.domain, condition) != null,
@@ -416,6 +424,7 @@ private fun Warning(text: String, modifier: Modifier = Modifier) {
 private fun ConditionRow(
   condition: CriteriaCondition,
   fields: List<CriteriaField>,
+  fieldOptions: Map<CriteriaField, List<String>>,
   formatter: CriteriaSummaryFormatter,
   areaPicker: AreaPicker?,
   incomplete: Boolean,
@@ -455,7 +464,7 @@ private fun ConditionRow(
       }
     }
     if (field != null) {
-      key(field, condition.op) { ValueEditor(condition, field, formatter, areaPicker, onChange) }
+      key(field, condition.op) { ValueEditor(condition, field, fieldOptions, formatter, areaPicker, onChange) }
     }
     if (incomplete) {
       Warning(stringResource(R.string.CollieRuleBuilder__incomplete_condition))
@@ -465,9 +474,18 @@ private fun ConditionRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ValueEditor(condition: CriteriaCondition, field: CriteriaField, formatter: CriteriaSummaryFormatter, areaPicker: AreaPicker?, onChange: (CriteriaCondition) -> Unit) {
+private fun ValueEditor(
+  condition: CriteriaCondition,
+  field: CriteriaField,
+  fieldOptions: Map<CriteriaField, List<String>>,
+  formatter: CriteriaSummaryFormatter,
+  areaPicker: AreaPicker?,
+  onChange: (CriteriaCondition) -> Unit
+) {
   val op = condition.knownOperator ?: return
   val value = condition.value
+  val hasExplicitOptions = fieldOptions.containsKey(field)
+  val options = if (hasExplicitOptions) fieldOptions[field].orEmpty() else field.options
   when {
     field.kind == ValueKind.BOOLEAN -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
       FilterChip(selected = op == CriteriaOperator.IS_TRUE, onClick = { onChange(condition.copy(op = CriteriaOperator.IS_TRUE.wire, value = CriteriaValue.None)) }, label = { Text(stringResource(R.string.CollieRuleBuilder__yes)) })
@@ -476,15 +494,19 @@ private fun ValueEditor(condition: CriteriaCondition, field: CriteriaField, form
 
     op == CriteriaOperator.IS_EMPTY || op == CriteriaOperator.IS_NOT_EMPTY -> Unit
 
-    field.options.isNotEmpty() && (op == CriteriaOperator.IS || op == CriteriaOperator.IS_NOT) -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      field.options.forEach { option ->
+    options.isNotEmpty() && (op == CriteriaOperator.IS || op == CriteriaOperator.IS_NOT) -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      options.forEach { option ->
         FilterChip(selected = (value as? CriteriaValue.Text)?.value == option, onClick = { onChange(condition.copy(value = CriteriaValue.Text(option))) }, label = { Text(formatter.valueName(field, option)) })
       }
     }
 
-    field.options.isNotEmpty() && op == CriteriaOperator.IS_ANY_OF -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      val selected = (value as? CriteriaValue.TextList)?.values.orEmpty()
-      field.options.forEach { option ->
+    (hasExplicitOptions || options.isNotEmpty()) && (op == CriteriaOperator.IS_ANY_OF || op == CriteriaOperator.HAS_ANY || op == CriteriaOperator.HAS_ALL || op == CriteriaOperator.HAS_NONE) -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      val selected = when (value) {
+        is CriteriaValue.TextList -> value.values
+        is CriteriaValue.Text -> listOf(value.value)
+        else -> emptyList()
+      }
+      (options + selected).distinct().forEach { option ->
         FilterChip(
           selected = option in selected,
           onClick = { onChange(condition.copy(value = CriteriaValue.TextList(if (option in selected) selected - option else selected + option))) },

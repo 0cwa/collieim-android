@@ -35,5 +35,6 @@ class ChatFoldersRepositoryFailureTest {
     assertThrows(IllegalStateException::class.java) { ChatFoldersRepository.createFolder(folder, emptySet(), emptySet()) }
     assertThrows(IllegalStateException::class.java) { ChatFoldersRepository.updateFolder(folder, emptySet(), emptySet()) }
     verify(exactly = 0) { CollieChatFolderRulesStore.setGroupSizeRule(any(), any()) }
+    verify(exactly = 0) { CollieChatFolderRulesStore.setFolderRules(any(), any(), any()) }
   }
 }

@@ -6,6 +6,7 @@ import androidx.annotation.VisibleForTesting;
 import org.jetbrains.annotations.NotNull;
 import org.signal.core.models.recipients.RecipientId;
 import org.signal.core.util.concurrent.SignalExecutors;
+import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore;
 import org.thoughtcrime.securesms.database.model.MessageId;
 import org.thoughtcrime.securesms.recipients.Recipient;
 import org.thoughtcrime.securesms.service.webrtc.links.CallLinkRoomId;
@@ -375,6 +376,9 @@ public class DatabaseObserver {
     SignalDatabase.runPostSuccessfulTransaction(KEY_RECIPIENT + recipientId.serialize(), () -> {
       Recipient.live(recipientId).refresh();
     });
+    if (CollieChatFolderRulesStore.hasAnyCriteria()) {
+      notifyConversationListListeners();
+    }
   }
 
   public void notifyStoryObservers(@NonNull RecipientId recipientId) {

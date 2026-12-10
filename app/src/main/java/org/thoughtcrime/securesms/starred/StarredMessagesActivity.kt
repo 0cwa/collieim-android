@@ -148,7 +148,8 @@ private fun StarredMessagesScreen(
   onNavigateBack: () -> Unit,
   onNavigateToMessage: (MessageRecord) -> Unit
 ) {
-  val messages by viewModel.getMessages().collectAsStateWithLifecycle(initialValue = null)
+  val messagesFlow = remember(viewModel) { viewModel.getMessages() }
+  val messages by messagesFlow.collectAsStateWithLifecycle(initialValue = null)
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
   val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()

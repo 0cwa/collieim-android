@@ -5,10 +5,12 @@
 
 package org.thoughtcrime.securesms.starred
 
+import android.app.Activity
 import android.app.Application
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
@@ -33,6 +35,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.core.models.recipients.RecipientId
@@ -232,6 +235,37 @@ class StarredMessagesUxPolishTest {
     assertEquals(View.GONE, unstarButton.visibility)
     unstarButton.performClick()
     verify(exactly = 0) { listener.onUnstarMessageClicked(any()) }
+  }
+
+  @Test
+  fun `reattaching cached Starred ConversationItem restores inline unstar listener without rebinding`() {
+    val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    val container = FrameLayout(activity)
+    activity.setContentView(container)
+
+    val item = inflateConversationItem()
+    val listener = mockk<ConversationAdapter.ItemClickListener>(relaxed = true)
+    item.setEventListener(listener)
+
+    bindItem(item, messageId = 88L, displayMode = ConversationItemDisplayMode.Starred)
+    val unstarButton = item.findViewById<ImageButton>(R.id.conversation_item_starred_unstar_button)
+    assertNotNull(unstarButton)
+
+    container.addView(item)
+    container.removeView(item)
+
+    unstarButton.performClick()
+    verify(exactly = 0) { listener.onUnstarMessageClicked(any()) }
+
+    container.addView(item)
+    unstarButton.performClick()
+    verify(exactly = 1) { listener.onUnstarMessageClicked(88L) }
+
+    container.removeView(item)
+    bindItem(item, messageId = 89L, displayMode = ConversationItemDisplayMode.Standard)
+    container.addView(item)
+    unstarButton.performClick()
+    verify(exactly = 1) { listener.onUnstarMessageClicked(any()) }
   }
 
   @Test

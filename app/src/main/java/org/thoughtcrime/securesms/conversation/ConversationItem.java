@@ -527,6 +527,16 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
   }
 
   @Override
+  protected void onAttachedToWindow() {
+    super.onAttachedToWindow();
+    if (starredUnstarButton != null &&
+        displayMode instanceof ConversationItemDisplayMode.Starred &&
+        messageRecord != null) {
+      bindStarredUnstarListener(messageRecord.getId());
+    }
+  }
+
+  @Override
   protected void onDetachedFromWindow() {
     ConversationSwipeAnimationHelper.reset(this);
     playVideoClickListener.cleanup();
@@ -2175,13 +2185,8 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
         starredSourceAvatar.setAvatar(requestManager, current.getFromRecipient(), false);
       }
       if (starredUnstarButton != null) {
-        final long messageId = current.getId();
         starredUnstarButton.setVisibility(VISIBLE);
-        starredUnstarButton.setOnClickListener(v -> {
-          if (eventListener != null) {
-            eventListener.onUnstarMessageClicked(messageId);
-          }
-        });
+        bindStarredUnstarListener(current.getId());
       }
     } else {
       if (starredSourceWrapper != null) {
@@ -2192,6 +2197,15 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
         starredUnstarButton.setOnClickListener(null);
       }
     }
+  }
+
+  private void bindStarredUnstarListener(long messageId) {
+    if (starredUnstarButton == null) return;
+    starredUnstarButton.setOnClickListener(v -> {
+      if (eventListener != null) {
+        eventListener.onUnstarMessageClicked(messageId);
+      }
+    });
   }
 
   private void adjustMarginsForSenderVisibility() {

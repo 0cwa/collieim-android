@@ -22,6 +22,7 @@ This file is for autonomous agents. Human contributors should follow [CONTRIBUTI
 - Instrumentation: install the app and test APKs from the same build. A run that collected 0 tests failed.
 - For new or modified screens, dialogs, and navigation flows, prefer a deterministic instrumentation test that drives the flow and captures the required API 35 screenshots when practical. Reserve manual emulator clicking for OS or third-party app boundaries. Run the curated Stable and TrailBlazer Beta API 35 UI smoke suites locally with `python3 tooling/ci/run_ui_smoke.py --edition stable` or `--edition beta`.
 - Put new UI only where the request says. If it doesn't say, ask.
+- Follow the shared theming, Pure Black chrome/elevation, Settings IA, responsive layout, and screenshot rules in `docs/DESIGN-INVARIANTS.md`.
 - Italicize the visible title of every Collie-added setting outside the Collie settings screen in both editions. In Compose, use `asCollieSettingTitle()`. In legacy settings, use `DSLSettingsText.ItalicModifier`. Keep descriptions, values, and the controls on the Collie settings screen in their normal style.
 - Ported upstream changes keep their original author (`git am`, or a `Co-authored-by:` trailer).
 - CodeRabbit: its rate-limit and "review in progress" comments are not findings. Translation strings are excluded (`.coderabbit.yaml`).

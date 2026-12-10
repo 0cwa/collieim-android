@@ -294,7 +294,7 @@ public class DynamicTheme {
         theme.applyStyle(paletteOverlay, true);
       }
       if (pureBlack) {
-        theme.applyStyle(org.signal.core.ui.R.style.ThemeOverlay_Collie_PureBlack, true);
+        theme.applyStyle(R.style.ThemeOverlay_Collie_App_PureBlack, true);
       }
     }
 

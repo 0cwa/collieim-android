@@ -93,6 +93,26 @@ object AppSettingsTestTags {
   const val ROW_INTERNAL = "row-internal"
 }
 
+@VisibleForTesting
+@Composable
+internal fun appSettingsContainerColor(): Color {
+  return if (rememberIsSplitPaneSettings() && !SignalTheme.isPureBlack) {
+    SignalTheme.colors.colorSurface1
+  } else {
+    MaterialTheme.colorScheme.background
+  }
+}
+
+@VisibleForTesting
+@Composable
+internal fun appSettingsScrolledContainerColor(): Color {
+  return when {
+    SignalTheme.isPureBlack -> Color.Black
+    rememberIsSplitPaneSettings() -> SignalTheme.colors.colorSurface1
+    else -> SignalTheme.colors.colorSurface2
+  }
+}
+
 /**
  * The top level of app settings: the user's profile, a row for each settings section, and any backup warnings.
  *
@@ -105,7 +125,7 @@ fun AppSettingsScreen(
   state: AppSettingsState,
   onEvent: (AppSettingsEvent) -> Unit,
   modifier: Modifier = Modifier,
-  containerColor: Color = if (rememberIsSplitPaneSettings()) SignalTheme.colors.colorSurface1 else MaterialTheme.colorScheme.background,
+  containerColor: Color = appSettingsContainerColor(),
   contentColor: Color = MaterialTheme.colorScheme.contentColorFor(containerColor).takeOrElse { MaterialTheme.colorScheme.onSurface },
   selectedRoute: AppSettingsRoute? = null,
   donationContent: (@Composable () -> Unit)? = null,
@@ -130,7 +150,7 @@ fun AppSettingsScreen(
     },
     containerColor = containerColor,
     contentColor = contentColor,
-    scrolledContainerColor = if (rememberIsSplitPaneSettings()) SignalTheme.colors.colorSurface1 else SignalTheme.colors.colorSurface2,
+    scrolledContainerColor = appSettingsScrolledContainerColor(),
     expandableTitle = true,
     modifier = modifier
   ) { contentPadding ->

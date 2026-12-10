@@ -5,6 +5,7 @@
 
 package org.signal.core.ui.compose.split
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -39,12 +41,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.scene.Scene
@@ -52,7 +56,13 @@ import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import org.signal.core.ui.R
+import org.signal.core.ui.compose.theme.SignalTheme
 import kotlin.math.max
+
+@VisibleForTesting
+object ListDetailSceneTestTags {
+  const val PURE_BLACK_DIVIDER = "split-pane-pure-black-divider"
+}
 
 /**
  * Renders a list entry and, beside it, the detail stack above it, which [DetailPaneNavDisplay] navigates within its
@@ -92,7 +102,25 @@ internal class ListDetailScene(
             listEntry.Content()
           }
 
-          Spacer(modifier = Modifier.width(layout.partitionWidth))
+          val showPureBlackDivider = SignalTheme.isPureBlack &&
+            layout.expansion.listWidth > layout.detailOnlyListWidth &&
+            layout.expansion.listWidth < layout.listOnlyListWidth
+          if (showPureBlackDivider && layout.partitionWidth > 0.dp) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier
+                .width(layout.partitionWidth)
+                .fillMaxHeight()
+            ) {
+              VerticalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier.testTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER)
+              )
+            }
+          } else {
+            Spacer(modifier = Modifier.width(layout.partitionWidth))
+          }
 
           Box(
             modifier = Modifier
@@ -112,6 +140,16 @@ internal class ListDetailScene(
               } else {
                 LocalEmptyDetailContent.current()
               }
+            }
+
+            if (showPureBlackDivider && layout.partitionWidth == 0.dp) {
+              VerticalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                modifier = Modifier
+                  .align(Alignment.CenterStart)
+                  .testTag(ListDetailSceneTestTags.PURE_BLACK_DIVIDER)
+              )
             }
           }
         }

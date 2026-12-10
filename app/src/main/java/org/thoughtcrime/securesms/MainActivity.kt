@@ -95,7 +95,6 @@ import org.signal.core.ui.compose.split.rememberListDetailPaneLayout
 import org.signal.core.ui.compose.split.rememberListDetailPaneMetrics
 import org.signal.core.ui.compose.systemBarsCompat
 import org.signal.core.ui.compose.theme.SignalTheme
-import org.signal.core.ui.compose.theme.colorAttribute
 import org.signal.core.ui.navigation.TransitionSpecs
 import org.signal.core.ui.permissions.Permissions
 import org.signal.core.ui.rememberIsSplitPane
@@ -152,6 +151,7 @@ import org.thoughtcrime.securesms.main.MainNavigationEventSink
 import org.thoughtcrime.securesms.main.MainNavigationEvents
 import org.thoughtcrime.securesms.main.MainNavigationRail
 import org.thoughtcrime.securesms.main.MainNavigationViewModel
+import org.thoughtcrime.securesms.main.mainNavigationBarContainerColor
 import org.thoughtcrime.securesms.main.MainSnackbar
 import org.thoughtcrime.securesms.main.MainSnackbarHostKey
 import org.thoughtcrime.securesms.main.MainToolbar
@@ -434,7 +434,7 @@ class MainActivity :
 
         val isDarkTheme = isSystemInDarkTheme()
         val navBarColor = when {
-          isSplitPane -> SignalTheme.colors.colorSurface1.toArgb()
+          isSplitPane -> if (SignalTheme.isPureBlack) Color.Black.toArgb() else SignalTheme.colors.colorSurface1.toArgb()
           isConversationFullscreen -> Color.Transparent.toArgb()
           // MOLLY: Main nav paints this area via navbar_container_color.
           else -> Color.Transparent.toArgb()
@@ -588,7 +588,7 @@ class MainActivity :
       )
     }
 
-    val listContainerColor = if (isSplitPane) {
+    val listContainerColor = if (isSplitPane && !SignalTheme.isPureBlack) {
       SignalTheme.colors.colorSurface1
     } else {
       MaterialTheme.colorScheme.surface
@@ -636,7 +636,7 @@ class MainActivity :
           Column(
             modifier = Modifier
               .clip(contentLayoutData.navigationBarShape)
-              .background(color = colorAttribute(R.attr.navbar_container_color))
+              .background(color = mainNavigationBarContainerColor())
           ) {
             MainNavigationBar(
               state = mainNavigationState,
@@ -658,7 +658,7 @@ class MainActivity :
 
     CompositionLocalProvider(LocalSnackbarStateConsumerRegistry provides mainNavigationViewModel.snackbarRegistry) {
       SignalTheme {
-        val backgroundColor = if (!isSplitPane) {
+        val backgroundColor = if (!isSplitPane || SignalTheme.isPureBlack) {
           MaterialTheme.colorScheme.surface
         } else {
           SignalTheme.colors.colorSurface1
@@ -860,6 +860,9 @@ class MainActivity :
       onSetToolbarColor = {
         toolbarViewModel.setToolbarColor(it)
       },
+      onScrolledStateChanged = {
+        toolbarViewModel.setScrolled(it)
+      },
       lifecycleOwner = lifecycleOwner
     ).attach(recyclerView)
   }
@@ -871,6 +874,9 @@ class MainActivity :
       viewStubs = listOf(),
       onSetToolbarColor = {
         toolbarViewModel.setToolbarColor(it)
+      },
+      onScrolledStateChanged = {
+        toolbarViewModel.setScrolled(it)
       },
       lifecycleOwner = lifecycleOwner,
       setChatFolderColor = setChatFolder

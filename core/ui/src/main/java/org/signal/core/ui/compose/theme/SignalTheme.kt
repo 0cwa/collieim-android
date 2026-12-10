@@ -15,8 +15,9 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -300,14 +301,19 @@ fun SignalTheme(
   }
   // Collie: the host theme marks Pure black only where its Activity is effectively dark and follows the app's mode, so a
   // forced-dark composable in a light Activity, or a forced-light one in a dark Activity, keeps its usual surfaces.
-  val colorScheme = if (isDarkMode && isThemeUsingPureBlack(context)) paletteScheme.withPureBlack() else paletteScheme
+  val isPureBlack = isDarkMode && isThemeUsingPureBlack(context)
+  val colorScheme = if (isPureBlack) paletteScheme.withPureBlack() else paletteScheme
 
   val derivedRoles = dynamicColors || userPalette != null || customScheme != null
   val extendedColors = extendedColors(colorScheme, isDarkMode = isDarkMode, isDynamic = derivedRoles)
   val snackbarColors = snackbarColors(colorScheme, isDarkMode = isDarkMode, isDynamic = derivedRoles)
 
   ProvideIncognitoKeyboard(enabled = incognitoKeyboardEnabled) {
-    CompositionLocalProvider(LocalExtendedColors provides extendedColors, LocalSnackbarColors provides snackbarColors) {
+    CompositionLocalProvider(
+      LocalExtendedColors provides extendedColors,
+      LocalSnackbarColors provides snackbarColors,
+      LocalIsPureBlack provides isPureBlack
+    ) {
       MaterialTheme(
         colorScheme = colorScheme,
         typography = typography,
@@ -489,7 +495,10 @@ fun colorAttribute(@AttrRes id: Int): Color {
  */
 @Composable
 fun ForceLightColors(content: @Composable () -> Unit) {
-  CompositionLocalProvider(LocalExtendedColors provides lightExtendedColors) {
+  CompositionLocalProvider(
+    LocalExtendedColors provides lightExtendedColors,
+    LocalIsPureBlack provides false
+  ) {
     MaterialTheme(
       colorScheme = lightColorScheme,
       content = content
@@ -557,8 +566,19 @@ private fun TypographyPreview() {
   }
 }
 
+/**
+ * Collie: true only when [SignalTheme] is effectively rendering in dark mode on a Pure black host theme.
+ * Chrome surfaces use this to stay true `#000000` with crisp hairline borders while elevated cards, sheets,
+ * menus, and dialogs keep their non-black tonal containers.
+ */
+val LocalIsPureBlack = staticCompositionLocalOf { false }
+
 object SignalTheme {
   val colors: ExtendedColors
     @Composable
     get() = LocalExtendedColors.current
+
+  val isPureBlack: Boolean
+    @Composable
+    get() = LocalIsPureBlack.current
 }

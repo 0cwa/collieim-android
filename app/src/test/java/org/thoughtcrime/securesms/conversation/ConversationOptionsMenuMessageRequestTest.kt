@@ -48,7 +48,7 @@ class ConversationOptionsMenuMessageRequestTest {
       groupType = RecipientTable.RecipientType.GV2
     )
     callback = mockk(relaxed = true)
-    provider = ConversationOptionsMenu.Provider(callback, LifecycleDisposable())
+    provider = ConversationOptionsMenu.Provider(context, callback, LifecycleDisposable())
   }
 
   @Test

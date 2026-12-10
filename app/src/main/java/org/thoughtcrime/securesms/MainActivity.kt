@@ -1224,6 +1224,38 @@ class MainActivity :
       }
     }
 
+    override fun onSearchAuthorFilterClick() {
+      supportFragmentManager.fragments.forEach { fragment ->
+        if (fragment is ConversationListFragment) {
+          fragment.launchSearchAuthorPicker(false)
+        }
+      }
+    }
+
+    override fun onSearchDateFilterClick() {
+      supportFragmentManager.fragments.forEach { fragment ->
+        if (fragment is ConversationListFragment) {
+          fragment.showSearchFilterBottomSheet()
+        }
+      }
+    }
+
+    override fun onClearSearchAuthorFilterClick() {
+      supportFragmentManager.fragments.forEach { fragment ->
+        if (fragment is ConversationListFragment) {
+          fragment.clearSearchAuthorFilter()
+        }
+      }
+    }
+
+    override fun onClearSearchFiltersClick() {
+      supportFragmentManager.fragments.forEach { fragment ->
+        if (fragment is ConversationListFragment) {
+          fragment.clearSearchFilters()
+        }
+      }
+    }
+
     override fun onNotificationProfileTooltipDismissed() {
       SignalStore.notificationProfile.hasSeenTooltip = true
       toolbarViewModel.setShowNotificationProfilesTooltip(false)

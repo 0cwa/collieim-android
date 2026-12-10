@@ -3,6 +3,7 @@ package org.thoughtcrime.securesms.search
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import androidx.activity.OnBackPressedCallback
 import org.signal.core.models.recipients.RecipientId
 import org.thoughtcrime.securesms.ContactSelectionActivity
 import org.thoughtcrime.securesms.R
@@ -16,11 +17,22 @@ import java.util.function.Consumer
 class SingleContactSelectionActivity : ContactSelectionActivity() {
   override fun onCreate(icicle: Bundle?, ready: Boolean) {
     super.onCreate(icicle, ready)
+    val titleRes = intent.getIntExtra(EXTRA_TITLE_RES, 0)
+    if (titleRes != 0) {
+      toolbar.setTitle(titleRes)
+      supportActionBar?.setTitle(titleRes)
+    }
     toolbar.setNavigationIcon(R.drawable.ic_arrow_left_24)
     toolbar.setNavigationOnClickListener { _: View? ->
       setResult(RESULT_CANCELED, Intent(intent))
       finish()
     }
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        setResult(RESULT_CANCELED, Intent(intent))
+        finish()
+      }
+    })
   }
 
   override fun onBeforeContactSelected(isFromUnknownSearchKey: Boolean, recipientId: Optional<RecipientId>, number: String?, chatType: Optional<ChatType>, callback: Consumer<Boolean>) {
@@ -38,5 +50,6 @@ class SingleContactSelectionActivity : ContactSelectionActivity() {
 
   companion object {
     const val KEY_SELECTED_RECIPIENT: String = "selected_recipient"
+    const val EXTRA_TITLE_RES: String = "extra_title_res"
   }
 }

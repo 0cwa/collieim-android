@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright 2026 Collie contributors
+  ~ SPDX-License-Identifier: AGPL-3.0-only
+  -->
+<resources>
+    <!-- Accessibility label for the inline search message filter chips row -->
+    <string name="CollieSearch__filters_content_description">Message search filters</string>
+    <!-- Inactive label for the sender filter chip in message search -->
+    <string name="CollieSearch__from_chip">From</string>
+    <!-- Active label for the sender filter chip showing the selected sender name -->
+    <string name="CollieSearch__from_chip_active">From: %1$s</string>
+    <!-- Toolbar title for the contact picker launched to pick a message author filter -->
+    <string name="CollieSearch__from_author_title">From author</string>
+    <!-- Menu item to clear the sender filter and match messages from anyone -->
+    <string name="CollieSearch__anyone">Anyone</string>
+    <!-- Menu item to open the contact picker and choose a different sender filter -->
+    <string name="CollieSearch__choose_person">Choose person</string>
+    <!-- Inactive label for the date range filter chip in message search -->
+    <string name="CollieSearch__date_chip">Date</string>
+    <!-- Active label for the date chip when both start and end dates are selected -->
+    <string name="CollieSearch__date_range_active">%1$s – %2$s</string>
+    <!-- Active label for the date chip when only a start date is selected -->
+    <string name="CollieSearch__date_from_active">From %1$s</string>
+    <!-- Active label for the date chip when only an end date is selected -->
+    <string name="CollieSearch__date_through_active">Through %1$s</string>
+    <!-- Quick date preset chip for the last 7 days inclusive of today -->
+    <string name="CollieSearch__date_last_7_days">Last 7 days</string>
+    <!-- Quick date preset chip for the last 30 days inclusive of today -->
+    <string name="CollieSearch__date_last_30_days">Last 30 days</string>
+    <!-- Inline validation error shown when the selected start date is after the end date -->
+    <string name="CollieSearch__date_range_invalid">Start date must be on or before end date.</string>
+    <!-- Chip label to clear all active message search filters in one tap -->
+    <string name="CollieSearch__clear_chip">Clear</string>
+    <!-- Content description for the icon button that clears only the start date filter -->
+    <string name="CollieSearch__clear_start_date">Clear start date</string>
+    <!-- Content description for the icon button that clears only the end date filter -->
+    <string name="CollieSearch__clear_end_date">Clear end date</string>
+    <!-- Content description for the icon button that clears only the sender filter -->
+    <string name="CollieSearch__clear_author">Clear sender</string>
+</resources>

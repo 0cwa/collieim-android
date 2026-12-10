@@ -153,7 +153,6 @@ import org.thoughtcrime.securesms.keyvalue.BackupValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import im.molly.unifiedpush.lifecycle.UnifiedPushAccountTransition
 import org.thoughtcrime.securesms.keyvalue.protos.ArchiveUploadProgressState
-import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
 import org.thoughtcrime.securesms.net.SignalNetwork
 import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.NotificationIds
@@ -176,7 +175,6 @@ import java.io.OutputStream
 import java.time.ZonedDateTime
 import java.util.Currency
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.withLock
@@ -2187,35 +2185,8 @@ object BackupRepository {
   }
 
   private fun buildDebugInfo(): ByteString {
-    if (!RemoteConfig.internalUser) {
-      return ByteString.EMPTY
-    }
-
-    var debuglogUrl: String? = null
-
-    if (SignalStore.internal.includeDebuglogInBackup) {
-      Log.i(TAG, "User has debuglog inclusion enabled. Generating a debuglog.")
-      val latch = CountDownLatch(1)
-      SubmitDebugLogRepository().buildAndSubmitLog { url ->
-        debuglogUrl = url.getOrNull()
-        latch.countDown()
-      }
-
-      try {
-        val success = latch.await(10, TimeUnit.SECONDS)
-        if (!success) {
-          Log.w(TAG, "Timed out waiting for debuglog!")
-        }
-      } catch (e: Exception) {
-        Log.w(TAG, "Hit an error while generating the debuglog!")
-      }
-    }
-
-    return BackupDebugInfo(
-      debuglogUrl = debuglogUrl ?: "",
-      attachmentDetails = SignalDatabase.attachments.debugAttachmentStatsForBackupProto(),
-      usingPaidTier = SignalStore.backup.backupTier == MessageBackupTier.PAID
-    ).encodeByteString()
+    // Collie removes remote debug log upload; never upload or embed remote debug log URLs in backups.
+    return ByteString.EMPTY
   }
 
   /**

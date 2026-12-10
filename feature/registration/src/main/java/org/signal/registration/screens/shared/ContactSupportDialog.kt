@@ -20,27 +20,23 @@ import org.signal.registration.R
 import org.signal.registration.RegistrationDependencies
 
 /**
- * Three-option contact support dialog. Mirrors the app-module ContactSupportDialog.
+ * Local-first debug log and Collie support dialog. Mirrors the app-module ContactSupportDialog.
  */
 @Composable
 fun ContactSupportDialog(
   state: ContactSupportState,
   onEvent: (ContactSupportEvents) -> Unit
 ) {
-  if (state.showAsProgress) {
-    Dialogs.IndeterminateProgressDialog()
-  } else {
-    Dialogs.AdvancedAlertDialog(
-      title = stringResource(R.string.ContactSupportDialog__submit_debug_log),
-      body = stringResource(R.string.ContactSupportDialog__your_debug_logs),
-      positive = stringResource(R.string.ContactSupportDialog__submit_with_debug_log),
-      onPositive = { onEvent(ContactSupportEvents.SubmitWithDebugLog) },
-      neutral = stringResource(R.string.ContactSupportDialog__submit_without_debug_log),
-      onNeutral = { onEvent(ContactSupportEvents.SubmitWithoutDebugLog) },
-      negative = stringResource(android.R.string.cancel),
-      onNegative = { onEvent(ContactSupportEvents.Cancel) }
-    )
-  }
+  Dialogs.AdvancedAlertDialog(
+    title = stringResource(R.string.CollieRegistrationDebugLog__title),
+    body = stringResource(R.string.CollieRegistrationDebugLog__body),
+    positive = stringResource(R.string.CollieRegistrationDebugLog__open_debug_log),
+    onPositive = { onEvent(ContactSupportEvents.OpenDebugLog) },
+    neutral = stringResource(R.string.CollieRegistrationDebugLog__open_collie_support),
+    onNeutral = { onEvent(ContactSupportEvents.OpenCollieSupport) },
+    negative = stringResource(R.string.CollieRegistrationDebugLog__no_thanks),
+    onNegative = { onEvent(ContactSupportEvents.Cancel) }
+  )
 }
 
 @Composable
@@ -54,14 +50,22 @@ fun ContactSupportDialog(
   val state by viewModel.state.collectAsStateWithLifecycle()
 
   val context = LocalContext.current
-  val subjectString = stringResource(subject)
-  val filterString = stringResource(filter)
 
-  LaunchedEffect(state.sendEmail) {
-    if (state.sendEmail) {
-      controller.sendSupportEmail(context, subjectString, filterString, state.debugLogUrl)
-      viewModel.onEvent(ContactSupportEvents.Cancel)
-      onDismiss()
+  LaunchedEffect(state.pendingAction) {
+    when (state.pendingAction) {
+      ContactSupportAction.OPEN_DEBUG_LOG -> {
+        controller.openDebugLog(context)
+        viewModel.onEvent(ContactSupportEvents.Cancel)
+        onDismiss()
+      }
+
+      ContactSupportAction.OPEN_COLLIE_SUPPORT -> {
+        controller.openCollieSupport(context)
+        viewModel.onEvent(ContactSupportEvents.Cancel)
+        onDismiss()
+      }
+
+      null -> Unit
     }
   }
 

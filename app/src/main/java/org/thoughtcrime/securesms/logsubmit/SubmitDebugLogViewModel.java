@@ -4,6 +4,7 @@ import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -12,8 +13,8 @@ import androidx.lifecycle.ViewModelProvider;
 
 import org.signal.core.util.Stopwatch;
 import org.signal.core.util.logging.Log;
-import org.signal.debuglogsviewer.DebugLogsViewer;
 import org.signal.remoteconfig.RemoteConfig;
+import org.thoughtcrime.securesms.R;
 import org.thoughtcrime.securesms.database.LogDatabase;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.service.KeyCachingService;
@@ -21,7 +22,7 @@ import org.thoughtcrime.securesms.util.SingleLiveEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -34,23 +35,31 @@ public class SubmitDebugLogViewModel extends ViewModel {
 
   private static final String TAG = Log.tag(SubmitDebugLogViewModel.class);
 
-  private static final int  CHUNK_SIZE                     = 10_000;
-  private static final long SLOW_PREFIX_THRESHOLD_MILLIS   = 3_000L;
+  private static final int  CHUNK_SIZE                   = 10_000;
+  private static final long SLOW_PREFIX_THRESHOLD_MILLIS = 3_000L;
 
-  private final SubmitDebugLogRepository    repo;
-  private final MutableLiveData<Mode>       mode;
-  private final SingleLiveEvent<Event>      event;
-  private final SingleLiveEvent<Long>       slowPrefixWarning;
-  private final long                        firstViewTime;
-  private final byte[]                      trace;
-  private final BooleanSupplier             isLockedSupplier;
-  private final BooleanSupplier             showSlowDebugLogWarningSupplier;
-  private final Supplier<LogDatabase>       logDatabaseSupplier;
-  private final Runnable                    flushLogs;
-  private final LongSupplier                clock;
+  private final SubmitDebugLogRepository        repo;
+  private final MutableLiveData<Mode>           mode;
+  private final MutableLiveData<SavedDebugLog>  savedLog;
+  private final MutableLiveData<Integer>        errorMessageRes;
+  private final SingleLiveEvent<SavedDebugLog>  shareLogEvent;
+  private final SingleLiveEvent<Long>           slowPrefixWarning;
+  private final AtomicBoolean                   exportInFlight;
+  private final Object                          modeLock = new Object();
+  private final long                            firstViewTime;
+  private final BooleanSupplier                 isLockedSupplier;
+  private final BooleanSupplier                 showSlowDebugLogWarningSupplier;
+  private final Supplier<LogDatabase>           logDatabaseSupplier;
+  private final Runnable                        flushLogs;
+  private final LongSupplier                    clock;
 
   private SubmitDebugLogViewModel() {
-    this(new SubmitDebugLogRepository(),
+    this(new SubmitDebugLogRepository());
+  }
+
+  @VisibleForTesting
+  SubmitDebugLogViewModel(@NonNull SubmitDebugLogRepository repo) {
+    this(repo,
          KeyCachingService::isLocked,
          RemoteConfig::showSlowDebugLogWarning,
          () -> LogDatabase.getInstance(AppDependencies.getApplication()),
@@ -68,10 +77,12 @@ public class SubmitDebugLogViewModel extends ViewModel {
   {
     this.repo                            = repo;
     this.mode                            = new MutableLiveData<>();
-    this.trace                           = new byte[0];
-    this.firstViewTime                   = clock.getAsLong();
-    this.event                           = new SingleLiveEvent<>();
+    this.savedLog                        = new MutableLiveData<>();
+    this.errorMessageRes                 = new MutableLiveData<>();
+    this.shareLogEvent                   = new SingleLiveEvent<>();
     this.slowPrefixWarning               = new SingleLiveEvent<>();
+    this.exportInFlight                  = new AtomicBoolean(false);
+    this.firstViewTime                   = clock.getAsLong();
     this.isLockedSupplier                = isLockedSupplier;
     this.showSlowDebugLogWarningSupplier = showSlowDebugLogWarningSupplier;
     this.logDatabaseSupplier             = logDatabaseSupplier;
@@ -79,11 +90,19 @@ public class SubmitDebugLogViewModel extends ViewModel {
     this.clock                           = clock;
   }
 
+  private void postNonExportMode(@NonNull Mode newMode) {
+    synchronized (modeLock) {
+      if (!exportInFlight.get()) {
+        mode.postValue(newMode);
+      }
+    }
+  }
+
   @NonNull Observable<List<String>> getLogLinesObservable() {
     return Observable.<List<String>>create(emitter -> {
       Stopwatch stopwatch = new Stopwatch("log-loading");
       try {
-        mode.postValue(Mode.LOADING);
+        postNonExportMode(Mode.LOADING);
 
         long prefixStartTime = clock.getAsLong();
         repo.getPrefixLogLines(prefixLines -> {
@@ -139,7 +158,7 @@ public class SubmitDebugLogViewModel extends ViewModel {
                 }
 
                 if (!emitter.isDisposed()) {
-                  mode.postValue(Mode.NORMAL);
+                  postNonExportMode(Mode.NORMAL);
                   emitter.onComplete();
                 }
 
@@ -156,6 +175,7 @@ public class SubmitDebugLogViewModel extends ViewModel {
               completeWithPrefixOnly(emitter);
             } else if (!emitter.isDisposed()) {
               Log.e(TAG, "Error loading log lines", e);
+              postNonExportMode(Mode.NORMAL);
               emitter.onError(e);
             }
           } catch (AssertionError e) {
@@ -170,6 +190,7 @@ public class SubmitDebugLogViewModel extends ViewModel {
       } catch (Exception e) {
         if (!emitter.isDisposed()) {
           Log.e(TAG, "Error creating log lines observable", e);
+          postNonExportMode(Mode.NORMAL);
           emitter.onError(e);
         }
       }
@@ -190,7 +211,7 @@ public class SubmitDebugLogViewModel extends ViewModel {
 
   private void completeWithPrefixOnly(@NonNull ObservableEmitter<List<String>> emitter) {
     if (!emitter.isDisposed()) {
-      mode.postValue(Mode.NORMAL);
+      postNonExportMode(Mode.NORMAL);
       emitter.onComplete();
     }
   }
@@ -199,21 +220,16 @@ public class SubmitDebugLogViewModel extends ViewModel {
     return mode;
   }
 
-  @NonNull LiveData<Optional<String>> onSubmitClicked(DebugLogsViewer.LogReader logReader) {
-    mode.postValue(Mode.SUBMITTING);
-
-    MutableLiveData<Optional<String>> result = new MutableLiveData<>();
-
-    repo.submitLogFromReader(logReader, trace, value -> {
-      mode.postValue(Mode.NORMAL);
-      result.postValue(value);
-    });
-
-    return result;
+  @NonNull LiveData<SavedDebugLog> getSavedLog() {
+    return savedLog;
   }
 
-  @NonNull LiveData<Event> getEvents() {
-    return event;
+  @NonNull LiveData<Integer> getErrorMessageRes() {
+    return errorMessageRes;
+  }
+
+  @NonNull LiveData<SavedDebugLog> getShareLogEvent() {
+    return shareLogEvent;
   }
 
   @NonNull LiveData<Long> getSlowPrefixWarning() {
@@ -221,32 +237,94 @@ public class SubmitDebugLogViewModel extends ViewModel {
   }
 
   void onDiskSaveLocationReady(@Nullable Uri uri) {
+    onDiskSaveLocationReady(uri, CollieDebugLogSupport.createDefaultLogFilename());
+  }
+
+  void onDiskSaveLocationReady(@Nullable Uri uri, @NonNull String fallbackFileName) {
     if (uri == null) {
       Log.w(TAG, "Null URI!");
-      event.postValue(Event.FILE_SAVE_ERROR);
+      postNonExportMode(Mode.NORMAL);
+      errorMessageRes.postValue(R.string.CollieDebugLog__error_save);
       return;
     }
 
-    repo.writeLogToDisk(uri, firstViewTime, success -> {
-      if (success) {
-        event.postValue(Event.FILE_SAVE_SUCCESS);
+    synchronized (modeLock) {
+      if (!exportInFlight.compareAndSet(false, true)) {
+        return;
+      }
+
+      errorMessageRes.postValue(null);
+      mode.postValue(Mode.EXPORTING);
+    }
+
+    repo.writeLogToDisk(uri, firstViewTime, fallbackFileName, result -> {
+      synchronized (modeLock) {
+        exportInFlight.set(false);
+        mode.postValue(Mode.NORMAL);
+      }
+      if (result.isPresent()) {
+        savedLog.postValue(result.get());
       } else {
-        event.postValue(Event.FILE_SAVE_ERROR);
+        errorMessageRes.postValue(R.string.CollieDebugLog__error_save);
       }
     });
   }
 
-  enum Mode {
-    NORMAL, LOADING, SUBMITTING
+  void onShareClicked() {
+    onShareClicked(false);
   }
 
-  enum Event {
-    FILE_SAVE_SUCCESS, FILE_SAVE_ERROR
+  void onShareFreshExportClicked() {
+    onShareClicked(true);
+  }
+
+  private void onShareClicked(boolean forceFreshExport) {
+    if (!forceFreshExport) {
+      SavedDebugLog existing = savedLog.getValue();
+      if (existing != null) {
+        errorMessageRes.postValue(null);
+        shareLogEvent.postValue(existing);
+        return;
+      }
+    }
+
+    synchronized (modeLock) {
+      if (!exportInFlight.compareAndSet(false, true)) {
+        return;
+      }
+
+      errorMessageRes.postValue(null);
+      mode.postValue(Mode.EXPORTING);
+    }
+
+    repo.exportLogForSharing(firstViewTime, result -> {
+      synchronized (modeLock) {
+        exportInFlight.set(false);
+        mode.postValue(Mode.NORMAL);
+      }
+      if (result.isPresent()) {
+        shareLogEvent.postValue(result.get());
+      } else {
+        errorMessageRes.postValue(R.string.CollieDebugLog__error_share);
+      }
+    });
+  }
+
+  void onInlineError(@StringRes int messageRes) {
+    errorMessageRes.postValue(messageRes);
+  }
+
+  void clearError() {
+    errorMessageRes.postValue(null);
+  }
+
+  enum Mode {
+    NORMAL, LOADING, EXPORTING
   }
 
   public static class Factory extends ViewModelProvider.NewInstanceFactory {
     @Override
-    public @NonNull<T extends ViewModel> T create(@NonNull Class<T> modelClass) {
+    public @NonNull <T extends ViewModel> T create(@NonNull Class<T> modelClass) {
       //noinspection ConstantConditions
       return modelClass.cast(new SubmitDebugLogViewModel());
     }

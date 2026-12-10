@@ -3,20 +3,17 @@ package org.thoughtcrime.securesms.verify
 import android.content.DialogInterface
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,16 +21,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentManager
-import androidx.fragment.app.viewModels
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.signal.core.ui.BottomSheetUtil
 import org.signal.core.ui.compose.BottomSheets
 import org.signal.core.ui.compose.Buttons
@@ -44,16 +34,14 @@ import org.signal.core.ui.compose.horizontalGutters
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.keyvalue.SignalStore
-import org.thoughtcrime.securesms.util.CommunicationActions
-import org.thoughtcrime.securesms.util.SupportEmailUtil
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport
 import org.signal.core.ui.R as CoreUiR
 
 /**
- * Sheet to prompt for debug logs when self key transparency fails
+ * Sheet to guide the user to their local debug log or Collie support when self key transparency fails.
  */
 class SelfVerificationFailureSheet : ComposeBottomSheetDialogFragment() {
 
-  private val viewModel: SelfVerificationFailureViewModel by viewModels()
   override val peekHeightPercentage: Float = 0.75f
 
   companion object {
@@ -74,32 +62,21 @@ class SelfVerificationFailureSheet : ComposeBottomSheetDialogFragment() {
 
   @Composable
   override fun SheetContent() {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    LaunchedEffect(state.sendEmail) {
-      if (state.sendEmail && state.debugLogUrl != null) {
-        val subject = getString(R.string.SelfVerificationFailureSheet__email_subject)
-        val prefix = "\n${getString(R.string.HelpFragment__debug_log)} ${state.debugLogUrl}\n\n"
-        val body = SupportEmailUtil.generateSupportEmailBody(context, R.string.SelfVerificationFailureSheet__email_filter, prefix, null)
-        CommunicationActions.openEmail(context, SupportEmailUtil.getSupportEmailAddress(context), subject, body)
-        dismissAllowingStateLoss()
-      } else if (state.sendEmail) {
-        Toast.makeText(requireContext(), getString(R.string.HelpFragment__could_not_upload_logs), Toast.LENGTH_LONG).show()
-        dismissAllowingStateLoss()
-      }
-    }
-
     VerifyFailureSheet(
-      state,
-      onLearnMoreClicked = {
-        CommunicationActions.openBrowserLink(requireContext(), getString(R.string.HelpFragment__link__debug_info))
+      onOpenDebugLog = {
+        CollieDebugLogSupport.openDebugLogActivity(context)
+        dismissAllowingStateLoss()
+      },
+      onOpenSupport = {
+        if (!CollieDebugLogSupport.openCollieSupport(context)) {
+          Toast.makeText(context, R.string.CollieDebugLog__error_no_browser, Toast.LENGTH_SHORT).show()
+        }
+        dismissAllowingStateLoss()
       },
       onDismiss = {
         dismissAllowingStateLoss()
-      },
-      onSubmit = {
-        viewModel.submitLogs()
       }
     )
   }
@@ -107,12 +84,11 @@ class SelfVerificationFailureSheet : ComposeBottomSheetDialogFragment() {
 
 @Composable
 fun VerifyFailureSheet(
-  state: VerificationUiState,
-  onLearnMoreClicked: () -> Unit = {},
-  onDismiss: () -> Unit = {},
-  onSubmit: () -> Unit = {}
+  onOpenDebugLog: () -> Unit = {},
+  onOpenSupport: () -> Unit = {},
+  onDismiss: () -> Unit = {}
 ) {
-  return Column(
+  Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = Modifier
       .fillMaxWidth()
@@ -131,7 +107,7 @@ fun VerifyFailureSheet(
     )
 
     Text(
-      text = stringResource(R.string.SelfVerificationFailureSheet__title),
+      text = stringResource(R.string.CollieDebugLog__self_verification_title),
       style = MaterialTheme.typography.headlineSmall,
       textAlign = TextAlign.Center,
       modifier = Modifier.padding(vertical = 12.dp),
@@ -139,52 +115,38 @@ fun VerifyFailureSheet(
     )
 
     Text(
-      text = buildAnnotatedString {
-        append(stringResource(id = R.string.SelfVerificationFailureSheet__body))
-        append(" ")
-
-        withLink(
-          LinkAnnotation.Clickable(tag = "learn-more") { onLearnMoreClicked() }
-        ) {
-          withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-            append(stringResource(id = R.string.SelfVerificationFailureSheet__learn_more))
-          }
-        }
-      },
+      text = stringResource(R.string.CollieDebugLog__self_verification_body),
       textAlign = TextAlign.Center,
       style = MaterialTheme.typography.bodyLarge,
       color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
-    Row(
+    Column(
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
       modifier = Modifier
         .fillMaxWidth()
-        .padding(top = 54.dp, bottom = 28.dp)
+        .padding(top = 32.dp, bottom = 24.dp)
     ) {
       Buttons.LargeTonal(
-        onClick = onDismiss,
-        modifier = Modifier.weight(1f)
+        onClick = onOpenDebugLog,
+        modifier = Modifier.fillMaxWidth()
       ) {
-        Text(stringResource(id = R.string.SelfVerificationFailureSheet__no_thanks))
+        Text(stringResource(id = R.string.CollieDebugLog__open_debug_log))
       }
-      Spacer(modifier = Modifier.size(12.dp))
+
       Buttons.LargeTonal(
-        onClick = if (state.showAsProgress) {
-          {}
-        } else {
-          onSubmit
-        },
-        modifier = Modifier.weight(1f)
+        onClick = onOpenSupport,
+        modifier = Modifier.fillMaxWidth()
       ) {
-        if (state.showAsProgress) {
-          CircularProgressIndicator(
-            strokeWidth = 3.dp,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.size(24.dp)
-          )
-        } else {
-          Text(stringResource(id = R.string.SelfVerificationFailureSheet__submit))
-        }
+        Text(stringResource(id = R.string.CollieDebugLog__open_support))
+      }
+
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Text(stringResource(id = R.string.CollieDebugLog__no_thanks))
       }
     }
   }
@@ -194,6 +156,6 @@ fun VerifyFailureSheet(
 @Composable
 fun VerifyFailureSheetPreview() {
   Previews.BottomSheetContentPreview {
-    VerifyFailureSheet(state = VerificationUiState())
+    VerifyFailureSheet()
   }
 }

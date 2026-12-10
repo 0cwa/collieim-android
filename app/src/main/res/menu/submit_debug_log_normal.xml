@@ -13,9 +13,9 @@
       app:showAsAction="collapseActionView|always" />
 
   <item
-      android:id="@+id/menu_save"
-      android:icon="@drawable/symbol_save_android_24"
-      android:title="@string/SubmitDebugLogActivity_save"
+      android:id="@+id/menu_open_support"
+      android:icon="@drawable/symbol_help_24"
+      android:title="@string/CollieDebugLog__open_support"
       android:visible="false"
       app:showAsAction="never" />
 

@@ -151,7 +151,7 @@ object CustomThemeColor {
   }
 
   private fun readSystemContrast(context: Context): Float {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    if (Build.VERSION.SDK_INT < 34) {
       return 0f
     }
     val contrast = try {

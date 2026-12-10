@@ -4,13 +4,21 @@
 
 package org.signal.core.ui.compose.theme
 
+import android.app.UiModeManager
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
+import android.util.TypedValue
 import android.view.ContextThemeWrapper
+import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
+import androidx.annotation.VisibleForTesting
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.color.DynamicColorsOptions
@@ -28,7 +36,28 @@ object CustomThemeColor {
   const val DEFAULT_PREVIEW_COLOR: Int = 0xFF7B4D88.toInt()
 
   private const val PREFIX = "custom:"
+  private const val THEME_COLOR_CACHE_SIZE = 32
   private val rgbPattern = Regex("[0-9a-fA-F]{6}")
+
+  private data class ThemeColorCacheKey(
+    @ColorInt val seed: Int,
+    val dark: Boolean,
+    @AttrRes val attr: Int,
+    val contrast: Float
+  )
+
+  private val themeColorCache = object : LinkedHashMap<ThemeColorCacheKey, Int>(THEME_COLOR_CACHE_SIZE, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ThemeColorCacheKey, Int>?): Boolean {
+      return size > THEME_COLOR_CACHE_SIZE
+    }
+  }
+
+  @VisibleForTesting
+  fun clearThemeColorCache() {
+    synchronized(themeColorCache) {
+      themeColorCache.clear()
+    }
+  }
 
   @JvmStatic
   fun selection(@ColorInt color: Int): String = PREFIX + hex(color)
@@ -62,6 +91,75 @@ object CustomThemeColor {
   ): ColorScheme {
     val base = scheme(context, seed, dark) ?: fallbackPreviewScheme(seed, dark)
     return if (dark && pureBlack) base.withPureBlack() else base
+  }
+
+  /**
+   * Resolves a Material color attribute from the personalized dynamic theme for [seed],
+   * or null when dynamic color wrapping is unavailable or [attr] cannot be resolved.
+   */
+  @ColorInt
+  fun resolveThemeColor(context: Context, @ColorInt seed: Int, dark: Boolean, @AttrRes attr: Int): Int? {
+    val key = ThemeColorCacheKey(
+      seed = seed,
+      dark = dark,
+      attr = attr,
+      contrast = readSystemContrast(context)
+    )
+    synchronized(themeColorCache) {
+      themeColorCache[key]?.let { return it }
+    }
+
+    val nightMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+    val currentConfig = context.resources?.configuration
+    val configured = if (currentConfig != null && (currentConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != nightMode) {
+      val updated = Configuration(currentConfig).apply {
+        uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightMode
+      }
+      context.createConfigurationContext(updated)
+    } else {
+      context
+    }
+    val base = ContextThemeWrapper(configured, if (dark) MaterialR.style.Theme_Material3_Dark else MaterialR.style.Theme_Material3_Light)
+    val themed = DynamicColors.wrapContextIfAvailable(
+      base,
+      DynamicColorsOptions.Builder()
+        .setThemeOverlay(MaterialR.style.ThemeOverlay_Material3_PersonalizedColors)
+        .setContentBasedSource(seed)
+        .build()
+    )
+    if (themed === base) return null
+    val typedValue = TypedValue()
+    if (!themed.theme.resolveAttribute(attr, typedValue, true)) return null
+    val resolved = try {
+      if (typedValue.resourceId != 0) {
+        ContextCompat.getColor(themed, typedValue.resourceId)
+      } else if (typedValue.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) {
+        typedValue.data
+      } else {
+        return null
+      }
+    } catch (_: Resources.NotFoundException) {
+      return null
+    }
+    val opaqueResult = resolved.takeIf { (resolved ushr 24) != 0 }
+    if (opaqueResult != null) {
+      synchronized(themeColorCache) {
+        themeColorCache[key] = opaqueResult
+      }
+    }
+    return opaqueResult
+  }
+
+  private fun readSystemContrast(context: Context): Float {
+    if (Build.VERSION.SDK_INT < 34) {
+      return 0f
+    }
+    val contrast = try {
+      context.getSystemService(UiModeManager::class.java)?.contrast ?: 0f
+    } catch (_: RuntimeException) {
+      0f
+    }
+    return if (contrast == 0f) 0f else contrast
   }
 
   internal fun scheme(context: Context, @ColorInt seed: Int, dark: Boolean): ColorScheme? {

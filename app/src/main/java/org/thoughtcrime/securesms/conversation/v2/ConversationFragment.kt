@@ -628,6 +628,7 @@ class ConversationFragment :
   private lateinit var adapter: ConversationAdapterV2
   private lateinit var typingIndicatorAdapter: ConversationTypingIndicatorAdapter
   private lateinit var recyclerViewColorizer: RecyclerViewColorizer
+  private var lastObservedChatColors: ChatColors? = null
   private lateinit var attachmentManager: AttachmentManager
   private lateinit var multiselectItemDecoration: MultiselectItemDecoration
   private lateinit var conversationHeaderPositionDecoration: ConversationHeaderPositionDecoration
@@ -1197,6 +1198,18 @@ class ConversationFragment :
 
     initializeConversationThreadUi()
 
+    lastObservedChatColors = viewModel.chatColorsSnapshot.chatColors
+    disposables += viewModel.chatColorsState
+      .subscribeBy { updatedColors ->
+        val shouldRebind = lastObservedChatColors != updatedColors
+        lastObservedChatColors = updatedColors
+        presentChatColors(updatedColors)
+        if (shouldRebind && adapter.itemCount > 0) {
+          adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
+      }
+    viewModel.refreshChatColors()
+
     val conversationToolbarOnScrollHelper = ConversationToolbarOnScrollHelper(
       requireActivity(),
       listOf(binding.toolbarBackground),
@@ -1328,6 +1341,7 @@ class ConversationFragment :
 
   override fun onResume() {
     super.onResume()
+    viewModel.refreshChatColors()
     linkPreviewViewModel.refreshImagePreference()
     if (CollieFlags.textFilters) {
       adapter.refreshTextFilters((viewModel.recipientSnapshot?.id ?: args.recipientId).toLong())

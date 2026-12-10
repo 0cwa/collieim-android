@@ -49,8 +49,9 @@ sealed class ChatColorSelectionRepository(context: Context) {
     }
 
     override fun getChatColors(consumer: (ChatColors) -> Unit) {
-      if (SignalStore.chatColors.hasChatColors) {
-        consumer(requireNotNull(SignalStore.chatColors.chatColors))
+      val global = SignalStore.chatColors.chatColors
+      if (global != null && global.id != ChatColors.Id.Auto) {
+        consumer(global)
       } else {
         getWallpaper { wallpaper ->
           if (wallpaper != null) {

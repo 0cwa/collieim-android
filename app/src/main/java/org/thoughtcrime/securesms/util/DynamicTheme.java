@@ -201,7 +201,7 @@ public class DynamicTheme {
     return ConfigurationUtil.getNightModeConfiguration(context) + "|" + dynamic + "|" + (palette != null ? palette : "") + "|" + pureBlack + custom;
   }
 
-  private static boolean isEffectiveDark(@NonNull Context context) {
+  public static boolean isEffectiveDark(@NonNull Context context) {
     switch (AppCompatDelegate.getDefaultNightMode()) {
       case AppCompatDelegate.MODE_NIGHT_YES:
         return true;

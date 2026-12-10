@@ -17,6 +17,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -272,6 +273,8 @@ import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryReplace
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryResultsControllerV2
 import org.thoughtcrime.securesms.conversation.ui.inlinequery.InlineQueryViewModelV2
 import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationDialogFragment
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationPreferences
 import org.thoughtcrime.securesms.conversation.translation.InlineTranslationRows
 import org.thoughtcrime.securesms.conversation.v2.computed.ConversationMessageComputeWorkers
 import org.thoughtcrime.securesms.conversation.v2.data.AvatarDownloadStateCache
@@ -706,7 +709,46 @@ class ConversationFragment :
       return
     }
 
-    minimumVisibleContentPx = MINIMUM_VISIBLE_MESSAGES_DP.dp + binding.toolbar.bottom.coerceAtLeast(0) + inputPanel.height
+    minimumVisibleContentPx = MINIMUM_VISIBLE_MESSAGES_DP.dp +
+      binding.toolbar.bottom.coerceAtLeast(0) +
+      binding.conversationBanner.inlineTranslationBannerHeight() +
+      inputPanel.height
+  }
+
+  private fun updateConversationTopPadding() {
+    if (view == null) {
+      return
+    }
+
+    val toolbarBottom = binding.toolbar.bottom
+    // Bug: ConstraintLayout can provide a negative value for the toolbar causing RV layout problems
+    if (toolbarBottom < 0) return
+
+    inputPanel.setReservedTopSpace(toolbarBottom)
+
+    // Bug: LinearLayoutManger can get stuck and not layout children under Compose's AndroidFragment if updated too quickly.
+    val rv = binding.conversationItemRecycler
+    applyToolbarPaddingRunnable?.let { rv.removeCallbacks(it) }
+    val runnable = Runnable {
+      if (view == null) return@Runnable
+      val resolvedToolbarBottom = binding.toolbar.bottom
+      if (resolvedToolbarBottom < 0) return@Runnable
+      val topSpace = resolvedToolbarBottom + binding.conversationBanner.inlineTranslationBannerHeight()
+      if (rv.paddingTop != topSpace) {
+        rv.padding(top = topSpace)
+      }
+      if (::conversationHeaderPositionDecoration.isInitialized) {
+        val newMargin = topSpace + 16.dp
+        if (conversationHeaderPositionDecoration.toolbarMargin != newMargin) {
+          conversationHeaderPositionDecoration.toolbarMargin = newMargin
+          rv.invalidateItemDecorations()
+        }
+      }
+    }
+    applyToolbarPaddingRunnable = runnable
+    rv.post(runnable)
+
+    updateMinimumVisibleContent()
   }
 
   private val mediaKeyboardRepository: SignalMediaKeyboardRepository by lazy(LazyThreadSafetyMode.NONE) {
@@ -1226,31 +1268,13 @@ class ConversationFragment :
       viewModel.onChatBoundsChanged(Rect(left, top, right, bottom))
     }
 
-    binding.toolbar.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, oldBottom ->
+    binding.toolbar.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ ->
       // Bug: ConstraintLayout can provide a negative value for the toolbar causing RV layout problems
       if (bottom < 0) return@addOnLayoutChangeListener
-
-      inputPanel.setReservedTopSpace(bottom)
-
-      // Bug: LinearLayoutManger can get stuck and not layout children under Compose's AndroidFragment if updated too quickly.
-      val rv = binding.conversationItemRecycler
-      applyToolbarPaddingRunnable?.let { rv.removeCallbacks(it) }
-      val runnable = Runnable {
-        if (view == null) return@Runnable
-        rv.padding(top = bottom)
-        if (bottom != oldBottom && ::conversationHeaderPositionDecoration.isInitialized) {
-          val newMargin = bottom + 16.dp
-          if (conversationHeaderPositionDecoration.toolbarMargin != newMargin) {
-            conversationHeaderPositionDecoration.toolbarMargin = newMargin
-            rv.invalidateItemDecorations()
-          }
-        }
-      }
-      applyToolbarPaddingRunnable = runnable
-      rv.post(runnable)
-
-      updateMinimumVisibleContent()
+      updateConversationTopPadding()
     }
+
+    binding.conversationBanner.onInlineTranslationBannerLayoutChanged = ::updateConversationTopPadding
 
     inputPanel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
       updateMinimumVisibleContent()
@@ -1339,6 +1363,8 @@ class ConversationFragment :
     if (SignalStore.rateLimit.needsRecaptcha()) {
       RecaptchaProofBottomSheetFragment.show(childFragmentManager)
     }
+
+    presentInlineTranslationBanner()
   }
 
   private var externalGalleryValidation: Job? = null
@@ -1883,6 +1909,7 @@ class ConversationFragment :
         .flowOn(Dispatchers.Main)
         .collect { (messages, wallpaper) ->
           presentPinnedMessage(pinnedMessages = messages, hasWallpaper = wallpaper != null)
+          presentInlineTranslationBanner()
         }
     }
 
@@ -2038,6 +2065,31 @@ class ConversationFragment :
       binding.conversationBanner.hidePinnedMessageStub()
     }
     firstPinRender = false
+  }
+
+  private fun presentInlineTranslationBanner() {
+    if (!CollieFlags.inlineTranslation || !CollieglotIdentity.configured || args.isIncognito) {
+      binding.conversationBanner.hideInlineTranslationBanner()
+      return
+    }
+    val recipient = viewModel.recipientSnapshot
+    val preferences = InlineTranslationPreferences(requireContext(), args.recipientId)
+    val isActive = preferences.read() != null
+    val show = isActive &&
+      this::adapter.isInitialized &&
+      adapter.isMessageRequestAccepted &&
+      recipient != null &&
+      !recipient.isSelf &&
+      !recipient.isReleaseNotes
+    if (show) {
+      val hasWallpaper = viewModel.wallpaperSnapshot != null || recipient?.wallpaper != null
+      binding.conversationBanner.showInlineTranslationBanner(
+        hasWallpaper = hasWallpaper,
+        onTurnOff = { preferences.write(null) }
+      )
+    } else {
+      binding.conversationBanner.hideInlineTranslationBanner()
+    }
   }
 
   private fun presentTypingIndicator() {
@@ -2275,7 +2327,12 @@ class ConversationFragment :
 
   @MainThread
   private fun updateMessageRequestAcceptedState(isMessageRequestAccepted: Boolean) {
+    val changed = adapter.isMessageRequestAccepted != isMessageRequestAccepted
     adapter.setMessageRequestIsAccepted(isMessageRequestAccepted)
+    presentInlineTranslationBanner()
+    if (changed) {
+      invalidateOptionsMenu()
+    }
   }
 
   private fun invalidateOptionsMenu() {
@@ -2453,6 +2510,8 @@ class ConversationFragment :
     if (!inputPanel.isHidden) {
       setNavBarBackgroundColor(wallpaperEnabled)
     }
+
+    presentInlineTranslationBanner()
   }
 
   private fun applyReleaseNotesWallpaper() {
@@ -2879,10 +2938,43 @@ class ConversationFragment :
       displayDialogFragment = { it.show(childFragmentManager, null) }
     )
 
-    if (!args.isIncognito && CollieglotIdentity.configured) {
-      adapter.inlineTranslationRows = InlineTranslationRows(binding.conversationItemRecycler, viewLifecycleOwner, args.recipientId, args.threadId) {
-        isResumed && isDisplayedByHost() && adapter.isMessageRequestAccepted
+    if (!args.isIncognito && CollieFlags.inlineTranslation && CollieglotIdentity.configured) {
+      adapter.inlineTranslationRows = InlineTranslationRows(
+        recycler = binding.conversationItemRecycler,
+        owner = viewLifecycleOwner,
+        recipientId = args.recipientId,
+        threadId = args.threadId,
+        foregroundHost = { isResumed && isDisplayedByHost() && adapter.isMessageRequestAccepted }
+      )
+      val preferences = InlineTranslationPreferences(requireContext(), args.recipientId)
+      val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == preferences.key || key == null) {
+          val refresh = {
+            if (view != null) {
+              presentInlineTranslationBanner()
+              invalidateOptionsMenu()
+            }
+          }
+          if (Looper.myLooper() == Looper.getMainLooper()) {
+            refresh()
+          } else {
+            handler.post(refresh)
+          }
+        }
       }
+      viewLifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+        private val strongListener = preferenceListener
+
+        override fun onStart(owner: LifecycleOwner) {
+          preferences.preferences.registerOnSharedPreferenceChangeListener(strongListener)
+          presentInlineTranslationBanner()
+          invalidateOptionsMenu()
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+          preferences.preferences.unregisterOnSharedPreferenceChangeListener(strongListener)
+        }
+      })
     }
 
     typingIndicatorAdapter = ConversationTypingIndicatorAdapter(Glide.with(this))
@@ -4986,6 +5078,21 @@ class ConversationFragment :
 
     override fun getSnapshot(): ConversationOptionsMenu.Snapshot {
       val recipient: Recipient? = viewModel.recipientSnapshot
+      val isInlineTranslationActive = if (CollieFlags.inlineTranslation && CollieglotIdentity.configured && !args.isIncognito) {
+        InlineTranslationPreferences(requireContext(), args.recipientId).read() != null
+      } else {
+        false
+      }
+      val isDeprecatedGroup = recipient?.let { it.isPushV1Group || it.isMmsGroup } == true
+      val showInlineTranslationToggle = CollieFlags.inlineTranslation &&
+        CollieglotIdentity.configured &&
+        !args.isIncognito &&
+        viewModel.messageRequestState.isAccepted &&
+        recipient != null &&
+        !recipient.isSelf &&
+        !recipient.isReleaseNotes &&
+        (isInlineTranslationActive || (!recipient.isBlocked && recipient.isRegistered && !isDeprecatedGroup))
+
       return ConversationOptionsMenu.Snapshot(
         recipient = recipient,
         isPushAvailable = viewModel.isPushAvailable,
@@ -4998,7 +5105,9 @@ class ConversationFragment :
         threadId = args.threadId,
         messageRequestState = viewModel.messageRequestState,
         isInBubble = args.conversationScreenType.isInBubble,
-        isCallingDisabled = isDeviceCallingDisabled()
+        isCallingDisabled = isDeviceCallingDisabled(),
+        showInlineTranslationToggle = showInlineTranslationToggle,
+        isInlineTranslationActive = isInlineTranslationActive
       )
     }
 
@@ -5233,6 +5342,16 @@ class ConversationFragment :
         }
         .setNegativeButton(android.R.string.cancel, null)
         .show()
+    }
+
+    override fun handleInlineTranslationToggle() {
+      if (!CollieFlags.inlineTranslation || !CollieglotIdentity.configured || args.isIncognito) return
+      val preferences = InlineTranslationPreferences(requireContext(), args.recipientId)
+      if (preferences.read() != null) {
+        preferences.write(null)
+      } else {
+        InlineTranslationDialogFragment.show(childFragmentManager, args.recipientId)
+      }
     }
   }
 

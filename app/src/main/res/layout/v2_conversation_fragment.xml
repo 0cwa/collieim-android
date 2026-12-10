@@ -135,6 +135,14 @@
             android:layout_height="wrap_content">
 
             <ViewStub
+                android:id="@+id/inline_translation_banner_stub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:inflatedId="@+id/inline_translation_banner_compose_view"
+                android:layout="@layout/collie_inline_translation_banner_stub" />
+
+            <ViewStub
                 android:id="@+id/pinned_message_stub"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

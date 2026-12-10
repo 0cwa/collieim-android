@@ -18,6 +18,7 @@ import io.reactivex.rxjava3.kotlin.subscribeBy
 import org.signal.core.util.concurrent.LifecycleDisposable
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.messagerequests.MessageRequestState
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -63,7 +64,9 @@ internal object ConversationOptionsMenu {
         threadId,
         messageRequestState,
         isInBubble,
-        isCallingDisabled
+        isCallingDisabled,
+        showInlineTranslationToggle,
+        isInlineTranslationActive
       ) = callback.getSnapshot()
       displayedConsentToken = messageRequestState.consentToken
 
@@ -144,6 +147,20 @@ internal object ConversationOptionsMenu {
       }
 
       menuInflater.inflate(R.menu.conversation, menu)
+
+      if (CollieFlags.inlineTranslation && showInlineTranslationToggle) {
+        menuInflater.inflate(R.menu.collie_conversation_translation, menu)
+        menu.findItem(R.id.menu_inline_translation)?.apply {
+          setTitle(
+            if (isInlineTranslationActive) {
+              R.string.InlineTranslation__menu_turn_off
+            } else {
+              R.string.InlineTranslation__menu_translate
+            }
+          )
+          applyTitleSpan(MessageStyler.italicStyle())
+        }
+      }
 
       if (!recipient.isGroup && !isPushAvailable && !recipient.isReleaseNotes) {
         menuInflater.inflate(R.menu.conversation_insecure, menu)
@@ -244,6 +261,7 @@ internal object ConversationOptionsMenu {
         R.id.menu_conversation_settings -> callback.handleConversationSettings()
         R.id.menu_expiring_messages_off, R.id.menu_expiring_messages -> callback.handleSelectMessageExpiration()
         R.id.menu_export -> callback.handleExportChat()
+        R.id.menu_inline_translation -> callback.handleInlineTranslationToggle()
         R.id.menu_create_bubble -> callback.handleCreateBubble()
         androidx.appcompat.R.id.home -> callback.handleGoHome()
         R.id.menu_block -> callback.handleBlock()
@@ -310,7 +328,9 @@ internal object ConversationOptionsMenu {
     val threadId: Long,
     val messageRequestState: MessageRequestState,
     val isInBubble: Boolean,
-    val isCallingDisabled: Boolean = false
+    val isCallingDisabled: Boolean = false,
+    val showInlineTranslationToggle: Boolean = false,
+    val isInlineTranslationActive: Boolean = false
   )
 
   /**
@@ -346,5 +366,6 @@ internal object ConversationOptionsMenu {
     fun handleMessageRequestAccept(expectedGroupEpisode: String?)
     fun handleDeleteConversation()
     fun handleExportChat()
+    fun handleInlineTranslationToggle()
   }
 }

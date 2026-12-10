@@ -171,9 +171,9 @@ class AppearancePaletteRuntimeTest {
 
     ActivityScenario.launch(MainActivity::class.java).use { main ->
       val previous = openAppearance(main, navigationSettings)
-      scrollTo(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR)
-      compose.onNodeWithTag(AppearanceSettingsTestTags.ROW_CUSTOM_COLOR).performClick()
-      compose.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX).performScrollTo().performTextReplacement(CustomThemeColor.hex(seed))
+      scrollTo(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID))
+      compose.onNodeWithTag(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID)).performClick()
+      compose.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX).performScrollTo().performTextReplacement("#${CustomThemeColor.hex(seed)}")
       saveScreenshot("appearance-custom-$mode-picker")
       compose.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_APPLY).performClick()
 

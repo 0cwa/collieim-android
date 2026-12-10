@@ -23,6 +23,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.TextFiltersDialog
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsRepository
 import org.thoughtcrime.securesms.components.settings.app.labs.LabsSettingsViewModel
+import org.thoughtcrime.securesms.database.CollieDeleteSanitizer
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.pin.RecoveryPinGuard
@@ -36,6 +37,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
   var swipeToReplyTowardStart by remember { mutableStateOf(SignalStore.settings.swipeToReplyTowardStart) }
   var swipeToArchive by remember { mutableStateOf(SignalStore.settings.swipeToArchive) }
   var recoveryPinGuardEnabled by remember { mutableStateOf(SignalStore.pin.recoveryPinGuardEnabled) }
+  var deletedMessageCleanupEnabled by remember { mutableStateOf(CollieFlags.deletedMessageCleanup && SignalStore.settings.deletedMessageCleanupEnabled) }
   var protectBackupKey by remember { mutableStateOf(BackupKeyAuthentication.isEnabled(context)) }
   var keepMusicPlayingWhileRecording by remember { mutableStateOf(SignalStore.voiceNoteRecording.keepMusicPlayingWhileRecording) }
   val authenticate = rememberBackupKeyPhoneAuthentication(stringResource(R.string.RemoteBackupsSettingsFragment__unlock_to_view_backup_key))
@@ -66,6 +68,15 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     showCalls = CollieFlags.callSafety,
     showHardening = CollieFlags.hardeningSettings,
     showUsbLock = CollieFlags.usbLock,
+    showDeletedMessageCleanup = CollieFlags.deletedMessageCleanup,
+    deletedMessageCleanupEnabled = deletedMessageCleanupEnabled,
+    onDeletedMessageCleanupChanged = { enabled ->
+      if (CollieFlags.deletedMessageCleanup) {
+        SignalStore.settings.deletedMessageCleanupEnabled = enabled
+        deletedMessageCleanupEnabled = enabled
+        CollieDeleteSanitizer.onPreferenceChanged(enabled)
+      }
+    },
     onTextFiltersClick = if (CollieFlags.textFilters) ({ editingTextFilters = true }) else null,
     onAppUpdatesClick = { parentEventEmitter.navigateTo(AppSettingsRoute.AppUpdates) },
     showSwipeToArchive = CollieFlags.disableSwipeToArchive,

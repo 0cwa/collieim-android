@@ -164,7 +164,7 @@ class MediaOverviewContextMenu(
   private fun getRemoveAttachmentsActionItem(mediaRecord: MediaTable.MediaRecord): ActionItem? {
     if (!MediaActions.canOfferAttachmentRemoval(mediaRecord)) return null
     return ActionItem(
-      iconRes = CoreUiR.drawable.symbol_trash_24,
+      iconRes = CoreUiR.drawable.symbol_file_slash_24,
       title = fragment.getString(R.string.CollieAttachmentRemoval_action)
     ) {
       MediaActions.handleRemoveAttachments(fragment, listOf(mediaRecord))

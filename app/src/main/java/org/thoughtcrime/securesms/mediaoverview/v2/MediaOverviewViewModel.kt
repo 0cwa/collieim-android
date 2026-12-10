@@ -59,6 +59,7 @@ class MediaOverviewViewModel(
     MediaOverviewState(
       isAllThreads = isAllThreads,
       canShareSelection = CollieFlags.shareSelectedStorageMedia,
+      attachmentRemovalEnabled = CollieFlags.attachmentRemoval,
       selectedTab = if (isAllThreads) Tab.ALL else Tab.MEDIA,
       sorting = if (isAllThreads) MediaOverviewState.Sorting.LARGEST else MediaOverviewState.Sorting.NEWEST,
       detailLayout = isAllThreads
@@ -140,13 +141,23 @@ class MediaOverviewViewModel(
         val item = consumeContextMenuItem() ?: return
         save(setOf(item.key))
       }
+      MediaOverviewEvent.ContextMenuRemoveAttachmentClicked -> {
+        val item = consumeContextMenuItem() ?: return
+        if (!CollieFlags.attachmentRemoval || !item.canRemoveAttachment || item.key !is MediaOverviewItem.Key.Attachment) return
+        _state.update { it.copy(dialog = Dialog.ConfirmRemoveAttachments(setOf(item.key))) }
+      }
       MediaOverviewEvent.ContextMenuDeleteClicked -> {
         val item = consumeContextMenuItem() ?: return
         _state.update { it.copy(dialog = Dialog.ConfirmDelete(setOf(item.key))) }
       }
       MediaOverviewEvent.ContextMenuSelectClicked -> {
         val item = consumeContextMenuItem() ?: return
-        _state.update { it.copy(selection = mapOf(item.key to item.size)) }
+        _state.update {
+          it.copy(
+            selection = mapOf(item.key to item.size),
+            removableSelectionKeys = if (it.attachmentRemovalEnabled && item.canRemoveAttachment) setOf(item.key) else emptySet()
+          )
+        }
       }
       MediaOverviewEvent.ContextMenuJumpToMessageClicked -> {
         val item = consumeContextMenuItem() ?: return
@@ -158,11 +169,25 @@ class MediaOverviewViewModel(
       MediaOverviewEvent.SelectAllClicked -> {
         selectAll()
       }
+      MediaOverviewEvent.RemoveSelectedAttachmentsClicked -> {
+        if (!CollieFlags.attachmentRemoval) return
+        val removableKeys = _state.value.removableSelectionKeys.intersect(_state.value.selectedKeys)
+        if (removableKeys.isEmpty()) return
+        _state.update { it.copy(dialog = Dialog.ConfirmRemoveAttachments(removableKeys)) }
+      }
       MediaOverviewEvent.DeleteSelectedClicked -> {
         _state.update { it.copy(dialog = Dialog.ConfirmDelete(it.selectedKeys)) }
       }
       MediaOverviewEvent.SelectionCleared -> {
-        _state.update { it.copy(selection = emptyMap()) }
+        _state.update { it.copy(selection = emptyMap(), removableSelectionKeys = emptySet()) }
+      }
+      MediaOverviewEvent.RemoveAttachmentsConfirmed -> {
+        if (!CollieFlags.attachmentRemoval) {
+          _state.update { it.copy(dialog = Dialog.None) }
+          return
+        }
+        val dialog = _state.value.dialog as? Dialog.ConfirmRemoveAttachments ?: return
+        removeAttachments(dialog.keys)
       }
       MediaOverviewEvent.DeleteConfirmed -> {
         val dialog = _state.value.dialog as? Dialog.ConfirmDelete ?: return
@@ -181,7 +206,7 @@ class MediaOverviewViewModel(
         _state.update { it.copy(dialog = Dialog.None) }
       }
       MediaOverviewEvent.SaveFinished -> {
-        _state.update { it.copy(selection = emptyMap()) }
+        _state.update { it.copy(selection = emptyMap(), removableSelectionKeys = emptySet()) }
       }
       MediaOverviewEvent.ShareSelectedClicked -> {
         if (!CollieFlags.shareSelectedStorageMedia) return
@@ -222,8 +247,14 @@ class MediaOverviewViewModel(
 
   private fun toggleSelection(item: MediaOverviewItem) {
     _state.update {
-      val selection = if (item.key in it.selection) it.selection - item.key else it.selection + (item.key to item.size)
-      it.copy(selection = selection)
+      val removing = item.key in it.selection
+      val selection = if (removing) it.selection - item.key else it.selection + (item.key to item.size)
+      val removableSelectionKeys = when {
+        removing -> it.removableSelectionKeys - item.key
+        it.attachmentRemovalEnabled && item.canRemoveAttachment -> it.removableSelectionKeys + item.key
+        else -> it.removableSelectionKeys
+      }
+      it.copy(selection = selection, removableSelectionKeys = removableSelectionKeys)
     }
   }
 
@@ -231,9 +262,13 @@ class MediaOverviewViewModel(
     val state = _state.value
     _state.update { it.copy(dialog = Dialog.SelectAllLoading) }
 
-    val selection = repository.getAllKeysWithSizes(threadId, state.selectedTab, state.sorting)
-
-    _state.update { it.copy(selection = selection, dialog = Dialog.None) }
+    if (state.attachmentRemovalEnabled) {
+      val all = repository.getAllSelection(threadId, state.selectedTab, state.sorting)
+      _state.update { it.copy(selection = all.sizes, removableSelectionKeys = all.removableKeys, dialog = Dialog.None) }
+    } else {
+      val selection = repository.getAllKeysWithSizes(threadId, state.selectedTab, state.sorting)
+      _state.update { it.copy(selection = selection, removableSelectionKeys = emptySet(), dialog = Dialog.None) }
+    }
   }
 
   /** Drops selected or long-pressed items that have since been deleted. */
@@ -253,6 +288,7 @@ class MediaOverviewViewModel(
     _state.update {
       it.copy(
         selection = it.selection - missing,
+        removableSelectionKeys = it.removableSelectionKeys - missing,
         contextMenuItem = it.contextMenuItem?.takeIf { item -> item.key !in missing }
       )
     }
@@ -345,6 +381,7 @@ class MediaOverviewViewModel(
     _state.update {
       it.copy(
         selection = it.selection - keys,
+        removableSelectionKeys = it.removableSelectionKeys - keys,
         dialog = Dialog.DeleteProgress(processed = 0, total = keys.size)
       )
     }
@@ -354,6 +391,46 @@ class MediaOverviewViewModel(
     }
 
     _state.update { it.copy(dialog = Dialog.None) }
+  }
+
+  private suspend fun removeAttachments(keys: Set<MediaOverviewItem.Key>) {
+    if (!CollieFlags.attachmentRemoval || keys.isEmpty()) {
+      _state.update { it.copy(dialog = Dialog.None) }
+      return
+    }
+
+    _state.update {
+      it.copy(
+        selection = emptyMap(),
+        removableSelectionKeys = emptySet(),
+        dialog = Dialog.RemoveAttachmentsProgress(processed = 0, total = keys.size)
+      )
+    }
+
+    try {
+      val summary = repository.removeAttachments(keys) { processed ->
+        _state.update { it.copy(dialog = Dialog.RemoveAttachmentsProgress(processed = processed, total = keys.size)) }
+      }
+
+      _state.update {
+        it.copy(
+          dialog = Dialog.RemoveAttachmentsResult(
+            total = summary.total,
+            removed = summary.removed,
+            skipped = summary.skipped,
+            failed = summary.failed
+          )
+        )
+      }
+    } finally {
+      _state.update { state ->
+        if (state.dialog is Dialog.RemoveAttachmentsProgress) {
+          state.copy(dialog = Dialog.None)
+        } else {
+          state
+        }
+      }
+    }
   }
 
   /** Clears the open long-press menu, returning the item it was open for. */

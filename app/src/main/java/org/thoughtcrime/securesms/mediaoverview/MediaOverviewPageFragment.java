@@ -567,7 +567,7 @@ public final class MediaOverviewPageFragment extends LoggingFragment
                                      this::handleShareSelectedMedia));
       }
       if (!selectedMedia.isEmpty() && selectedMedia.stream().allMatch(MediaActions::canOfferAttachmentRemoval)) {
-        actions.add(2, new ActionItem(org.signal.core.ui.R.drawable.symbol_trash_24,
+        actions.add(2, new ActionItem(org.signal.core.ui.R.drawable.symbol_file_slash_24,
                                      getString(R.string.CollieAttachmentRemoval_short_action),
                                      this::handleRemoveSelectedAttachments));
       }

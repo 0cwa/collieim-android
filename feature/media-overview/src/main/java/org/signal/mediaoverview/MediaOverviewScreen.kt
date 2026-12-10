@@ -25,8 +25,10 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -38,6 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -84,10 +87,12 @@ object MediaOverviewTestTags {
   const val BOTTOM_BAR_SAVE = "bottom-bar-save"
   const val BOTTOM_BAR_SHARE = "bottom-bar-share"
   const val BOTTOM_BAR_SELECT_ALL = "bottom-bar-select-all"
+  const val BOTTOM_BAR_REMOVE_ATTACHMENTS = "bottom-bar-remove-attachments"
   const val BOTTOM_BAR_DELETE = "bottom-bar-delete"
   const val CONTEXT_MENU_FORWARD = "context-menu-forward"
   const val CONTEXT_MENU_SHARE = "context-menu-share"
   const val CONTEXT_MENU_SAVE = "context-menu-save"
+  const val CONTEXT_MENU_REMOVE_ATTACHMENT = "context-menu-remove-attachment"
   const val CONTEXT_MENU_DELETE = "context-menu-delete"
   const val CONTEXT_MENU_SELECT = "context-menu-select"
   const val CONTEXT_MENU_JUMP_TO_MESSAGE = "context-menu-jump-to-message"
@@ -363,6 +368,16 @@ private fun bottomBarItems(
         onClick = { onEvent(MediaOverviewEvent.SelectAllClicked) }
       )
     )
+    if (state.canRemoveSelectedAttachments) {
+      add(
+        BottomBarItem(
+          icon = SignalIcons.FileSlash.imageVector,
+          label = stringResource(R.string.MediaOverviewScreen__remove_files),
+          testTag = MediaOverviewTestTags.BOTTOM_BAR_REMOVE_ATTACHMENTS,
+          onClick = { onEvent(MediaOverviewEvent.RemoveSelectedAttachmentsClicked) }
+        )
+      )
+    }
     add(
       BottomBarItem(
         icon = SignalIcons.Trash.imageVector,
@@ -405,7 +420,85 @@ private fun MediaOverviewDialog(
       )
     }
     is MediaOverviewState.Dialog.DeleteProgress -> {
-      DeleteProgressDialog(dialog)
+      ProgressDialog(
+        title = stringResource(R.string.MediaOverviewScreen__deleting),
+        processed = dialog.processed,
+        total = dialog.total
+      )
+    }
+    is MediaOverviewState.Dialog.ConfirmRemoveAttachments -> {
+      val count = dialog.keys.size
+      Dialogs.BaseAlertDialog(
+        onDismissRequest = { onEvent(MediaOverviewEvent.DialogDismissed) },
+        title = { Text(text = pluralStringResource(R.plurals.MediaOverviewScreen__remove_attachments_confirm_title, count, count)) },
+        text = {
+          Text(
+            text = pluralStringResource(R.plurals.MediaOverviewScreen__remove_attachments_confirm_message, count, count),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+          )
+        },
+        confirmButton = {
+          TextButton(
+            onClick = { onEvent(MediaOverviewEvent.RemoveAttachmentsConfirmed) },
+            modifier = Modifier.testTag(Dialogs.TEST_TAG_ALERT_DIALOG_CONFIRM_BUTTON)
+          ) {
+            Text(
+              text = pluralStringResource(R.plurals.MediaOverviewScreen__remove_attachments_confirm_button, count, count),
+              color = MaterialTheme.colorScheme.primary
+            )
+          }
+        },
+        dismissButton = {
+          TextButton(
+            onClick = { onEvent(MediaOverviewEvent.DialogDismissed) },
+            modifier = Modifier.testTag(Dialogs.TEST_TAG_ALERT_DIALOG_DISMISS_BUTTON)
+          ) {
+            Text(text = stringResource(android.R.string.cancel))
+          }
+        },
+        modifier = Modifier
+      )
+    }
+    is MediaOverviewState.Dialog.RemoveAttachmentsProgress -> {
+      ProgressDialog(
+        title = pluralStringResource(R.plurals.MediaOverviewScreen__removing_attachments, dialog.total),
+        processed = dialog.processed,
+        total = dialog.total
+      )
+    }
+    is MediaOverviewState.Dialog.RemoveAttachmentsResult -> {
+      Dialogs.BaseAlertDialog(
+        onDismissRequest = { onEvent(MediaOverviewEvent.DialogDismissed) },
+        title = {
+          Text(
+            text = when {
+              dialog.removed == 0 -> pluralStringResource(R.plurals.MediaOverviewScreen__remove_attachments_error, dialog.total)
+              dialog.skipped > 0 || dialog.failed > 0 -> stringResource(R.string.MediaOverviewScreen__remove_attachments_partial)
+              else -> pluralStringResource(R.plurals.MediaOverviewScreen__remove_attachments_complete, dialog.total)
+            }
+          )
+        },
+        text = {
+          Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+          ) {
+            Text(text = pluralStringResource(R.plurals.MediaOverviewScreen__remove_attachments_result, dialog.total, dialog.removed, dialog.total))
+            if (dialog.skipped > 0 || dialog.failed > 0) {
+              Text(text = pluralStringResource(R.plurals.MediaOverviewScreen__remove_attachments_skipped, dialog.skipped, dialog.skipped, dialog.failed))
+            }
+          }
+        },
+        confirmButton = {
+          TextButton(
+            onClick = { onEvent(MediaOverviewEvent.DialogDismissed) },
+            modifier = Modifier.testTag(Dialogs.TEST_TAG_MESSAGE_DIALOG_DISMISS_BUTTON)
+          ) {
+            Text(text = stringResource(android.R.string.ok))
+          }
+        },
+        modifier = Modifier
+      )
     }
     MediaOverviewState.Dialog.SelectAllLoading -> {
       Dialogs.IndeterminateProgressDialog()
@@ -436,7 +529,11 @@ private fun MediaOverviewDialog(
 }
 
 @Composable
-private fun DeleteProgressDialog(dialog: MediaOverviewState.Dialog.DeleteProgress) {
+private fun ProgressDialog(
+  title: String,
+  processed: Int,
+  total: Int
+) {
   Dialog(
     onDismissRequest = {},
     properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
@@ -455,13 +552,13 @@ private fun DeleteProgressDialog(dialog: MediaOverviewState.Dialog.DeleteProgres
           .padding(24.dp)
       ) {
         Text(
-          text = stringResource(R.string.MediaOverviewScreen__deleting),
+          text = title,
           style = MaterialTheme.typography.titleMedium
         )
 
-        if (dialog.total > 0) {
+        if (total > 0) {
           CircularProgressIndicator(
-            progress = { dialog.processed.toFloat() / dialog.total },
+            progress = { processed.toFloat() / total },
             modifier = Modifier.size(56.dp)
           )
         } else {
@@ -469,7 +566,7 @@ private fun DeleteProgressDialog(dialog: MediaOverviewState.Dialog.DeleteProgres
         }
 
         Text(
-          text = stringResource(R.string.MediaOverviewScreen__delete_progress_count, dialog.processed, dialog.total.coerceAtLeast(dialog.processed)),
+          text = stringResource(R.string.MediaOverviewScreen__delete_progress_count, processed, total.coerceAtLeast(processed)),
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant
         )

@@ -104,7 +104,10 @@ class UsernameEditViewModel(
     when (event) {
       UsernameEditEvent.NavigateBackClicked -> close()
       is UsernameEditEvent.NicknameChanged -> onNicknameChanged(event.nickname)
-      UsernameEditEvent.GenerateNicknameClicked -> if (CollieFlags.generateUsernameNickname) onNicknameChanged(generateNickname())
+      UsernameEditEvent.GenerateNicknameClicked -> if (CollieFlags.generateUsernameNickname) {
+        val generated = generateNickname()
+        onNicknameChanged(generated, generatedNickname = generated)
+      }
       is UsernameEditEvent.DiscriminatorChanged -> onDiscriminatorChanged(event.discriminator.take(UsernameUtil.MAX_DISCRIMINATOR_LENGTH))
       UsernameEditEvent.SubmitClicked -> {
         if (isSameUsernameRecovery()) {
@@ -124,8 +127,11 @@ class UsernameEditViewModel(
     }
   }
 
-  private fun onNicknameChanged(nickname: String) {
-    onInputChanged(cleared = nickname.isBlank()) { it.onUserChangedNickname(nickname) }
+  private fun onNicknameChanged(nickname: String, generatedNickname: String? = null) {
+    onInputChanged(
+      cleared = nickname.isBlank(),
+      generatedNickname = { generatedNickname }
+    ) { it.onUserChangedNickname(nickname) }
   }
 
   @VisibleForTesting
@@ -147,7 +153,11 @@ class UsernameEditViewModel(
    * Applies something the user typed. Clearing either half of an existing username offers to delete it; anything else
    * waits for the user to pause before reserving what they typed.
    */
-  private fun onInputChanged(cleared: Boolean, change: (UsernameEditStateMachine.State) -> UsernameEditStateMachine.State) {
+  private fun onInputChanged(
+    cleared: Boolean,
+    generatedNickname: (String?) -> String? = { it },
+    change: (UsernameEditStateMachine.State) -> UsernameEditStateMachine.State
+  ) {
     if (usernameState is UsernameState.Loading) {
       usernameState = beforeReservation
     }
@@ -159,7 +169,13 @@ class UsernameEditViewModel(
 
     input = change(input)
     saveInput()
-    update { it.copy(button = if (offerDelete) UsernameEditState.Button.DELETE else UsernameEditState.Button.SUBMIT_DISABLED, error = null) }
+    update {
+      it.copy(
+        button = if (offerDelete) UsernameEditState.Button.DELETE else UsernameEditState.Button.SUBMIT_DISABLED,
+        error = null,
+        generatedNickname = generatedNickname(it.generatedNickname)
+      )
+    }
 
     val snapshot = input
     reservation?.cancel()
@@ -380,6 +396,7 @@ class UsernameEditViewModel(
       discriminator = input.discriminator,
       showDiscriminator = usernameState.getDiscriminator() != null || UsernameEditRepository.getUsername() != null,
       canGenerateNickname = CollieFlags.generateUsernameNickname,
+      generatedNickname = state.generatedNickname.takeIf { CollieFlags.generateUsernameNickname },
       username = usernameState.usernameOrNull() ?: state.username.takeIf { usernameState is UsernameState.Loading },
       reserving = usernameState.isInProgress
     )

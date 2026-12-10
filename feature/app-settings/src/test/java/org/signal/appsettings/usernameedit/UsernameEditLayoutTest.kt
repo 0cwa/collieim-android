@@ -50,4 +50,17 @@ class UsernameEditLayoutTest : SignalLayoutStressTest() {
   fun `confirming a reset`() = assertPassesLayoutChecks(ignoreTags = userText) {
     UsernameEditScreen(state = reserved.copy(dialog = UsernameEditState.Dialog.ConfirmReset), onEvent = {})
   }
+
+  @Test
+  fun `can generate nickname`() = assertPassesLayoutChecks(ignoreTags = userText) {
+    UsernameEditScreen(state = UsernameEditState(canGenerateNickname = true), onEvent = {})
+  }
+
+  @Test
+  fun `generated nickname announcement`() = assertPassesLayoutChecks(ignoreTags = userText) {
+    UsernameEditScreen(
+      state = reserved.copy(canGenerateNickname = true, generatedNickname = "spectacular_spider_person"),
+      onEvent = {}
+    )
+  }
 }

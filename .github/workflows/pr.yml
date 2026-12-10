@@ -136,13 +136,18 @@ jobs:
   unit-test-shards:
     name: Unit tests (${{ matrix.shard }})
     needs: changes
+    if: >-
+      ${{ !(github.event_name == 'pull_request' && github.repository == '0cwa/collieim-android' &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.event.pull_request.head.ref == 'ci-app-unit-early-pilot' && github.base_ref == 'main' &&
+            !github.event.pull_request.draft && (github.event.action != 'edited' || !!github.event.changes.base.ref.from)) }}
     strategy:
       fail-fast: false
       matrix:
         shard: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == '0cwa/collieim-android' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from)) && fromJSON('["app-0","app-1"]') || fromJSON('["app-0","app-1","modules"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    steps:
+    steps: &unit-test-shard-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -327,6 +332,22 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  # Queue both app shards immediately for the trial branch, with the same shard steps and inputs.
+  early-app-unit-test-shards:
+    name: Early app unit tests (${{ matrix.shard }})
+    if: &early-app-unit-pilot >-
+      ${{ github.event_name == 'pull_request' && github.repository == '0cwa/collieim-android' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'ci-app-unit-early-pilot' && github.base_ref == 'main' &&
+          !github.event.pull_request.draft && (github.event.action != 'edited' || !!github.event.changes.base.ref.from) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [app-0, app-1]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps: *unit-test-shard-steps
+
   modules-pr-producer:
     name: Modules shard producer
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == '0cwa/collieim-android' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
@@ -339,7 +360,7 @@ jobs:
   unit-tests:
     name: Unit tests
     if: ${{ !cancelled() && needs.changes.result != 'skipped' }}
-    needs: [changes, unit-test-shards, modules-pr-producer]
+    needs: [changes, unit-test-shards, early-app-unit-test-shards, modules-pr-producer]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -367,10 +388,20 @@ jobs:
           for name in ('source-commit.txt', 'source-tree.txt'):
               (Path('build/shards/modules/build/ci') / name).write_bytes(payloads[name])
           PY
+      - name: Require successful build input detection
+        if: ${{ !cancelled() && needs.changes.result != 'success' }}
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          printf '::error::Build input change detection ended with %s\n' "$CHANGES_RESULT"
+          exit 1
       - name: Combine and verify all unit test results
         env:
+          EARLY_APP_UNIT_PILOT: *early-app-unit-pilot
+          EARLY_SHARD_RESULT: ${{ needs.early-app-unit-test-shards.result }}
           SHARD_RESULT: ${{ needs.unit-test-shards.result }}
-          MODULES_SHADOW: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == '0cwa/collieim-android' && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
+          # A base retarget supplies the previous branch name. The shell expects true or false.
+          MODULES_SHADOW: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == '0cwa/collieim-android' && !github.event.pull_request.draft && (github.event.action != 'edited' || !!github.event.changes.base.ref.from) }}
           CI_TEST_POLICY: .github/ci-required-tests.json
         run: |
           for shard in app-0 app-1 modules; do
@@ -394,7 +425,11 @@ jobs:
           python3 .github/scripts/check-unit-test-results.py --policy "$CI_TEST_POLICY" \
             --shard-root build/shards/app-0 --shard-root build/shards/app-1 \
             --shard-root build/shards/modules --json-output build/ci/unit-test-results.json
-          test "$SHARD_RESULT" = success
+          if [ "$EARLY_APP_UNIT_PILOT" = true ]; then
+            test "$EARLY_SHARD_RESULT" = success
+          else
+            test "$SHARD_RESULT" = success
+          fi
           if [ "$MODULES_SHADOW" = true ]; then
             test "${{ needs.modules-pr-producer.result }}" = success
             test -s build/shards/modules/build/host-tests/receipt.json

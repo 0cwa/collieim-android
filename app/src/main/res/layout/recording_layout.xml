@@ -42,12 +42,49 @@
         tools:text="00:00"
         tools:visibility="visible" />
 
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/record_paused_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:layout_marginEnd="6dp"
+        android:background="@drawable/tintable_pill_bg"
+        android:backgroundTint="?attr/colorSecondaryContainer"
+        android:ellipsize="end"
+        android:importantForAccessibility="no"
+        android:maxLines="1"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="2dp"
+        android:text="@string/CollieVoiceNoteRecording__paused_badge"
+        android:textAppearance="@style/Signal.Text.LabelSmall"
+        android:textColor="?attr/colorOnSecondaryContainer"
+        android:visibility="gone"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/record_pause_resume"
+        app:layout_constraintHorizontal_bias="0"
+        app:layout_constraintStart_toEndOf="@id/record_time"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:visibility="visible" />
+
+    <TextView
+        android:id="@+id/record_accessibility_status"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:accessibilityLiveRegion="polite"
+        android:clickable="false"
+        android:focusable="false"
+        android:textColor="@android:color/transparent"
+        android:textSize="1sp"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <TextView
         android:id="@+id/record_cancel"
         style="@style/Signal.Text.Caption"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
         android:layout_marginEnd="8dp"
         android:ellipsize="none"
         android:gravity="center_vertical"
@@ -57,7 +94,6 @@
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@id/record_pause_resume"
         app:layout_constraintTop_toTopOf="parent"
         tools:visibility="visible" />
 
@@ -91,6 +127,7 @@
         android:id="@+id/record_pause_resume"
         android:layout_width="40dp"
         android:layout_height="40dp"
+        android:layout_marginEnd="4dp"
         android:background="?selectableItemBackgroundBorderless"
         android:contentDescription="@string/CollieVoiceNoteRecording__pause"
         android:padding="8dp"
@@ -98,7 +135,6 @@
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@id/record_cancel"
-        app:layout_constraintStart_toEndOf="@id/frameLayout"
         app:layout_constraintTop_toTopOf="parent"
         app:srcCompat="@drawable/symbol_pause_24"
         app:tint="?attr/colorOnSurfaceVariant"

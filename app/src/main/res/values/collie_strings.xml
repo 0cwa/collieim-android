@@ -91,4 +91,5 @@
     <string name="BarkupSettings__disconnect_failed">Could not disconnect Barkup on this device. Try again.</string>
     <string name="ConversationSettings__collie_section_title">Collie</string>
     <string name="ConversationSettings__collie_section_footer">These settings apply only to this chat on this device.</string>
+    <string name="CollieStarredMessages__unstar">Unstar</string>
 </resources>

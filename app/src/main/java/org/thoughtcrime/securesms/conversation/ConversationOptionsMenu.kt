@@ -207,6 +207,10 @@ internal object ConversationOptionsMenu {
         }
       }
 
+      if (!SignalStore.labs.starredMessages || recipient.isReleaseNotes) {
+        hideMenuItem(menu, R.id.menu_starred_messages)
+      }
+
       if (!SignalStore.labs.individualChatPlaintextExport) {
         hideMenuItem(menu, R.id.menu_export)
       }
@@ -250,6 +254,7 @@ internal object ConversationOptionsMenu {
         R.id.menu_call_secure -> callback.handleDial()
         R.id.menu_video_secure -> callback.handleVideo()
         R.id.menu_view_media -> callback.handleViewMedia()
+        R.id.menu_starred_messages -> callback.onStarredMessages()
         R.id.menu_add_shortcut -> callback.handleAddShortcut()
         R.id.menu_search -> callback.handleSearch()
         R.id.menu_add_to_contacts -> callback.handleAddToContacts()
@@ -345,6 +350,7 @@ internal object ConversationOptionsMenu {
     fun handleVideo()
     fun handleDial()
     fun handleViewMedia()
+    fun onStarredMessages()
     fun handleAddShortcut()
     fun handleSearch()
     fun handleAddToContacts()

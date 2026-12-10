@@ -7,7 +7,9 @@ package org.thoughtcrime.securesms.collie.criteria
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.thoughtcrime.securesms.collie.criteria.ui.MatchMode
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderReducer
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderState
@@ -125,5 +127,151 @@ class RuleBuilderStateTest {
     assertEquals(true, matches("inherited", TagScope.ALL_SHARED))
     assertFalse(matches("private", TagScope.ALL_SHARED))
     assertEquals(true, matches("private", TagScope.PRIVATE_ONLY))
+  }
+
+  @Test
+  fun `match mode toggles between all and any while preserving row ids and auxiliary spec fields`() {
+    val first = CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))
+    val second = CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE)
+    val exception = CriteriaCondition(CriteriaField.CHAT_IS_MUTED, CriteriaOperator.IS_TRUE)
+    val customSort = SortSpec(primary = SortKey.ALPHABETICAL.wire, direction = SortDirection.ASC, pinnedFirst = false)
+    val initialSpec = CollieCriteriaSpec(
+      domain = CriteriaDomain.CHAT,
+      matchGroups = listOf(MatchGroup("group-2", listOf(first, second))),
+      except = listOf(exception),
+      alwaysIncludeIds = listOf("inc-1"),
+      alwaysExcludeIds = listOf("exc-1"),
+      sort = customSort
+    )
+    val initialState = RuleBuilderState(initialSpec)
+    val originalRowIds = initialState.groupRowIds.single()
+    assertEquals(MatchMode.ALL, initialState.matchMode)
+    assertTrue(initialState.canChangeMatchMode)
+    assertTrue(initialState.showMatchModeToggle)
+
+    val anyState = RuleBuilderReducer.reduce(initialState, RuleBuilderEvent.SetMatchMode(MatchMode.ANY))
+    assertEquals(MatchMode.ANY, anyState.matchMode)
+    assertEquals(2, anyState.spec.matchGroups.size)
+    assertEquals(listOf(listOf(first), listOf(second)), anyState.spec.matchGroups.map { it.conditions })
+    assertEquals(2, anyState.spec.matchGroups.map { it.id }.toSet().size)
+    assertEquals(listOf(listOf(originalRowIds[0]), listOf(originalRowIds[1])), anyState.groupRowIds)
+    assertEquals(listOf(exception), anyState.spec.except)
+    assertEquals(listOf("inc-1"), anyState.spec.alwaysIncludeIds)
+    assertEquals(listOf("exc-1"), anyState.spec.alwaysExcludeIds)
+    assertEquals(customSort, anyState.spec.sort)
+
+    val backToAll = RuleBuilderReducer.reduce(anyState, RuleBuilderEvent.SetMatchMode(MatchMode.ALL))
+    assertEquals(MatchMode.ALL, backToAll.matchMode)
+    assertEquals(1, backToAll.spec.matchGroups.size)
+    assertEquals(anyState.spec.matchGroups.first().id, backToAll.spec.matchGroups.single().id)
+    assertEquals(listOf(first, second), backToAll.spec.matchGroups.single().conditions)
+    assertEquals(listOf(originalRowIds), backToAll.groupRowIds)
+    assertEquals(listOf(exception), backToAll.spec.except)
+    assertEquals(listOf("inc-1"), backToAll.spec.alwaysIncludeIds)
+    assertEquals(listOf("exc-1"), backToAll.spec.alwaysExcludeIds)
+    assertEquals(customSort, backToAll.spec.sort)
+  }
+
+  @Test
+  fun `match mode toggle visibility obeys condition count and flat group structure`() {
+    val c1 = CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))
+    val c2 = CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE)
+    val c3 = CriteriaCondition(CriteriaField.CHAT_IS_PINNED, CriteriaOperator.IS_TRUE)
+
+    val emptyDraft = RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT))
+    assertTrue(emptyDraft.canChangeMatchMode)
+    assertFalse(emptyDraft.showMatchModeToggle)
+    assertEquals(MatchMode.ALL, emptyDraft.matchMode)
+
+    val singleEmptyGroup = RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("g1"))))
+    assertTrue(singleEmptyGroup.canChangeMatchMode)
+    assertFalse(singleEmptyGroup.showMatchModeToggle)
+
+    val singleCondition = RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT, matchGroups = listOf(MatchGroup("g1", listOf(c1)))))
+    assertTrue(singleCondition.canChangeMatchMode)
+    assertFalse(singleCondition.showMatchModeToggle)
+    assertEquals(MatchMode.ALL, singleCondition.matchMode)
+
+    val nestedGroups = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(c1, c2)),
+          MatchGroup("g2", listOf(c3))
+        )
+      )
+    )
+    assertFalse(nestedGroups.canChangeMatchMode)
+    assertFalse(nestedGroups.showMatchModeToggle)
+    assertEquals(MatchMode.ALL, nestedGroups.matchMode)
+
+    val mixedWithEmptyGroup = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(c1)),
+          MatchGroup("g2", emptyList())
+        )
+      )
+    )
+    assertFalse(mixedWithEmptyGroup.canChangeMatchMode)
+    assertFalse(mixedWithEmptyGroup.showMatchModeToggle)
+  }
+
+  @Test
+  fun `set match mode on empty groups does not create a vacuous match group`() {
+    val empty = RuleBuilderState(CollieCriteriaSpec(CriteriaDomain.CHAT))
+    assertEquals(empty, RuleBuilderReducer.reduce(empty, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
+    assertEquals(empty, RuleBuilderReducer.reduce(empty, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
+  }
+
+  @Test
+  fun `set match mode is a no-op on nested groups mixed empty groups and already-selected mode`() {
+    val c1 = CriteriaCondition(CriteriaField.CHAT_TYPE, CriteriaOperator.IS, CriteriaValue.Text(ChatType.GROUP))
+    val c2 = CriteriaCondition(CriteriaField.CHAT_IS_UNREAD, CriteriaOperator.IS_TRUE)
+    val c3 = CriteriaCondition(CriteriaField.CHAT_IS_PINNED, CriteriaOperator.IS_TRUE)
+
+    val nested = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(c1, c2)),
+          MatchGroup("g2", listOf(c3))
+        )
+      )
+    )
+    assertEquals(nested, RuleBuilderReducer.reduce(nested, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
+    assertEquals(nested, RuleBuilderReducer.reduce(nested, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
+
+    val mixedWithEmpty = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(c1)),
+          MatchGroup("g2", emptyList())
+        )
+      )
+    )
+    assertEquals(mixedWithEmpty, RuleBuilderReducer.reduce(mixedWithEmpty, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
+    assertEquals(mixedWithEmpty, RuleBuilderReducer.reduce(mixedWithEmpty, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
+
+    val flatAll = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("custom-all", listOf(c1, c2)))
+      )
+    )
+    assertEquals(flatAll, RuleBuilderReducer.reduce(flatAll, RuleBuilderEvent.SetMatchMode(MatchMode.ALL)))
+
+    val flatAny = RuleBuilderState(
+      CollieCriteriaSpec(
+        CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("custom-any-1", listOf(c1)),
+          MatchGroup("custom-any-2", listOf(c2))
+        )
+      )
+    )
+    assertEquals(flatAny, RuleBuilderReducer.reduce(flatAny, RuleBuilderEvent.SetMatchMode(MatchMode.ANY)))
   }
 }

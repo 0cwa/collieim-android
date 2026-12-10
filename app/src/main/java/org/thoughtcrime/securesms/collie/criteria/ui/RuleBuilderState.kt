@@ -17,6 +17,12 @@ import org.thoughtcrime.securesms.collie.criteria.SortSpec
 import org.thoughtcrime.securesms.collie.criteria.TagScope
 import java.util.UUID
 
+/** How top-level conditions combine when groups are flat enough to toggle directly. */
+enum class MatchMode {
+  ALL,
+  ANY
+}
+
 /** Everything [CollieRuleBuilder] shows. Construct a new state when replacing the whole spec. */
 data class RuleBuilderState(
   val spec: CollieCriteriaSpec,
@@ -24,7 +30,19 @@ data class RuleBuilderState(
   val inspectedItemId: String? = null,
   val groupRowIds: List<List<String>> = spec.matchGroups.map { group -> group.conditions.map { newRowId() } },
   val exceptionRowIds: List<String> = spec.except.map { newRowId() }
-)
+) {
+  val canChangeMatchMode: Boolean
+    get() = spec.matchGroups.size <= 1 || spec.matchGroups.all { it.conditions.size == 1 }
+
+  val totalConditions: Int
+    get() = spec.matchGroups.sumOf { it.conditions.size }
+
+  val showMatchModeToggle: Boolean
+    get() = canChangeMatchMode && totalConditions > 1
+
+  val matchMode: MatchMode
+    get() = if (canChangeMatchMode && spec.matchGroups.size > 1) MatchMode.ANY else MatchMode.ALL
+}
 
 private fun newRowId(): String = UUID.randomUUID().toString()
 
@@ -35,6 +53,7 @@ sealed interface RuleBuilderEvent {
   data class RemoveCondition(val groupIndex: Int, val conditionIndex: Int) : RuleBuilderEvent
   data object AddGroup : RuleBuilderEvent
   data class RemoveGroup(val groupIndex: Int) : RuleBuilderEvent
+  data class SetMatchMode(val mode: MatchMode) : RuleBuilderEvent
   data object AddException : RuleBuilderEvent
   data class UpdateException(val index: Int, val condition: CriteriaCondition) : RuleBuilderEvent
   data class RemoveException(val index: Int) : RuleBuilderEvent
@@ -71,11 +90,48 @@ object RuleBuilderReducer {
       }
 
       is RuleBuilderEvent.RemoveGroup -> state.copy(spec = spec.copy(matchGroups = spec.matchGroups.removed(event.groupIndex)), groupRowIds = state.groupRowIds.removed(event.groupIndex))
+      is RuleBuilderEvent.SetMatchMode -> applyMatchMode(state, event.mode)
       RuleBuilderEvent.AddException -> state.copy(exceptionsExpanded = true, spec = spec.copy(except = spec.except + defaultCondition(spec.domain)), exceptionRowIds = state.exceptionRowIds + newRowId())
       is RuleBuilderEvent.UpdateException -> state.copy(spec = spec.copy(except = spec.except.replaced(event.index, event.condition)))
       is RuleBuilderEvent.RemoveException -> state.copy(spec = spec.copy(except = spec.except.removed(event.index)), exceptionRowIds = state.exceptionRowIds.removed(event.index))
       is RuleBuilderEvent.SetSort -> state.copy(spec = spec.copy(sort = event.sort))
       is RuleBuilderEvent.Inspect -> state.copy(inspectedItemId = event.itemId)
+    }
+  }
+
+  private fun applyMatchMode(state: RuleBuilderState, mode: MatchMode): RuleBuilderState {
+    if (!state.canChangeMatchMode || state.matchMode == mode) return state
+    val spec = state.spec
+    if (spec.matchGroups.isEmpty()) return state
+    val flatPairs = spec.matchGroups.flatMapIndexed { groupIndex, group ->
+      val rowIds = state.groupRowIds.getOrNull(groupIndex).orEmpty()
+      group.conditions.mapIndexed { condIndex, condition ->
+        condition to (rowIds.getOrNull(condIndex) ?: newRowId())
+      }
+    }
+    return when (mode) {
+      MatchMode.ALL -> {
+        val firstGroup = spec.matchGroups.first()
+        state.copy(
+          spec = spec.copy(matchGroups = listOf(firstGroup.copy(conditions = flatPairs.map { it.first }))),
+          groupRowIds = listOf(flatPairs.map { it.second })
+        )
+      }
+
+      MatchMode.ANY -> {
+        if (flatPairs.isEmpty()) return state
+        val usedIds = HashSet<String>(flatPairs.size)
+        val groups = flatPairs.mapIndexed { index, (condition, _) ->
+          val candidate = spec.matchGroups.getOrNull(index)?.id?.takeIf { it.isNotBlank() && it !in usedIds }
+          val id = candidate ?: generateSequence(1) { it + 1 }.map { "group-$it" }.first { it !in usedIds }
+          usedIds += id
+          MatchGroup(id = id, conditions = listOf(condition))
+        }
+        state.copy(
+          spec = spec.copy(matchGroups = groups),
+          groupRowIds = flatPairs.map { listOf(it.second) }
+        )
+      }
     }
   }
 

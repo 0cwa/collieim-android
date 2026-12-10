@@ -15,6 +15,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -39,7 +42,12 @@ import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.CoreUiDependenciesRule
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.CriteriaCondition
 import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
+import org.thoughtcrime.securesms.collie.criteria.CriteriaField
+import org.thoughtcrime.securesms.collie.criteria.CriteriaOperator
+import org.thoughtcrime.securesms.collie.criteria.CriteriaValue
+import org.thoughtcrime.securesms.collie.criteria.MatchGroup
 import org.thoughtcrime.securesms.collie.criteria.SmartChatTabsCriteriaBridge
 import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilderTestTags
 import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent
@@ -212,5 +220,113 @@ class CollieCreateFolderAdvancedRulesTest {
 
     compose.onNodeWithTag(CollieSmartTabsTestTags.ADVANCED_RULES).assertDoesNotExist()
     compose.onNodeWithText("Automatic rules").assertIsDisplayed()
+  }
+
+  @Test
+  fun `chat inFolder offers name-labelled folder chips that store chatFolderId and match preview items`() {
+    val workFolder = ChatFolderRecord(
+      id = 2L,
+      name = "Work",
+      chatFolderId = ChatFolderId.generate(),
+      showGroupChats = true,
+      groupSizeRule = CollieGroupSizeRule(maxMembers = 6)
+    )
+    val allFolder = ChatFolderRecord(
+      id = 1L,
+      name = "All chats",
+      folderType = ChatFolderRecord.FolderType.ALL
+    )
+    val derived = ChatFolderRecord(
+      id = 3L,
+      name = "Derived",
+      chatFolderId = ChatFolderId.generate(),
+      criteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_IN_FOLDER, CriteriaOperator.HAS_ANY, CriteriaValue.TextList(emptyList()))))
+        )
+      )
+    )
+    var state by mutableStateOf(
+      ChatFoldersSettingsState(
+        folders = listOf(allFolder, workFolder, derived),
+        originalFolder = ChatFolder(derived),
+        currentFolder = ChatFolder(derived),
+        collieRuleBuilderState = RuleBuilderState(derived.criteria!!),
+        collieChatFacts = listOf(bookClub, family, dana)
+      )
+    )
+
+    compose.setContent {
+      SignalTheme {
+        CreateFolderScreen(
+          state = state,
+          focusRequester = FocusRequester(),
+          isNewFolder = false,
+          hasChanges = true,
+          onRuleBuilderEvent = { event ->
+            val reduced = RuleBuilderReducer.reduce(state.collieRuleBuilderState!!, event)
+            val stripped = CollieChatFolderEvaluator.stripExceptions(reduced.spec)
+            state = state.copy(
+              collieRuleBuilderState = reduced.copy(spec = stripped),
+              currentFolder = state.currentFolder.copy(folderRecord = state.currentFolder.folderRecord.copy(criteria = stripped))
+            )
+          },
+          previewItemAvatar = { Text("A") }
+        )
+      }
+    }
+
+    // Renders name-labelled folder chip instead of raw comma-separated text input.
+    compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(CollieRuleBuilderTestTags.condition(0, 0)))).assertDoesNotExist()
+    compose.onNodeWithText("Work").performScrollTo().assertIsDisplayed().performClick()
+    compose.waitForIdle()
+
+    val storedValue = state.currentFolder.folderRecord.criteria!!.matchGroups.single().conditions.single().value
+    assertEquals(CriteriaValue.TextList(listOf(workFolder.chatFolderId.toString())), storedValue)
+
+    // Book club (6 members) matches Work and therefore matches Derived; Family (12) and Dana (DM) stay Skipped.
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge("1"), useUnmergedTree = true).performScrollTo().assertTextEquals("Match")
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge("2"), useUnmergedTree = true).performScrollTo().assertTextEquals("Skipped")
+    compose.onNodeWithTag(CollieRuleBuilderTestTags.itemBadge("3"), useUnmergedTree = true).performScrollTo().assertTextEquals("Skipped")
+  }
+
+  @Test
+  fun `chat inFolder is hidden from field picker when no other folders exist`() {
+    val allFolder = ChatFolderRecord(id = 1L, name = "All chats", folderType = ChatFolderRecord.FolderType.ALL)
+    val onlyFolder = ChatFolderRecord(
+      id = 2L,
+      name = "Solo",
+      chatFolderId = ChatFolderId.generate(),
+      criteria = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(
+          MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book"))))
+        )
+      )
+    )
+    val state = ChatFoldersSettingsState(
+      folders = listOf(allFolder, onlyFolder),
+      originalFolder = ChatFolder(onlyFolder),
+      currentFolder = ChatFolder(onlyFolder),
+      collieRuleBuilderState = RuleBuilderState(onlyFolder.criteria!!),
+      collieChatFacts = listOf(bookClub)
+    )
+
+    compose.setContent {
+      SignalTheme {
+        CreateFolderScreen(
+          state = state,
+          focusRequester = FocusRequester(),
+          isNewFolder = false,
+          hasChanges = true,
+          previewItemAvatar = { Text("A") }
+        )
+      }
+    }
+
+    compose.onNodeWithText("Chat name").performScrollTo().performClick()
+    compose.waitForIdle()
+    compose.onNodeWithText("Folders").assertDoesNotExist()
   }
 }

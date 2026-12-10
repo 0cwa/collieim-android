@@ -110,6 +110,19 @@ object CollieChatFolderSql {
    * Returns null when the default conversation list order (`date DESC`) already applies.
    */
   fun orderBy(criteria: CollieCriteriaSpec?): String? {
+    val isAlphabetical = criteria?.sort?.knownKey == SortKey.ALPHABETICAL
+    return orderBy(
+      criteria = criteria,
+      selfRecipientId = if (isAlphabetical) runCatching { Recipient.self().id.toLong() }.getOrNull() else null,
+      noteToSelfTitle = if (isAlphabetical) runCatching { AppDependencies.application.getString(R.string.note_to_self) }.getOrNull() else null
+    )
+  }
+
+  internal fun orderBy(
+    criteria: CollieCriteriaSpec?,
+    selfRecipientId: Long?,
+    noteToSelfTitle: String?
+  ): String? {
     if (!CollieFlags.smartChatTabs || !CollieFlags.criteriaRuleBuilder || criteria == null) {
       return null
     }
@@ -123,13 +136,24 @@ object CollieChatFolderSql {
         "CASE WHEN COALESCE($THREAD.${ThreadTable.DATE}, 0) <= 0 THEN 1 ELSE 0 END ASC, $THREAD.${ThreadTable.DATE} ASC, $THREAD.${ThreadTable.ID} ASC"
       }
       SortKey.UNREAD_FIRST -> "($THREAD.${ThreadTable.UNREAD_COUNT} > 0 OR $THREAD.${ThreadTable.READ} = ${ThreadTable.ReadStatus.ForcedUnread.serialize()}) DESC, $THREAD.${ThreadTable.DATE} DESC, $THREAD.${ThreadTable.ID} ASC"
-      SortKey.ALPHABETICAL -> "CASE WHEN $CHAT_TITLE_EXPR IS NULL THEN 1 ELSE 0 END ASC, LOWER($CHAT_TITLE_EXPR) $dir, $THREAD.${ThreadTable.DATE} DESC, $THREAD.${ThreadTable.ID} ASC"
+      SortKey.ALPHABETICAL -> {
+        val titleExpr = chatTitleSqlExpr(selfRecipientId, noteToSelfTitle)
+        "CASE WHEN $titleExpr IS NULL THEN 1 ELSE 0 END ASC, LOWER($titleExpr) $dir, $THREAD.${ThreadTable.DATE} DESC, $THREAD.${ThreadTable.ID} ASC"
+      }
       SortKey.GROUP_SIZE -> {
         val sizeExpr = "CASE WHEN $IS_GROUP_V2 AND $ACTIVE_MEMBER_COUNT > 0 THEN $ACTIVE_MEMBER_COUNT ELSE NULL END"
         "CASE WHEN $sizeExpr IS NULL THEN 1 ELSE 0 END ASC, $sizeExpr $dir, $THREAD.${ThreadTable.DATE} DESC, $THREAD.${ThreadTable.ID} ASC"
       }
       else -> null
     }
+  }
+
+  internal fun chatTitleSqlExpr(selfRecipientId: Long?, noteToSelfTitle: String?): String {
+    if (selfRecipientId == null || noteToSelfTitle.isNullOrBlank()) {
+      return CHAT_TITLE_EXPR
+    }
+    val escaped = noteToSelfTitle.replace("\u0000", "").replace("'", "''")
+    return "CASE WHEN $THREAD.${ThreadTable.RECIPIENT_ID} = $selfRecipientId THEN '$escaped' ELSE $CHAT_TITLE_EXPR END"
   }
 
   /**

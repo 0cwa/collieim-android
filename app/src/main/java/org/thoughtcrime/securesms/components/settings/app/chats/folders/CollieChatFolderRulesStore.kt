@@ -13,6 +13,7 @@ import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaJson
 import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
 import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 /**
@@ -81,6 +82,15 @@ object CollieChatFolderRulesStore {
       Log.w(TAG, "Unreadable chat folder criteria, ignoring", e)
       null
     }
+  }
+
+  /** Whether any device-local folder currently defines advanced criteria that may depend on recipient attributes. */
+  @JvmStatic
+  fun hasAnyCriteria(): Boolean {
+    if (!CollieFlags.smartChatTabs || !CollieFlags.criteriaRuleBuilder) {
+      return false
+    }
+    return runCatching { overlay().folders.values.any { it.criteria != null } }.getOrDefault(false)
   }
 
   fun setCatchAll(config: CollieCatchAllConfig) {

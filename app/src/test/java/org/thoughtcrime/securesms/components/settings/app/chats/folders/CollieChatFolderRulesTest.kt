@@ -11,11 +11,17 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import org.signal.storage.keyvalue.KeyValueDataSet
+import org.signal.storage.keyvalue.KeyValuePersistenceException
+import org.signal.storage.keyvalue.KeyValuePersistentStorage
+import org.signal.storage.keyvalue.KeyValueStore
 import org.thoughtcrime.securesms.collie.criteria.ChatType
 import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
 import org.thoughtcrime.securesms.collie.criteria.CriteriaCondition
@@ -32,11 +38,13 @@ import org.thoughtcrime.securesms.conversationlist.AddToFolderBottomSheet
 import org.thoughtcrime.securesms.conversationlist.hasAdvancedCriteria
 import org.thoughtcrime.securesms.conversationlist.isThreadListAlreadyAdded
 import org.thoughtcrime.securesms.database.CollieChatFolderSql
+import org.thoughtcrime.securesms.database.DatabaseObserver
 import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.CollieChatFolderValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
+import java.util.concurrent.Executor
 
 class CollieChatFolderRulesTest {
 
@@ -645,6 +653,127 @@ class CollieChatFolderRulesTest {
       )
     } finally {
       unmockkObject(CollieFlags, CollieChatFolderRulesStore)
+    }
+  }
+
+  @Test
+  fun `rules store waits for persistence and leaves cache and observers unchanged on storage failure`() {
+    var shouldFail = false
+    val backing = mutableMapOf<String, String?>()
+    val storage = object : KeyValuePersistentStorage {
+      override fun writeDataSet(dataSet: KeyValueDataSet, removes: Collection<String>) {
+        if (shouldFail) {
+          throw IllegalStateException("disk full")
+        }
+        dataSet.values.forEach { (key, value) -> backing[key] = value as? String }
+        removes.forEach { backing.remove(it) }
+      }
+
+      override fun getDataSet(): KeyValueDataSet {
+        return KeyValueDataSet().apply {
+          backing.forEach { (key, value) -> putString(key, value) }
+        }
+      }
+    }
+    val values = CollieChatFolderValues(KeyValueStore(storage, Executor { it.run() }))
+    val observer = mockk<DatabaseObserver>(relaxed = true)
+
+    mockkObject(SignalStore, AppDependencies)
+    mockkStatic(SignalStore::class, AppDependencies::class)
+    try {
+      every { SignalStore.collieChatFolders } returns values
+      every { AppDependencies.databaseObserver } returns observer
+
+      val initial = CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED, customName = "Later", hideWhenEmpty = false)
+      CollieChatFolderRulesStore.setCatchAll(initial)
+      assertEquals(initial, CollieChatFolderRulesStore.catchAll())
+      verify(exactly = 1) { observer.notifyChatFolderObservers() }
+      verify(exactly = 1) { observer.notifyConversationListListeners() }
+
+      shouldFail = true
+      val failedUpdate = CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED, customName = "Broken", hideWhenEmpty = true)
+      try {
+        CollieChatFolderRulesStore.setCatchAll(failedUpdate)
+        fail("Expected KeyValuePersistenceException on storage failure")
+      } catch (_: KeyValuePersistenceException) {
+        // Expected
+      }
+
+      assertEquals(initial, CollieChatFolderRulesStore.catchAll())
+      verify(exactly = 1) { observer.notifyChatFolderObservers() }
+      verify(exactly = 1) { observer.notifyConversationListListeners() }
+    } finally {
+      unmockkStatic(SignalStore::class, AppDependencies::class)
+      unmockkObject(SignalStore, AppDependencies)
+    }
+  }
+
+  @Test
+  fun `orderBy ALPHABETICAL uses localized Note to Self title for self chat and escapes quotes`() {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.smartChatTabs } returns true
+      every { CollieFlags.criteriaRuleBuilder } returns true
+
+      val alphaAsc = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        sort = SortSpec(SortKey.ALPHABETICAL.wire, SortDirection.ASC, pinnedFirst = true)
+      )
+
+      val withSelf = CollieChatFolderSql.orderBy(alphaAsc, selfRecipientId = 42L, noteToSelfTitle = "Note to Self")!!
+      assertTrue(withSelf.contains("CASE WHEN ${ThreadTable.TABLE_NAME}.${ThreadTable.RECIPIENT_ID} = 42 THEN 'Note to Self' ELSE "))
+      assertTrue(withSelf.contains("LOWER(CASE WHEN ${ThreadTable.TABLE_NAME}.${ThreadTable.RECIPIENT_ID} = 42 THEN 'Note to Self' ELSE "))
+
+      val withApostrophe = CollieChatFolderSql.orderBy(alphaAsc, selfRecipientId = 42L, noteToSelfTitle = "User's Notes")!!
+      assertTrue(withApostrophe.contains("THEN 'User''s Notes' ELSE "))
+
+      val fallback = CollieChatFolderSql.orderBy(alphaAsc, selfRecipientId = null, noteToSelfTitle = "Note to Self")!!
+      assertFalse(fallback.contains("THEN 'Note to Self'"))
+
+      val blankTitleFallback = CollieChatFolderSql.orderBy(alphaAsc, selfRecipientId = 42L, noteToSelfTitle = "   ")!!
+      assertFalse(blankTitleFallback.contains("= 42 THEN"))
+    } finally {
+      unmockkObject(CollieFlags)
+    }
+  }
+
+  @Test
+  fun `hasAnyCriteria honors flags and stored criteria`() {
+    val folderId = ChatFolderId.generate()
+    var storedJson: String? = null
+    val values = mockk<CollieChatFolderValues>(relaxed = true)
+    every { values.overlayJson } answers { storedJson }
+    every { values.overlayJson = any() } answers { storedJson = firstArg() }
+
+    mockkObject(CollieFlags, SignalStore, AppDependencies)
+    mockkStatic(SignalStore::class, AppDependencies::class)
+    try {
+      every { CollieFlags.smartChatTabs } returns true
+      every { CollieFlags.criteriaRuleBuilder } returns true
+      every { SignalStore.collieChatFolders } returns values
+      every { AppDependencies.databaseObserver } returns mockk(relaxed = true)
+
+      assertFalse(CollieChatFolderRulesStore.hasAnyCriteria())
+
+      CollieChatFolderRulesStore.setGroupSizeRule(folderId, CollieGroupSizeRule(maxMembers = 6))
+      assertFalse(CollieChatFolderRulesStore.hasAnyCriteria())
+
+      val spec = CollieCriteriaSpec(
+        domain = CriteriaDomain.CHAT,
+        matchGroups = listOf(MatchGroup("g1", listOf(CriteriaCondition(CriteriaField.CHAT_TITLE, CriteriaOperator.CONTAINS, CriteriaValue.Text("Book")))))
+      )
+      CollieChatFolderRulesStore.setFolderRules(folderId, null, spec)
+      assertTrue(CollieChatFolderRulesStore.hasAnyCriteria())
+
+      every { CollieFlags.criteriaRuleBuilder } returns false
+      assertFalse(CollieChatFolderRulesStore.hasAnyCriteria())
+
+      every { CollieFlags.criteriaRuleBuilder } returns true
+      every { CollieFlags.smartChatTabs } returns false
+      assertFalse(CollieChatFolderRulesStore.hasAnyCriteria())
+    } finally {
+      unmockkStatic(SignalStore::class, AppDependencies::class)
+      unmockkObject(CollieFlags, SignalStore, AppDependencies)
     }
   }
 }

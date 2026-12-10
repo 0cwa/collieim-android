@@ -5,9 +5,9 @@
 
 package org.thoughtcrime.securesms.keyvalue
 
+import androidx.annotation.WorkerThread
 import org.signal.storage.keyvalue.KeyValueStore
 import org.signal.storage.keyvalue.SignalStoreValues
-import org.signal.storage.keyvalue.stringValue
 
 /**
  * Smart chat tab rules for this phone. Not synced through Storage Service, not in backups and not transferred:
@@ -23,6 +23,17 @@ class CollieChatFolderValues(store: KeyValueStore) : SignalStoreValues(store) {
 
   override val keysToIncludeInBackup: List<String> = emptyList()
 
-  /** JSON written by `CollieChatFolderRulesStore`, or null before anything was set. */
-  var overlayJson: String? by stringValue(OVERLAY, null)
+  /** JSON written by `CollieChatFolderRulesStore`, or null before anything was set. Writes wait for persistence. */
+  var overlayJson: String?
+    get() = getString(OVERLAY, null)
+    @WorkerThread
+    set(value) {
+      val writer = store.beginWrite()
+      if (value == null) {
+        writer.remove(OVERLAY)
+      } else {
+        writer.putString(OVERLAY, value)
+      }
+      writer.commitAndWaitForPersistence()
+    }
 }

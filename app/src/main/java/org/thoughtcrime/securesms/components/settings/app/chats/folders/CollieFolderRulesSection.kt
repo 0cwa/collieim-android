@@ -45,6 +45,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.AvatarImage
 import org.thoughtcrime.securesms.collie.criteria.ChatCriteriaItem
 import org.thoughtcrime.securesms.collie.criteria.ChatFolderVisibility
+import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
 import org.thoughtcrime.securesms.collie.criteria.CriteriaField
 import org.thoughtcrime.securesms.collie.criteria.SmartChatTabsCriteriaBridge
 import org.thoughtcrime.securesms.collie.criteria.ui.CollieRuleBuilder
@@ -303,8 +304,28 @@ fun CollieAdvancedRulesSection(
   }
   val folderNamesById = remember(state.folders) {
     state.folders
-      .filter { it.folderType != ChatFolderRecord.FolderType.ALL }
+      .filter { it.folderType != ChatFolderRecord.FolderType.ALL && it.deletedTimestampMs == 0L }
       .associate { it.chatFolderId.toString() to it.name }
+  }
+  val selectableFolderIds = remember(state.folders, folder.chatFolderId) {
+    state.folders
+      .filter {
+        it.folderType != ChatFolderRecord.FolderType.ALL &&
+          it.deletedTimestampMs == 0L &&
+          it.chatFolderId != folder.chatFolderId
+      }
+      .map { it.chatFolderId.toString() }
+  }
+  val availableFields = remember(selectableFolderIds) {
+    val allChatFields = CriteriaField.forDomain(CriteriaDomain.CHAT)
+    if (selectableFolderIds.isEmpty()) {
+      allChatFields.filterNot { it == CriteriaField.CHAT_IN_FOLDER }
+    } else {
+      allChatFields
+    }
+  }
+  val fieldOptions = remember(selectableFolderIds) {
+    mapOf(CriteriaField.CHAT_IN_FOLDER to selectableFolderIds)
   }
   val visibility = remember(folder.showUnread, folder.showMutedChats) {
     ChatFolderVisibility(showOnlyUnread = folder.showUnread, showMutedChats = folder.showMutedChats)
@@ -350,6 +371,8 @@ fun CollieAdvancedRulesSection(
         if (field == CriteriaField.CHAT_IN_FOLDER) folderNamesById[value] ?: value else value
       },
       showSort = true,
+      fieldOptions = fieldOptions,
+      availableFields = availableFields,
       itemAvatar = { item ->
         val facts = factsByThreadId[item.id]
         if (facts != null && previewItemAvatar != null) {

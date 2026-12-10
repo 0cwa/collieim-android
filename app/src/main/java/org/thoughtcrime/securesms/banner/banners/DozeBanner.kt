@@ -26,6 +26,7 @@ import org.thoughtcrime.securesms.banner.ui.compose.DefaultBanner
 import org.thoughtcrime.securesms.banner.ui.compose.Importance
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.util.PowerManagerCompat
+import org.signal.core.ui.R as CoreUiR
 
 class DozeBanner(private val context: Context) : Banner<Unit>() {
 
@@ -72,10 +73,12 @@ private fun Banner(contentPadding: PaddingValues, onDismissListener: () -> Unit 
     title = null,
     body = stringResource(id = R.string.DozeReminder_allow_molly_to_deliver_timely_notifications),
     importance = Importance.ERROR,
-    onDismissListener = onDismissListener,
     actions = listOf(
       Action(R.string.DozeReminder_disable_battery_restrictions) {
         onOkListener()
+      },
+      Action(CoreUiR.string.Banners__not_now) {
+        onDismissListener()
       }
     ),
     paddingValues = contentPadding

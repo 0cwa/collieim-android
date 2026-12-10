@@ -334,7 +334,7 @@ class RecipientBottomSheetDialogFragment : FixedRoundedCornerBottomSheetDialogFr
 
       if (adminStatus.isCanRemove) {
         // MOLLY: The removal completes asynchronously, so the user may have already left the screen.
-        removeFromGroupButton.setOnClickListener { viewModel.onRemoveFromGroupClicked(requireActivity(), adminStatus.isLinkActive) { this@RecipientBottomSheetDialogFragment.dismissAllowingStateLoss() } }
+        removeFromGroupButton.setOnClickListener { viewModel.onRemoveFromGroupClicked(requireActivity(), adminStatus) { this@RecipientBottomSheetDialogFragment.dismissAllowingStateLoss() } }
       }
     }
 

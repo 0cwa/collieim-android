@@ -38,6 +38,7 @@ import org.thoughtcrime.securesms.components.settings.app.collie.BackupKeyAuthen
 import org.signal.core.ui.compose.ComposeFragment
 import org.signal.core.ui.compose.Dialogs
 import org.signal.core.ui.viewModel
+import org.signal.core.util.PlayStoreUtil
 import org.signal.core.util.Result
 import org.signal.core.util.Util
 import org.signal.core.util.concurrent.SignalDispatchers
@@ -55,7 +56,6 @@ import org.thoughtcrime.securesms.database.InAppPaymentTable
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.util.CommunicationActions
-import org.thoughtcrime.securesms.util.PlayStoreUtil
 import org.signal.signallogin.R as SignalLoginR
 
 /**

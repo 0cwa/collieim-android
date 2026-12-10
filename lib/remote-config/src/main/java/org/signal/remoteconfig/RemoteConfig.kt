@@ -1534,6 +1534,14 @@ object RemoteConfig {
     hotSwappable = false
   )
 
+  @JvmStatic
+  @get:JvmName("startCallServiceWhileRinging")
+  val startCallServiceWhileRinging: Boolean by remoteBoolean(
+    key = "android.calling.startServiceWhileRinging",
+    defaultValue = false,
+    hotSwappable = true
+  )
+
   /** Whether to enable SVC in group calls. */
   @JvmStatic
   @get:JvmName("enableSvc")
@@ -1620,18 +1628,32 @@ object RemoteConfig {
     hotSwappable = true
   )
 
-  /** Whether to host app settings in the new navigation activity in place of the fragment nav graph. */
-  const val APP_SETTINGS_NAVIGATION_KEY = "android.appSettingsNavigation.2"
-
-  val useAppSettingsNavigation: Boolean by remoteBoolean(
-    key = APP_SETTINGS_NAVIGATION_KEY,
+  /** Whether contacts can be hidden, listed and unhidden, and deleted outright. */
+  val contactDelete: Boolean by remoteBoolean(
+    key = "android.contactDelete",
     defaultValue = false,
     hotSwappable = true
   )
 
-  /** Whether contacts can be hidden, listed and unhidden, and deleted outright. */
-  val contactDelete: Boolean by remoteBoolean(
-    key = "android.contactDelete",
+  /** Whether a group message can be replied to privately, in the 1:1 chat with its author. */
+  @JvmStatic
+  @get:JvmName("replyPrivately")
+  val replyPrivately: Boolean by remoteBoolean(
+    key = "android.replyPrivately",
+    defaultValue = false,
+    hotSwappable = true
+  )
+
+  /** Whether admins can choose to delete messages when removing a member or ending a group. */
+  val groupDeleteDataSend: Boolean by remoteBoolean(
+    key = "android.groupDeleteData.send",
+    defaultValue = false,
+    hotSwappable = true
+  )
+
+  /** Whether to allow deleting messages when removing a member or ending a group even if some members lack the capability. */
+  val groupDeleteDataSkipCapabilityCheck: Boolean by remoteBoolean(
+    key = "android.groupDeleteData.skipCapabilityCheck",
     defaultValue = false,
     hotSwappable = true
   )

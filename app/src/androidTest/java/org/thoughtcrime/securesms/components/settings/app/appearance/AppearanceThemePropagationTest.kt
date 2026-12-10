@@ -46,7 +46,6 @@ import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.ui.util.ThemeUtil
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
@@ -57,8 +56,6 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.DynamicTheme
 import org.thoughtcrime.securesms.util.ThemePalettes
@@ -71,7 +68,6 @@ import org.signal.core.ui.R as CoreUiR
 /** Exercises the real settings controls and a retained conversation overview in the same process. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 31)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "false")])
 class AppearanceThemePropagationTest {
 
   @get:Rule

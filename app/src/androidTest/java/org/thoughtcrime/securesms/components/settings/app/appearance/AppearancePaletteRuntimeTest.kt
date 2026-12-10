@@ -43,7 +43,6 @@ import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.signal.core.ui.compose.theme.UserPalettes
 import org.signal.core.ui.util.ThemeUtil
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.ScreenLockController
@@ -53,8 +52,6 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.DynamicTheme
 import org.thoughtcrime.securesms.util.ThemePalettes
@@ -63,13 +60,12 @@ import com.google.android.material.R as MaterialR
 import org.signal.core.ui.R as CoreUiR
 
 /**
- * Drives the real Appearance color picker and Pure black switch in both Settings hosts: the fragment host
- * ([AppSettingsActivity]) and the navigation host ([AppSettingsNavigationActivity]). Each choice recreates the host on
- * the same Appearance screen, and the retained overview follows on return. Runs on API 27 and later; screenshots go to
- * additionalTestOutputDir.
+ * Drives the real Appearance color picker and Pure black switch in the Settings navigation host
+ * ([AppSettingsNavigationActivity]), entering both through the Settings home and directly. Each choice recreates the
+ * host on the same Appearance screen, and the retained overview follows on return. Runs on API 27 and later;
+ * screenshots go to additionalTestOutputDir.
  */
 @RunWith(AndroidJUnit4::class)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "false")])
 class AppearancePaletteRuntimeTest {
 
   @get:Rule
@@ -316,7 +312,7 @@ class AppearancePaletteRuntimeTest {
       host = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
         .single { (it is AppSettingsActivity || it is AppSettingsNavigationActivity) && !it.isFinishing }
     }
-    assertEquals(navigationSettings, host is AppSettingsNavigationActivity)
+    assertTrue(host is AppSettingsNavigationActivity)
     return checkNotNull(host)
   }
 

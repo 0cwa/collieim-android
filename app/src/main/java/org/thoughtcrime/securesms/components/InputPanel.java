@@ -72,6 +72,7 @@ import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.linkpreview.LinkPreview;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.linkpreview.LinkPreviewRepository;
+import org.thoughtcrime.securesms.mms.QuoteMissingState;
 import org.thoughtcrime.securesms.mms.QuoteModel;
 import org.thoughtcrime.securesms.mms.Slide;
 import org.thoughtcrime.securesms.mms.SlideDeck;
@@ -273,11 +274,12 @@ public class InputPanel extends ConstraintLayout
                        @NonNull Recipient author,
                        @Nullable CharSequence body,
                        @NonNull SlideDeck attachments,
-                       @NonNull QuoteModel.Type quoteType)
+                       @NonNull QuoteModel.Type quoteType,
+                       @Nullable Recipient group)
   {
     QuoteView quoteView = requireQuoteView();
 
-    quoteView.setQuote(requestManager, id, author, body, false, attachments, null, quoteType, true, null);
+    quoteView.setQuote(requestManager, id, author, body, QuoteMissingState.None, attachments, null, quoteType, true, null, group);
     if (listener != null) {
       quoteView.setOnClickListener(v -> listener.onQuoteClicked(id, author.getId()));
     }
@@ -386,11 +388,12 @@ public class InputPanel extends ConstraintLayout
       return Optional.of(new QuoteModel(quoteView.getQuoteId(),
                                         quoteView.getAuthor().getId(),
                                         quoteView.getBody().toString(),
-                                        false,
+                                        QuoteMissingState.None,
                                         quoteView.getAttachment(),
                                         quoteView.getMentions(),
                                         quoteView.getQuoteType(),
-                                        quoteView.getBodyRanges()));
+                                        quoteView.getBodyRanges(),
+                                        quoteView.getGroup() != null ? quoteView.getGroup().getId() : null));
     } else {
       return Optional.empty();
     }
@@ -552,7 +555,8 @@ public class InputPanel extends ConstraintLayout
     if (quote == null || clearQuote) {
       clearQuote();
     } else {
-      setQuote(requestManager, quote.getId(), Recipient.resolved(quote.getAuthor()), quote.getDisplayText(), quote.getAttachment(), quote.getQuoteType());
+      Recipient quoteGroup = quote.getGroupRecipientId() != null ? Recipient.resolved(quote.getGroupRecipientId()) : null;
+      setQuote(requestManager, quote.getId(), Recipient.resolved(quote.getAuthor()), quote.getDisplayText(), quote.getAttachment(), quote.getQuoteType(), quoteGroup);
     }
 
     this.messageToEdit = conversationMessageToEdit.getMessageRecord();

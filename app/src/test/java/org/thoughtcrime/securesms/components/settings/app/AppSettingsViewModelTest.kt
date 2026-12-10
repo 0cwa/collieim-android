@@ -75,6 +75,7 @@ class AppSettingsViewModelTest {
     every { AppSettingsRepository.isPrimaryDevice() } answers { isPrimaryDevice }
     every { AppSettingsRepository.isUserUnregistered() } answers { userUnregistered || unauthorizedReceived || !accountRegistered }
     every { AppSettingsRepository.isClientDeprecated() } returns false
+    every { AppSettingsRepository.isOnDeviceBackupsEnabled() } returns false
     every { AppSettingsRepository.hasExpiredGiftBadge() } returns false
     every { AppSettingsRepository.showInternalPreferences() } returns false
     every { AppSettingsRepository.showPayments() } returns true
@@ -129,6 +130,16 @@ class AppSettingsViewModelTest {
     viewModel.onEvent(AppSettingsEvent.ScreenResumed)
 
     assertThat(viewModel.state.value.isLastBackupSuccessful).isTrue()
+  }
+
+  @Test
+  fun `BackupsClicked opens on-device backups while unregistered`() = runTest(testDispatcher) {
+    userUnregistered = true
+    val viewModel = createViewModel()
+
+    viewModel.onEvent(AppSettingsEvent.BackupsClicked)
+
+    assertThat(navigationEvents.map { (it as AppSettingsNavigationEvent.NavigateToScreen).route }).containsExactly(AppSettingsRoute.BackupsRoute.Local())
   }
 
   @Test

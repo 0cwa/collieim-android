@@ -173,6 +173,10 @@ class ConversationViewModel(
       .take(10)
       .sortedBy { it == Recipient.self().id }
 
+    if (firstTenIds.isEmpty()) {
+      return@switchMap Observable.just(emptyList())
+    }
+
     Observable.combineLatest(
       firstTenIds.map { Recipient.observable(it) }
     ) { objects ->
@@ -575,6 +579,14 @@ class ConversationViewModel(
 
   fun getQuotedMessagePosition(quoteId: Long, authorId: RecipientId): Single<Int> {
     return repository.getQuotedMessagePosition(threadId, quoteId, authorId)
+  }
+
+  suspend fun getQuotedMessageLocationInGroup(groupRecipientId: RecipientId, quoteId: Long, authorId: RecipientId): ConversationRepository.QuotedMessageLocation? {
+    return repository.getQuotedMessageLocationInGroup(groupRecipientId, quoteId, authorId)
+  }
+
+  suspend fun getMessageLocation(messageRecord: MessageRecord): ConversationRepository.MessageLocation? {
+    return repository.getMessageLocation(messageRecord)
   }
 
   fun moveToDate(receivedTimestamp: Long): Single<Int> {

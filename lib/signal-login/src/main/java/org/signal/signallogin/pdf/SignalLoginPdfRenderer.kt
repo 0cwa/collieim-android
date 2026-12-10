@@ -68,15 +68,16 @@ object SignalLoginPdfRenderer {
   private const val HEADER_LETTER_SPACING_EM = -0.006f
   private const val HEADER_BOTTOM_SPACING = 12f
 
-  private const val BLOCK_WIDTH = 380f
+  private const val BLOCK_WIDTH = 390f
   private const val BLOCK_CORNER_RADIUS = 18f
   private const val BLOCK_HORIZONTAL_PADDING = 24f
   private const val BLOCK_VERTICAL_PADDING = 16f
 
   private const val KEY_TEXT_SIZE = 14f
-  private const val KEY_LETTER_SPACING_EM = 0.07f
+  private const val KEY_LETTER_SPACING_EM = 0.08f
   private const val ACCOUNT_KEY_LINE_HEIGHT = 20f
-  private const val RECOVERY_KEY_LINE_HEIGHT = 24f
+  private const val RECOVERY_KEY_LINE_HEIGHT = 40f
+  private const val RECOVERY_KEY_ROW_WIDTH = 308f
 
   private const val GROUPS_PER_ROW = 4
 
@@ -227,10 +228,11 @@ object SignalLoginPdfRenderer {
     return top + height
   }
 
-  /** Draws the recovery key groups as evenly-spaced columns spanning the width of the block's content area. */
+  /** Draws the recovery key groups as evenly-spaced columns, each group as its own run of text. */
   private fun drawRecoveryKeyGroups(canvas: Canvas, paint: TextPaint, rows: List<List<String>>, top: Float) {
-    val groupWidth = rows.flatten().maxOfOrNull { paint.measureText(it) } ?: 0f
-    val columnSpacing = (CONTENT_WIDTH - groupWidth) / (GROUPS_PER_ROW - 1)
+    val groupWidth = rows.flatten().maxOfOrNull { paint.measureText(it) } ?: return
+    val columnSpacing = (RECOVERY_KEY_ROW_WIDTH - groupWidth) / (GROUPS_PER_ROW - 1)
+    val rowLeft = BLOCK_LEFT + (BLOCK_WIDTH - RECOVERY_KEY_ROW_WIDTH) / 2f
 
     rows.forEachIndexed { rowIndex, row ->
       row.forEachIndexed { columnIndex, group ->
@@ -238,7 +240,7 @@ object SignalLoginPdfRenderer {
           canvas = canvas,
           text = group,
           paint = paint,
-          left = CONTENT_LEFT + columnIndex * columnSpacing,
+          left = rowLeft + columnIndex * columnSpacing,
           top = top + rowIndex * RECOVERY_KEY_LINE_HEIGHT,
           width = groupWidth,
           lineHeight = RECOVERY_KEY_LINE_HEIGHT,

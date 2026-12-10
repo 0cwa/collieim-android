@@ -10,7 +10,6 @@ import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.appsettings.routes.UsernameEditMode
 import org.signal.core.util.getParcelableExtraCompat
 import org.signal.core.util.logging.Log
-import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.NavGraphHostActivity
 import org.thoughtcrime.securesms.components.settings.app.backups.local.usesOnDeviceBackupsScreen
@@ -23,7 +22,7 @@ private const val NOTIFICATION_CATEGORY = "android.intent.category.NOTIFICATION_
 internal const val EXTRA_PERFORM_ACTION_ON_CREATE = "extra_perform_action_on_create"
 internal const val EXTRA_FOCUS_PUSH_NOTIFICATIONS = "app.settings.args.FOCUS_PUSH_NOTIFICATIONS"
 
-/** Routes delegated to the fragment settings host, including when the new navigation is enabled. */
+/** Routes that [AppSettingsNavigationActivity] delegates to the fragment settings host. */
 internal fun AppSettingsRoute?.usesLegacySettingsHost(): Boolean = when (this) {
   AppSettingsRoute.NotificationsRoute.Notifications,
   is AppSettingsRoute.NotificationsRoute.PlayServicesProblem,
@@ -40,7 +39,7 @@ class AppSettingsActivity : NavGraphHostActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?, ready: Boolean) {
     val startRoute = resolveStartRoute()
-    if (savedInstanceState == null && RemoteConfig.useAppSettingsNavigation && !startRoute.usesLegacySettingsHost()) {
+    if (savedInstanceState == null && !startRoute.usesLegacySettingsHost()) {
       openInNavigationActivity(startRoute ?: AppSettingsRoute.Empty)
       return
     }
@@ -110,7 +109,7 @@ class AppSettingsActivity : NavGraphHostActivity() {
 
   /**
    * Hands this launch to [AppSettingsNavigationActivity] before anything is drawn, for launches that still reach this
-   * activity directly, such as a notification posted before the flag changed.
+   * activity directly, such as the system's notification settings for the app or an intent created by an older build.
    */
   private fun openInNavigationActivity(startRoute: AppSettingsRoute) {
     val navigationIntent = AppSettingsNavigationActivity.createIntent(this, startRoute)
@@ -256,11 +255,7 @@ class AppSettingsActivity : NavGraphHostActivity() {
     fun upgradeLocalBackups(context: Context): Intent = getIntentForStartLocation(context, AppSettingsRoute.BackupsRoute.Local(triggerUpdateFlow = true))
 
     private fun getIntentForStartLocation(context: Context, startRoute: AppSettingsRoute): Intent {
-      if (RemoteConfig.useAppSettingsNavigation) {
-        return AppSettingsNavigationActivity.createIntent(context, startRoute)
-      }
-
-      return legacyIntent(context, startRoute)
+      return AppSettingsNavigationActivity.createIntent(context, startRoute)
     }
 
     internal fun legacyIntent(context: Context, startRoute: AppSettingsRoute): Intent {

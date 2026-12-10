@@ -28,7 +28,7 @@ dependencyResolutionManagement {
       forRepository {
         maven {
           name = "CollieNativeInputsV3RingRtc"
-          url = uri("https://repo.collie.im/native-inputs/v3/maven/")
+          url = uri("https://repo.collie.im/native-inputs/v4/maven/")
           metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }
         }
       }
@@ -40,7 +40,7 @@ dependencyResolutionManagement {
       forRepository {
         maven {
           name = "CollieNativeInputsV3Libsignal"
-          url = uri("https://repo.collie.im/native-inputs/v3/maven/")
+          url = uri("https://repo.collie.im/native-inputs/v4/maven/")
           metadataSources { mavenPom(); ignoreGradleMetadataRedirection() }
         }
       }
@@ -140,6 +140,7 @@ include(":feature:chat-settings")
 include(":feature:media-keyboard")
 include(":feature:media-viewer")
 include(":feature:media-overview")
+include(":feature:contact-management")
 
 // Testing/Lint modules
 include(":screener")

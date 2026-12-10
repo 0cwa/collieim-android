@@ -200,6 +200,40 @@ class ConversationHistoryScrubberTest {
     assertNull(scrubber.lastDrawnLabel)
   }
 
+  @Test
+  fun changingBottomInsetDuringActiveDragCancelsScrubAndKeepsNewClearance() {
+    val scrubber = createScrubber(width = 360, height = 600, range = 10_000L..20_000L)
+    scrubber.bottomInsetPx = 73
+
+    var cancelCount = 0
+    var committed: Long? = null
+    scrubber.onCancelScrub = { cancelCount++ }
+    scrubber.onCommitTimestamp = { committed = it }
+
+    val downTime = SystemClock.uptimeMillis()
+    val startY = scrubber.thumbCenterY()
+    assertTrue(dispatchTouch(scrubber, downTime, MotionEvent.ACTION_DOWN, scrubber.width - 4f, startY))
+    assertTrue(dispatchTouch(scrubber, downTime, MotionEvent.ACTION_MOVE, scrubber.width - 4f, 263.5f))
+
+    // Raising clearance mid-drag must cancel the active scrub instead of committing against a shifted track.
+    scrubber.bottomInsetPx = 134
+    assertEquals(134, scrubber.bottomInsetPx)
+    assertEquals(1, cancelCount)
+    draw(scrubber)
+    assertNull(scrubber.lastDrawnLabel)
+
+    assertFalse(dispatchTouch(scrubber, downTime, MotionEvent.ACTION_UP, scrubber.width - 4f, 263.5f))
+    assertNull(committed)
+
+    // Subsequent gesture uses the updated clearance.
+    val nextDownTime = downTime + 100
+    val newBottomY = scrubber.trackBottom() - 21f * scrubber.resources.displayMetrics.density
+    assertTrue(dispatchTouch(scrubber, nextDownTime, MotionEvent.ACTION_DOWN, scrubber.width - 4f, scrubber.thumbCenterY()))
+    assertTrue(dispatchTouch(scrubber, nextDownTime, MotionEvent.ACTION_MOVE, scrubber.width - 4f, newBottomY))
+    assertTrue(dispatchTouch(scrubber, nextDownTime, MotionEvent.ACTION_UP, scrubber.width - 4f, newBottomY))
+    assertEquals(20_000L, committed)
+  }
+
   private fun createScrubber(
     width: Int,
     height: Int,

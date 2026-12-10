@@ -52,7 +52,11 @@ class ConversationHistoryScrubber @JvmOverloads constructor(
       val clamped = max(0, value)
       if (field != clamped) {
         field = clamped
-        invalidate()
+        if (dragging) {
+          cancelActiveScrub()
+        } else {
+          invalidate()
+        }
       }
     }
 
@@ -191,17 +195,22 @@ class ConversationHistoryScrubber @JvmOverloads constructor(
       }
       MotionEvent.ACTION_CANCEL -> {
         if (!dragging) return false
-        dragging = false
-        isEnabled = timestampRange != null
-        gestureSnapshot = null
-        selectedTimestamp = null
-        parent?.requestDisallowInterceptTouchEvent(false)
-        onCancelScrub?.invoke()
-        invalidate()
+        cancelActiveScrub()
         return true
       }
     }
     return true
+  }
+
+  private fun cancelActiveScrub() {
+    dragging = false
+    isEnabled = timestampRange != null
+    gestureSnapshot = null
+    selectedTimestamp = null
+    parent?.requestDisallowInterceptTouchEvent(false)
+    onCancelScrub?.invoke()
+    scheduleHide()
+    invalidate()
   }
 
   private fun updateSelection(y: Float) {

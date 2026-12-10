@@ -2349,6 +2349,19 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     }.withAttachments()
   }
 
+  fun getStarredMessageCount(threadId: Long): Int {
+    if (threadId <= 0) {
+      return 0
+    }
+
+    return readableDatabase
+      .select("COUNT(*)")
+      .from("$TABLE_NAME INDEXED BY $INDEX_STARRED")
+      .where("$STARRED > 0 AND $THREAD_ID = ? AND $LATEST_REVISION_ID IS NULL", threadId)
+      .run()
+      .readToSingleInt()
+  }
+
   fun getRecentPendingMessages(): MmsReader {
     val now = System.currentTimeMillis()
     val oneDayAgo = now.milliseconds - 1.days

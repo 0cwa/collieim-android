@@ -104,6 +104,13 @@ class IndividualSettingsViewModel(
         .launchIn(viewModelScope)
     }
 
+    if (kind != ConversationSettingsKind.RELEASE_NOTES && repository.isStarredMessagesEnabled()) {
+      repository
+        .observeStarredMessageCount(_state.map { it.threadId })
+        .onEach { onEvent(IndividualSettingsEvent.StarredMessagesCountChanged(it)) }
+        .launchIn(viewModelScope)
+    }
+
     viewModelScope.launch {
       onEvent(IndividualSettingsEvent.ThreadIdLoaded(repository.getThreadId(recipientId)))
     }
@@ -272,6 +279,9 @@ class IndividualSettingsViewModel(
         if (showsSharedMedia) {
           mediaRailPresenter.onEvent(RecentMediaRailEvents.SourceChanged(event.threadId))
         }
+      }
+      is IndividualSettingsEvent.StarredMessagesCountChanged -> {
+        _state.update { it.copy(starredMessagesCount = event.count) }
       }
       is IndividualSettingsEvent.GroupsInCommonChanged -> {
         _state.update { it.copy(allGroupsInCommon = event.groupsInCommon) }

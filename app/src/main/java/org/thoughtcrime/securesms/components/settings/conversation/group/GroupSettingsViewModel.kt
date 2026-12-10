@@ -100,6 +100,19 @@ class GroupSettingsViewModel(
         .launchIn(viewModelScope)
     }
 
+    if (repository.isStarredMessagesEnabled()) {
+      repository
+        .observeStarredMessageCount(_state.map { it.threadId })
+        .onEach { onEvent(GroupSettingsEvent.StarredMessagesCountChanged(it)) }
+        .launchIn(viewModelScope)
+    }
+
+    if (repository.isGroupHubsEnabled() && groupId.isV2) {
+      viewModelScope.launch {
+        onEvent(GroupSettingsEvent.GroupHubRoomCountLoaded(repository.getGroupHubRoomCount(groupId)))
+      }
+    }
+
     viewModelScope.launch {
       onEvent(GroupSettingsEvent.ThreadIdLoaded(repository.getThreadId(groupId)))
     }
@@ -312,6 +325,21 @@ class GroupSettingsViewModel(
         mediaRailPresenter.onEvent(RecentMediaRailEvents.SourceChanged(event.threadId))
       }
 
+      is GroupSettingsEvent.StarredMessagesCountChanged -> {
+        _state.update { it.copy(starredMessagesCount = event.count) }
+      }
+
+      GroupSettingsEvent.GroupHubRoomCountRefreshRequested -> {
+        if (repository.isGroupHubsEnabled() && groupId.isV2) {
+          val count = repository.getGroupHubRoomCount(groupId)
+          _state.update { it.copy(groupHubRoomCount = count) }
+        }
+      }
+
+      is GroupSettingsEvent.GroupHubRoomCountLoaded -> {
+        _state.update { it.copy(groupHubRoomCount = event.count) }
+      }
+
       is GroupSettingsEvent.MediaRailEvent -> {
         mediaRailPresenter.onEvent(event.event)
       }
@@ -424,6 +452,7 @@ class GroupSettingsViewModel(
       isArchived = isArchived,
       allMembers = details.members,
       isSelfAdmin = details.isSelfAdmin,
+      isSelfInGroup = details.isSelfInGroup,
       canAddToGroup = details.canAddMembers,
       canEditGroupAttributes = details.canEditGroupAttributes,
       isActive = details.isActive,

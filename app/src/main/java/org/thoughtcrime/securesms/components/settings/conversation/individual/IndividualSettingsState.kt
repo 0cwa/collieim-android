@@ -24,6 +24,7 @@ data class IndividualSettingsState(
   val isDeprecatedOrUnregistered: Boolean = false,
   val displayInternalRecipientDetails: Boolean = false,
   val starredMessagesEnabled: Boolean = false,
+  val starredMessagesCount: Int = 0,
   val disappearingMessagesLifespan: Int = 0,
   val canModifyBlockedState: Boolean = false,
   val identityRecord: IdentityRecord? = null,
@@ -47,6 +48,8 @@ data class IndividualSettingsState(
   val groupsInCommon: List<Recipient> = CollapsibleList.collapse(allGroupsInCommon, groupsInCommonExpanded)
 
   val canShowMoreGroupsInCommon: Boolean = CollapsibleList.canExpand(allGroupsInCommon, groupsInCommonExpanded)
+
+  val canConfigureCollieOverrides: Boolean = !recipient.isBlocked && !recipient.isReleaseNotes
 
   sealed interface Dialog {
     data object None : Dialog

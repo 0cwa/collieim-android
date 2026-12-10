@@ -10,6 +10,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -67,6 +68,7 @@ class GroupSettingsViewModelTest {
 
     every { repository.isDeprecatedOrUnregistered() } returns false
     every { repository.isStarredMessagesEnabled() } returns false
+    every { repository.isGroupHubsEnabled() } returns false
     every { repository.isInternalRecipientDetailsEnabled() } returns false
     every { repository.isStoriesFeatureEnabled() } returns false
     every { repository.isAddToStoryAvailable() } returns true
@@ -74,7 +76,9 @@ class GroupSettingsViewModelTest {
     every { repository.observeGroupDetails(GROUP_ID) } returns detailsFlow
     every { repository.observeStoryViewState(GROUP_ID) } returns flowOf(StoryViewState.NONE)
     every { repository.observeCalls(any<Flow<Long>>(), any()) } returns flowOf(emptyList())
+    every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns flowOf(0)
     coEvery { repository.getThreadId(GROUP_ID) } returns THREAD_ID
+    coEvery { repository.getGroupHubRoomCount(any()) } returns 0
     coEvery { repository.isArchived(any()) } returns false
     coEvery { repository.getSharedMedia(any(), any()) } returns emptyList()
     coEvery { repository.getMemberLabels(any(), any()) } returns emptyMap()
@@ -616,6 +620,53 @@ class GroupSettingsViewModelTest {
     viewModel.onEvent(GroupSettingsEvent.MediaRailEvent(RecentMediaRailEvents.ItemClicked(index = 0, bounds = IntRect.Zero, leftToRight = true)))
 
     assertEquals(ConversationSettingsAction.ShowMediaNotSentYet, actions.single())
+  }
+
+  @Test
+  fun `starred message count updates live when starred messages are enabled`() = runTest(testDispatcher) {
+    val countFlow = MutableStateFlow(2)
+    every { repository.isStarredMessagesEnabled() } returns true
+    every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns countFlow
+
+    val viewModel = createViewModel()
+    assertEquals(2, viewModel.state.value.starredMessagesCount)
+
+    countFlow.value = 5
+    assertEquals(5, viewModel.state.value.starredMessagesCount)
+  }
+
+  @Test
+  fun `starred message count is not observed when starred messages are disabled`() = runTest(testDispatcher) {
+    every { repository.isStarredMessagesEnabled() } returns false
+
+    val viewModel = createViewModel()
+
+    assertEquals(0, viewModel.state.value.starredMessagesCount)
+    verify(exactly = 0) { repository.observeStarredMessageCount(any<Flow<Long>>()) }
+  }
+
+  @Test
+  fun `group hub room count loads on start and refreshes on resume when enabled`() = runTest(testDispatcher) {
+    every { repository.isGroupHubsEnabled() } returns true
+    coEvery { repository.getGroupHubRoomCount(GROUP_ID) } returnsMany listOf(1, 3)
+
+    val viewModel = createViewModel()
+    assertEquals(1, viewModel.state.value.groupHubRoomCount)
+
+    viewModel.onEvent(GroupSettingsEvent.GroupHubRoomCountRefreshRequested)
+    assertEquals(3, viewModel.state.value.groupHubRoomCount)
+    coVerify(exactly = 2) { repository.getGroupHubRoomCount(GROUP_ID) }
+  }
+
+  @Test
+  fun `group hub room count is skipped when group hubs are disabled`() = runTest(testDispatcher) {
+    every { repository.isGroupHubsEnabled() } returns false
+
+    val viewModel = createViewModel()
+    viewModel.onEvent(GroupSettingsEvent.GroupHubRoomCountRefreshRequested)
+
+    assertEquals(0, viewModel.state.value.groupHubRoomCount)
+    coVerify(exactly = 0) { repository.getGroupHubRoomCount(any()) }
   }
 
   private companion object {

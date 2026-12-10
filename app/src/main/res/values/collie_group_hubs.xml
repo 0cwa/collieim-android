@@ -34,4 +34,9 @@
     <string name="GroupHub__edit_entries">Edit entries</string>
     <string name="GroupHub__draft_exists">General already has a draft. Send or clear that draft first.</string>
     <string name="GroupHub__directory_changed">A group changed. Choose entries again to preview the current directory.</string>
+    <string name="GroupHub__unconfigured_subtitle">Organize related groups on this device</string>
+    <plurals name="GroupHub__linked_rooms_subtitle">
+        <item quantity="one">%1$d linked room on this device</item>
+        <item quantity="other">%1$d linked rooms on this device</item>
+    </plurals>
 </resources>

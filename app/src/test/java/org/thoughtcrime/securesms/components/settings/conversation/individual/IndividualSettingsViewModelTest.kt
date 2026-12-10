@@ -82,6 +82,7 @@ class IndividualSettingsViewModelTest {
     every { repository.observeStoryViewState(RECIPIENT_ID) } returns flowOf(StoryViewState.NONE)
     every { repository.observeGroupsInCommon(RECIPIENT_ID) } returns flowOf(emptyList())
     every { repository.observeCalls(any<Flow<Long>>(), any()) } returns flowOf(emptyList())
+    every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns flowOf(0)
     coEvery { repository.getLinkedDevicesCount(any()) } returns null
     coEvery { repository.getThreadId(RECIPIENT_ID) } returns THREAD_ID
     coEvery { repository.hasGroups() } returns true
@@ -833,6 +834,51 @@ class IndividualSettingsViewModelTest {
       ),
       actions
     )
+  }
+
+  @Test
+  fun `starred message count updates live for individual and note to self when enabled`() = runTest(testDispatcher) {
+    val countFlow = MutableStateFlow(1)
+    every { repository.isStarredMessagesEnabled() } returns true
+    every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns countFlow
+
+    val individualVm = createViewModel(kind = ConversationSettingsKind.INDIVIDUAL)
+    assertEquals(1, individualVm.state.value.starredMessagesCount)
+
+    countFlow.value = 4
+    assertEquals(4, individualVm.state.value.starredMessagesCount)
+
+    recipientFlow.value = individual(isSelf = true)
+    val noteToSelfVm = createViewModel(kind = ConversationSettingsKind.NOTE_TO_SELF)
+    assertEquals(4, noteToSelfVm.state.value.starredMessagesCount)
+  }
+
+  @Test
+  fun `release notes skips starred message count observation even when starred messages are enabled`() = runTest(testDispatcher) {
+    recipientFlow.value = individual(isReleaseNotes = true)
+    every { repository.isStarredMessagesEnabled() } returns true
+
+    val viewModel = createViewModel(kind = ConversationSettingsKind.RELEASE_NOTES)
+
+    assertEquals(0, viewModel.state.value.starredMessagesCount)
+    verify(exactly = 0) { repository.observeStarredMessageCount(any<Flow<Long>>()) }
+  }
+
+  @Test
+  fun `canConfigureCollieOverrides is false for blocked and release notes chats`() = runTest(testDispatcher) {
+    val openVm = createViewModel()
+    assertTrue(openVm.state.value.canConfigureCollieOverrides)
+
+    recipientFlow.value = individual(isBlocked = true)
+    assertFalse(openVm.state.value.canConfigureCollieOverrides)
+
+    recipientFlow.value = individual(isSelf = true)
+    val noteToSelfVm = createViewModel(kind = ConversationSettingsKind.NOTE_TO_SELF)
+    assertTrue(noteToSelfVm.state.value.canConfigureCollieOverrides)
+
+    recipientFlow.value = individual(isReleaseNotes = true)
+    val releaseNotesVm = createViewModel(kind = ConversationSettingsKind.RELEASE_NOTES)
+    assertFalse(releaseNotesVm.state.value.canConfigureCollieOverrides)
   }
 
   private companion object {

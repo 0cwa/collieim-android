@@ -89,4 +89,6 @@
     <string name="BarkupSettings__disconnect">Disconnect</string>
     <string name="BarkupSettings__disconnect_info">Disconnecting stops uploads from this device. Backups on the server stay there.</string>
     <string name="BarkupSettings__disconnect_failed">Could not disconnect Barkup on this device. Try again.</string>
+    <string name="ConversationSettings__collie_section_title">Collie</string>
+    <string name="ConversationSettings__collie_section_footer">These settings apply only to this chat on this device.</string>
 </resources>

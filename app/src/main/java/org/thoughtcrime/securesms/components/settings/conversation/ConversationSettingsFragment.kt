@@ -20,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.IntRect
 import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.Navigation
 import androidx.navigation.fragment.navArgs
@@ -249,6 +251,12 @@ class ConversationSettingsFragment : ComposeFragment() {
   @Composable
   private fun GroupContent() {
     val state by groupViewModel.state.collectAsStateWithLifecycle()
+
+    if (CollieFlags.groupHubs && state.groupId.isV2) {
+      LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        groupViewModel.onEvent(GroupSettingsEvent.GroupHubRoomCountRefreshRequested)
+      }
+    }
 
     CollectActions(groupViewModel.actions) { action -> handleAction(action) }
     NotifyWhenLoaded(state.isLoaded)

@@ -30,7 +30,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.AllDevicePreviews
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dialogs
@@ -51,9 +50,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatCo
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationHeader
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DeleteChatRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatTextFiltersRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.GroupMember
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeIconRow
@@ -62,9 +59,9 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.PREVIE
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ROW_AVATAR_SIZE
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ReportSpamRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.SoundsAndNotificationsRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.UnmuteDialog
 import org.thoughtcrime.securesms.components.settings.conversation.shared.callLogSection
+import org.thoughtcrime.securesms.components.settings.conversation.shared.collieConversationSection
 import org.thoughtcrime.securesms.components.settings.conversation.shared.previewRecipient
 import org.thoughtcrime.securesms.components.settings.conversation.shared.sharedMediaSection
 import org.thoughtcrime.securesms.groups.memberlabel.MemberLabelPill
@@ -148,16 +145,6 @@ fun GroupSettingsScreen(
       }
     }
 
-    if (onGroupHubClick != null && state.groupId.isV2 && state.isActive && state.threadId > 0) {
-      item {
-        Rows.TextRow(
-          text = stringResource(R.string.GroupHub__for_general).asCollieSettingTitle(),
-          icon = painterResource(R.drawable.symbol_group_24),
-          onClick = onGroupHubClick
-        )
-      }
-    }
-
     if (state.displayInternalRecipientDetails) {
       item {
         InternalDetailsButton(onClick = { onEvent(GroupSettingsEvent.InternalDetailsClicked) })
@@ -185,10 +172,6 @@ fun GroupSettingsScreen(
 
     callLogSection(state.calls)
 
-    if (inlineTranslation != null && !state.recipient.isBlocked && !state.isDeprecatedOrUnregistered) {
-      item { inlineTranslation() }
-    }
-
     if (!state.recipient.isBlocked) {
       item {
         DisappearingMessagesRow(
@@ -197,14 +180,6 @@ fun GroupSettingsScreen(
           onClick = { onEvent(GroupSettingsEvent.DisappearingMessagesClicked) }
         )
       }
-    }
-
-    item {
-      TimerNoticeRetentionRow(state.recipient.id.toLong())
-    }
-
-    item {
-      ChatTextFiltersRow(state.recipient.id.toLong())
     }
 
     item {
@@ -218,17 +193,23 @@ fun GroupSettingsScreen(
       )
     }
 
-    callPermissionContent?.let { content -> item { content() } }
-
-    if (state.starredMessagesEnabled) {
-      item {
-        StarredMessagesRow(onClick = { onEvent(GroupSettingsEvent.StarredMessagesClicked) })
-      }
-    }
-
     sharedMediaSection(
       state = state.mediaRail,
       onEvent = { onEvent(GroupSettingsEvent.MediaRailEvent(it)) }
+    )
+
+    collieConversationSection(
+      recipientId = state.recipient.id.toLong(),
+      starredMessagesEnabled = state.starredMessagesEnabled,
+      starredMessagesCount = state.starredMessagesCount,
+      onStarredMessagesClick = { onEvent(GroupSettingsEvent.StarredMessagesClicked) },
+      canConfigureCollieOverrides = state.canConfigureCollieOverrides,
+      isDeprecatedOrUnregistered = state.isDeprecatedOrUnregistered,
+      inlineTranslation = inlineTranslation,
+      callPermissionContent = callPermissionContent,
+      canOpenGroupHub = state.canOpenGroupHub,
+      groupHubRoomCount = state.groupHubRoomCount,
+      onGroupHubClick = onGroupHubClick
     )
 
     membershipSection(state, onEvent)

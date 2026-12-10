@@ -6,7 +6,8 @@ package org.thoughtcrime.securesms.messagerequests
 data class MessageRequestState @JvmOverloads constructor(
   val state: State = State.NONE,
   val reportedAsSpam: Boolean = false,
-  val consentToken: String? = null
+  val consentToken: String? = null,
+  val isGroupAdmissionHeld: Boolean = false
 ) {
 
   companion object {
@@ -28,6 +29,12 @@ data class MessageRequestState @JvmOverloads constructor(
 
   val isGroupV2Add: Boolean
     get() = state == State.GROUP_V2_ADD
+
+  val isGroupAdmissionChecking: Boolean
+    get() = isGroupAdmissionHeld && consentToken == null && (state == State.GROUP_V2_ADD || state == State.GROUP_V2_INVITE)
+
+  val isGroupAdmissionReview: Boolean
+    get() = isGroupAdmissionHeld && consentToken != null && (state == State.GROUP_V2_ADD || state == State.GROUP_V2_INVITE)
 
   /**
    * An enum representing the possible message request states a user can be in.

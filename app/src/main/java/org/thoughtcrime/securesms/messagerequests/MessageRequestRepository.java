@@ -4,6 +4,7 @@ import android.content.Context;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.annotation.WorkerThread;
 
 import org.signal.core.models.recipients.RecipientId;
@@ -11,8 +12,11 @@ import org.signal.core.util.Result;
 import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.core.util.groups.GroupChangeException;
 import org.signal.core.util.groups.GroupChangeFailedException;
+import org.signal.core.util.groups.GroupNotAMemberException;
 import org.signal.core.util.logging.Log;
+import org.signal.libsignal.zkgroup.groups.GroupMasterKey;
 import org.signal.storageservice.storage.protos.groups.local.DecryptedGroup;
+import org.thoughtcrime.securesms.conversation.v2.groups.GroupStateRefreshThrottle;
 import org.thoughtcrime.securesms.database.GroupTable;
 import org.thoughtcrime.securesms.database.MessageTable;
 import org.thoughtcrime.securesms.database.RecipientTable;
@@ -20,10 +24,12 @@ import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.ThreadTable;
 import org.thoughtcrime.securesms.database.model.GroupRecord;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.groups.GroupId;
 import org.thoughtcrime.securesms.groups.GroupManager;
 import org.thoughtcrime.securesms.groups.GroupsV2ProcessingLock;
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission;
+import org.thoughtcrime.securesms.groups.v2.processing.GroupsV2StateProcessor;
 import org.thoughtcrime.securesms.groups.ui.GroupChangeErrorCallback;
 import org.thoughtcrime.securesms.groups.ui.GroupChangeFailureReason;
 import org.thoughtcrime.securesms.jobs.GroupV2UpdateSelfProfileKeyJob;
@@ -63,8 +69,13 @@ public final class MessageRequestRepository {
   private final Executor executor;
 
   public MessageRequestRepository(@NonNull Context context) {
+    this(context, SignalExecutors.BOUNDED);
+  }
+
+  @VisibleForTesting
+  MessageRequestRepository(@NonNull Context context, @NonNull Executor executor) {
     this.context  = context.getApplicationContext();
-    this.executor = SignalExecutors.BOUNDED;
+    this.executor = executor;
   }
 
   @WorkerThread
@@ -118,17 +129,27 @@ public final class MessageRequestRepository {
     } else if (recipient.isPushV2Group()) {
       switch (getGroupMemberLevel(recipient.getId())) {
         case NOT_A_MEMBER:
+        case REQUESTING_MEMBER:
           return MessageRequestState.NONE;
         case PENDING_MEMBER: {
           boolean reportedAsSpam = reportedAsSpam(threadId);
-          return new MessageRequestState(MessageRequestState.State.GROUP_V2_INVITE, reportedAsSpam, GroupAdmission.consentToken(recipient.requireGroupId().requireV2()));
+          boolean held           = CollieFlags.INSTANCE.getGroupAdmission() && GroupAdmission.isHeld(recipient);
+          return new MessageRequestState(MessageRequestState.State.GROUP_V2_INVITE,
+                                         reportedAsSpam,
+                                         GroupAdmission.consentToken(recipient.requireGroupId().requireV2()),
+                                         held);
         }
         default: {
-          if (!GroupAdmission.isHeld(recipient) && RecipientUtil.isMessageRequestAccepted(threadId)) {
+          boolean isHeld = GroupAdmission.isHeld(recipient);
+          if (!isHeld && RecipientUtil.isMessageRequestAccepted(threadId)) {
             return MessageRequestState.NONE;
           } else {
             boolean reportedAsSpam = reportedAsSpam(threadId);
-            return new MessageRequestState(MessageRequestState.State.GROUP_V2_ADD, reportedAsSpam, GroupAdmission.consentToken(recipient.requireGroupId().requireV2()));
+            boolean held           = CollieFlags.INSTANCE.getGroupAdmission() && isHeld;
+            return new MessageRequestState(MessageRequestState.State.GROUP_V2_ADD,
+                                           reportedAsSpam,
+                                           GroupAdmission.consentToken(recipient.requireGroupId().requireV2()),
+                                           held);
           }
         }
       }
@@ -256,6 +277,76 @@ public final class MessageRequestRepository {
         onMessageRequestAccepted.run();
       }
     });
+  }
+
+  @SuppressWarnings("unchecked")
+  public @NonNull Single<Result<Unit, GroupChangeFailureReason>> refreshGroupAdmission(@NonNull RecipientId recipientId) {
+    //noinspection CodeBlock2Expr
+    return Single.<Result<Unit, GroupChangeFailureReason>>create(emitter -> {
+      refreshGroupAdmission(
+          recipientId,
+          () -> emitter.onSuccess(Result.success(Unit.INSTANCE)),
+          reason -> emitter.onSuccess(Result.failure(reason))
+      );
+    }).subscribeOn(Schedulers.io());
+  }
+
+  public void refreshGroupAdmission(@NonNull RecipientId recipientId,
+                                    @NonNull Runnable onGroupRefreshed,
+                                    @NonNull GroupChangeErrorCallback error)
+  {
+    executor.execute(() -> {
+      try {
+        Recipient recipient = Recipient.resolved(recipientId);
+        if (!recipient.isPushV2Group() || recipient.isBlocked()) {
+          error.onError(GroupChangeFailureReason.OTHER);
+          return;
+        }
+
+        GroupId.V2 groupId = recipient.requireGroupId().requireV2();
+        GroupStateRefreshThrottle.clear(groupId);
+
+        Optional<GroupRecord> groupRecord = SignalDatabase.groups().getGroup(groupId);
+        if (!groupRecord.isPresent() || !groupRecord.get().getHasV2GroupProperties()) {
+          Log.w(TAG, "GV2 group missing properties during admission refresh");
+          error.onError(GroupChangeFailureReason.OTHER);
+          return;
+        }
+
+        if (groupRecord.get().isTerminated()) {
+          onGroupRefreshed.run();
+          return;
+        }
+
+        GroupTable.V2GroupProperties v2Properties   = groupRecord.get().requireV2GroupProperties();
+        GroupMasterKey               masterKey      = v2Properties.getGroupMasterKey();
+        DecryptedGroup               decryptedGroup = v2Properties.getDecryptedGroup();
+
+        if (needsFullServerGroupUpdate(decryptedGroup)) {
+          GroupManager.updateGroupFromServer(context, masterKey, GroupsV2StateProcessor.LATEST, System.currentTimeMillis());
+          if (GroupAdmission.isHeld(groupId) && GroupAdmission.consentToken(groupId) == null) {
+            GroupManager.forceSanityUpdateFromServer(context, masterKey, System.currentTimeMillis());
+          }
+        } else {
+          try {
+            GroupManager.forceSanityUpdateFromServer(context, masterKey, System.currentTimeMillis());
+          } catch (GroupNotAMemberException e) {
+            GroupManager.updateGroupFromServer(context, masterKey, GroupsV2StateProcessor.LATEST, System.currentTimeMillis());
+          }
+        }
+        onGroupRefreshed.run();
+      } catch (GroupChangeException | IOException | RuntimeException e) {
+        Log.w(TAG, e);
+        error.onError(GroupChangeFailureReason.fromException(e));
+      }
+    });
+  }
+
+  private static boolean needsFullServerGroupUpdate(@Nullable DecryptedGroup decryptedGroup) {
+    return decryptedGroup == null ||
+           decryptedGroup.isPlaceholderGroup ||
+           decryptedGroup.revision == GroupsV2StateProcessor.RESTORE_PLACEHOLDER_REVISION ||
+           decryptedGroup.needsServerSnapshot;
   }
 
   private void insertMessageRequestAccept(Recipient recipient, long threadId) {

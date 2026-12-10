@@ -60,6 +60,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.SearchView
+import androidx.appcompat.widget.TooltipCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -174,6 +175,7 @@ import org.signal.mediakeyboard.MediaKeyboardAction
 import org.signal.mediakeyboard.MediaKeyboardTab
 import org.signal.mediakeyboard.data.KeyboardSticker
 import org.signal.remoteconfig.RemoteConfig
+import org.thoughtcrime.securesms.calls.permissions.CallPermissions
 import org.thoughtcrime.securesms.calls.permissions.ManagedCallLinkRootKey
 import org.thoughtcrime.securesms.BlockUnblockDialog
 import org.thoughtcrime.securesms.MainActivity
@@ -2295,7 +2297,7 @@ class ConversationFragment :
   private fun presentActionBarMenu() {
     if (!args.conversationScreenType.isInPopup) {
       optionsMenuCallback = ConversationOptionsMenuCallback()
-      menuProvider = ConversationOptionsMenu.Provider(optionsMenuCallback, disposables)
+      menuProvider = ConversationOptionsMenu.Provider(requireContext(), optionsMenuCallback, disposables)
       binding.toolbar.addMenuProvider(menuProvider!!)
       binding.toolbar.invalidateMenu()
     }
@@ -2539,9 +2541,47 @@ class ConversationFragment :
     scrubber.bottomInsetPx = maxOf(baseInset, scrollButtonInset)
   }
 
+  private fun isDeviceCallingDisabled(): Boolean {
+    return CollieFlags.callSafety && CallPermissions.settings().allCallingDisabled
+  }
+
+  private fun updateGroupCallJoinButtonEnabledState() {
+    val callingDisabled = isDeviceCallingDisabled()
+    binding.conversationGroupCallJoin.isEnabled = !callingDisabled
+    binding.conversationGroupCallJoin.alpha = if (callingDisabled) 0.5f else 1.0f
+    if (callingDisabled) {
+      val reason = getString(R.string.CallPermissions__calling_disabled_on_device)
+      TooltipCompat.setTooltipText(binding.conversationGroupCallJoin, reason)
+      val label = binding.conversationGroupCallJoin.text
+      binding.conversationGroupCallJoin.contentDescription = if (label.isNullOrBlank()) reason else "$label, $reason"
+    } else {
+      TooltipCompat.setTooltipText(binding.conversationGroupCallJoin, null)
+      binding.conversationGroupCallJoin.contentDescription = null
+    }
+  }
+
   private fun presentGroupCallJoinButton() {
     binding.conversationGroupCallJoin.setOnClickListener {
       handleVideoCall()
+    }
+    updateGroupCallJoinButtonEnabledState()
+
+    if (CollieFlags.callSafety) {
+      var lastCallingDisabled = isDeviceCallingDisabled()
+      viewLifecycleOwner.lifecycleScope.launch {
+        viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+          CallPermissions.changes
+            .map { isDeviceCallingDisabled() }
+            .distinctUntilChanged()
+            .collect { disabled ->
+              if (disabled != lastCallingDisabled) {
+                lastCallingDisabled = disabled
+                updateGroupCallJoinButtonEnabledState()
+                invalidateOptionsMenu()
+              }
+            }
+        }
+      }
     }
 
     disposables += groupCallViewModel
@@ -2550,6 +2590,7 @@ class ConversationFragment :
       .subscribeBy {
         binding.conversationGroupCallJoin.visible = it.ongoingCall
         binding.conversationGroupCallJoin.setText(if (it.hasCapacity) R.string.ConversationActivity_join else R.string.ConversationActivity_full)
+        updateGroupCallJoinButtonEnabledState()
         invalidateOptionsMenu()
       }
   }
@@ -4956,7 +4997,8 @@ class ConversationFragment :
         distributionType = args.distributionType,
         threadId = args.threadId,
         messageRequestState = viewModel.messageRequestState,
-        isInBubble = args.conversationScreenType.isInBubble
+        isInBubble = args.conversationScreenType.isInBubble,
+        isCallingDisabled = isDeviceCallingDisabled()
       )
     }
 

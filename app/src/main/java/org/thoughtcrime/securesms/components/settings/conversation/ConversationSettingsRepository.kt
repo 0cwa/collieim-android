@@ -31,6 +31,7 @@ import org.signal.core.util.orNull
 import org.signal.core.util.readToList
 import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.calls.permissions.CallPermissions
 import org.thoughtcrime.securesms.components.settings.conversation.shared.CallEntry
 import org.thoughtcrime.securesms.components.settings.conversation.shared.GroupMember
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LegacyGroupState
@@ -99,6 +100,19 @@ class ConversationSettingsRepository(
 
   fun isStoriesFeatureEnabled(): Boolean {
     return Stories.isFeatureEnabled()
+  }
+
+  fun isAllCallingDisabled(): Boolean {
+    return CollieFlags.callSafety && CallPermissions.settings().allCallingDisabled
+  }
+
+  fun observeAllCallingDisabled(): Flow<Boolean> {
+    if (!CollieFlags.callSafety) {
+      return flowOf(false)
+    }
+    return CallPermissions.changes
+      .map { isAllCallingDisabled() }
+      .distinctUntilChanged()
   }
 
   fun getSelfId(): RecipientId {

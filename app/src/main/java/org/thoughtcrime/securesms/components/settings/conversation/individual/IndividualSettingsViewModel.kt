@@ -57,11 +57,18 @@ class IndividualSettingsViewModel(
   private val showsSharedMedia: Boolean = kind != ConversationSettingsKind.RELEASE_NOTES
 
   private val _state = MutableStateFlow(
-    IndividualSettingsState(
-      isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
-      starredMessagesEnabled = repository.isStarredMessagesEnabled(),
-      displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled()
-    )
+    repository.isAllCallingDisabled().let { allCallingDisabled ->
+      IndividualSettingsState(
+        isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
+        starredMessagesEnabled = repository.isStarredMessagesEnabled(),
+        displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled(),
+        callBar = CallBarState(
+          isVideoEnabled = !allCallingDisabled,
+          isAudioEnabled = !allCallingDisabled,
+          isCallingDisabled = allCallingDisabled
+        )
+      )
+    }
   )
 
   private val _actions = Channel<ConversationSettingsAction>(Channel.BUFFERED)
@@ -85,6 +92,11 @@ class IndividualSettingsViewModel(
     repository
       .observeStoryViewState(recipientId)
       .onEach { onEvent(IndividualSettingsEvent.StoryViewStateChanged(it)) }
+      .launchIn(viewModelScope)
+
+    repository
+      .observeAllCallingDisabled()
+      .onEach { onEvent(IndividualSettingsEvent.AllCallingDisabledChanged(it)) }
       .launchIn(viewModelScope)
 
     mediaRailPresenter
@@ -301,6 +313,17 @@ class IndividualSettingsViewModel(
       is IndividualSettingsEvent.MediaRailAction -> {
         event.action.toConversationSettingsAction(sharedMediaLoader, state.threadId)?.let { _actions.send(it) }
       }
+      is IndividualSettingsEvent.AllCallingDisabledChanged -> {
+        _state.update {
+          it.copy(
+            callBar = it.callBar.copy(
+              isVideoEnabled = !event.disabled,
+              isAudioEnabled = !event.disabled,
+              isCallingDisabled = event.disabled
+            )
+          )
+        }
+      }
     }
   }
 
@@ -317,7 +340,10 @@ class IndividualSettingsViewModel(
         isAudioSecure = recipient.isRegistered,
         isMuteAvailable = !recipient.isSelf,
         isMuted = recipient.isMuted,
-        isSearchAvailable = !isCallInfoVariant
+        isSearchAvailable = !isCallInfoVariant,
+        isVideoEnabled = !callBar.isCallingDisabled,
+        isAudioEnabled = !callBar.isCallingDisabled,
+        isCallingDisabled = callBar.isCallingDisabled
       ),
       disappearingMessagesLifespan = recipient.expiresInSeconds,
       canModifyBlockedState = !recipient.isSelf && repository.isBlockable(recipient),

@@ -126,6 +126,7 @@ class RecipientBottomSheetDialogFragment : FixedRoundedCornerBottomSheetDialogFr
     val adminActionBusy: ProgressBar = view.findViewById(R.id.rbs_admin_action_busy)
     val noteToSelfDescription: View = view.findViewById(R.id.rbs_note_to_self_description)
     val buttonStrip: View = view.findViewById(R.id.button_strip)
+    val callingDisabledNote: TextView = view.findViewById(R.id.rbs_calling_disabled_note)
     val interactionsContainer: View = view.findViewById(R.id.interactions_container)
     val tapToView: View = view.findViewById(R.id.rbs_tap_to_view)
     val progressBar: ProgressBar = view.findViewById(R.id.rbs_progress_bar)
@@ -185,6 +186,53 @@ class RecipientBottomSheetDialogFragment : FixedRoundedCornerBottomSheetDialogFr
       }
     }
 
+    fun bindButtonStrip(recipient: Recipient, allCallingDisabled: Boolean) {
+      val isAudioAvailable = recipient.isRegistered &&
+        !recipient.isGroup &&
+        !recipient.isBlocked &&
+        !recipient.isSelf &&
+        !recipient.isReleaseNotes
+      val isVideoAvailable = !recipient.isBlocked && !recipient.isSelf && recipient.isRegistered
+
+      val buttonStripState = ButtonStripPreference.State(
+        isMessageAvailable = !recipient.isBlocked && !recipient.isSelf && !recipient.isReleaseNotes,
+        isVideoAvailable = isVideoAvailable,
+        isAudioAvailable = isAudioAvailable,
+        isAudioSecure = recipient.isRegistered,
+        isVideoEnabled = !allCallingDisabled,
+        isAudioEnabled = !allCallingDisabled,
+        isCallingDisabled = allCallingDisabled
+      )
+
+      val buttonStripModel = ButtonStripPreference.Model(
+        state = buttonStripState,
+        background = DSLSettingsIcon.from(requireContext().requireDrawable(R.drawable.selectable_recipient_bottom_sheet_icon_button)),
+        enabled = !viewModel.isDeprecatedOrUnregistered,
+        onMessageClick = {
+          callback?.onMessageClicked()
+          dismiss()
+          viewModel.onMessageClicked(requireActivity())
+        },
+        onVideoClick = {
+          viewModel.onSecureVideoCallClicked(requireActivity()) { YouAreAlreadyInACallSnackbar.show(requireView()) }
+        },
+        onAudioClick = {
+          if (buttonStripState.isAudioSecure) {
+            viewModel.onSecureCallClicked(requireActivity()) { YouAreAlreadyInACallSnackbar.show(requireView()) }
+          } else {
+            viewModel.onInsecureCallClicked(requireActivity())
+          }
+        }
+      )
+
+      buttonStripViewHolder.bind(buttonStripModel)
+      callingDisabledNote.visible = allCallingDisabled && !recipient.isReleaseNotes && (isVideoAvailable || isAudioAvailable)
+
+      if (recipient.isReleaseNotes) {
+        buttonStrip.visible = false
+      }
+    }
+
     viewModel.recipient.observe(viewLifecycleOwner) { recipient ->
       interactionsContainer.visible = !recipient.isSelf
       if (AvatarDownloadStateCache.getDownloadState(recipient) != AvatarDownloadStateCache.DownloadState.IN_PROGRESS) {
@@ -241,45 +289,7 @@ class RecipientBottomSheetDialogFragment : FixedRoundedCornerBottomSheetDialogFr
         unblockButton.visible = false
       }
 
-      val isAudioAvailable = recipient.isRegistered &&
-        !recipient.isGroup &&
-        !recipient.isBlocked &&
-        !recipient.isSelf &&
-        !recipient.isReleaseNotes
-
-      val buttonStripState = ButtonStripPreference.State(
-        isMessageAvailable = !recipient.isBlocked && !recipient.isSelf && !recipient.isReleaseNotes,
-        isVideoAvailable = !recipient.isBlocked && !recipient.isSelf && recipient.isRegistered,
-        isAudioAvailable = isAudioAvailable,
-        isAudioSecure = recipient.isRegistered
-      )
-
-      val buttonStripModel = ButtonStripPreference.Model(
-        state = buttonStripState,
-        background = DSLSettingsIcon.from(requireContext().requireDrawable(R.drawable.selectable_recipient_bottom_sheet_icon_button)),
-        enabled = !viewModel.isDeprecatedOrUnregistered,
-        onMessageClick = {
-          callback?.onMessageClicked()
-          dismiss()
-          viewModel.onMessageClicked(requireActivity())
-        },
-        onVideoClick = {
-          viewModel.onSecureVideoCallClicked(requireActivity()) { YouAreAlreadyInACallSnackbar.show(requireView()) }
-        },
-        onAudioClick = {
-          if (buttonStripState.isAudioSecure) {
-            viewModel.onSecureCallClicked(requireActivity()) { YouAreAlreadyInACallSnackbar.show(requireView()) }
-          } else {
-            viewModel.onInsecureCallClicked(requireActivity())
-          }
-        }
-      )
-
-      buttonStripViewHolder.bind(buttonStripModel)
-
-      if (recipient.isReleaseNotes) {
-        buttonStrip.visible = false
-      }
+      bindButtonStrip(recipient, viewModel.allCallingDisabled.value == true)
 
       if (recipient.isSystemContact || recipient.isGroup || recipient.isSelf || recipient.isBlocked || recipient.isReleaseNotes || !recipient.hasE164 || !recipient.shouldShowE164) {
         addContactButton.visible = false
@@ -299,6 +309,12 @@ class RecipientBottomSheetDialogFragment : FixedRoundedCornerBottomSheetDialogFr
         }
       } else {
         contactDetailsButton.visible = false
+      }
+    }
+
+    viewModel.allCallingDisabled.observe(viewLifecycleOwner) { allCallingDisabled ->
+      viewModel.recipient.value?.let { recipient ->
+        bindButtonStrip(recipient, allCallingDisabled)
       }
     }
 

@@ -184,4 +184,7 @@ sealed interface GroupSettingsEvent {
 
   /** The media rail's presenter decided something needs doing that only this screen can do. */
   data class MediaRailAction(val action: RecentMediaRailAction) : GroupSettingsEvent
+
+  /** Whether device-wide calling is disabled changed. */
+  data class AllCallingDisabledChanged(val disabled: Boolean) : GroupSettingsEvent
 }

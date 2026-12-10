@@ -161,6 +161,20 @@
 
             <include layout="@layout/conversation_settings_button_strip" />
 
+            <TextView
+                android:id="@+id/rbs_calling_disabled_note"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/dsl_settings_gutter"
+                android:layout_marginTop="-4dp"
+                android:layout_marginBottom="12dp"
+                android:gravity="center_horizontal"
+                android:text="@string/CallPermissions__calling_disabled_on_device"
+                android:textAppearance="@style/Signal.Text.BodySmall"
+                android:textColor="?attr/signal_text_secondary"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
             <include layout="@layout/dsl_divider_item" />
 
             <TextView

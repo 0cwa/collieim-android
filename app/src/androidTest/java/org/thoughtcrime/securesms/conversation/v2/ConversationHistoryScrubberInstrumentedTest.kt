@@ -6,8 +6,11 @@
 package org.thoughtcrime.securesms.conversation.v2
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
@@ -20,6 +23,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -35,6 +39,8 @@ import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.SignalActivityRule
+import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -68,12 +74,14 @@ class ConversationHistoryScrubberInstrumentedTest {
     SignalDatabase.threads.setRead(threadId)
 
     val capture = InstrumentationRegistry.getArguments().getString("scrubberCapture") == "true"
+    val proof = InstrumentationRegistry.getArguments().getString("historyScrubberProof") == "true"
+    val disableScreenSecurity = capture || proof
     val preferences = SignalStore.settings
     val previousScreenSecurity = preferences.isScreenSecurityEnabled
     var activity: MainActivity? = null
 
     try {
-      if (capture) preferences.isScreenSecurityEnabled = false
+      if (disableScreenSecurity) preferences.isScreenSecurityEnabled = false
       val intent = ConversationIntents.createBuilderSync(harness.context, recipientId, threadId)
         .build().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       harness.context.startActivity(intent)
@@ -84,11 +92,11 @@ class ConversationHistoryScrubberInstrumentedTest {
         activity = current
         val list = current.findViewById<RecyclerView>(R.id.conversation_item_recycler) ?: return@await null
         val layout = list.layoutManager as? LinearLayoutManager ?: return@await null
-        val scrubber = current.findViewById<ViewGroup>(R.id.conversation_item_recycler_frame)
-          ?.children?.filterIsInstance<ConversationHistoryScrubber>()?.singleOrNull() ?: return@await null
+        val frame = current.findViewById<ViewGroup>(R.id.conversation_item_recycler_frame) ?: return@await null
+        val scrubber = frame.children.filterIsInstance<ConversationHistoryScrubber>().singleOrNull() ?: return@await null
         if (scrubber.height == 0 || layout.findViewByPosition(0) == null) return@await null
         if (capture) current.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        Views(list, scrubber)
+        Views(current, frame, list, scrubber)
       }
 
       instrumentation.runOnMainSync {
@@ -115,6 +123,10 @@ class ConversationHistoryScrubberInstrumentedTest {
       await("older message to refresh the live range during the drag") {
         Unit.takeIf { views.scrubber.timestampRange == (firstDay - day)..newest }
       }
+      val firstLabel = await("localized date pill during first drag") {
+        views.scrubber.lastDrawnLabel?.takeIf { it.isNotBlank() }
+      }
+      assertFalse("Date pill must be localized, not raw ISO-8601: $firstLabel", ISO_DATE_REGEX.matches(firstLabel))
       capturePause(capture, "dragging")
 
       finishDrag(views, downTime)
@@ -125,14 +137,45 @@ class ConversationHistoryScrubberInstrumentedTest {
           text.isShown && messageNumber != null && messageNumber in 0..24
         }
       }
+      val scrollToBottom = await("scroll-to-bottom button and scrubber clearance") {
+        val button = views.activity.findViewById<View>(R.id.scroll_to_bottom) ?: return@await null
+        if (!button.isShown || button.height <= 0 || views.frame.bottom <= 0) return@await null
+        val minInset = views.frame.bottom - button.top
+        if (views.scrubber.bottomInsetPx < minInset) return@await null
+        button
+      }
       capturePause(capture, "older-page")
 
       insert(-2)
       await("older message to refresh the range after the drag") {
         Unit.takeIf { views.scrubber.timestampRange == (firstDay - 2 * day)..newest }
       }
-      finishDrag(views, startDragToOldest(views))
+      val secondDownTime = startDragToOldest(views)
+      val localizedY = dragToFraction(views, secondDownTime, 0.90f)
+      val localizedLabel = await("localized date pill above scroll-to-bottom FAB") {
+        views.scrubber.lastDrawnLabel?.takeIf {
+          it.isNotBlank() && kotlin.math.abs(views.scrubber.thumbBounds.centerY() - localizedY) <= 4f
+        }
+      }
+      assertFalse("Date pill must be localized, not raw ISO-8601: $localizedLabel", ISO_DATE_REGEX.matches(localizedLabel))
+      assertThumbAboveScrollToBottom(views, scrollToBottom)
+      if (proof) {
+        captureProof(views.activity, "01-history-scrubber-localized-date-pill.png")
+      }
+
+      moveDrag(views, secondDownTime, views.scrubber.height.toFloat())
+      await("clamped bottom date pill above scroll-to-bottom FAB") {
+        Unit.takeIf { views.scrubber.thumbBounds.bottom >= views.scrubber.trackBottom() - 1f }
+      }
+      assertThumbAboveScrollToBottom(views, scrollToBottom)
+      if (proof) {
+        captureProof(views.activity, "02-history-scrubber-fab-clearance.png")
+      }
+
+      moveDrag(views, secondDownTime, 21f * views.scrubber.resources.displayMetrics.density)
+      finishDrag(views, secondDownTime)
       assertEquals(firstDay - 2 * day, committedTimestamp ?: error("No timestamp selected"))
+      assertTrue(localizedY > 0f)
     } finally {
       instrumentation.runOnMainSync { activity?.finish() }
       preferences.isScreenSecurityEnabled = previousScreenSecurity
@@ -143,18 +186,95 @@ class ConversationHistoryScrubberInstrumentedTest {
   private fun startDragToOldest(views: Views): Long {
     val downTime = SystemClock.uptimeMillis()
     instrumentation.runOnMainSync {
-      val (list, scrubber) = views
+      val scrubber = views.scrubber
       val density = scrubber.resources.displayMetrics.density
-      val fraction = list.computeVerticalScrollOffset().toFloat() /
-        maxOf(1, list.computeVerticalScrollRange() - list.computeVerticalScrollExtent())
-      val thumbY = 21f * density + fraction.coerceIn(0f, 1f) * (scrubber.height - 42f * density)
       scrubber.updateFromScroll()
       scrubber.animate().cancel()
       scrubber.alpha = 1f
+      val thumbY = scrubber.thumbCenterY()
       dispatch(scrubber, downTime, MotionEvent.ACTION_DOWN, thumbY)
       dispatch(scrubber, downTime, MotionEvent.ACTION_MOVE, 21f * density)
     }
     return downTime
+  }
+
+  private fun dragToFraction(views: Views, downTime: Long, fraction: Float): Float {
+    var targetY = 0f
+    instrumentation.runOnMainSync {
+      val scrubber = views.scrubber
+      val thumbHeight = 42f * scrubber.resources.displayMetrics.density
+      val usableSpan = maxOf(0f, scrubber.trackBottom() - thumbHeight)
+      targetY = thumbHeight / 2f + fraction.coerceIn(0f, 1f) * usableSpan
+      dispatch(scrubber, downTime, MotionEvent.ACTION_MOVE, targetY)
+    }
+    return targetY
+  }
+
+  private fun moveDrag(views: Views, downTime: Long, y: Float) {
+    instrumentation.runOnMainSync {
+      dispatch(views.scrubber, downTime, MotionEvent.ACTION_MOVE, y)
+    }
+  }
+
+  private fun assertThumbAboveScrollToBottom(views: Views, scrollToBottom: View) {
+    instrumentation.runOnMainSync {
+      val scrubberLocation = IntArray(2)
+      val buttonLocation = IntArray(2)
+      views.scrubber.getLocationOnScreen(scrubberLocation)
+      scrollToBottom.getLocationOnScreen(buttonLocation)
+      val buttonTopInScrubber = (buttonLocation[1] - scrubberLocation[1]).toFloat()
+      assertTrue(
+        "Scrubber thumb bottom (${views.scrubber.thumbBounds.bottom}) must stay above scroll-to-bottom FAB top ($buttonTopInScrubber)",
+        views.scrubber.thumbBounds.bottom < buttonTopInScrubber
+      )
+    }
+  }
+
+  private fun captureProof(activity: MainActivity, name: String) {
+    instrumentation.waitForIdleSync()
+    var hadSecureFlag = false
+    val frameCommitted = CountDownLatch(1)
+    instrumentation.runOnMainSync {
+      hadSecureFlag = (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+      if (hadSecureFlag) {
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
+      val decorView = activity.window.decorView
+      assertTrue("Proof capture requires an attached hardware-rendered window", decorView.isAttachedToWindow && decorView.isHardwareAccelerated)
+      decorView.viewTreeObserver.registerFrameCommitCallback { frameCommitted.countDown() }
+      decorView.invalidate()
+    }
+    try {
+      assertTrue("Frame must commit before proof capture", frameCommitted.await(5, TimeUnit.SECONDS))
+      val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot()) { "Failed to capture screenshot $name" }
+      try {
+        var visible = 0
+        for (y in 0 until bitmap.height step 8) {
+          for (x in 0 until bitmap.width step 8) {
+            if (bitmap.getPixel(x, y) != Color.BLACK) visible++
+          }
+        }
+        assertTrue("Screenshot $name must contain visible app content", visible > 100)
+        val additionalOutput = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+        val outputParents = listOfNotNull(harness.context.getExternalFilesDir(null), additionalOutput).distinct()
+        assertTrue("No output directory available for proof screenshots", outputParents.isNotEmpty())
+        for (parent in outputParents) {
+          val dir = File(parent, PROOF_DIR_NAME)
+          assertTrue("Could not create proof directory ${dir.absolutePath}", dir.isDirectory || dir.mkdirs())
+          File(dir, name).outputStream().use { out ->
+            assertTrue("Failed to write $name", bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+          }
+        }
+      } finally {
+        bitmap.recycle()
+      }
+    } finally {
+      if (hadSecureFlag) {
+        instrumentation.runOnMainSync {
+          activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+      }
+    }
   }
 
   private fun finishDrag(views: Views, downTime: Long) {
@@ -191,9 +311,16 @@ class ConversationHistoryScrubberInstrumentedTest {
     }
   }
 
-  private data class Views(val list: RecyclerView, val scrubber: ConversationHistoryScrubber)
+  private data class Views(
+    val activity: MainActivity,
+    val frame: ViewGroup,
+    val list: RecyclerView,
+    val scrubber: ConversationHistoryScrubber
+  )
 
   companion object {
     private const val MESSAGE_COUNT = 120
+    private const val PROOF_DIR_NAME = "history-scrubber-proof"
+    private val ISO_DATE_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
   }
 }

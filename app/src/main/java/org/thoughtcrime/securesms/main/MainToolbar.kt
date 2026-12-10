@@ -210,7 +210,8 @@ data class MainToolbarState(
   val searchFilterAuthorName: String? = null,
   val actionModeCount: Int = 0,
   val statusLine: StatusLine = StatusLine.None,
-  val hasSetupItems: Boolean = false
+  val hasSetupItems: Boolean = false,
+  val configuredHubsCount: Int = 0
 ) {
   enum class ProxyState(@DrawableRes val icon: Int) {
     NONE(-1),
@@ -520,6 +521,18 @@ private fun PrimaryToolbar(
           Icon(
             imageVector = ImageVector.vectorResource(R.drawable.symbol_story_archive_24),
             contentDescription = stringResource(R.string.StoryArchive__story_archive)
+          )
+        }
+      }
+
+      if (CollieFlags.groupHubs && state.destination == MainListRoute.Chats && state.configuredHubsCount > 0) {
+        IconButtons.IconButton(
+          onClick = callback::onGroupHubsClick,
+          modifier = Modifier.testTag("main_toolbar_group_hubs")
+        ) {
+          Icon(
+            imageVector = SignalIcons.Group.imageVector,
+            contentDescription = stringResource(R.string.GroupHub__title)
           )
         }
       }

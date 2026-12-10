@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.fragment.app.FragmentManager
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -45,10 +48,13 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.conversation.v2.ConversationFragment
 import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.MessageType
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.v2.GroupInviteLinkUrl
 import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.mms.IncomingMessage
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.GroupTestingUtils.asMember
 import org.thoughtcrime.securesms.testing.SignalActivityRule
@@ -89,90 +95,233 @@ class GroupHubNavigationTest {
   }
 
   @Test
-  fun organizesExistingChatsAndStagesOnlyPreviewedEntriesInGeneral() {
+  fun organizesExistingChatsWithTwoStepEditorEnrichedListsAndToolbarShortcut() {
     assumeTrue("Requires TrailBlazer Beta groupHubs", CollieFlags.groupHubs)
     val general = insertGroup("Neighborhood General")
     val included = insertGroup("Trail Cleanup", linkEnabled = true)
     val omitted = insertGroup("Book Swap")
+    val garden = insertGroup("Community Garden")
+    val bike = insertGroup("Bike Commuters")
+    val farmersMarket = insertGroup("Farmers Market")
+    insertGroup("Coffee Meetup")
+    insertGroup("Dog Park")
+    insertGroup("Tool Library")
+    insertGroup("Parent Network")
+    insertGroup("Emergency Prep")
+    insertGroup("Movie Night")
+
     val link = checkNotNull(included.link)
-    val expected = "Group directory\n\nTrail Cleanup\n$link"
+    val expectedDirectory = "Group directory\n\nTrail Cleanup\n$link"
     val generalTimerSeconds = 3_600
     SignalDatabase.recipients.setExpireMessagesForGroup(general.recipientId, generalTimerSeconds)
     val timerDescription = ExpirationUtil.getExpirationDisplayValue(harness.context, generalTimerSeconds)
     val oldSecurity = SignalStore.settings.isScreenSecurityEnabled
     val oldHubs = SignalStore.misc.groupHubs
     SignalStore.settings.isScreenSecurityEnabled = false
+
     try {
       SignalStore.misc.groupHubs = """{"account":"a-different-account","hubs":[{"id":"other","name":"Other account hub","general":"foreign","subgroups":[]}]}"""
+
+      // 1. MainToolbar shortcut is absent with 0 configured hubs; overflow menu entry opens Group Hubs.
       openChats()
-      openHubs()
+      val overflow = harness.context.getString(R.string.MainToolbar__more_options_content_description)
+      compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(overflow)).fetchSemanticsNodes().isNotEmpty() }
+      compose.onNodeWithTag("main_toolbar_group_hubs").assertDoesNotExist()
+      openHubsFromOverflow()
+
+      // 2. Illustrated empty state when 0 hubs exist.
+      awaitText("Organize related groups")
       compose.onNodeWithText("Other account hub").assertDoesNotExist()
-      clickRow("New hub")
-      compose.onNodeWithText("Hub name").performTextInput("Unsaved neighborhood")
+      compose.onNodeWithText("Group related chats under one main group for quick switching.").assertIsDisplayed()
+      compose.onNodeWithText("Only on this device").assertIsDisplayed()
+      compose.onNodeWithText("New hub").assertIsDisplayed()
+      screenshot("after-empty-state")
+
+      // 3. Unsaved editor selections are not restored across recreate() (account isolation).
+      compose.onNodeWithText("New hub").performClick()
+      awaitText("Choose the main group for this hub. Only on this device.")
+      val radioRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+      compose.onNodeWithTag("group-hub-list").performScrollToNode(hasText("Movie Night") and radioRole)
+      compose.onNode(hasText("Movie Night") and radioRole).performClick()
       compose.runOnUiThread {
         ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
           .filterIsInstance<GroupHubActivity>()
           .single()
           .recreate()
       }
-      awaitHubList()
-      compose.onNodeWithText("Unsaved neighborhood").assertDoesNotExist()
-      compose.onNodeWithText("Back").performClick()
+      awaitText("Organize related groups")
 
+      // 4. 2-step creation flow with 12 seeded groups: sticky search, pinned Next/Save footer, Back & reset.
+      compose.onNodeWithText("New hub").performClick()
+      awaitText("Choose the main group for this hub. Only on this device.")
+      compose.onNodeWithText("Next").assertIsDisplayed().assertIsNotEnabled()
+
+      // Test search with no matches + clear.
+      compose.onNodeWithTag("group-hub-search").performTextInput("zzzzz")
+      awaitText("No groups match your search.")
+      compose.onNodeWithContentDescription("Clear search").performClick()
+
+      // Filter to select Neighborhood General, then clear so the full scrollable list + pinned Next are visible.
+      compose.onNodeWithTag("group-hub-search").performTextInput("Neighborhood")
+      compose.onNode(hasText("Neighborhood General") and radioRole).performClick()
+      // Verify pinned Next remains visible even while IME is open.
+      compose.onNodeWithText("Next").assertIsDisplayed().assertIsEnabled()
+      compose.onNodeWithContentDescription("Clear search").performClick()
+      Espresso.closeSoftKeyboard()
+      compose.onNodeWithText("Next").assertIsDisplayed().assertIsEnabled()
+      screenshot("after-editor-step1")
+
+      // Advance to Step 2 and verify sticky search + selection count persistence + Back reset.
+      compose.onNodeWithText("Next").performClick()
+      awaitText("Choose rooms to open from Neighborhood General. Only on this device.")
+      compose.onNodeWithText("0 rooms selected").assertIsDisplayed()
+
+      compose.onNodeWithTag("group-hub-search").performTextInput("Trail")
+      compose.onNode(hasText("Trail Cleanup") and isToggleable()).performClick()
+      compose.onNodeWithText("1 room selected").assertIsDisplayed()
+      compose.onNodeWithContentDescription("Clear search").performClick()
+      compose.onNodeWithText("1 room selected").assertIsDisplayed()
+
+      // Going Back and switching General resets previously selected rooms.
+      compose.onNodeWithText("Back").performClick()
+      awaitText("Choose the main group for this hub. Only on this device.")
+      compose.onNodeWithTag("group-hub-list").performScrollToNode(hasText("Movie Night") and radioRole)
+      compose.onNode(hasText("Movie Night") and radioRole).performClick()
+      compose.onNodeWithText("Next").performClick()
+      awaitText("Choose rooms to open from Movie Night. Only on this device.")
+      compose.onNodeWithText("0 rooms selected").assertIsDisplayed()
+
+      // Return to Step 1, re-select Neighborhood General, advance to Step 2 and select 3 rooms.
+      compose.onNodeWithText("Back").performClick()
+      awaitText("Choose the main group for this hub. Only on this device.")
+      compose.onNodeWithTag("group-hub-list").performScrollToNode(hasText("Neighborhood General") and radioRole)
+      compose.onNode(hasText("Neighborhood General") and radioRole).performClick()
+      compose.onNodeWithText("Next").performClick()
+      awaitText("Choose rooms to open from Neighborhood General. Only on this device.")
+
+      for (roomName in listOf("Trail Cleanup", "Book Swap", "Community Garden")) {
+        val matcher = hasText(roomName) and isToggleable()
+        compose.onNodeWithTag("group-hub-list").performScrollToNode(matcher)
+        compose.onNode(matcher).performClick()
+      }
+      Espresso.closeSoftKeyboard()
+      compose.onNodeWithText("3 rooms selected").assertIsDisplayed()
+      screenshot("after-editor-step2")
+
+      compose.onNodeWithText("Save").performClick()
+      awaitText("Share directory")
+      compose.onNodeWithText("3 rooms").assertIsDisplayed()
+
+      // 5. Seed unread messages on Trail Cleanup (3) and mark Book Swap forced unread -> verify live unread pills!
+      insertIncomingMessages(included, count = 3)
+      SignalDatabase.threads.setForcedUnread(listOf(omitted.threadId))
+      compose.waitUntil(10_000) {
+        compose.onAllNodes(hasContentDescription("3 unread messages")).fetchSemanticsNodes().isNotEmpty() &&
+          compose.onAllNodes(hasContentDescription("Unread")).fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithContentDescription("3 unread messages").assertIsDisplayed()
+      compose.onNodeWithContentDescription("Unread").assertIsDisplayed()
+      screenshot("after-hub-detail")
+
+      // 6. Edit existing hub opens directly on Step 2 ("Edit rooms for Neighborhood General", no Back footer button).
+      clickRow("Edit rooms")
+      awaitText("Edit rooms for Neighborhood General")
+      compose.onNodeWithText("3 rooms selected").assertIsDisplayed()
+      compose.onNodeWithText("Back").assertDoesNotExist()
+      val gardenCheckbox = hasText("Community Garden") and isToggleable()
+      compose.onNodeWithTag("group-hub-list").performScrollToNode(gardenCheckbox)
+      compose.onNode(gardenCheckbox).performClick()
+      compose.onNodeWithText("2 rooms selected").assertIsDisplayed()
+      compose.onNodeWithText("Save").performClick()
+      awaitText("Share directory")
+      compose.onNodeWithText("2 rooms").assertIsDisplayed()
+
+      // 7. Create a second hub with a forced-unread room so Hub List shows both numeric & dot unread aggregation.
+      compose.onNodeWithContentDescription("Back").performClick()
+      awaitText("Only on this device")
+      compose.onNodeWithContentDescription("New hub").performClick()
+      awaitText("Choose the main group for this hub. Only on this device.")
+      compose.onNode(hasText("Neighborhood General") and radioRole).assertDoesNotExist()
+      compose.onNodeWithTag("group-hub-list").performScrollToNode(hasText("Community Garden") and radioRole)
+      compose.onNode(hasText("Community Garden") and radioRole).performClick()
+      compose.onNodeWithText("Next").performClick()
+      awaitText("Choose rooms to open from Community Garden. Only on this device.")
+      val marketCheckbox = hasText("Farmers Market") and isToggleable()
+      compose.onNodeWithTag("group-hub-list").performScrollToNode(marketCheckbox)
+      compose.onNode(marketCheckbox).performClick()
+      compose.onNodeWithText("Save").performClick()
+      awaitText("Share directory")
+      SignalDatabase.threads.setForcedUnread(listOf(farmersMarket.threadId))
+      compose.onNodeWithContentDescription("Back").performClick()
+
+      compose.waitUntil(10_000) {
+        compose.onAllNodes(hasText("Neighborhood General")).fetchSemanticsNodes().isNotEmpty() &&
+          compose.onAllNodes(hasText("Community Garden")).fetchSemanticsNodes().isNotEmpty() &&
+          compose.onAllNodes(hasContentDescription("3 unread messages")).fetchSemanticsNodes().isNotEmpty() &&
+          compose.onAllNodes(hasContentDescription("Unread")).fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithText("2 rooms").assertIsDisplayed()
+      compose.onNodeWithText("1 room").assertIsDisplayed()
+      screenshot("after-hub-list")
+
+      // 8. Return to MainActivity: verify conditional 1-tap MainToolbar shortcut appears and opens Group Hubs directly.
+      openChats()
+      compose.waitUntil(15_000) {
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "main_toolbar_group_hubs"))
+          .fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithTag("main_toolbar_group_hubs").assertIsDisplayed()
+      screenshot("after-main-toolbar-shortcut")
+      compose.onNodeWithTag("main_toolbar_group_hubs").performClick()
+      awaitText("Neighborhood General")
+      compose.onNodeWithText("Community Garden").assertIsDisplayed()
+
+      // 9. Duplicate-save guard preserves existing hub details.
+      val store = GroupHubStore(checkNotNull(SignalStore.account.aci).toString())
+      store.save(GroupHub(name = "Duplicate", general = general.groupId, subgroups = emptyList()), isEditing = false)
+      assertEquals("Neighborhood General", store.read().first { it.general == general.groupId }.name)
+
+      // 10. Group Info forGeneral on an unconfigured group opens directly on Step 2.
+      val bikeIntent = ConversationIntents.createBuilderSync(harness.context, bike.recipientId, bike.threadId).build()
+      harness.context.startActivity(bikeIntent)
+      awaitConversation(bike.threadId) { conversation ->
+        conversation.findConversationTitle()?.performClick() == true
+      }
+      clickGroupInfoHub()
+      awaitText("Choose rooms to open from Bike Commuters. Only on this device.")
+      compose.onNodeWithText("Choose the main group for this hub. Only on this device.").assertDoesNotExist()
+      compose.onNodeWithText("Back").assertDoesNotExist()
+      compose.onNodeWithContentDescription("Back").performClick()
+
+      // 11. Group Info forGeneral on existing hub opens Hub Detail, room navigation, Share Directory & composer staging.
       val generalIntent = ConversationIntents.createBuilderSync(harness.context, general.recipientId, general.threadId).build()
       harness.context.startActivity(generalIntent)
       awaitConversation(general.threadId) { conversation ->
         conversation.findConversationTitle()?.performClick() == true
       }
-      scrollToGroupInfoHub()
-      screenshot("group-hub-group-info")
-      clickGroupInfoHub()
-      awaitText("Hub name")
-      compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
-      compose.onNodeWithText("Choose a General chat").assertDoesNotExist()
-      compose.onNodeWithText("Hub name").performTextInput("Neighborhood")
-      // Scroll to the subgroup section before selecting rows that also appeared as General options.
-      for (name in listOf("Trail Cleanup", "Book Swap")) {
-        val matcher = hasText(name) and isToggleable()
-        compose.onNodeWithTag("group-hub-list").performScrollToNode(matcher)
-        compose.onNode(matcher).performClick()
-      }
-      clickRow("Save hub")
-      compose.waitUntil(10_000) { compose.onAllNodes(hasText("Share directory")).fetchSemanticsNodes().isNotEmpty() }
-      compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
-      screenshot("group-hub")
-
-      // A stale second setup attempt must open the original hub without replacing its details.
-      val store = GroupHubStore(checkNotNull(SignalStore.account.aci).toString())
-      store.save(GroupHub(name = "Duplicate", general = general.groupId, subgroups = emptyList()), isEditing = false)
-      assertEquals("Neighborhood", store.read().single().name)
-
-      compose.onNodeWithText("Back").performClick()
       clickGroupInfoHub()
       awaitText("Share directory")
-      compose.onNodeWithText("Neighborhood").assertIsDisplayed()
+      compose.onAllNodes(hasText("Neighborhood General")).assertCountEquals(3) // TopAppBar, header, General row
       clickRow("Trail Cleanup")
       awaitConversation(included.threadId) { true }
 
+      // Return to Hub Detail and verify Share Directory preview + draft collision + General composer staging.
       openChats()
-      openHubs()
-      compose.onAllNodes(hasText("Neighborhood")).assertCountEquals(1)
-      clickRow("New hub")
-      compose.onNodeWithText("Choose a General chat").assertIsDisplayed()
-      val generalOption = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
-      compose.onNode(hasText("Trail Cleanup") and generalOption).assertIsDisplayed()
-      compose.onNode(hasText("Neighborhood General") and generalOption).assertDoesNotExist()
-      compose.onNodeWithText("Back").performClick()
-      clickRow("Neighborhood")
-      compose.onNodeWithText("Neighborhood General").assertIsDisplayed()
+      compose.waitUntil(15_000) {
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, "main_toolbar_group_hubs"))
+          .fetchSemanticsNodes().isNotEmpty()
+      }
+      compose.onNodeWithTag("main_toolbar_group_hubs").performClick()
+      awaitText("Neighborhood General")
+      clickRow("Neighborhood General")
+      awaitText("Share directory")
       clickRow("Share directory")
       clickRow("Trail Cleanup")
       clickRow("Include invite link")
       clickRow("Preview directory")
       compose.onNodeWithText("General chat: Neighborhood General").assertIsDisplayed()
-      compose.onNodeWithText(expected).assertIsDisplayed()
+      compose.onNodeWithText(expectedDirectory).assertIsDisplayed()
       compose.onNodeWithText("Book Swap").assertDoesNotExist()
-      screenshot("group-hub-directory-preview")
 
       val existingDraft = DraftTable.Draft(DraftTable.Draft.TEXT, "An unrelated draft")
       SignalDatabase.drafts.replaceDrafts(general.threadId, listOf(existingDraft))
@@ -192,15 +341,14 @@ class GroupHubNavigationTest {
       awaitConversation(general.threadId) { conversation ->
         val editor = conversation.requireView().findViewById<TextView>(R.id.embedded_text_editor)
         val timer = conversation.requireView().findViewById<TextView>(R.id.expiration_badge)
-        editor?.text?.toString() == expected &&
+        editor?.text?.toString() == expectedDirectory &&
           timer?.isShown == true &&
           timer.contentDescription?.toString() == timerDescription
       }
       assertEquals(generalTimerSeconds, Recipient.resolved(general.recipientId).expiresInSeconds)
       assertEquals(0, SignalDatabase.messages.getMessageCountForThread(general.threadId))
-      assertEquals(0, SignalDatabase.messages.getMessageCountForThread(included.threadId))
+      assertEquals(3, SignalDatabase.messages.getMessageCountForThread(included.threadId))
       assertEquals(0, SignalDatabase.messages.getMessageCountForThread(omitted.threadId))
-      screenshot("group-hub-general-composer")
     } finally {
       SignalStore.settings.isScreenSecurityEnabled = oldSecurity
       SignalStore.misc.groupHubs = oldHubs
@@ -237,23 +385,17 @@ class GroupHubNavigationTest {
   }
 
   private fun openChats() {
-    // The production conversation intent can switch tasks. Start clean without tracking
-    // a specific ActivityScenario instance across that switch.
     harness.context.startActivity(Intent(harness.context, MainActivity::class.java).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
     })
   }
 
-  private fun openHubs() {
+  private fun openHubsFromOverflow() {
     val overflow = harness.context.getString(R.string.MainToolbar__more_options_content_description)
     compose.waitUntil(15_000) { compose.onAllNodes(hasContentDescription(overflow)).fetchSemanticsNodes().isNotEmpty() }
     compose.onNodeWithContentDescription(overflow).performClick()
+    awaitText("Group hubs")
     compose.onNodeWithText("Group hubs").performClick()
-    awaitHubList()
-  }
-
-  private fun awaitHubList() {
-    compose.waitUntil(10_000) { compose.onAllNodes(hasText("Organize existing Signal groups on this device.")).fetchSemanticsNodes().isNotEmpty() }
   }
 
   private fun awaitConversation(threadId: Long, isReady: (ConversationFragment) -> Boolean) {
@@ -298,7 +440,29 @@ class GroupHubNavigationTest {
     val id = SignalDatabase.recipients.getOrInsertFromGroupId(groupId)
     SignalDatabase.recipients.setProfileSharing(id, true)
     val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(id))
-    return Fixture(groupId.toString(), id, threadId, if (linkEnabled) GroupInviteLinkUrl.forGroup(key, group).url else null)
+    return Fixture(groupId, groupId.toString(), id, threadId, if (linkEnabled) GroupInviteLinkUrl.forGroup(key, group).url else null)
+  }
+
+  private fun insertIncomingMessages(fixture: Fixture, count: Int) {
+    val sender = harness.others.single()
+    val baseTime = System.currentTimeMillis() - count * 1_000L
+    repeat(count) { index ->
+      val time = baseTime + index * 1_000L
+      SignalDatabase.messages.insertMessageInbox(
+        IncomingMessage(
+          type = MessageType.NORMAL,
+          from = sender,
+          groupId = fixture.parsedGroupId,
+          body = "Update ${index + 1}",
+          sentTimeMillis = time,
+          receivedTimeMillis = time,
+          serverTimeMillis = time,
+          isUnidentified = true
+        ),
+        fixture.threadId
+      )
+    }
+    SignalDatabase.threads.update(fixture.threadId, true)
   }
 
   private fun screenshot(name: String) {
@@ -328,5 +492,11 @@ class GroupHubNavigationTest {
     }
   }
 
-  private data class Fixture(val groupId: String, val recipientId: RecipientId, val threadId: Long, val link: String?)
+  private data class Fixture(
+    val parsedGroupId: GroupId,
+    val groupId: String,
+    val recipientId: RecipientId,
+    val threadId: Long,
+    val link: String?
+  )
 }

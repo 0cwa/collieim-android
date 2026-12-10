@@ -11,10 +11,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.reactivex.rxjava3.core.Flowable
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.rx3.asFlowable
@@ -23,6 +26,8 @@ import org.signal.core.util.concurrent.SignalDispatchers
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
 import org.thoughtcrime.securesms.calls.log.CallLogFilter
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
+import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.grouphub.GroupHubStore
 import org.thoughtcrime.securesms.main.setup.StatusLine
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -31,8 +36,26 @@ import org.thoughtcrime.securesms.search.SearchFilter
 class MainToolbarViewModel : ViewModel() {
   private val internalStateFlow = MutableStateFlow(MainToolbarState())
   private val internalEvents = MutableSharedFlow<Event>()
+  private val groupHubRefreshTriggers = MutableSharedFlow<Unit>(
+    extraBufferCapacity = 1,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST
+  )
 
   val state: StateFlow<MainToolbarState> = internalStateFlow
+
+  init {
+    if (CollieFlags.groupHubs) {
+      viewModelScope.launch(SignalDispatchers.IO) {
+        merge(
+          GroupHubStore.changes.map { },
+          groupHubRefreshTriggers
+        ).collect {
+          val count = GroupHubStore.configuredHubCountForCurrentAccount()
+          internalStateFlow.update { it.copy(configuredHubsCount = count) }
+        }
+      }
+    }
+  }
 
   fun setSetupStatus(statusLine: StatusLine, hasSetupItems: Boolean) {
     internalStateFlow.update { it.copy(statusLine = statusLine, hasSetupItems = hasSetupItems) }
@@ -47,6 +70,10 @@ class MainToolbarViewModel : ViewModel() {
       internalStateFlow.update {
         it.copy(self = self)
       }
+    }
+
+    if (CollieFlags.groupHubs) {
+      groupHubRefreshTriggers.tryEmit(Unit)
     }
 
     internalStateFlow.update {

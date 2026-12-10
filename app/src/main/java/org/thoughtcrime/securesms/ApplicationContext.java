@@ -151,6 +151,7 @@ import org.thoughtcrime.securesms.util.BatterySnapshotTracker;
 import org.thoughtcrime.securesms.util.DynamicTheme;
 import org.thoughtcrime.securesms.util.Environment;
 import org.thoughtcrime.securesms.util.FileUtils;
+import org.thoughtcrime.securesms.util.IsolatedProcessStartup;
 import org.thoughtcrime.securesms.util.ProcessExitReasonTracker;
 import org.thoughtcrime.securesms.util.SignalLocalMetrics;
 import org.thoughtcrime.securesms.util.SignalUncaughtExceptionHandler;
@@ -193,13 +194,18 @@ public class ApplicationContext extends Application implements AppForegroundObse
 
   public ApplicationContext() {
     super();
-    ApplicationInstance.set(this);
   }
 
   private volatile boolean isAppInitialized;
+  private boolean isIsolatedImageDecoderProcess;
 
   @Override
   public void onCreate() {
+    if (isIsolatedImageDecoderProcess) {
+      super.onCreate();
+      return;
+    }
+
     PartAuthorityUris.init(BuildConfig.APPLICATION_ID);
     initializeLogging(true);
     Log.i(TAG, "onCreate()");
@@ -906,18 +912,27 @@ public class ApplicationContext extends Application implements AppForegroundObse
 
   @Override
   protected void attachBaseContext(Context base) {
+    isIsolatedImageDecoderProcess = BuildConfig.TRAILBLAZER_BETA && IsolatedProcessStartup.isIsolatedProcess(base);
+    super.attachBaseContext(base);
+
+    if (isIsolatedImageDecoderProcess) {
+      return;
+    }
+
+    ApplicationInstance.set(this);
     PlainTextKeyValueStore.init(org.thoughtcrime.securesms.util.SecurePreferenceManager.getSecurePreferences(base), BuildConfig.VERSION_CODE);
     // MOLLY: Never create a replacement database secret for an install that already has an encrypted database.
     DatabaseSecretProvider.setExistingDatabaseCheck(context -> {
       return SignalDatabase.databaseFileExists(context) || org.signal.storage.keyvalue.KeyValueDatabase.exists(context);
     });
     AppLocale.initialize(base, BuildConfig.LANGUAGES, PlainTextKeyValueStore::getLanguage);
-    super.attachBaseContext(base);
   }
 
   @Override
   public void onConfigurationChanged(@NonNull Configuration newConfig) {
-    AppLocale.onConfigurationChanged(this, newConfig);
+    if (!isIsolatedImageDecoderProcess) {
+      AppLocale.onConfigurationChanged(this, newConfig);
+    }
     super.onConfigurationChanged(newConfig);
   }
 

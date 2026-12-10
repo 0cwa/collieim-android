@@ -181,7 +181,7 @@ class PushProcessMessageJob private constructor(
         try {
           messageProcessor.process(result.envelope, result.content, result.metadata, result.serverDeliveredTimestamp, localMetric = localReceiveMetric, batchCache = batchCache, callQueueReceipt = callQueueReceipt)
         } catch (e: Exception) {
-          Log.e(TAG, "Failed to process message with timestamp ${result.envelope.clientTimestamp}. Dropping.", e)
+          throw MessageProcessingException(e)
         }
         null
       }
@@ -204,4 +204,9 @@ class PushProcessMessageJob private constructor(
       return content.dataMessage == null && content.syncMessage == null && content.callMessage != null
     }
   }
+
+  /**
+   * Thrown when processing a message inline fails. The caller decides whether to crash or drop the message.
+   */
+  class MessageProcessingException(cause: Exception) : RuntimeException(cause)
 }

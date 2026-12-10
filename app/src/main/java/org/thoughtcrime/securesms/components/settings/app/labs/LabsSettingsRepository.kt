@@ -21,7 +21,8 @@ object LabsSettingsRepository {
       betterSearch = SignalStore.labs.betterSearch,
       starredMessages = SignalStore.labs.starredMessages,
       improvedMessageDeletion = SignalStore.labs.improvedMessageDeletion,
-      bluetoothVoiceNoteInput = SignalStore.labs.bluetoothVoiceNoteInput
+      bluetoothVoiceNoteInput = SignalStore.labs.bluetoothVoiceNoteInput,
+      composeChatList = SignalStore.labs.composeChatList
     )
   }
 
@@ -51,5 +52,9 @@ object LabsSettingsRepository {
 
   fun setBluetoothVoiceNoteInput(enabled: Boolean) {
     SignalStore.labs.bluetoothVoiceNoteInput = enabled
+  }
+
+  fun setComposeChatList(enabled: Boolean) {
+    SignalStore.labs.composeChatList = enabled
   }
 }

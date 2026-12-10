@@ -128,7 +128,7 @@ class GroupCallContinuationPermissionTest {
     preparePreJoin()
     val preJoin = ExposedPreJoin(interactor)
     val lobby = WebRtcServiceState(preJoin).apply { callInfoState.callRecipient = group }
-    every { nativeManager.createGroupCall(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+    every { nativeManager.createGroupCall(any(), any(), any(), any(), any(), any(), any(), any()) } answers {
       every { group.isBlocked } returns true
       native
     }

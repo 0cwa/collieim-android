@@ -108,7 +108,9 @@ object MollySocketRepository {
         attachmentBackfill = true,
         spqr = true,
         usernameChangeSyncMessage = true,
-        optionalPhoneNumber = true
+        optionalPhoneNumber = true,
+        replyPrivately = false,
+        adminRemoveAndDelete = false
       )
     )
 

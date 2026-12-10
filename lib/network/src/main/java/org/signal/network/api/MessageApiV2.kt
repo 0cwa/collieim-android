@@ -29,7 +29,7 @@ import org.whispersystems.signalservice.api.websocket.SignalWebSocket
 /**
  * Collection of message-related endpoints.
  */
-class MessageApiV2(
+open class MessageApiV2(
   private val authWebSocket: SignalWebSocket.AuthenticatedWebSocket,
   private val unauthWebSocket: SignalWebSocket.UnauthenticatedWebSocket
 ) {
@@ -42,7 +42,7 @@ class MessageApiV2(
    * Sends a sealed sender message, retrying once with [SealedSenderAccess.switchToFallback] if the access is rejected.
    * A [RequestUnauthorizedException] result means every access was rejected.
    */
-  suspend fun sendSealedSenderMessage(
+  open suspend fun sendSealedSenderMessage(
     serviceId: ServiceId,
     timestamp: Long,
     contents: List<SingleOutboundSealedSenderMessage>,
@@ -68,7 +68,7 @@ class MessageApiV2(
    * Sends a sealed sender v2 [payload] to every recipient it was encrypted for. A [MismatchedDeviceException] result means
    * nobody received it. [MultiRecipientMessageResponse.unregisteredIds] is only filled in for [MultiRecipientSendAuthorization.GroupSend].
    */
-  suspend fun sendMultiRecipientMessage(
+  open suspend fun sendMultiRecipientMessage(
     payload: ByteArray,
     timestamp: Long,
     auth: MultiRecipientSendAuthorization,
@@ -81,7 +81,7 @@ class MessageApiV2(
     }
   }
 
-  suspend fun sendUnsealedSenderMessage(
+  open suspend fun sendUnsealedSenderMessage(
     serviceId: ServiceId,
     timestamp: Long,
     contents: List<SingleOutboundUnsealedMessage>,
@@ -94,7 +94,7 @@ class MessageApiV2(
     }
   }
 
-  suspend fun sendSyncMessage(
+  open suspend fun sendSyncMessage(
     timestamp: Long,
     contents: List<SingleOutboundUnsealedMessage>,
     urgent: Boolean,

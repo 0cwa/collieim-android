@@ -481,7 +481,7 @@
     <string name="arrays__images">Íomhánna</string>
     <string name="arrays__audio">Fuaim</string>
     <string name="arrays__video">Físeán</string>
-    <string name="arrays__documents">Doiciméid</string>
+    <string name="arrays__files">Files</string>
     <string name="preferences__data_and_storage">Sonraí agus stóras</string>
     <string name="preferences_chats__when_using_mobile_data">Nuair atá feidhm á baint as sonraí móibíleacha</string>
     <string name="preferences_chats__when_using_wifi">Nuair atá feidhm á baint as Wi-Fi</string>
@@ -502,6 +502,10 @@
     <!-- Category title for the quality of the media to be sent -->
     <string name="DataAndStorageSettingsFragment__sent_media_quality">Caighdeán na meán a seoladh</string>
     <string name="DataAndStorageSettingsFragment__sending_high_quality_media_will_use_more_data">Úsáidfear níos mó sonraí má sheolfar meáin ardchaighdeáin.</string>
+    <!-- Title of a toggle to autodownload large files -->
+    <string name="DataAndStorageSettingsFragment__autodownload_large_files_title">Auto-download large files</string>
+    <!-- Body of a toggle to autodownload large files. Placeholder is the file size like "200 MB" -->
+    <string name="DataAndStorageSettingsFragment__autodownload_large_files_body">Allow auto-downloads for files over %1$s</string>
     <!-- Disclaimer shown under the media auto-download settings. Placeholder is a formatted size like "100 KB". -->
     <string name="DataAndStorageSettingsFragment__voice_messages_and_stickers_under_size_are_always_auto_downloaded">Íoslódáiltear glórphoist agus greamáin (níos lú ná %1$s) go huathoibríoch i gcónaí.</string>
     <string name="DataAndStorageSettingsFragment__calls">Glaonna</string>
@@ -512,7 +516,7 @@
     <!-- Button label that enables the "Stay connected in background" setting from a confirmation dialog -->
     <string name="DataAndStorageSettingsFragment__enable">Cumasaigh é</string>
     <!-- Body of a confirmation dialog shown when a user without Google Play Services tries to disable the "Stay connected in background" setting -->
-    <string name="DataAndStorageSettingsFragment__play_services_are_not_available_on_this_device">Play Services are not available on this device. If this setting is disabled, you will no longer be able to receive messages while the app is in the background.</string>
+    <string name="DataAndStorageSettingsFragment__play_services_are_not_available_on_this_device">Níl Play Services ar fáil ar an ngléas seo. Má dhíchumasaítear an socrú seo, ní bheidh tú in ann teachtaireachtaí a fháil agus an aip sa chúlra.</string>
     <!-- Button label that disables the "Stay connected in background" setting from a confirmation dialog -->
     <string name="DataAndStorageSettingsFragment__continue">Ar aghaidh</string>
   <!-- Setting option that can be selected to default media to be sent as high quality by default -->
@@ -680,14 +684,14 @@
     <!-- Link after the incognito keyboard disclaimer that opens a support article -->
     <string name="PrivacySettingsScreen__learn_more">Tuilleadh faisnéise</string>
     <!-- Section header in privacy settings above the rows for hidden and blocked contacts -->
-    <string name="PrivacySettingsScreen__hidden_and_blocked">Hidden and blocked</string>
+    <string name="PrivacySettingsScreen__hidden_and_blocked">Folaithe agus bac curtha</string>
     <!-- Row label in privacy settings shown when the user has no hidden contacts or no blocked contacts -->
-    <string name="PrivacySettingsScreen__none">Gan Fuaim</string>
+    <string name="PrivacySettingsScreen__none">Teagmhálaí ar bith</string>
     <!-- Row title in privacy settings that opens the list of contacts the user has hidden -->
-    <string name="PrivacySettingsScreen__hidden">Hidden</string>
+    <string name="PrivacySettingsScreen__hidden">Folaithe</string>
     <!-- Row label in privacy settings showing how many contacts the user has hidden. Placeholder is the count. -->
     <plurals name="PrivacySettingsScreen__d_hidden_contacts">
-        <item quantity="one">1 teagmhálaí</item>
+        <item quantity="one">%1$d teagmhálaí amháin</item>
         <item quantity="two">%1$d theagmhálaí</item>
         <item quantity="few">%1$d theagmhálaí</item>
         <item quantity="many">%1$d dteagmhálaí</item>
@@ -696,17 +700,33 @@
 
     <!-- HiddenContactsScreen -->
     <!-- Title of the screen listing the contacts the user has hidden -->
-    <string name="HiddenContactsScreen__hidden_contacts">Hidden contacts</string>
+    <string name="HiddenContactsScreen__hidden">Folaithe</string>
     <!-- Explanation at the top of the hidden contacts screen -->
-    <string name="HiddenContactsScreen__hidden_contacts_description">Hidden contacts don\'t show up when searching. You\'ll get a message request if they message you. Tap a contact to unhide them.</string>
-    <!-- Shown on the hidden contacts screen when the user hasn\'t hidden anyone -->
-    <string name="HiddenContactsScreen__no_hidden_contacts">No hidden contacts</string>
+    <string name="HiddenContactsScreen__hidden_contacts_wont_show_up">Ní thaispeánfar teagmhálaithe folaithe i do liosta teagmhálaithe ná i do chuardach. Gheobhaidh tú iarratas ar theachtaireachtaí ó theagmhálaithe folaithe má sheolann siad teachtaireacht chugat.</string>
+    <!-- Row at the top of the hidden contacts list that lets the user pick another contact to hide -->
+    <string name="HiddenContactsScreen__add_a_contact">Cuir teagmhálaí leis</string>
+    <!-- Shown in the middle of the hidden contacts screen when the user hasn\'t hidden anyone -->
+    <string name="HiddenContactsScreen__no_hidden_contacts_title">Níl aon teagmhálaithe folaithe ann</string>
+    <!-- Title of the screen where the user picks a contact to hide -->
+    <string name="HiddenContactsScreen__select_contact">Roghnaigh teagmhálaí</string>
+    <!-- Hint in the search field above the list of contacts the user can pick to hide -->
+    <string name="HiddenContactsScreen__search">Cuardaigh</string>
+    <!-- Dialog title asking whether to hide a contact. Placeholder is the contact\'s name. -->
+    <string name="HiddenContactsScreen__hide_s">Folaigh %1$s?</string>
+    <!-- Dialog body explaining what hiding a contact does -->
+    <string name="HiddenContactsScreen__hide_body">Ní thaispeánfar an duine seo i do liosta teagmhálaithe agus cuardaigh. Má fhaigheann tú teachtaireacht ón duine sin amach anseo, gheobhaidh tú iarratas ar theachtaireachtaí. Is féidir leat na daoine a d\'fholaigh tú a bhainistiú sna socruithe.</string>
+    <!-- Dialog button that hides a contact -->
+    <string name="HiddenContactsScreen__hide">Folaigh</string>
+    <!-- Snackbar shown after hiding a contact. Placeholder is the contact\'s name. -->
+    <string name="HiddenContactsScreen__s_has_been_hidden">Tá %1$s folaithe</string>
     <!-- Dialog title asking whether to unhide a contact. Placeholder is the contact\'s name. -->
-    <string name="HiddenContactsScreen__unhide_s">Unhide %1$s?</string>
+    <string name="HiddenContactsScreen__unhide_s">Dífholaigh %1$s?</string>
     <!-- Dialog body explaining what unhiding a contact does -->
-    <string name="HiddenContactsScreen__unhide_body">This person will show up when searching again, and will be able to see your profile.</string>
+    <string name="HiddenContactsScreen__this_person_will_appear">Taispeánfar an duine seo i do liosta teagmhálaithe agus i do chuardach.</string>
     <!-- Dialog button that unhides a contact -->
     <string name="HiddenContactsScreen__unhide">Dífholaigh</string>
+    <!-- Snackbar shown after unhiding a contact. Placeholder is the contact\'s name. -->
+    <string name="HiddenContactsScreen__s_has_been_unhidden">Tá %1$s dífholaithe</string>
 
     <!-- AppSettingsScreen -->
     <!-- String alerting user that backup storage limit has been reached -->
@@ -1299,7 +1319,7 @@
     <!-- Title of a dialog asking whether to throw away unsaved edits before leaving the screen they were made on in settings -->
     <string name="AppSettingsNavigation__discard_changes">Cuileáil na hathruithe?</string>
     <!-- Body of a dialog asking whether to throw away unsaved edits before leaving the screen they were made on in settings -->
-    <string name="AppSettingsNavigation__you_will_lose_changes">You\'ll lose the changes you\'ve made.</string>
+    <string name="AppSettingsNavigation__you_will_lose_changes">Caillfidh tú na hathruithe a rinne tú.</string>
     <!-- Button in a dialog that throws away unsaved edits and leaves the screen they were made on in settings -->
     <string name="AppSettingsNavigation__discard">Cuileáil</string>
 </resources>

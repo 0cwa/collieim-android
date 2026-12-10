@@ -147,5 +147,6 @@ public interface BindableConversationItem extends Unbindable, Colorizable, Multi
     void onExpandEvents(long messageId, @NonNull View itemView, int collapsedSize);
     void onCollapseEvents(long messageId, @NonNull View itemView, int collapsedSize);
     default void onUnstarMessageClicked(long messageId) {}
+    void onFirstLargeAttachmentDownloadStarted();
   }
 }

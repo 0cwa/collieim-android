@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.ConnectivityManager;
 import android.os.Build;
+import android.telecom.TelecomManager;
 import android.telephony.TelephonyManager;
 
 import androidx.annotation.NonNull;
@@ -49,13 +50,32 @@ public class TelephonyUtil {
 
   public static boolean isAnyPstnLineBusy(@NonNull Context context) {
     try {
-      if (Build.VERSION.SDK_INT < 31 || ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
-        return getManager(context).getCallState() != TelephonyManager.CALL_STATE_IDLE;
-      } else {
-        return false;
+      if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+        TelecomManager telecomManager = (TelecomManager) context.getSystemService(Context.TELECOM_SERVICE);
+        if (telecomManager != null) {
+          // The aggregate call state also counts self-managed VoIP calls.
+          return telecomManager.isInManagedCall();
+        }
       }
+
+      return Build.VERSION.SDK_INT < 31 && getManager(context).getCallState() != TelephonyManager.CALL_STATE_IDLE;
     } catch (SecurityException e) {
       Log.w(TAG, "Failed to determine if busy!", e);
+      return false;
+    }
+  }
+
+  public static boolean isAnyTelecomCallInProgress(@NonNull Context context) {
+    try {
+      if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED) {
+        TelecomManager telecomManager = (TelecomManager) context.getSystemService(Context.TELECOM_SERVICE);
+        if (telecomManager != null) {
+          return telecomManager.isInCall();
+        }
+      }
+      return false;
+    } catch (SecurityException e) {
+      Log.w(TAG, "Failed to determine if telecom call is in progress!", e);
       return false;
     }
   }

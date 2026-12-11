@@ -6,24 +6,53 @@
 package org.thoughtcrime.securesms.service.webrtc
 
 import android.app.Application
+import android.content.Context
 import android.os.ParcelUuid
+import android.telecom.DisconnectCause
+import androidx.core.telecom.CallControlResult
+import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
+import androidx.core.telecom.CallsManager
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkObject
+import io.mockk.unmockkStatic
+import io.mockk.verify
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.signal.core.models.recipients.RecipientId
+import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.keyvalue.SettingsValues
+import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.preferences.widgets.NotificationPrivacyPreference
+import org.thoughtcrime.securesms.recipients.Recipient
+import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
 import org.thoughtcrime.securesms.webrtc.audio.SignalAudioManager.AudioDevice
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, application = Application::class, sdk = [34])
 class TelecomCallControllerTest {
+
+  @get:Rule
+  val signalStore = MockSignalStoreRule(relaxed = setOf(SettingsValues::class))
 
   private val earpiece = endpoint("Earpiece", CallEndpointCompat.TYPE_EARPIECE)
   private val speaker = endpoint("Speaker", CallEndpointCompat.TYPE_SPEAKER)
@@ -155,6 +184,72 @@ class TelecomCallControllerTest {
 
     assertThat(TelecomCallController.resolveEndpoint(command, listOf(earpiece, speaker))).isEqualTo(TelecomCallController.EndpointResolution.NotFound)
   }
+
+  @Test
+  fun `Given disconnect called before start, when start runs, then addCall is skipped cleanly`() = runBlocking {
+    val callsManager = mockk<CallsManager>(relaxed = true)
+    val controller = incomingController(callsManager)
+
+    mockkObject(Recipient.Companion)
+    try {
+      every { Recipient.resolved(any()) } returns mockk()
+      every { SignalStore.settings.messageNotificationsPrivacy } returns NotificationPrivacyPreference("none")
+
+      controller.disconnect(DisconnectCause.REMOTE)
+
+      assertThat(controller.start()).isEqualTo(TelecomCallController.StartResult.Ended)
+      coVerify(exactly = 0) { callsManager.addCall(any(), any(), any(), any(), any(), any()) }
+    } finally {
+      unmockkObject(Recipient.Companion)
+    }
+  }
+
+  @Test
+  fun `Given a remote hangup during addCall, Telecom receives disconnect as soon as the scope arrives`() = runBlocking {
+    val callsManager = mockk<CallsManager>()
+    val controller = incomingController(callsManager)
+    val callScope = mockk<CallControlScope>()
+    val signalCallManager = mockk<SignalCallManager>(relaxed = true)
+
+    mockkObject(Recipient.Companion)
+    mockkStatic(AppDependencies::class)
+    try {
+      every { Recipient.resolved(any()) } returns mockk()
+      every { AppDependencies.signalCallManager } returns signalCallManager
+      every { SignalStore.settings.messageNotificationsPrivacy } returns NotificationPrivacyPreference("none")
+      every { callScope.currentCallEndpoint } returns emptyFlow()
+      every { callScope.availableEndpoints } returns emptyFlow()
+      every { callScope.isMuted } returns emptyFlow()
+      coEvery { callScope.disconnect(any()) } returns CallControlResult.Success()
+      coEvery { callsManager.addCall(any(), any(), any(), any(), any(), any()) } coAnswers {
+        val onRegistered = arg<CallControlScope.() -> Unit>(5)
+        coroutineScope {
+          every { callScope.coroutineContext } returns coroutineContext
+          // Queue audio commands before Telecom has returned the control scope.
+          repeat(128) { controller.requestEndpointChange(AudioDevice.SPEAKER_PHONE) }
+          controller.disconnect(DisconnectCause.REMOTE)
+          onRegistered(callScope)
+        }
+      }
+
+      val result = withTimeoutOrNull(2000L) { controller.start() }
+      coVerify(exactly = 1) { callScope.disconnect(match { it.code == DisconnectCause.REMOTE }) }
+      assertThat(result).isEqualTo(TelecomCallController.StartResult.Ended)
+      verify(exactly = 0) { signalCallManager.setTelecomApproved(any(), any()) }
+    } finally {
+      unmockkObject(Recipient.Companion)
+      unmockkStatic(AppDependencies::class)
+    }
+  }
+
+  private fun incomingController(callsManager: CallsManager) = TelecomCallController(
+    context = mockk<Context>(relaxed = true),
+    recipientId = RecipientId.from(1L),
+    callId = 42L,
+    isVideoCall = false,
+    isOutgoing = false,
+    callsManager = callsManager
+  )
 
   private fun endpoint(name: String, type: Int): CallEndpointCompat {
     return CallEndpointCompat(name, type, ParcelUuid(UUID.randomUUID()))

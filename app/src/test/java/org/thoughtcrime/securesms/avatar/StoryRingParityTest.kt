@@ -7,6 +7,7 @@ package org.thoughtcrime.securesms.avatar
 
 import android.app.Application
 import android.content.Context
+import android.view.ContextThemeWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -37,7 +38,7 @@ import kotlin.math.max
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StoryRingParityTest {
 
-  private val context: Context = ApplicationProvider.getApplicationContext()
+  private val context: Context = ContextThemeWrapper(ApplicationProvider.getApplicationContext<Context>(), R.style.Theme_Signal_DayNight_NoActionBar)
 
   @Test
   fun `unviewed ring matches the view`() {

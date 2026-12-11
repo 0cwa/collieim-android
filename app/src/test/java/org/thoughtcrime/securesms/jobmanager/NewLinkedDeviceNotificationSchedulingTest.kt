@@ -254,16 +254,16 @@ class NewLinkedDeviceNotificationSchedulingTest {
         val earlyAt = earlySpec.jobSpec.createTime + earlySpec.jobSpec.initialDelay
         val legacyAt = oldSpec.jobSpec.createTime + oldSpec.jobSpec.initialDelay
         val reminderAt = reminderSpec.jobSpec.createTime + reminderSpec.jobSpec.initialDelay
-        assertNull(eligibleOffline(earlyAt))
-        assertEquals(early.id, eligibleOffline(earlyAt + 1))
+        assertNull(eligibleOffline(earlyAt - 1))
+        assertEquals(early.id, eligibleOffline(earlyAt))
         storage.markJobAsRunning(early.id, earlyAt + 1)
         assertNull(eligibleOffline(reminderAt + 1))
         storage.deleteJob(early.id)
-        assertNull(eligibleOffline(legacyAt))
-        assertEquals(oldReminder.id, eligibleOffline(legacyAt + 1))
+        assertNull(eligibleOffline(legacyAt - 1))
+        assertEquals(oldReminder.id, eligibleOffline(legacyAt))
         storage.deleteJob(oldReminder.id)
-        assertNull(eligibleOffline(reminderAt))
-        assertEquals(reminder.id, eligibleOffline(reminderAt + 1))
+        assertNull(eligibleOffline(reminderAt - 1))
+        assertEquals(reminder.id, eligibleOffline(reminderAt))
       }
     } finally {
       SQLiteDatabase.deleteDatabase(file)

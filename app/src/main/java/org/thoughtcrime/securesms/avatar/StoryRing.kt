@@ -6,7 +6,6 @@
 package org.thoughtcrime.securesms.avatar
 
 import android.content.Context
-import androidx.annotation.ColorRes
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -27,7 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.database.model.StoryViewState
-import org.signal.core.ui.R as CoreUiR
+import org.signal.core.ui.util.ThemeUtil
+import com.google.android.material.R as MaterialR
 
 private const val STORY_RING_AVATAR_SCALE = 0.8f
 private val UNVIEWED_RING_WIDTH = 2.5.dp
@@ -81,9 +81,9 @@ private class StoryRingNode(private var storyViewState: StoryViewState) : Modifi
   }
 }
 
-internal enum class StoryRingStyle(val width: Dp, @param:ColorRes val color: Int) {
-  UNVIEWED(UNVIEWED_RING_WIDTH, CoreUiR.color.molly_primary_light),
-  VIEWED(VIEWED_RING_WIDTH, R.color.signal_inverse_transparent_25);
+internal enum class StoryRingStyle(val width: Dp) {
+  UNVIEWED(UNVIEWED_RING_WIDTH),
+  VIEWED(VIEWED_RING_WIDTH);
 
   companion object {
     fun from(storyViewState: StoryViewState): StoryRingStyle? {
@@ -98,24 +98,23 @@ internal enum class StoryRingStyle(val width: Dp, @param:ColorRes val color: Int
 
 internal class StoryRingRenderer {
   private var preparedStyle: StoryRingStyle? = null
-  private var preparedUiMode: Int = 0
   private var preparedDensity: Float = 0f
-  private var color: Color = Color.Unspecified
   private var stroke: Stroke = Stroke()
 
   fun DrawScope.drawStoryRing(context: Context, style: StoryRingStyle) {
-    val uiMode = context.resources.configuration.uiMode
-    if (preparedStyle != style || preparedUiMode != uiMode || preparedDensity != density) {
+    if (preparedStyle != style || preparedDensity != density) {
       preparedStyle = style
-      preparedUiMode = uiMode
       preparedDensity = density
-      color = Color(ContextCompat.getColor(context, style.color))
       stroke = Stroke(width = style.width.roundToPx().coerceAtLeast(1).toFloat())
     }
 
+    val color = when (style) {
+      StoryRingStyle.UNVIEWED -> ThemeUtil.getThemedColor(context, MaterialR.attr.colorPrimary)
+      StoryRingStyle.VIEWED -> ContextCompat.getColor(context, R.color.signal_inverse_transparent_25)
+    }
     val strokeWidth = stroke.width
     drawOval(
-      color = color,
+      color = Color(color),
       topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
       size = Size(size.width - strokeWidth, size.height - strokeWidth),
       style = stroke

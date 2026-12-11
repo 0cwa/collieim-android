@@ -6,6 +6,8 @@
 package org.thoughtcrime.securesms.service
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
@@ -28,6 +30,7 @@ import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.ReactionRecord
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.mms.IncomingMessage
+import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.v2.NotificationStateProvider
 import org.thoughtcrime.securesms.notifications.v2.ReactionNotification
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -151,6 +154,14 @@ class ExpiringMessageManagerTest {
   fun `refreshes notifications when a message with a reaction in an active notification expires`() {
     every { recipients.signalStore.settings.reactionNotifications } returns true
     val reactor = recipients.createRecipient("Judy Reactor")
+    val messageChannelId = "test-messages"
+    context.getSystemService(NotificationManager::class.java).createNotificationChannels(
+      listOf(
+        NotificationChannel(NotificationChannels.REACTIONS, "Reactions", NotificationManager.IMPORTANCE_DEFAULT),
+        NotificationChannel(messageChannelId, "Messages", NotificationManager.IMPORTANCE_DEFAULT)
+      )
+    )
+    SignalDatabase.recipients.setNotificationChannel(reactor, messageChannelId)
     threadFor(reactor)
     val message = recipients.insertOutgoingMessage(reactor, sentTimeMillis = 1000)
     trackedMessages += message

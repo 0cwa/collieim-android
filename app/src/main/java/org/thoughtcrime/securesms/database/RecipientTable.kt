@@ -5006,6 +5006,11 @@ open class RecipientTable(context: Context, databaseHelper: SignalDatabase) : Da
 
       deleteNotificationChannel(recipientId)
 
+      // Legacy MobileCoin rows are no longer managed by a table object.
+      if (SqlUtil.tableExists(db, "payments")) {
+        db.delete("payments").where("recipient = ?", recipientId).run()
+      }
+
       for (table in recipientIdDatabaseTables) {
         table.onDeletedRecipient(recipientId)
       }

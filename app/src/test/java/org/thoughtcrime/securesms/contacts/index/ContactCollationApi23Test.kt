@@ -12,13 +12,29 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import android.os.Build
+import org.junit.After
+import org.junit.Before
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, application = Application::class, sdk = [23])
+@Config(manifest = Config.NONE, application = Application::class, sdk = [27])
 class ContactCollationApi23Test {
 
-  private val collation = ContactCollation(listOf(Locale.US))
+  private lateinit var collation: ContactCollation
+
+  @Before
+  fun selectLegacyCollation() {
+    // Bootstrap Robolectric with the app's minimum SDK, then exercise the old fallback.
+    ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 23)
+    collation = ContactCollation(listOf(Locale.US))
+  }
+
+  @After
+  fun restoreSdk() {
+    ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", 27)
+  }
 
   @Test
   fun `section is the uppercased first letter`() {

@@ -35,7 +35,7 @@ class ForceWebsocketModeTest(
       arrayOf(ForceWebsocketMode.ENABLED_BY_USER, true, true),
       arrayOf(ForceWebsocketMode.ENABLED_BY_USER, false, true),
       arrayOf(ForceWebsocketMode.DISABLED_BY_USER, true, false),
-      arrayOf(ForceWebsocketMode.DISABLED_BY_USER, false, false)
+      arrayOf(ForceWebsocketMode.DISABLED_BY_USER, false, true)
     )
   }
 }

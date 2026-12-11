@@ -2574,7 +2574,7 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
       if (this.showMutedChats.not()) {
         fullQuery.add("(${RecipientTable.TABLE_NAME}.${RecipientTable.MUTE_UNTIL} <= ${System.currentTimeMillis()})")
       }
-      return fullQuery.joinToString(" AND ") { "($it)" }
+      return "AND ${fullQuery.joinToString(" AND ") { "($it)" }}"
     }
 
     return ChatFolderQuery.from(this).toQuery()

@@ -541,8 +541,11 @@ class ContactsManagementRepositoryTest {
 
   @Test
   fun `deleting removes their chat wallpaper`() {
-    every { SignalStore.wallpaper } returns mockk<WallpaperValues> { every { wallpaperUri } returns null }
     val attachmentId = insert("attachment", "message_id" to AttachmentTable.WALLPAPER_MESSAGE_ID, "content_type" to "image/png")
+    every { SignalStore.wallpaper } returns mockk<WallpaperValues> {
+      every { wallpaperUri } returns null
+      every { removePhotoAutoColor(attachmentId) } returns Unit
+    }
     val uri = PartAuthority.getAttachmentDataUri(AttachmentId(attachmentId)).toString()
     SignalDatabase.writableDatabase.update(
       RecipientTable.TABLE_NAME,

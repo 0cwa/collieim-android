@@ -19,12 +19,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.isEmpty
-import io.mockk.every
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -70,14 +66,6 @@ class MediaKeyboardTest {
   @Before
   fun setUp() {
     RemoteConfig.initDependencies(FakeRemoteConfigDependencies())
-    mockkObject(RemoteConfig)
-    every { RemoteConfig.gifSearchAvailable } returns true
-    every { RemoteConfig.internalUser } returns false
-  }
-
-  @After
-  fun tearDown() {
-    unmockkObject(RemoteConfig)
   }
 
   @Test

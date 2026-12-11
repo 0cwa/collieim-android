@@ -769,6 +769,12 @@ public abstract class WebRtcActionProcessor {
   public synchronized @NonNull WebRtcServiceState terminate(@NonNull WebRtcServiceState currentState, @Nullable RemotePeer remotePeer, int disconnectCause) {
     Log.i(tag, "terminate(): disconnectCause: " + disconnectCause);
 
+    // Telecom owns a separate registration for each call. End it even if the
+    // app has already switched to a different active peer.
+    if (remotePeer != null && currentState.getCallSetupState(remotePeer).usesTelecom()) {
+      webRtcInteractor.terminateCall(remotePeer.getId(), remotePeer.getCallId().longValue(), disconnectCause);
+    }
+
     RemotePeer activePeer = currentState.getCallInfoState().getActivePeer();
 
     if (activePeer == null && remotePeer == null) {
@@ -793,9 +799,6 @@ public abstract class WebRtcActionProcessor {
                                     (activePeer.getState() == CallState.CONNECTED);
       webRtcInteractor.stopAudio(playDisconnectSound);
 
-      if (currentState.getCallSetupState(activePeer).usesTelecom()) {
-        webRtcInteractor.terminateCall(activePeer.getId(), activePeer.getCallId().longValue(), disconnectCause);
-      }
       webRtcInteractor.updatePhoneState(LockManager.PhoneState.IDLE);
       webRtcInteractor.stopForegroundService();
     }

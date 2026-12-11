@@ -528,6 +528,20 @@ class IncomingCallActionProcessorTest {
   }
 
   @Test
+  fun `Given a replaced incoming Telecom call, a late remote hangup still ends that call`() {
+    val state = incomingRingingCall(usesTelecom = true)
+    val oldPeer = state.callInfoState.requireActivePeer()
+    val newPeer = RemotePeer(RecipientId.from(2L), CallId(43L))
+    val withReplacement = state.builder().changeCallInfoState().activePeer(newPeer).build()
+
+    val result = processor.handleEndedRemote(withReplacement, CallManager.CallEndReason.REMOTE_HANGUP, oldPeer)
+
+    verify { webRtcInteractor.terminateCall(oldPeer.id, oldPeer.callId.longValue(), DisconnectCause.REMOTE) }
+    assertThat(result.callInfoState.activePeer).isSameInstanceAs(newPeer)
+    verify(exactly = 0) { webRtcInteractor.stopAudio(any()) }
+  }
+
+  @Test
   fun `Given a non-telecom call, when the remote hangs up, then I expect telecom not to be told`() {
     val state = incomingRingingCall(accepted = true, usesTelecom = false)
     val activePeer = state.callInfoState.requireActivePeer()

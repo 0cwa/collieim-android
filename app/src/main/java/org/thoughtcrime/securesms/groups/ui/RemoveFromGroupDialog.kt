@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.signal.core.ui.util.SpanUtil
+import org.signal.core.ui.util.ThemeUtil
 import org.signal.core.ui.view.dismissOnDestroy
 import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.R
@@ -82,6 +83,6 @@ object RemoveFromGroupDialog {
   }
 
   private fun Context.destructive(stringRes: Int): CharSequence {
-    return SpanUtil.color(ContextCompat.getColor(this, R.color.signal_alert_primary), getString(stringRes))
+    return SpanUtil.color(ThemeUtil.getThemedColor(this, com.google.android.material.R.attr.colorError), getString(stringRes))
   }
 }

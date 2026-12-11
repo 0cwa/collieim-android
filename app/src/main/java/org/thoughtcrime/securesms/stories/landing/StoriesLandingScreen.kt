@@ -71,6 +71,7 @@ import org.signal.core.ui.compose.Dialogs
 import org.signal.core.ui.compose.DropdownMenus
 import org.signal.core.ui.compose.SignalPreviewWrapper
 import org.signal.core.ui.compose.horizontalGutters
+import org.signal.core.ui.util.ThemeUtil
 import org.signal.emoji.Emojifier
 import org.signal.glide.decryptableuri.DecryptableUri
 import org.thoughtcrime.securesms.R
@@ -125,7 +126,7 @@ fun StoriesLandingScreen(
   Box(
     modifier = modifier
       .fillMaxSize()
-      .background(MaterialTheme.colorScheme.background)
+      .background(MaterialTheme.colorScheme.surface)
   ) {
     LazyColumn(
       state = listState,
@@ -251,7 +252,7 @@ private fun Modifier.storyRowContentPadding(): Modifier {
  */
 @Composable
 private fun Modifier.storyRowBackground(isSelected: Boolean): Modifier {
-  val selectedColor = MaterialTheme.colorScheme.surfaceVariant
+  val selectedColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
   return this
     .padding(horizontal = StoryRowHighlightInsetHorizontal, vertical = 2.dp)
@@ -493,7 +494,7 @@ private fun StoryThumbnails(row: StoryRow, modifier: Modifier = Modifier) {
       Box(
         modifier = Modifier
           .fillMaxSize()
-          .background(MaterialTheme.colorScheme.background, RoundedCornerShape(10.dp))
+          .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
       )
     }
 
@@ -545,7 +546,7 @@ private class StoryThumbnailView(
   init {
     scaleType = ScaleType.CENTER_CROP
     shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(cornerRadius).build()
-    setBackgroundColor(ContextCompat.getColor(context, CoreUiR.color.signal_colorBackground))
+    setBackgroundColor(ThemeUtil.getThemedColor(context, R.attr.signal_background_primary))
     if (isSharedElement) {
       ViewCompat.setTransitionName(this, SHARED_ELEMENT_TRANSITION_NAME)
     }

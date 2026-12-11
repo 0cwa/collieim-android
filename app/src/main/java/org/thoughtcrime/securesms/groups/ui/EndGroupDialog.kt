@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.signal.core.ui.util.SpanUtil
+import org.signal.core.ui.util.ThemeUtil
 import org.signal.core.ui.view.dismissOnDestroy
 import org.signal.core.util.groups.GroupChangeBusyException
 import org.signal.core.util.groups.GroupChangeException
@@ -141,6 +142,6 @@ object EndGroupDialog {
     get() = viewLifecycleOwner.lifecycle
 
   private fun Context.destructive(stringRes: Int): CharSequence {
-    return SpanUtil.color(ContextCompat.getColor(this, R.color.signal_alert_primary), getString(stringRes))
+    return SpanUtil.color(ThemeUtil.getThemedColor(this, com.google.android.material.R.attr.colorError), getString(stringRes))
   }
 }

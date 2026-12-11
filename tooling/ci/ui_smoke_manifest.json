@@ -34,7 +34,7 @@
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest": ["nonDonor_suppressesStandardDonateMegaphone", "signalDonorBadge_suppressesStandardDonateMegaphone", "youngInstallation_suppressesStandardDonateMegaphone"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneTest": ["localPromptOpensCollieAndCompletesOnlyOnSuccess", "dismissalKeepsTheExistingEventKey", "displayWindowEndsSevenDaysAfterFirstVisibility"],
         "org.thoughtcrime.securesms.backup.BackupDialogSecurityTest": ["enabledSecurityProtectsPassphraseDialogWindow", "disabledSecurityAllowsPassphraseDialogCapture"],
-        "org.thoughtcrime.securesms.components.settings.app.appearance.AppearanceThemePropagationTest": ["dynamicColorsRoundTripFromLegacySettingsInLightMode", "dynamicColorsRoundTripFromNavigationSettingsInDarkMode", "lightDarkAndSystemSelectionsReachTheOverviewWithoutRestarting"],
+        "org.thoughtcrime.securesms.components.settings.app.appearance.AppearanceThemePropagationTest": ["dynamicColorsRoundTripFromSettingsOverviewInLightMode", "dynamicColorsRoundTripFromNavigationSettingsInDarkMode", "lightDarkAndSystemSelectionsReachTheOverviewWithoutRestarting"],
         "org.thoughtcrime.securesms.lock.v2.GuardedPinRecreationTest": ["verificationReopensTheOriginalConfirmationAndRetainsItsSaveOwner", "cancelDuringRecreationFinishesWithoutStartingThePinFlow"],
         "org.thoughtcrime.securesms.conversation.v2.MessageOverlayThemeTest": ["lightMessageOverlayUsesTheSelectedPalette", "darkMessageOverlayUsesTheSelectedPalette"],
         "org.thoughtcrime.securesms.mediapreview.MediaThemeRuntimeTest": ["composeImageUpdatesItsLightPaletteWithoutRestarting", "composeVideoUpdatesItsDarkPaletteWithoutRestarting"]
@@ -87,7 +87,7 @@
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneGatingTest": ["nonDonor_suppressesStandardDonateMegaphone", "signalDonorBadge_suppressesStandardDonateMegaphone", "youngInstallation_suppressesStandardDonateMegaphone"],
         "org.thoughtcrime.securesms.megaphone.DonationMegaphoneTest": ["localPromptOpensCollieAndCompletesOnlyOnSuccess", "dismissalKeepsTheExistingEventKey", "displayWindowEndsSevenDaysAfterFirstVisibility"],
         "org.thoughtcrime.securesms.backup.BackupDialogSecurityTest": ["enabledSecurityProtectsPassphraseDialogWindow", "disabledSecurityAllowsPassphraseDialogCapture"],
-        "org.thoughtcrime.securesms.components.settings.app.appearance.AppearanceThemePropagationTest": ["dynamicColorsRoundTripFromLegacySettingsInLightMode", "dynamicColorsRoundTripFromNavigationSettingsInDarkMode", "lightDarkAndSystemSelectionsReachTheOverviewWithoutRestarting"],
+        "org.thoughtcrime.securesms.components.settings.app.appearance.AppearanceThemePropagationTest": ["dynamicColorsRoundTripFromSettingsOverviewInLightMode", "dynamicColorsRoundTripFromNavigationSettingsInDarkMode", "lightDarkAndSystemSelectionsReachTheOverviewWithoutRestarting"],
         "org.thoughtcrime.securesms.lock.v2.GuardedPinRecreationTest": ["verificationReopensTheOriginalConfirmationAndRetainsItsSaveOwner", "cancelDuringRecreationFinishesWithoutStartingThePinFlow"],
         "org.thoughtcrime.securesms.conversation.v2.MessageOverlayThemeTest": ["lightMessageOverlayUsesTheSelectedPalette", "darkMessageOverlayUsesTheSelectedPalette"],
         "org.thoughtcrime.securesms.mediapreview.MediaThemeRuntimeTest": ["composeImageUpdatesItsLightPaletteWithoutRestarting", "composeVideoUpdatesItsDarkPaletteWithoutRestarting"]

@@ -38,6 +38,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.ReactionRecord
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import org.thoughtcrime.securesms.mms.QuoteMissingState
 import org.thoughtcrime.securesms.mms.QuoteModel
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
@@ -67,7 +68,7 @@ class SystemChatColorDeviceTest {
     val timestamp = System.currentTimeMillis()
     val original = OutgoingMessage.text(recipient, "Original note", expiresIn = 0, sentTimeMillis = timestamp - 1)
     val originalId = SignalDatabase.messages.insertMessageOutbox(original, threadId).messageId
-    val quote = QuoteModel(original.sentTimeMillis, harness.self.id, original.body, false, null, null, QuoteModel.Type.NORMAL, null)
+    val quote = QuoteModel(original.sentTimeMillis, harness.self.id, original.body, QuoteMissingState.None, null, null, QuoteModel.Type.NORMAL, null)
     val body = "Reference https://example.com"
     val reply = OutgoingMessage.text(recipient, body, expiresIn = 0, sentTimeMillis = timestamp).copy(outgoingQuote = quote)
     val replyId = SignalDatabase.messages.insertMessageOutbox(reply, threadId).messageId

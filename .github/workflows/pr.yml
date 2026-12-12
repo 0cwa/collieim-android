@@ -169,13 +169,13 @@ jobs:
           path: |
             build/host-tests/resources
             build/host-tests/receipt.json
-          key: host-libsignal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build-inputs/native-lock.json', 'build-inputs/engineering.json', 'build-inputs/host-test-inputs.json', 'tooling/host-tests/build_libsignal.py') }}
+          key: host-libsignal-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml', 'gradle/verification-metadata.xml', 'build-inputs/engineering.json', 'build-inputs/host-test-inputs.json', 'tooling/host-tests/build_libsignal.py') }}
       - name: Build pinned Linux JNI for unit tests
         if: steps.host-jni-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install --yes clang libclang-dev cmake make protobuf-compiler libprotobuf-dev binutils
-          rust_version=$(python3 -c 'import json; print(json.load(open("build-inputs/native-lock.json"))["toolchain_reference"]["rust_version"])')
+          rust_version=$(python3 -c 'import json; print(json.load(open("build-inputs/host-test-inputs.json"))["rust_version"])')
           rustup toolchain install "$rust_version" --profile minimal
           python3 tooling/host-tests/build_libsignal.py
       - name: Verify test-only libsignal JNI

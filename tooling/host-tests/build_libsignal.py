@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tomllib
 import urllib.request
+import xml.etree.ElementTree as ET
 
 
 LIBSIGNAL_ORIGIN = "https://github.com/signalapp/libsignal.git"
@@ -44,33 +45,42 @@ def digest(path):
 
 
 def load_inputs(root):
-    lock = json.loads((root / "build-inputs/native-lock.json").read_text())
     engineering = json.loads((root / "build-inputs/engineering.json").read_text())
     host = json.loads((root / "build-inputs/host-test-inputs.json").read_text())
-    patches = [patch for patch in lock["source_patches"]
-               if PurePosixPath(patch["path"]).name.startswith("libsignal-")]
-    require(len(patches) == 1, "Expected exactly one pinned libsignal patch")
-    patch = patches[0]
     origin = engineering["origin"]
     require(re.fullmatch(r"https://github\.com/[^/]+/[^/]+\.git", origin),
             "Engineering origin must be an HTTPS GitHub repository")
-    patch_path = PurePosixPath(engineering["native_recipe_path"]) / patch["path"]
+    patch_path = PurePosixPath(engineering["native_recipe_path"]) / host["patch_path"]
     require(not patch_path.is_absolute() and ".." not in patch_path.parts,
             "Native patch path must stay inside the engineering repository")
-    clients = [module for module in lock["modules"] if module["name"] == "libsignal-client"]
-    require(len(clients) == 1, "Expected one libsignal-client input")
+    catalog = tomllib.loads((root / "gradle/libs.versions.toml").read_text())
+    require(catalog["versions"]["libsignal-client"] == host["output_version"],
+            "Host JNI pin differs from the Gradle libsignal-client version")
+    metadata = ET.parse(root / "gradle/verification-metadata.xml")
+    ns = {"v": "https://schema.gradle.org/dependency-verification"}
+    matches = [c for c in metadata.findall(".//v:component", ns)
+               if c.get("group") == "im.collie.native" and c.get("name") == "libsignal-client"
+               and c.get("version") == host["output_version"]]
+    require(len(matches) == 1, "Expected one pinned Gradle libsignal-client component")
+    jar = f"libsignal-client-{host['output_version']}.jar"
+    hashes = [h.get("value") for a in matches[0].findall("v:artifact", ns)
+              if a.get("name") == jar for h in a.findall("v:sha256", ns)]
+    require(hashes == [host["client_jar_sha256"]], "Gradle libsignal-client checksum differs from host pin")
     inputs = {
-        "source_revision": lock["source_provenance"]["libsignal"],
+        "source_revision": host["source_revision"],
         "prepared_tree": host["prepared_libsignal_tree"],
-        "patch_revision": engineering["recipe_revision"],
-        "patch_sha256": patch["sha256"],
-        "rust_version": lock["toolchain_reference"]["rust_version"],
-        "client_version": clients[0]["input_version"],
+        "patch_revision": host["patch_revision"],
+        "patch_sha256": host["patch_sha256"],
+        "rust_version": host["rust_version"],
+        "client_version": host["client_version"],
+        "output_version": host["output_version"],
+        "client_jar_sha256": host["client_jar_sha256"],
         "resource": RESOURCE,
     }
     for key in ("source_revision", "prepared_tree", "patch_revision"):
         require(re.fullmatch(r"[0-9a-f]{40}", inputs[key]), f"Invalid pinned {key}")
-    require(re.fullmatch(r"[0-9a-f]{64}", inputs["patch_sha256"]), "Invalid patch SHA-256")
+    for key in ("patch_sha256", "client_jar_sha256"):
+        require(re.fullmatch(r"[0-9a-f]{64}", inputs[key]), f"Invalid {key}")
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", inputs["rust_version"]), "Invalid Rust version")
     repository = origin.removeprefix("https://github.com/").removesuffix(".git")
     inputs["patch_url"] = f"https://raw.githubusercontent.com/{repository}/{inputs['patch_revision']}/{patch_path}"
@@ -84,7 +94,7 @@ def fetch_patch(path, inputs):
         with urllib.request.urlopen(inputs["patch_url"], timeout=60) as response:
             content = response.read(2 * 1024 * 1024)
     require(hashlib.sha256(content).hexdigest() == inputs["patch_sha256"],
-            "Libsignal patch SHA-256 differs from native-lock.json")
+            "Libsignal patch SHA-256 differs from host-test-inputs.json")
     path.write_bytes(content)
 
 
@@ -97,7 +107,7 @@ def verify_source(source, inputs):
     require(not run(["git", "ls-files", "--others", "--exclude-standard"], cwd=source, capture=True),
             "Unexpected untracked files in libsignal source")
     require((source / "rust-toolchain").read_text().strip() == inputs["rust_version"],
-            "Source Rust version differs from native-lock.json")
+            "Source Rust version differs from host-test-inputs.json")
     cargo = tomllib.loads((source / "Cargo.toml").read_text())
     require(cargo["workspace"]["package"]["version"] == inputs["client_version"],
             "Source version differs from the application's libsignal-client input")

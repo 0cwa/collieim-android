@@ -248,8 +248,8 @@ class RelayDisclosureUiTest {
     scenario.onActivity { activity ->
       RelayDisclosureDialogs.showRelay(activity, MollySocket.WebServer("v".repeat(87), relayUrl)) { confirmed++ }
     }
-    onView(withId(android.R.id.message)).check(matches(withText(containsString(relayOrigin))))
-    onView(withId(android.R.id.message)).check(matches(withText(not(containsString(relayUrl)))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(containsString(relayOrigin))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(not(containsString(relayUrl)))))
     assertTrustVisible()
     screenshot("02-web-relay-trust")
     cancelDialog()
@@ -258,8 +258,8 @@ class RelayDisclosureUiTest {
     scenario.onActivity { activity ->
       RelayDisclosureDialogs.showRelay(activity, MollySocket.AirGapped("v".repeat(87))) { confirmed++ }
     }
-    onView(withId(android.R.id.message)).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__manual_destination)))))
-    onView(withId(android.R.id.message)).check(matches(withText(not(containsString(relayOrigin)))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__manual_destination)))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(not(containsString(relayOrigin)))))
     assertTrustVisible()
     screenshot("03-manual-relay-trust")
     cancelDialog()
@@ -516,12 +516,12 @@ class RelayDisclosureUiTest {
   }
 
   private fun assertTrustVisible() {
-    onView(withId(android.R.id.message)).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__trust_message)))))
-    onView(withText(android.R.string.cancel)).check(matches(isDisplayed()))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__trust_message)))))
+    onView(withText(android.R.string.cancel)).inRoot(isDialog()).check(matches(isDisplayed()))
   }
 
   private fun cancelDialog() {
-    onView(withText(android.R.string.cancel)).perform(click())
+    onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
   }
 
   private fun assertAuthorizationUnchanged() {

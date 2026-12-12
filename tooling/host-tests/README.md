@@ -71,8 +71,9 @@ Source verification runs before and after compilation. If the source pins
 change or a generated checkout is modified, remove the generated
 `build/host-tests/libsignal` directory and rebuild. If the pinned patch SHA-256
 changes, also remove `build/host-tests/libsignal.mbox` before rebuilding. Cache
-keys in CI must cover the Gradle version catalog and verification metadata, engineering origin, host-test
-manifest, and this builder.
+keys in CI must stay in sync with the pinned modules producer and cover its
+native lock, engineering origin, host-test manifest, and builder. Cache hits
+still validate the selected Gradle version and JAR checksum.
 CI may cache just `build/host-tests/resources` and `build/host-tests/receipt.json`
 and run `--verify-only` on an exact cache hit.
 Do not reuse a testing binary solely because it has the expected filename.

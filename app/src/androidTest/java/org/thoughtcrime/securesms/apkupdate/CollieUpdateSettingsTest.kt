@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.navigation.fragment.NavHostFragment
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,6 +34,7 @@ import org.signal.core.util.eventbus.EventBus
 import org.signal.core.ui.util.ThemeUtil
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
+import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.events.ApkUpdateEvent
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
@@ -114,16 +114,12 @@ class CollieUpdateSettingsTest {
       assertTrue("Dynamic colors must be available on the test device", DynamicTheme.isDynamicColorsAvailable())
       instrumentation.runOnMainSync { SignalStore.settings.setTheme(previousTheme, false) }
       val processId = Process.myPid()
-      ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.home(context)).use { scenario ->
-        scenario.onActivity { activity ->
-          val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-          host.navController.navigate(R.id.appUpdatesFragment)
-        }
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.appUpdates(context)).use { scenario ->
         scrollTo(AppUpdatesSettingsTestTags.ROW_RELEASE)
         compose.onNodeWithText("Collie 8.35.3 is available").assertIsDisplayed()
         capture("collie-updates-available.png")
 
-        var originalActivity: AppSettingsActivity? = null
+        var originalActivity: AppSettingsNavigationActivity? = null
         scenario.onActivity { activity ->
           originalActivity = activity
           assertFalse(ThemeUtil.getThemedBoolean(activity, CoreUiR.attr.dynamic_colors))
@@ -131,7 +127,7 @@ class CollieUpdateSettingsTest {
         scenario.moveToState(Lifecycle.State.CREATED)
         instrumentation.runOnMainSync { SignalStore.settings.setTheme(previousTheme, true) }
         scenario.moveToState(Lifecycle.State.RESUMED)
-        var recreatedActivity: AppSettingsActivity? = null
+        var recreatedActivity: AppSettingsNavigationActivity? = null
         compose.waitUntil(10_000) {
           scenario.onActivity { activity ->
             if (activity !== originalActivity && ThemeUtil.getThemedBoolean(activity, CoreUiR.attr.dynamic_colors)) {
@@ -143,8 +139,6 @@ class CollieUpdateSettingsTest {
         assertNotSame(originalActivity, recreatedActivity)
         assertEquals(processId, Process.myPid())
         scenario.onActivity { activity ->
-          val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-          assertEquals(R.id.appUpdatesFragment, host.navController.currentDestination?.id)
           assertTrue(ThemeUtil.getThemedBoolean(activity, CoreUiR.attr.dynamic_colors))
         }
         scrollTo(AppUpdatesSettingsTestTags.ROW_RELEASE)

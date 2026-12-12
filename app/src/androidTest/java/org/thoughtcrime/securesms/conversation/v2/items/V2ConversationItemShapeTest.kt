@@ -355,5 +355,7 @@ class V2ConversationItemShapeTest {
     override fun onExpandEvents(messageId: Long, itemView: View, collapsedSize: Int) = Unit
 
     override fun onCollapseEvents(messageId: Long, itemView: View, collapsedSize: Int) = Unit
+
+    override fun onFirstLargeAttachmentDownloadStarted() = Unit
   }
 }

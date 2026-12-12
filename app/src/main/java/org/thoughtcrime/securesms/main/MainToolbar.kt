@@ -191,6 +191,7 @@ object MainToolbarTestTags {
 data class MainToolbarState(
   val toolbarColor: Color? = null,
   val isScrolled: Boolean = false,
+  val scrollTint: ScrollTint? = null,
   val self: Recipient = Recipient.UNKNOWN,
   val mode: MainToolbarMode = MainToolbarMode.FULL,
   val destination: MainListRoute = MainListRoute.Chats,
@@ -213,6 +214,10 @@ data class MainToolbarState(
   val hasSetupItems: Boolean = false,
   val configuredHubsCount: Int = 0
 ) {
+  /** The toolbar's colour: the scroll tint's while a list pane is sharing one, which keeps the two in step. */
+  val barColor: Color?
+    get() = scrollTint?.barColor ?: toolbarColor
+
   enum class ProxyState(@DrawableRes val icon: Int) {
     NONE(-1),
     CONNECTING(R.drawable.ic_proxy_connecting_24),
@@ -320,7 +325,7 @@ private fun ActionModeToolbar(
   ActionModeTopBar(
     title = pluralStringResource(R.plurals.ConversationListFragment_s_selected, state.actionModeCount, state.actionModeCount),
     onCloseClick = callback::onCloseActionModeClick,
-    toolbarColor = resolvedToolbarContainerColor(state.toolbarColor)
+    toolbarColor = resolvedToolbarContainerColor(state.barColor)
   )
 }
 
@@ -400,7 +405,7 @@ private fun SearchToolbar(
         Text(text = stringResource(state.searchHint))
       },
       modifier = modifier
-        .background(color = resolvedToolbarContainerColor(state.toolbarColor))
+        .background(color = resolvedToolbarContainerColor(state.barColor))
         .height(dimensionResource(R.dimen.signal_m3_toolbar_height))
         .padding(horizontal = 16.dp, vertical = 10.dp)
         .fillMaxWidth()
@@ -425,7 +430,7 @@ private fun ArchiveToolbar(
 ) {
   TopAppBar(
     colors = TopAppBarDefaults.topAppBarColors(
-      containerColor = resolvedToolbarContainerColor(state.toolbarColor)
+      containerColor = resolvedToolbarContainerColor(state.barColor)
     ),
     navigationIcon = {
       IconButtons.IconButton(onClick = {
@@ -453,7 +458,7 @@ private fun PrimaryToolbar(
 ) {
   TopAppBar(
     colors = TopAppBarDefaults.topAppBarColors(
-      containerColor = resolvedToolbarContainerColor(state.toolbarColor)
+      containerColor = resolvedToolbarContainerColor(state.barColor)
     ),
     navigationIcon = {
       val contentDescription = stringResource(R.string.conversation_list_settings_shortcut)

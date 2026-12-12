@@ -76,7 +76,13 @@ class AppSettingsViewModel(
       AppSettingsEvent.StoriesClicked -> parentEventEmitter.openSection(AppSettingsRoute.StoriesRoute.Privacy(titleId = R.string.preferences__stories))
       AppSettingsEvent.NotificationsClicked -> parentEventEmitter.openSection(AppSettingsRoute.NotificationsRoute.Notifications)
       AppSettingsEvent.PrivacyClicked -> parentEventEmitter.openSection(AppSettingsRoute.PrivacyRoute.Privacy)
-      AppSettingsEvent.BackupsClicked -> parentEventEmitter.openSection(AppSettingsRoute.BackupsRoute.Backups())
+      AppSettingsEvent.BackupsClicked -> {
+        if (_state.value.userUnregistered) {
+          parentEventEmitter.openSection(AppSettingsRoute.BackupsRoute.Local())
+        } else {
+          parentEventEmitter.openSection(AppSettingsRoute.BackupsRoute.Backups())
+        }
+      }
       AppSettingsEvent.BackupsLongClicked -> Unit
       AppSettingsEvent.NetworkClicked -> parentEventEmitter.openSection(AppSettingsRoute.DataAndStorageRoute.Proxy)
       AppSettingsEvent.DataAndStorageClicked -> parentEventEmitter.openSection(AppSettingsRoute.DataAndStorageRoute.DataAndStorage)
@@ -107,7 +113,8 @@ class AppSettingsViewModel(
         backupFailureState = AppSettingsRepository.getBackupFailureState(),
         isLastBackupSuccessful = AppSettingsRepository.isLastBackupSuccessful(),
         clientDeprecated = AppSettingsRepository.isClientDeprecated(),
-        userUnregistered = AppSettingsRepository.isUserUnregistered()
+        userUnregistered = AppSettingsRepository.isUserUnregistered(),
+        onDeviceBackupsEnabled = AppSettingsRepository.isOnDeviceBackupsEnabled()
       )
     }
   }

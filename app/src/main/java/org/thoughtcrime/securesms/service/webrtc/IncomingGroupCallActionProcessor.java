@@ -234,8 +234,8 @@ public final class IncomingGroupCallActionProcessor extends DeviceAwareActionPro
                                                                                SignalStore.internal().getGroupCallingServer(),
                                                                                WebRtcUtil.getProxyInfo(),
                                                                                new byte[0],
-                                                                               AUDIO_LEVELS_INTERVAL,dredDuration,
-                                                                               RingRtcDynamicConfiguration.getAudioConfig(),
+                                                                               AUDIO_LEVELS_INTERVAL,
+                                                                               dredDuration,
                                                                                RingRtcDynamicConfiguration.getSvcConfig(),
                                                                                webRtcInteractor.getGroupCallObserver());
 

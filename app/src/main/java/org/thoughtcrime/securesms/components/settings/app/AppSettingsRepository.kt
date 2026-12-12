@@ -55,6 +55,8 @@ object AppSettingsRepository {
 
   fun isClientDeprecated(): Boolean = SignalStore.misc.isClientDeprecated
 
+  fun isOnDeviceBackupsEnabled(): Boolean = SignalStore.backup.newLocalBackupsEnabled
+
   fun hasExpiredGiftBadge(): Boolean = false
 
   fun showInternalPreferences(): Boolean = RemoteConfig.internalUser

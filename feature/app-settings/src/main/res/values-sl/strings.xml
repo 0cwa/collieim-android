@@ -480,7 +480,7 @@
     <string name="arrays__images">Slike</string>
     <string name="arrays__audio">Zvok</string>
     <string name="arrays__video">Video</string>
-    <string name="arrays__documents">Dokumenti</string>
+    <string name="arrays__files">Files</string>
     <string name="preferences__data_and_storage">Podatki in pomnilnik</string>
     <string name="preferences_chats__when_using_mobile_data">Ob uporabi mobilnega omrežja</string>
     <string name="preferences_chats__when_using_wifi">Ob uporabi omrežja Wi-Fi</string>
@@ -501,6 +501,10 @@
     <!-- Category title for the quality of the media to be sent -->
     <string name="DataAndStorageSettingsFragment__sent_media_quality">Kvaliteta poslanih medijskih datotek</string>
     <string name="DataAndStorageSettingsFragment__sending_high_quality_media_will_use_more_data">Pošiljanje medijskih datotek boljše kvalitete porabi več podatkov.</string>
+    <!-- Title of a toggle to autodownload large files -->
+    <string name="DataAndStorageSettingsFragment__autodownload_large_files_title">Auto-download large files</string>
+    <!-- Body of a toggle to autodownload large files. Placeholder is the file size like "200 MB" -->
+    <string name="DataAndStorageSettingsFragment__autodownload_large_files_body">Allow auto-downloads for files over %1$s</string>
     <!-- Disclaimer shown under the media auto-download settings. Placeholder is a formatted size like "100 KB". -->
     <string name="DataAndStorageSettingsFragment__voice_messages_and_stickers_under_size_are_always_auto_downloaded">Glasovna sporočila in nalepke (pod %1$s) se vedno samodejno prenesejo.</string>
     <string name="DataAndStorageSettingsFragment__calls">Klici</string>
@@ -511,7 +515,7 @@
     <!-- Button label that enables the "Stay connected in background" setting from a confirmation dialog -->
     <string name="DataAndStorageSettingsFragment__enable">Omogoči</string>
     <!-- Body of a confirmation dialog shown when a user without Google Play Services tries to disable the "Stay connected in background" setting -->
-    <string name="DataAndStorageSettingsFragment__play_services_are_not_available_on_this_device">Play Services are not available on this device. If this setting is disabled, you will no longer be able to receive messages while the app is in the background.</string>
+    <string name="DataAndStorageSettingsFragment__play_services_are_not_available_on_this_device">Play storitve niso na voljo v tej napravi. Če je ta nastavitev izklopljena, ne boste več prejemali sporočil, ko aplikacija ne bo odprta.</string>
     <!-- Button label that disables the "Stay connected in background" setting from a confirmation dialog -->
     <string name="DataAndStorageSettingsFragment__continue">Nadaljuj</string>
   <!-- Setting option that can be selected to default media to be sent as high quality by default -->
@@ -678,11 +682,11 @@
     <!-- Link after the incognito keyboard disclaimer that opens a support article -->
     <string name="PrivacySettingsScreen__learn_more">Več o tem</string>
     <!-- Section header in privacy settings above the rows for hidden and blocked contacts -->
-    <string name="PrivacySettingsScreen__hidden_and_blocked">Hidden and blocked</string>
+    <string name="PrivacySettingsScreen__hidden_and_blocked">Skriti in blokirani</string>
     <!-- Row label in privacy settings shown when the user has no hidden contacts or no blocked contacts -->
     <string name="PrivacySettingsScreen__none">Brez</string>
     <!-- Row title in privacy settings that opens the list of contacts the user has hidden -->
-    <string name="PrivacySettingsScreen__hidden">Hidden</string>
+    <string name="PrivacySettingsScreen__hidden">Skriti</string>
     <!-- Row label in privacy settings showing how many contacts the user has hidden. Placeholder is the count. -->
     <plurals name="PrivacySettingsScreen__d_hidden_contacts">
         <item quantity="one">%1$d stik</item>
@@ -693,17 +697,33 @@
 
     <!-- HiddenContactsScreen -->
     <!-- Title of the screen listing the contacts the user has hidden -->
-    <string name="HiddenContactsScreen__hidden_contacts">Hidden contacts</string>
+    <string name="HiddenContactsScreen__hidden">Skriti</string>
     <!-- Explanation at the top of the hidden contacts screen -->
-    <string name="HiddenContactsScreen__hidden_contacts_description">Hidden contacts don\'t show up when searching. You\'ll get a message request if they message you. Tap a contact to unhide them.</string>
-    <!-- Shown on the hidden contacts screen when the user hasn\'t hidden anyone -->
-    <string name="HiddenContactsScreen__no_hidden_contacts">No hidden contacts</string>
+    <string name="HiddenContactsScreen__hidden_contacts_wont_show_up">Skriti stiki ne bodo prikazani na seznamu stikov ali med rezultati iskanja. Če vam skriti stiki pošljejo sporočilo, boste prejeli zahtevo za sporočilo.</string>
+    <!-- Row at the top of the hidden contacts list that lets the user pick another contact to hide -->
+    <string name="HiddenContactsScreen__add_a_contact">Dodaj stik</string>
+    <!-- Shown in the middle of the hidden contacts screen when the user hasn\'t hidden anyone -->
+    <string name="HiddenContactsScreen__no_hidden_contacts_title">Ni skritih stikov</string>
+    <!-- Title of the screen where the user picks a contact to hide -->
+    <string name="HiddenContactsScreen__select_contact">Izberi stik</string>
+    <!-- Hint in the search field above the list of contacts the user can pick to hide -->
+    <string name="HiddenContactsScreen__search">Iskanje</string>
+    <!-- Dialog title asking whether to hide a contact. Placeholder is the contact\'s name. -->
+    <string name="HiddenContactsScreen__hide_s">Želite skriti stik %1$s?</string>
+    <!-- Dialog body explaining what hiding a contact does -->
+    <string name="HiddenContactsScreen__hide_body">Ta oseba se ne bo pojavila med vašimi stiki ali v iskanju. Če vam bodo v prihodnje pisali, boste prejeli prošnjo za pogovor. Osebe, ki ste jih skrili, lahko upravljate v nastavitvah.</string>
+    <!-- Dialog button that hides a contact -->
+    <string name="HiddenContactsScreen__hide">Skrij</string>
+    <!-- Snackbar shown after hiding a contact. Placeholder is the contact\'s name. -->
+    <string name="HiddenContactsScreen__s_has_been_hidden">Stik %1$s je skrit</string>
     <!-- Dialog title asking whether to unhide a contact. Placeholder is the contact\'s name. -->
-    <string name="HiddenContactsScreen__unhide_s">Unhide %1$s?</string>
+    <string name="HiddenContactsScreen__unhide_s">Želite prikazati stik %1$s?</string>
     <!-- Dialog body explaining what unhiding a contact does -->
-    <string name="HiddenContactsScreen__unhide_body">This person will show up when searching again, and will be able to see your profile.</string>
+    <string name="HiddenContactsScreen__this_person_will_appear">Ta uporabnik se ne bo pojavil med vašimi stiki ali v iskanju.</string>
     <!-- Dialog button that unhides a contact -->
-    <string name="HiddenContactsScreen__unhide">Unhide</string>
+    <string name="HiddenContactsScreen__unhide">Odkrij</string>
+    <!-- Snackbar shown after unhiding a contact. Placeholder is the contact\'s name. -->
+    <string name="HiddenContactsScreen__s_has_been_unhidden">Stik %1$s je skrit</string>
 
     <!-- AppSettingsScreen -->
     <!-- String alerting user that backup storage limit has been reached -->
@@ -1294,7 +1314,7 @@
     <!-- Title of a dialog asking whether to throw away unsaved edits before leaving the screen they were made on in settings -->
     <string name="AppSettingsNavigation__discard_changes">Želite zavreči spremembe?</string>
     <!-- Body of a dialog asking whether to throw away unsaved edits before leaving the screen they were made on in settings -->
-    <string name="AppSettingsNavigation__you_will_lose_changes">You\'ll lose the changes you\'ve made.</string>
+    <string name="AppSettingsNavigation__you_will_lose_changes">Izgubili boste vse uveljavljene spremembe.</string>
     <!-- Button in a dialog that throws away unsaved edits and leaves the screen they were made on in settings -->
     <string name="AppSettingsNavigation__discard">Zavrzi</string>
 </resources>

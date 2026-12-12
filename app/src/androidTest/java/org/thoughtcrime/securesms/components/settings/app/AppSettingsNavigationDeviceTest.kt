@@ -60,14 +60,11 @@ import org.signal.appsettings.routes.AppSettingsRouter
 import org.signal.core.ui.compose.split.detailEntry
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.isSplitPane
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.R
 import org.signal.appsettings.R as AppSettingsR
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.KeyCachingService
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.SignalE164Util
 import androidx.test.espresso.Espresso.pressBack
@@ -106,7 +103,6 @@ import io.mockk.unmockkObject
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35, maxSdkVersion = 35)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "true")])
 class AppSettingsNavigationDeviceTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
   @get:Rule val compose = createComposeRule()
@@ -143,7 +139,6 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun settingsHomeOpensAppearanceAndBackMatchesLayout() {
-    assertTrue("The navigation feature must be enabled for this test", RemoteConfig.useAppSettingsNavigation)
     val context = harness.context
     val intent = AppSettingsActivity.home(context)
     assertEquals(AppSettingsNavigationActivity::class.java.name, intent.component?.className)
@@ -285,7 +280,6 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun navigationOpensNotificationsStorageAndLinkedDevices() {
-    assertTrue(RemoteConfig.useAppSettingsNavigation)
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use {
       fun openHomeRow(tag: String) {
         awaitNode(AppSettingsTestTags.SCROLLER)

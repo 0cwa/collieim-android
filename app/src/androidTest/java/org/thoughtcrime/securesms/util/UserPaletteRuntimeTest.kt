@@ -34,16 +34,14 @@ import org.junit.runner.RunWith
 import org.signal.appsettings.home.AppSettingsTestTags
 import org.signal.core.ui.compose.theme.UserPalettes
 import org.signal.core.ui.util.ThemeUtil
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.ScreenLockController
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
+import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.io.File
 import com.google.android.material.R as MaterialR
@@ -54,7 +52,6 @@ import org.signal.core.ui.R as CoreUiR
  * in the same process. Runs on API 27 and later; screenshots go to additionalTestOutputDir.
  */
 @RunWith(AndroidJUnit4::class)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "false")])
 class UserPaletteRuntimeTest {
 
   @get:Rule
@@ -142,7 +139,7 @@ class UserPaletteRuntimeTest {
       assertScreenshot("system-light-overview", systemSurface)
 
       main.onActivity { it.startActivity(AppSettingsActivity.home(it)) }
-      var settings = awaitResumed<AppSettingsActivity>(null, nightMode)
+      var settings = awaitResumed<AppSettingsNavigationActivity>(null, nightMode)
       awaitComposeNode(AppSettingsTestTags.SCROLLER)
       assertScreenshot("system-light-settings", systemSurface)
 
@@ -205,13 +202,13 @@ class UserPaletteRuntimeTest {
       assertScreenshot("pilot-$name-overview", pilotSurface)
 
       main.onActivity { it.startActivity(AppSettingsActivity.home(it)) }
-      val settings = awaitResumed<AppSettingsActivity>(PILOT, nightMode)
+      val settings = awaitResumed<AppSettingsNavigationActivity>(PILOT, nightMode)
       awaitComposeNode(AppSettingsTestTags.SCROLLER)
       assertScreenshot("pilot-$name-settings", pilotSurface)
 
       // The settings host recreates on the theme event; the retained overview recreates when it resumes.
       instrumentation.runOnMainSync { SignalStore.settings.setColorPalette(ThemePalettes.COLLIE) }
-      val collieSettings = awaitResumed<AppSettingsActivity>(null, nightMode, previous = settings)
+      val collieSettings = awaitResumed<AppSettingsNavigationActivity>(null, nightMode, previous = settings)
       assertEquals(ThemePalettes.COLLIE, ThemePalettes.storedId(context))
       instrumentation.runOnMainSync { collieSettings.finish() }
 

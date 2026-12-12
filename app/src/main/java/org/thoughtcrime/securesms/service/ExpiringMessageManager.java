@@ -8,6 +8,7 @@ import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.database.MessageTable;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.model.MessageRecord;
+import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.flags.CollieFlags;
 
 import java.util.Comparator;
@@ -96,24 +97,30 @@ public class ExpiringMessageManager {
 
   private class ProcessTask implements Runnable {
     public void run() {
+      boolean notificationUpdatePending = false;
+
       while (true) {
-        ExpiringMessageReference expiredMessage = null;
+        ExpiringMessageReference expiredMessage      = null;
+        boolean                  updateNotifications = false;
 
         synchronized (expiringMessageReferences) {
           try {
-            while (expiringMessageReferences.isEmpty()) expiringMessageReferences.wait();
-
-            ExpiringMessageReference nextReference = expiringMessageReferences.first();
-            long                     waitTime      = nextReference.expiresAtMillis - System.currentTimeMillis();
-
-            if (waitTime > 0) {
-              ExpirationListener.setAlarm(context, waitTime);
-              expiringMessageReferences.wait(waitTime);
+            if (notificationUpdatePending && !hasExpiredReference()) {
+              updateNotifications = true;
             } else {
-              expiredMessage = nextReference;
-              expiringMessageReferences.remove(nextReference);
-            }
+              while (expiringMessageReferences.isEmpty()) expiringMessageReferences.wait();
 
+              ExpiringMessageReference nextReference = expiringMessageReferences.first();
+              long                     waitTime      = nextReference.expiresAtMillis - System.currentTimeMillis();
+
+              if (waitTime > 0) {
+                ExpirationListener.setAlarm(context, waitTime);
+                expiringMessageReferences.wait(waitTime);
+              } else {
+                expiredMessage = nextReference;
+                expiringMessageReferences.remove(nextReference);
+              }
+            }
           } catch (InterruptedException e) {
             Log.i(TAG, "Interrupted.");
             ExpirationListener.cancelAlarm(context);
@@ -127,10 +134,25 @@ public class ExpiringMessageManager {
               messageTable.deleteLocalEventIfExpired(expiredMessage.id, expiredMessage.expiresAtMillis);
             }
           } else {
+            boolean inActiveNotification = messageTable.isInActiveNotification(expiredMessage.id);
+
             messageTable.deleteMessage(expiredMessage.id);
+
+            if (inActiveNotification) {
+              notificationUpdatePending = true;
+            }
           }
         }
+
+        if (updateNotifications) {
+          AppDependencies.getMessageNotifier().updateNotification(context);
+          notificationUpdatePending = false;
+        }
       }
+    }
+
+    private boolean hasExpiredReference() {
+      return !expiringMessageReferences.isEmpty() && expiringMessageReferences.first().expiresAtMillis <= System.currentTimeMillis();
     }
   }
 

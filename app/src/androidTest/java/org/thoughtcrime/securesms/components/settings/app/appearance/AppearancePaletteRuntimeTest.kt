@@ -43,7 +43,6 @@ import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.ui.compose.theme.CustomThemeColor
 import org.signal.core.ui.compose.theme.UserPalettes
 import org.signal.core.ui.util.ThemeUtil
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.ScreenLockController
@@ -53,8 +52,6 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.DynamicTheme
 import org.thoughtcrime.securesms.util.ThemePalettes
@@ -63,13 +60,12 @@ import com.google.android.material.R as MaterialR
 import org.signal.core.ui.R as CoreUiR
 
 /**
- * Drives the real Appearance color picker and Pure black switch in both Settings hosts: the fragment host
- * ([AppSettingsActivity]) and the navigation host ([AppSettingsNavigationActivity]). Each choice recreates the host on
- * the same Appearance screen, and the retained overview follows on return. Runs on API 27 and later; screenshots go to
+ * Opens the Appearance color picker and Pure black switch from the settings overview and the direct
+ * Appearance route. Each choice recreates [AppSettingsNavigationActivity] on the same screen and
+ * updates the retained overview on return. Runs on API 27 and later and saves screenshots to
  * additionalTestOutputDir.
  */
 @RunWith(AndroidJUnit4::class)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "false")])
 class AppearancePaletteRuntimeTest {
 
   @get:Rule
@@ -128,40 +124,40 @@ class AppearancePaletteRuntimeTest {
   }
 
   @Test
-  fun darkPalettesAndPureBlackFromFragmentSettings() {
-    assertPickerFlow(SettingsValues.Theme.DARK, navigationSettings = false, palettes = listOf("plum_expressive", "slate_neutral"))
+  fun darkPalettesAndPureBlackFromSettingsOverview() {
+    assertPickerFlow(SettingsValues.Theme.DARK, directRoute = false, palettes = listOf("plum_expressive", "slate_neutral"))
   }
 
   @Test
   fun lightPalettesAndPureBlackFromNavigationSettings() {
-    assertPickerFlow(SettingsValues.Theme.LIGHT, navigationSettings = true, palettes = listOf("blue_tonal_spot", "teal_vibrant"))
+    assertPickerFlow(SettingsValues.Theme.LIGHT, directRoute = true, palettes = listOf("blue_tonal_spot", "teal_vibrant"))
   }
 
   @Test
   fun darkPalettesAndPureBlackFromNavigationSettings() {
-    assertPickerFlow(SettingsValues.Theme.DARK, navigationSettings = true, palettes = listOf("teal_vibrant", "blue_tonal_spot"))
+    assertPickerFlow(SettingsValues.Theme.DARK, directRoute = true, palettes = listOf("teal_vibrant", "blue_tonal_spot"))
   }
 
   @Test
-  fun lightPalettesFromFragmentSettings() {
-    assertPickerFlow(SettingsValues.Theme.LIGHT, navigationSettings = false, palettes = listOf("slate_neutral", "plum_expressive"))
+  fun lightPalettesFromSettingsOverview() {
+    assertPickerFlow(SettingsValues.Theme.LIGHT, directRoute = false, palettes = listOf("slate_neutral", "plum_expressive"))
   }
 
   @Test
   @SdkSuppress(minSdkVersion = 31)
   fun customColorAppliesInDarkNavigationSettings() {
     assumeTrue("Requires TrailBlazer Beta customAppearanceColor", CollieFlags.customAppearanceColor)
-    assertCustomColorFlow(SettingsValues.Theme.DARK, navigationSettings = true)
+    assertCustomColorFlow(SettingsValues.Theme.DARK, directRoute = true)
   }
 
   @Test
   @SdkSuppress(minSdkVersion = 31)
-  fun customColorAppliesInLightFragmentSettings() {
+  fun customColorAppliesInLightSettingsOverview() {
     assumeTrue("Requires TrailBlazer Beta customAppearanceColor", CollieFlags.customAppearanceColor)
-    assertCustomColorFlow(SettingsValues.Theme.LIGHT, navigationSettings = false)
+    assertCustomColorFlow(SettingsValues.Theme.LIGHT, directRoute = false)
   }
 
-  private fun assertCustomColorFlow(theme: SettingsValues.Theme, navigationSettings: Boolean) {
+  private fun assertCustomColorFlow(theme: SettingsValues.Theme, directRoute: Boolean) {
     val dark = theme == SettingsValues.Theme.DARK
     val nightMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
     val seed = Color.rgb(150, 40, 100)
@@ -170,7 +166,7 @@ class AppearancePaletteRuntimeTest {
     setInitial(theme, null, pureBlack = false)
 
     ActivityScenario.launch(MainActivity::class.java).use { main ->
-      val previous = openAppearance(main, navigationSettings)
+      val previous = openAppearance(main, directRoute)
       scrollTo(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID))
       compose.onNodeWithTag(AppearanceSettingsTestTags.paletteOption(CustomThemeColor.CUSTOM_ID)).performClick()
       compose.onNodeWithTag(AppearanceSettingsTestTags.CUSTOM_COLOR_HEX).performScrollTo().performTextReplacement("#${CustomThemeColor.hex(seed)}")
@@ -213,7 +209,7 @@ class AppearancePaletteRuntimeTest {
       shell("settings put system font_scale 2.0")
       setInitial(SettingsValues.Theme.LIGHT, "plum_expressive", pureBlack = false)
       ActivityScenario.launch(MainActivity::class.java).use { main ->
-        openAppearance(main, navigationSettings = true)
+        openAppearance(main, directRoute = true)
         val names = mapOf(
           "collie" to "Collie",
           "blue_tonal_spot" to "Blue",
@@ -234,16 +230,16 @@ class AppearancePaletteRuntimeTest {
     }
   }
 
-  private fun assertPickerFlow(theme: SettingsValues.Theme, navigationSettings: Boolean, palettes: List<String>) {
+  private fun assertPickerFlow(theme: SettingsValues.Theme, directRoute: Boolean, palettes: List<String>) {
     val dark = theme == SettingsValues.Theme.DARK
     val nightMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-    val host = if (navigationSettings) "navigation" else "fragment"
+    val host = if (directRoute) "navigation" else "overview"
     val mode = theme.name.lowercase()
     setInitial(theme, null, pureBlack = false)
 
     ActivityScenario.launch(MainActivity::class.java).use { main ->
       val collieOverview = awaitResumed<MainActivity>(nightMode) { paletteMarker(it) == null }
-      var settings = openAppearance(main, navigationSettings)
+      var settings = openAppearance(main, directRoute)
       assertSelected(ThemePalettes.COLLIE)
       assertScreenshot("appearance-$host-$mode-collie", collieSurface(dark))
 
@@ -275,7 +271,7 @@ class AppearancePaletteRuntimeTest {
       assertScreenshot("overview-$host-$mode-${last.id}-pure-black", expectedSurface)
 
       // Return to Collie without Pure black from the same picker.
-      settings = openAppearance(main, navigationSettings)
+      settings = openAppearance(main, directRoute)
       settings = pick(settings, nightMode, AppearanceSettingsTestTags.paletteOption(ThemePalettes.COLLIE)) { paletteMarker(it) == null }
       settings = pick(settings, nightMode, AppearanceSettingsTestTags.ROW_PURE_BLACK) { !pureBlackMarker(it) && paletteMarker(it) == null }
       assertEquals(collieSurface(dark), ThemeUtil.getThemedColor(settings, MaterialR.attr.colorSurface))
@@ -294,10 +290,10 @@ class AppearancePaletteRuntimeTest {
   }
 
   /** Opens Appearance from the overview through the given host and returns that host once the picker shows. */
-  private fun openAppearance(main: ActivityScenario<MainActivity>, navigationSettings: Boolean): Activity {
+  private fun openAppearance(main: ActivityScenario<MainActivity>, directRoute: Boolean): Activity {
     main.onActivity { activity ->
       activity.startActivity(
-        if (navigationSettings) {
+        if (directRoute) {
           AppSettingsNavigationActivity.createIntent(activity, AppSettingsRoute.AppearanceRoute.Appearance)
         } else {
           AppSettingsActivity.home(activity)
@@ -305,7 +301,7 @@ class AppearancePaletteRuntimeTest {
       )
     }
 
-    if (!navigationSettings) {
+    if (!directRoute) {
       awaitComposeNode(AppSettingsTestTags.SCROLLER)
       compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_APPEARANCE))
       compose.onNodeWithTag(AppSettingsTestTags.ROW_APPEARANCE).performClick()
@@ -316,7 +312,7 @@ class AppearancePaletteRuntimeTest {
       host = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
         .single { (it is AppSettingsActivity || it is AppSettingsNavigationActivity) && !it.isFinishing }
     }
-    assertEquals(navigationSettings, host is AppSettingsNavigationActivity)
+    assertTrue(host is AppSettingsNavigationActivity)
     return checkNotNull(host)
   }
 

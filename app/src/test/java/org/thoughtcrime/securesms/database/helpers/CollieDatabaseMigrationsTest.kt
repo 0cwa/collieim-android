@@ -88,13 +88,13 @@ class CollieDatabaseMigrationsTest {
   }
 
   @Test
-  fun signalDatabaseVersionStaysAlignedWithUpstream333() {
-    assertThat(SignalDatabaseMigrations.DATABASE_VERSION).isEqualTo(333)
+  fun signalDatabaseVersionStaysAlignedWithUpstream341() {
+    assertThat(SignalDatabaseMigrations.DATABASE_VERSION).isEqualTo(341)
     assertThat(CollieDatabaseMigrations.DATABASE_VERSION).isEqualTo(2)
   }
 
   @Test
-  fun freshInstall_createsCollieSchemaAndRecordsVersionAtSignal333() {
+  fun freshInstall_createsCollieSchemaAndRecordsVersionAtSignal341() {
     val db = freshDatabaseRule.readableDatabase
 
     assertThat(SqlUtil.tableExists(db, CollieDatabaseMigrations.META_TABLE_NAME)).isTrue()

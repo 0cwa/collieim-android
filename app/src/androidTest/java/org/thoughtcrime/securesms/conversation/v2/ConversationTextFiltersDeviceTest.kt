@@ -54,6 +54,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.mms.IncomingMessage
+import org.thoughtcrime.securesms.mms.QuoteMissingState
 import org.thoughtcrime.securesms.mms.QuoteModel
 import org.thoughtcrime.securesms.profiles.ProfileName
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -114,7 +115,7 @@ class ConversationTextFiltersDeviceTest {
           id = originalTimestamp,
           author = author,
           text = originalText,
-          isOriginalMissing = false,
+          missingState = QuoteMissingState.None,
           attachment = null,
           mentions = emptyList(),
           type = QuoteModel.Type.NORMAL,

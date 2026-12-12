@@ -48,6 +48,9 @@ dependencies {
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.navigation3.ui)
 
+  // Paging
+  implementation(libs.androidx.paging.compose)
+
   // Kotlinx Serialization
   implementation(libs.kotlinx.serialization.json)
 

@@ -166,7 +166,8 @@ private fun QuoteModel.toProto(isMessageEdit: Boolean): Either<DataMessageError,
     text = text,
     attachments = quoteAttachments ?: emptyList(),
     bodyRanges = combinedBodyRanges,
-    type = type.dataMessageType.protoType
+    type = type.dataMessageType.protoType,
+    groupId = groupRecipientId?.let { Recipient.resolved(it).requireGroupId().decodedId.toByteString() }
   )
 }
 

@@ -108,7 +108,7 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
     val userUnregistered = SignalStore.account.isUnauthorizedReceived || !SignalStore.account.isRegistered
     val clientDeprecated = SignalStore.misc.isClientDeprecated
     val legacyLocalBackupsEnabled = SignalStore.settings.isBackupEnabled && BackupUtil.canUserAccessBackupDirectory(context)
-    val canTurnOn = legacyLocalBackupsEnabled || (!userUnregistered && !clientDeprecated)
+    val canTurnOn = !userUnregistered && (legacyLocalBackupsEnabled || !clientDeprecated)
 
     if (SignalStore.backup.newLocalBackupsEnabled) {
       if (!BackupUtil.canUserAccessUnifiedBackupDirectory(context)) {
@@ -125,6 +125,7 @@ class LocalBackupsViewModel : ViewModel(), BackupKeyCredentialManagerHandler {
       it.copy(
         canTurnOn = canTurnOn,
         barkupEnabled = CollieRemoteArchiveJob.isEnabled(),
+        canViewKey = !userUnregistered,
         scheduleTimeLabel = backupTime,
         roundSyncSummary = roundSyncSummary,
         optimizeStorageEnabled = SignalStore.backup.optimizeStorage

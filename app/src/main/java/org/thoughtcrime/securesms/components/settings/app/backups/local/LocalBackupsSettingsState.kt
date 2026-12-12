@@ -16,6 +16,7 @@ data class LocalBackupsSettingsState(
   val backupsEnabled: Boolean = false,
   val barkupEnabled: Boolean = false,
   val canTurnOn: Boolean = true,
+  val canViewKey: Boolean = true,
   val optimizeStorageEnabled: Boolean = false,
   val lastBackupLabel: String? = null,
   val folderDisplayName: String? = null,

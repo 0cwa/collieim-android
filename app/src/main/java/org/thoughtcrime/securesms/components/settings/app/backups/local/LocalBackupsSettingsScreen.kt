@@ -198,17 +198,19 @@ internal fun LocalBackupsSettingsScreen(
           }
         }
 
-        item {
-          Rows.TextRow(
-            text = stringResource(id = R.string.UnifiedOnDeviceBackupsSettingsScreen__view_recovery_key),
-            onClick = {
-              if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
-                biometrics?.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
-              } else {
-                callback.onViewBackupKeyClick()
+        if (state.canViewKey) {
+          item {
+            Rows.TextRow(
+              text = stringResource(id = R.string.UnifiedOnDeviceBackupsSettingsScreen__view_recovery_key),
+              onClick = {
+                if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
+                  biometrics?.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
+                } else {
+                  callback.onViewBackupKeyClick()
+                }
               }
-            }
-          )
+            )
+          }
         }
       }
 

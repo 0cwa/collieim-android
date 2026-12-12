@@ -41,9 +41,11 @@ object CoreUtilDependencies {
   }
 
   data class BuildInfo(
-    private val buildTimestamp: Long?
+    val canonicalVersionCode: Int,
+    val buildTimestamp: Long,
+    val managesAppUpdates: Boolean
   ) {
-    fun buildTimestampOrDefault(defaultValue: Long): Long = buildTimestamp ?: defaultValue
+    fun buildTimestampOrDefault(defaultValue: Long): Long = buildTimestamp
   }
 
   interface Provider {

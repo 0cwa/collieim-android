@@ -33,4 +33,7 @@ sealed interface LabsSettingsEvent {
 
   /** The user flipped the Bluetooth voice-note input toggle. */
   data class BluetoothVoiceNoteInputToggled(val enabled: Boolean) : LabsSettingsEvent
+
+  /** The user flipped the compose chat list toggle. */
+  data class ComposeChatListToggled(val enabled: Boolean) : LabsSettingsEvent
 }

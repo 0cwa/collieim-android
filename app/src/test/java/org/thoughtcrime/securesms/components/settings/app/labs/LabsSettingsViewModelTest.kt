@@ -56,6 +56,7 @@ class LabsSettingsViewModelTest {
     every { LabsSettingsRepository.setStarredMessages(any()) } just Runs
     every { LabsSettingsRepository.setImprovedMessageDeletion(any()) } just Runs
     every { LabsSettingsRepository.setBluetoothVoiceNoteInput(any()) } just Runs
+    every { LabsSettingsRepository.setComposeChatList(any()) } just Runs
   }
 
   @After
@@ -139,6 +140,16 @@ class LabsSettingsViewModelTest {
 
     verify { LabsSettingsRepository.setBluetoothVoiceNoteInput(true) }
     assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(bluetoothVoiceNoteInput = true))
+  }
+
+  @Test
+  fun `ComposeChatListToggled persists and updates state`() = runTest(testDispatcher) {
+    val viewModel = LabsSettingsViewModel(parentEventEmitter = { navigationEvents += it })
+
+    viewModel.onEvent(LabsSettingsEvent.ComposeChatListToggled(true))
+
+    verify { LabsSettingsRepository.setComposeChatList(true) }
+    assertThat(viewModel.state.value).isEqualTo(INITIAL_STATE.copy(composeChatList = true))
   }
 
   @Test

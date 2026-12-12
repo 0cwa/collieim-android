@@ -10,6 +10,7 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
     const val MUTE_BREAKTHROUGH_NOTIFICATIONS: String = "labs.mute_breakthrough_notifications"
     const val IMPROVED_MESSAGE_DELETION: String = "labs.improved_message_deletion"
     const val BLUETOOTH_VOICE_NOTE_INPUT: String = "labs.bluetooth_voice_note_input"
+    const val COMPOSE_CHAT_LIST: String = "labs.compose_chat_list"
   }
 
   public override fun onFirstEverAppLaunch() = Unit
@@ -30,6 +31,7 @@ class LabsValues(store: KeyValueStore, private val isInternalUser: () -> Boolean
   var improvedMessageDeletion by booleanValue(IMPROVED_MESSAGE_DELETION, true).falseForExternalUsers()
 
   var bluetoothVoiceNoteInput by booleanValue(BLUETOOTH_VOICE_NOTE_INPUT, false)
+  var composeChatList by booleanValue(COMPOSE_CHAT_LIST, false).falseForExternalUsers()
 
   private fun SignalStoreValueDelegate<Boolean>.falseForExternalUsers(): SignalStoreValueDelegate<Boolean> {
     return this.map { actualValue -> isInternalUser() && actualValue }

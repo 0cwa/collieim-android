@@ -23,6 +23,8 @@ import org.signal.network.api.KeysApiV2
 import org.signal.network.api.LinkDeviceApi
 import org.signal.network.api.MessageApiV2
 import org.signal.network.api.PaymentsApi
+import org.signal.network.api.ProfileApi
+import org.signal.network.api.ProfileApiV2
 import org.signal.network.api.ProvisioningApi
 import org.signal.network.api.RateLimitChallengeApi
 import org.signal.network.api.RegistrationApiV2
@@ -35,6 +37,7 @@ import org.signal.network.rest.SignalRestClient
 import org.signal.network.service.ArchiveService
 import org.signal.network.service.CdnService
 import org.signal.network.service.MessageService
+import org.signal.network.service.ProfileServiceV2
 import org.signal.network.service.StorageServiceService
 import org.signal.network.service.TwoFactorMethodService
 import org.signal.network.service.UsernameService
@@ -54,7 +57,6 @@ import org.whispersystems.signalservice.api.donations.DonationsApi
 import org.whispersystems.signalservice.api.groupsv2.GroupsV2Operations
 import org.whispersystems.signalservice.api.keys.KeysApi
 import org.whispersystems.signalservice.api.message.MessageApi
-import org.whispersystems.signalservice.api.profiles.ProfileApi
 import org.whispersystems.signalservice.api.registration.RegistrationApi
 import org.whispersystems.signalservice.api.services.DonationsService
 import org.whispersystems.signalservice.api.services.ProfileService
@@ -98,7 +100,7 @@ class NetworkDependenciesModule(
   }
   val signalServiceMessageSender: SignalServiceMessageSender by _signalServiceMessageSender
 
-  val messageApiV2: MessageApiV2 by lazy { MessageApiV2(authWebSocket, unauthWebSocket) }
+  val messageApiV2: MessageApiV2 by lazy { provider.provideMessageApiV2(authWebSocket, unauthWebSocket) }
 
   val keysApiV2: KeysApiV2 by lazy { provider.provideKeysApiV2(authWebSocket, unauthWebSocket) }
 
@@ -127,7 +129,7 @@ class NetworkDependenciesModule(
   }
 
   val signalServiceAccountManager: SignalServiceAccountManager by lazy {
-    provider.provideSignalServiceAccountManager(authWebSocket, accountApi, pushServiceSocket, groupsV2Operations)
+    provider.provideSignalServiceAccountManager(authWebSocket, accountApi, pushServiceSocket, cdnService, groupsV2Operations)
   }
 
   val groupsV2Authorization: GroupsV2Authorization by lazy {
@@ -197,6 +199,10 @@ class NetworkDependenciesModule(
 
   val usernameService: UsernameService by lazy { provider.provideUsernameService(accountApiV2) }
 
+  val profileApiV2: ProfileApiV2 by lazy { provider.provideProfileApiV2(authWebSocket, unauthWebSocket, signalServiceNetworkAccess.getConfiguration()) }
+
+  val profileServiceV2: ProfileServiceV2 by lazy { provider.provideProfileServiceV2(profileApiV2, cdnApi) }
+
   val twoFactorMethodService: TwoFactorMethodService by lazy { provider.provideTwoFactorMethodService(accountApiV2) }
 
   val usernameApi: UsernameApi by lazy {
@@ -232,7 +238,7 @@ class NetworkDependenciesModule(
   }
 
   val profileApi: ProfileApi by lazy {
-    provider.provideProfileApi(authWebSocket, unauthWebSocket, pushServiceSocket, groupsV2Operations.profileOperations)
+    provider.provideProfileApi(authWebSocket, unauthWebSocket, cdnApi, groupsV2Operations.profileOperations)
   }
 
   val remoteConfigApi: RemoteConfigApi by lazy {

@@ -26,6 +26,7 @@ import org.junit.runner.RunWith
 import org.signal.core.ui.CoreUiDependencies
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
+import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import java.util.concurrent.atomic.AtomicBoolean
@@ -51,7 +52,7 @@ class BackupDialogSecurityTest {
     SignalStore.settings.isScreenSecurityEnabled = secure
     val policySecure = CoreUiDependencies.isScreenSecurityEnabled
     val activitySecure = AtomicBoolean()
-    ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.home(context)).use { scenario ->
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
       scenario.onActivity { activity ->
         activitySecure.set(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         BackupDialog.showEnableBackupDialog(activity, null, null) { }

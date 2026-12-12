@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -132,6 +133,46 @@ class HostLibraryTests(unittest.TestCase):
         with patch.object(builder, "run", side_effect=["libc.so => /lib/libc.so", self.symbols]):
             with self.assertRaisesRegex(builder.Failure, "Unexpected host JNI resources"):
                 builder.stage_library(self.library, work, {})
+
+
+class InputPinTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        repo = Path(__file__).resolve().parents[2]
+        for name in ("build-inputs/engineering.json", "build-inputs/host-test-inputs.json",
+                     "gradle/libs.versions.toml", "gradle/verification-metadata.xml"):
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(repo / name, target)
+
+    def test_selected_version_mismatch_is_rejected(self):
+        catalog = self.root / "gradle/libs.versions.toml"
+        host = json.loads((self.root / "build-inputs/host-test-inputs.json").read_text())
+        contents = catalog.read_text()
+        changed = contents.replace(f'libsignal-client = "{host["output_version"]}"',
+                                   'libsignal-client = "mismatched-version"', 1)
+        self.assertNotEqual(changed, contents)
+        catalog.write_text(changed)
+        with self.assertRaisesRegex(builder.Failure, "Gradle libsignal-client version"):
+            builder.load_inputs(self.root)
+
+    def test_stale_source_version_is_rejected(self):
+        host_path = self.root / "build-inputs/host-test-inputs.json"
+        host = json.loads(host_path.read_text())
+        host["client_version"] = "0.0.0"
+        host_path.write_text(json.dumps(host))
+        with self.assertRaisesRegex(builder.Failure, "Host JNI source version"):
+            builder.load_inputs(self.root)
+
+    def test_selected_jar_checksum_mismatch_is_rejected(self):
+        host_path = self.root / "build-inputs/host-test-inputs.json"
+        host = json.loads(host_path.read_text())
+        host["client_jar_sha256"] = "0" * 64
+        host_path.write_text(json.dumps(host))
+        with self.assertRaisesRegex(builder.Failure, "checksum differs"):
+            builder.load_inputs(self.root)
 
 
 class SourceTests(unittest.TestCase):

@@ -175,7 +175,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes clang libclang-dev cmake make protobuf-compiler libprotobuf-dev binutils
-          rust_version=$(python3 -c 'import json; print(json.load(open("build-inputs/native-lock.json"))["toolchain_reference"]["rust_version"])')
+          rust_version=$(python3 -c 'import json; print(json.load(open("build-inputs/host-test-inputs.json"))["rust_version"])')
           rustup toolchain install "$rust_version" --profile minimal
           python3 tooling/host-tests/build_libsignal.py
       - name: Verify test-only libsignal JNI

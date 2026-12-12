@@ -34,7 +34,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.os.bundleOf
-import androidx.fragment.app.activityViewModels
 import org.signal.core.ui.compose.BottomSheets
 import org.signal.core.ui.compose.ComposeBottomSheetDialogFragment
 import org.signal.core.ui.compose.DayNightPreviews
@@ -42,6 +41,7 @@ import org.signal.core.ui.compose.Previews
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.util.getParcelableArrayListCompat
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.chatlist.ChatListRepository
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
@@ -63,12 +63,6 @@ class AddToFolderBottomSheet private constructor(private val onDismissListener: 
     GROUP(2),
     OTHER(3)
   }
-
-  private val viewModel: ConversationListViewModel.UnarchivedConversationListViewModel by activityViewModels(
-    factoryProducer = {
-      ConversationListViewModel.Factory(isArchived = false)
-    }
-  )
 
   companion object {
     private const val ARG_FOLDERS = "argument.folders"
@@ -112,7 +106,7 @@ class AddToFolderBottomSheet private constructor(private val onDismissListener: 
           )
           Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         } else {
-          viewModel.addToFolder(folder.id, threadIds)
+          ChatListRepository.addToFolder(folder.id, threadIds)
           Toast.makeText(context, requireContext().getString(R.string.AddToFolderBottomSheet_added_to_s, folder.name), Toast.LENGTH_SHORT).show()
           dismissAllowingStateLoss()
           onDismissListener.onDismiss()

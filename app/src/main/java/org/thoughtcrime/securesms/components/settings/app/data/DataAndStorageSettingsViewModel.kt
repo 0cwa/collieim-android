@@ -111,6 +111,7 @@ class DataAndStorageSettingsViewModel(
       it.copy(
         autoDownload = AutoDownloadNetwork.entries.associateWith { network -> DataAndStorageSettingsRepository.getAutoDownload(network) },
         alwaysAutoDownloadedBytes = DataAndStorageSettingsRepository.getAlwaysAutoDownloadedBytes(),
+        showAutoDownloadLargeFiles = DataAndStorageSettingsRepository.isAutoDownloadLargeFilesAvailable(),
         autoDownloadLargeFiles = DataAndStorageSettingsRepository.isAutoDownloadLargeFilesEnabled(),
         autoDownloadLargeFilesBytes = DataAndStorageSettingsRepository.getAutoDownloadLargeFilesBytes(),
         sentMediaQuality = DataAndStorageSettingsRepository.getSentMediaQuality(),

@@ -149,9 +149,21 @@ class InputPinTests(unittest.TestCase):
 
     def test_selected_version_mismatch_is_rejected(self):
         catalog = self.root / "gradle/libs.versions.toml"
-        catalog.write_text(catalog.read_text().replace('libsignal-client = "0.109.2-collie.1"',
-                                                       'libsignal-client = "0.109.3-collie.1"'))
+        host = json.loads((self.root / "build-inputs/host-test-inputs.json").read_text())
+        contents = catalog.read_text()
+        changed = contents.replace(f'libsignal-client = "{host["output_version"]}"',
+                                   'libsignal-client = "mismatched-version"', 1)
+        self.assertNotEqual(changed, contents)
+        catalog.write_text(changed)
         with self.assertRaisesRegex(builder.Failure, "Gradle libsignal-client version"):
+            builder.load_inputs(self.root)
+
+    def test_stale_source_version_is_rejected(self):
+        host_path = self.root / "build-inputs/host-test-inputs.json"
+        host = json.loads(host_path.read_text())
+        host["client_version"] = "0.0.0"
+        host_path.write_text(json.dumps(host))
+        with self.assertRaisesRegex(builder.Failure, "Host JNI source version"):
             builder.load_inputs(self.root)
 
     def test_selected_jar_checksum_mismatch_is_rejected(self):

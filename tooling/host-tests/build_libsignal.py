@@ -56,6 +56,8 @@ def load_inputs(root):
     catalog = tomllib.loads((root / "gradle/libs.versions.toml").read_text())
     require(catalog["versions"]["libsignal-client"] == host["output_version"],
             "Host JNI pin differs from the Gradle libsignal-client version")
+    require(host["output_version"].startswith(f"{host['client_version']}-collie."),
+            "Host JNI source version differs from the upstream version of the Gradle client")
     metadata = ET.parse(root / "gradle/verification-metadata.xml")
     ns = {"v": "https://schema.gradle.org/dependency-verification"}
     matches = [c for c in metadata.findall(".//v:component", ns)

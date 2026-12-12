@@ -145,7 +145,12 @@ class CollieUpdateSettingsTest {
         compose.onNodeWithText("Collie 8.35.3 is available").assertIsDisplayed()
         compose.onNodeWithTag(AppUpdatesSettingsTestTags.ROW_RELEASE).performClick()
         compose.waitUntil(5000) { opened.get() != null }
-        assertEquals("https://github.com/0cwa/collieim-android/releases/tag/v8.35.3", opened.get().dataString)
+        val expectedReleaseUrl = when (context.packageName) {
+          "im.collie.app" -> "https://github.com/0cwa/collieim-android/releases/tag/v8.35.3"
+          "im.collie.app.trailblazer" -> "https://github.com/0cwa/collieim-android/releases/tag/trailblazer-v8.35.3"
+          else -> error("Unexpected application ID: ${context.packageName}")
+        }
+        assertEquals(expectedReleaseUrl, opened.get().dataString)
         assertEquals(Intent.ACTION_VIEW, opened.get().action)
 
         scrollTo(AppUpdatesSettingsTestTags.ROW_CHECK_FOR_UPDATES)

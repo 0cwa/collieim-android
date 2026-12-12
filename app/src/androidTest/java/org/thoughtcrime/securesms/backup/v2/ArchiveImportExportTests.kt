@@ -11,6 +11,7 @@ import com.github.difflib.DiffUtils
 import com.github.difflib.UnifiedDiffUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,10 +27,13 @@ import org.signal.libsignal.messagebackup.ComparableBackup
 import org.signal.libsignal.messagebackup.MessageBackup
 import org.signal.libsignal.zkgroup.profiles.ProfileKey
 import org.signal.storage.keyvalue.KeyValueDatabase
+import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -59,6 +63,7 @@ class ArchiveImportExportTests {
 
   @Test
   fun timerOffNoticeKeepsItsLocalDeadlineThroughNativeBackupRestore() {
+    assumeTrue("Requires TrailBlazer Beta event retention", CollieFlags.eventRetention)
     resetAllData()
     val asset = "$TESTS_FOLDER/chat_item_expiration_timer_update_00.binproto"
     val fixture = InstrumentationRegistry.getInstrumentation().context.assets.open(asset).readFully(true)
@@ -96,6 +101,13 @@ class ArchiveImportExportTests {
     assertTrue(import(input.toByteArray()) is ImportResult.Success)
     val key = SignalStore.backup.messageBackupKey
     val encrypted = BackupRepository.exportInMemoryForTests(plaintext = false, currentTime = backupTime)
+    val backupFile = File.createTempFile("timer-notice", ".backup", AppDependencies.application.cacheDir)
+    try {
+      backupFile.writeBytes(encrypted)
+      assertEquals(ArchiveValidator.ValidationResult.Success, ArchiveValidator.validateLocalOrLinking(backupFile, key, forTransfer = false))
+    } finally {
+      backupFile.delete()
+    }
 
     resetAllData()
     assertTrue(
@@ -107,8 +119,10 @@ class ArchiveImportExportTests {
       ) is ImportResult.Success
     )
 
+    val restoredMessage = SignalDatabase.messages.getMessagesBySentTimestamp(noticeDate).single()
+    assertEquals(deadline, SignalDatabase.messages.getLocalEventExpiryDeadlines()[restoredMessage.id])
+
     val exported = BackupRepository.exportInMemoryForTests(plaintext = true, currentTime = backupTime)
-    ComparableBackup.readUnencrypted(MessageBackup.Purpose.REMOTE_BACKUP, exported.inputStream(), exported.size.toLong())
     val restored = exported.toFrames().mapNotNull { it.chatItem }.single { it.dateSent == noticeDate && it.updateMessage?.expirationTimerChange != null }
     assertEquals(0L, restored.updateMessage!!.expirationTimerChange!!.expiresInMs)
     assertEquals(deadline, requireNotNull(restored.expireStartDate) + requireNotNull(restored.expiresInMs))

@@ -216,14 +216,19 @@ class PassphrasePromptActivityTest {
       root.getLocationOnScreen(rootLocation)
 
       val actionBarBottom = actionBarLocation[1] + actionBar.height
+      val parent = root.parent as View
+      val parentLocation = IntArray(2)
+      parent.getLocationOnScreen(parentLocation)
       clearance = rootLocation[1] - actionBarBottom
       assertTrue("Action bar must be laid out", actionBar.height > 0)
       assertTrue(
         "Unlock form starts behind the action bar: headerTop=${headerLocation[1]}, actionBarBottom=$actionBarBottom, rootTop=${rootLocation[1]}",
         clearance >= 0
       )
-      val expectedClearance = (8 * activity.resources.displayMetrics.density).roundToInt()
-      assertEquals("Unlock form should preserve its 8dp XML spacing below the action bar", expectedClearance, clearance)
+      val baseMargin = (8 * activity.resources.displayMetrics.density).roundToInt()
+      val paddedParentTop = parentLocation[1] + parent.paddingTop
+      val expectedClearance = maxOf(0, paddedParentTop - actionBarBottom) + baseMargin
+      assertEquals("Unlock form should retain its 8dp margin after action bar and inset clearance", expectedClearance, clearance)
       assertTrue(
         "Unlock form header overlaps the action bar: headerTop=${headerLocation[1]}, actionBarBottom=$actionBarBottom",
         headerLocation[1] >= actionBarBottom

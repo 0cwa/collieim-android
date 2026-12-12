@@ -44,6 +44,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.core.view.WindowInsetsCompat;
 
 import org.signal.core.util.ServiceUtil;
 import org.signal.core.util.ThreadUtil;
@@ -110,8 +111,10 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     setContentView(R.layout.prompt_passphrase_activity);
 
     // BaseActivity makes the window edge-to-edge, so adjustResize no longer shrinks it and the unlock button and
-    // passphrase field would sit under the keyboard. The scroll view is padded clear of the system bars and the IME.
-    SystemWindowInsetsSetter.attach(findViewById(R.id.password_auth_root), this, SystemWindowInsetsSetter.SAFE_AREA_WITH_KEYBOARD);
+    // passphrase field would sit under the keyboard. The action bar clearance below handles the top edge; padding
+    // that edge as well would double-count the status bar when the content is already below the action bar.
+    SystemWindowInsetsSetter.attach(findViewById(R.id.password_auth_root), this,
+                                    WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime());
 
     initializeResources();
 
@@ -359,7 +362,8 @@ public class PassphrasePromptActivity extends PassphraseActivity {
         contentFrame.getLocationOnScreen(contentFrameLocation);
 
         int actionBarBottom = actionBarLocation[1] + promptActionBarContainer.getHeight();
-        int actionBarOverlap = Math.max(0, actionBarBottom - contentFrameLocation[1]);
+        int contentTop = contentFrameLocation[1] + contentFrame.getPaddingTop();
+        int actionBarOverlap = Math.max(0, actionBarBottom - contentTop);
         int requiredTopMargin = promptContentBaseTopMargin + actionBarOverlap;
 
         ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) passphraseAuthContainer.getLayoutParams();

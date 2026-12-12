@@ -86,6 +86,8 @@ class MiscellaneousValues internal constructor(store: KeyValueStore, context: Co
     private const val FIRST_INSTALL_VERSION = "misc.first_install_version"
     private const val NOTIFICATION_CHANNEL_VERSION = "misc.notification_channel_version"
     private const val NOTIFICATION_MESSAGES_CHANNEL_VERSION = "misc.notification_messages_channel_version"
+    private const val LAST_TRIM_BY_DATE_TIME = "misc.last_trim_by_date_time"
+    private const val LAST_TRIM_BY_DATE_DURATION = "misc.last_trim_by_date_duration"
   }
 
   init {
@@ -128,6 +130,10 @@ class MiscellaneousValues internal constructor(store: KeyValueStore, context: Co
   var lastOutageCheckTime: Long by longValue(LAST_OUTAGE_CHECK_TIME, 0)
 
   var signedPreKeyRotationTime: Long by longValue(SIGNED_PREKEY_ROTATION_TIME, 0)
+
+  var lastTrimByDateTime: Long by longValue(LAST_TRIM_BY_DATE_TIME, 0)
+
+  var lastTrimByDateDurationId: Int by integerValue(LAST_TRIM_BY_DATE_DURATION, -1)
 
   /** The [org.thoughtcrime.securesms.jobmanager.JobManager] version the job database was last migrated to. */
   var jobManagerVersion: Int by integerValue(JOB_MANAGER_VERSION, 1)

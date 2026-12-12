@@ -114,7 +114,7 @@ jobs:
           CODEQL_COMPILE_INPUTS: ${{ runner.temp }}/codeql-evidence/compiler-inputs.jsonl
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --no-configuration-cache --no-build-cache --rerun-tasks --dependency-verification=strict -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process -I "$GITHUB_WORKSPACE/trusted-config/tooling/codeql/compile-inputs.gradle" :app:compileProdWebsiteDebugKotlin :app:compileProdWebsiteDebugJavaWithJavac
+          ./gradlew --no-daemon --no-configuration-cache --no-build-cache --rerun-tasks --dependency-verification=strict -Dorg.gradle.jvmargs='-Xmx8g -Xms256m -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dcom.android.tools.r8.deterministicdebugging=true -XX:+UnlockExperimentalVMOptions -XX:hashCode=3' -Pkotlin.incremental=false -Pkotlin.compiler.execution.strategy=in-process -I "$GITHUB_WORKSPACE/trusted-config/tooling/codeql/compile-inputs.gradle" :app:compileProdWebsiteDebugKotlin :app:compileProdWebsiteDebugJavaWithJavac
           test -s "$CODEQL_COMPILE_INPUTS"
           diff -u "$RUNNER_TEMP/codeql-evidence/source.txt" <(git rev-parse HEAD HEAD^{tree})
           sha256sum --check "$RUNNER_TEMP/codeql-evidence/source-inputs.sha256"

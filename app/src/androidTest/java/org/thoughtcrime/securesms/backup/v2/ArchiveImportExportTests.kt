@@ -396,9 +396,19 @@ class ArchiveImportExportTests {
 
     val inputFileBytes: ByteArray = InstrumentationRegistry.getInstrumentation().context.resources.assets.open("$TESTS_FOLDER/$filename").readFully(true)
 
+    // Archive metadata must not change this device's lock configuration.
+    SignalStore.settings.screenLockEnabled = true
+    SignalStore.settings.screenLockTimeout = 123L
+    SignalStore.settings.passphraseTimeoutEnabled = true
+    SignalStore.settings.passphraseTimeout = 456
     val importResult = import(inputFileBytes)
     assertTrue(importResult is ImportResult.Success)
     val success = importResult as ImportResult.Success
+    if (!SignalStore.settings.screenLockEnabled || SignalStore.settings.screenLockTimeout != 123L ||
+      !SignalStore.settings.passphraseTimeoutEnabled || SignalStore.settings.passphraseTimeout != 456
+    ) {
+      return TestResult.Failure(filename, "Import changed the device-local lock configuration")
+    }
 
     val generatedBackupData = BackupRepository.exportInMemoryForTests(plaintext = true, currentTime = success.backupTime)
     checkEquivalent(filename, inputFileBytes, generatedBackupData)?.let { return it }
@@ -453,16 +463,12 @@ class ArchiveImportExportTests {
 //      return TestResult.Failure(testName, "Imported backup contains unknown fields: ${importComparable.unknownFieldMessages.contentToString()}")
 //    }
 
-    // Molly's passphrase lock is device-local and does not restore Signal's screen-lock timeout.
-    // Check that the exported backup omits it, then remove only that field from the expected backup.
+    // Signal's screen-lock timeout is preserved as compatibility metadata and compared normally.
+    // Molly's device-local lock configuration is checked separately after import.
     val importFrames = import.toFrames()
-    val hasScreenLockTimeout = importFrames.any { it.account?.accountSettings?.screenLockTimeoutMinutes != null }
     val hasUnsupportedPaymentRecords = importFrames.any { it.isUnsupportedPaymentRecord() }
-    val canonicalImport = if (hasScreenLockTimeout || hasUnsupportedPaymentRecords) {
+    val canonicalImport = if (hasUnsupportedPaymentRecords) {
       val exportFrames = export.toFrames()
-      if (hasScreenLockTimeout && exportFrames.any { it.account?.accountSettings?.screenLockTimeoutMinutes != null }) {
-        return TestResult.Failure(testName, "Export unexpectedly retained the device-local screen-lock timeout")
-      }
       if (hasUnsupportedPaymentRecords && exportFrames.any { it.isUnsupportedPaymentRecord() }) {
         return TestResult.Failure(testName, "Export unexpectedly retained unsupported payment history")
       }
@@ -473,15 +479,7 @@ class ArchiveImportExportTests {
           for (frame in reader) {
             // Molly does not support Signal payments: these exact history records are omitted.
             if (frame.isUnsupportedPaymentRecord()) continue
-            val account = frame.account
-            val settings = account?.accountSettings
-            writer.write(
-              if (account != null && settings?.screenLockTimeoutMinutes != null) {
-                frame.copy(account = account.copy(accountSettings = settings.copy(screenLockTimeoutMinutes = null)))
-              } else {
-                frame
-              }
-            )
+            writer.write(frame)
           }
         }
       }

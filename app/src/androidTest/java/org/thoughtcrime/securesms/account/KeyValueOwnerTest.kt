@@ -5,12 +5,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.signal.storage.database.DatabaseSecret
 import org.signal.storage.keyvalue.KeyValueDataSet
 import org.signal.storage.keyvalue.KeyValueDatabase
 import java.util.UUID
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class KeyValueOwnerTest {
@@ -18,10 +21,11 @@ class KeyValueOwnerTest {
   fun distinctOwnersReopenTheirOwnEncryptedValues() {
     val base = InstrumentationRegistry.getInstrumentation().targetContext
     val prefix = "owner-test-${UUID.randomUUID()}"
-    val names = listOf("$prefix-a.db", "$prefix-b.db")
-    val contexts = names.map { mapped ->
+    val directories = listOf(File(base.cacheDir, "$prefix-a"), File(base.cacheDir, "$prefix-b"))
+    val contexts = directories.map { directory ->
+      check(directory.mkdirs())
       object : ContextWrapper(base) {
-        override fun getDatabasePath(name: String) = base.getDatabasePath(if (name == KeyValueDatabase.DATABASE_NAME) mapped else name)
+        override fun getDatabasePath(name: String) = File(directory, name)
       }
     }
     val secrets = listOf(DatabaseSecret.fromBytes(ByteArray(32) { 1 }), DatabaseSecret.fromBytes(ByteArray(32) { 2 }))
@@ -31,9 +35,23 @@ class KeyValueOwnerTest {
       for (i in contexts.indices) {
         val db = open(i)
         try {
+          assertEquals(contexts[i].getDatabasePath(KeyValueDatabase.DATABASE_NAME).canonicalPath, File(db.writableDatabase.path).canonicalPath)
           db.writeDataSet(KeyValueDataSet().apply { putString("shared", "value-$i") }, emptyList())
         } finally {
           db.close()
+        }
+      }
+      for (i in contexts.indices) {
+        val wrongKey = KeyValueDatabase.createForOwner(contexts[i], secrets[1 - i], KeyValueDatabase.DATABASE_NAME)
+        try {
+          try {
+            wrongKey.getDataSet()
+            fail("A database must reject the other owner's key")
+          } catch (expected: Exception) {
+            assertTrue(contexts[i].getDatabasePath(KeyValueDatabase.DATABASE_NAME).exists())
+          }
+        } finally {
+          wrongKey.close()
         }
       }
       for (i in contexts.indices.reversed()) {
@@ -45,7 +63,7 @@ class KeyValueOwnerTest {
         }
       }
     } finally {
-      names.forEach { base.deleteDatabase(it) }
+      directories.forEach { it.deleteRecursively() }
     }
   }
 }

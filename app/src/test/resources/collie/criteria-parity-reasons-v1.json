@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "fixtureSha256": "af30619e1963bafca3dc9f5065e5cb0a2e356a185eb477d23a5295fad1bbd40b",
+  "description": "Language-neutral expected explanations. decision is the decisive stage; groupId or exceptIndex identifies its clause. For group decisions, conditionResults contains every condition result in source order for each group. Earlier decisive stages omit skipped groups. Compare stable structured results; localize presentation separately.",
+  "cases": [
+    {
+      "name": "chat-small-groups-with-pinned-large-family-and-exclusion",
+      "byId": {
+        "dm-alice": {
+          "decision": "exclude_id"
+        },
+        "dm-bob": {
+          "decision": "except",
+          "exceptIndex": 0
+        },
+        "grp-small-4": {
+          "decision": "group",
+          "groupId": "g1",
+          "conditionResults": [
+            [
+              true,
+              true
+            ],
+            [
+              false
+            ]
+          ]
+        },
+        "grp-family-12": {
+          "decision": "include_id"
+        },
+        "grp-big-30": {
+          "decision": "except",
+          "exceptIndex": 0
+        }
+      }
+    },
+    {
+      "name": "chat-sort-group-size-desc-without-pinned-first",
+      "byId": {
+        "dm-alice": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false
+            ]
+          ]
+        },
+        "dm-bob": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false
+            ]
+          ]
+        },
+        "grp-small-4": {
+          "decision": "group",
+          "groupId": "g1",
+          "conditionResults": [
+            [
+              true
+            ]
+          ]
+        },
+        "grp-family-12": {
+          "decision": "group",
+          "groupId": "g1",
+          "conditionResults": [
+            [
+              true
+            ]
+          ]
+        },
+        "grp-big-30": {
+          "decision": "group",
+          "groupId": "g1",
+          "conditionResults": [
+            [
+              true
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "name": "story-dnf-mutually-exclusive-without-xor",
+      "byId": {
+        "story-1": {
+          "decision": "group",
+          "groupId": "cycling-not-pro",
+          "conditionResults": [
+            [
+              true,
+              true
+            ],
+            [
+              false,
+              false
+            ]
+          ]
+        },
+        "story-2": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              true,
+              false
+            ],
+            [
+              false,
+              false
+            ]
+          ]
+        },
+        "story-3": {
+          "decision": "group",
+          "groupId": "bikepath-not-cycling",
+          "conditionResults": [
+            [
+              false,
+              true
+            ],
+            [
+              true,
+              true
+            ]
+          ]
+        },
+        "story-4": {
+          "decision": "except",
+          "exceptIndex": 0
+        }
+      }
+    },
+    {
+      "name": "story-tag-trust-scope-blocks-sender-or-inherited-injection",
+      "byId": {
+        "story-1": {
+          "decision": "group",
+          "groupId": "orig-road-closure",
+          "conditionResults": [
+            [
+              true,
+              true
+            ]
+          ]
+        },
+        "story-2": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false,
+              false
+            ]
+          ]
+        },
+        "story-3": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false,
+              true
+            ]
+          ]
+        },
+        "story-4": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false,
+              true
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "name": "story-geo-area-intersects-vs-fully-inside-malmo",
+      "byId": {
+        "story-1": {
+          "decision": "group",
+          "groupId": "malmo-intersects",
+          "conditionResults": [
+            [
+              true
+            ]
+          ]
+        },
+        "story-2": {
+          "decision": "group",
+          "groupId": "malmo-intersects",
+          "conditionResults": [
+            [
+              true
+            ]
+          ]
+        },
+        "story-3": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false
+            ]
+          ]
+        },
+        "story-4": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "name": "story-geo-area-fully-inside-excludes-wide-approximate-circle",
+      "byId": {
+        "story-1": {
+          "decision": "group",
+          "groupId": "malmo-strict",
+          "conditionResults": [
+            [
+              true
+            ]
+          ]
+        },
+        "story-2": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false
+            ]
+          ]
+        },
+        "story-3": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false
+            ]
+          ]
+        },
+        "story-4": {
+          "decision": "no_group",
+          "conditionResults": [
+            [
+              false
+            ]
+          ]
+        }
+      }
+    }
+  ]
+}

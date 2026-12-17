@@ -6,46 +6,23 @@
 package org.thoughtcrime.securesms.registration.v2
 
 import android.content.Context
-import kotlinx.coroutines.suspendCancellableCoroutine
-import org.signal.core.util.logging.Log
-import org.signal.core.util.orNull
+import android.widget.Toast
 import org.signal.registration.ContactSupportController
 import org.thoughtcrime.securesms.R
-import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
-import org.thoughtcrime.securesms.util.CommunicationActions
-import org.thoughtcrime.securesms.util.SupportEmailUtil
-import kotlin.coroutines.resume
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport
 
 /**
  * App-side implementation of the registration module's [ContactSupportController].
  */
 class AppContactSupportController : ContactSupportController {
 
-  companion object {
-    val TAG = Log.tag(AppContactSupportController::class.java)
+  override fun openDebugLog(context: Context) {
+    CollieDebugLogSupport.openDebugLogActivity(context)
   }
 
-  override suspend fun uploadDebugLog(): String? {
-    return suspendCancellableCoroutine { continuation ->
-      try {
-        SubmitDebugLogRepository().buildAndSubmitLog { result ->
-          continuation.resume(result.orNull())
-        }
-      } catch (e: Throwable) {
-        Log.w(TAG, "Failed to submit debug log.", e)
-        continuation.resume(null)
-      }
+  override fun openCollieSupport(context: Context) {
+    if (!CollieDebugLogSupport.openCollieSupport(context)) {
+      Toast.makeText(context, R.string.CollieDebugLog__error_no_browser, Toast.LENGTH_SHORT).show()
     }
-  }
-
-  override fun sendSupportEmail(context: Context, subject: String, filter: String, debugLogUrl: String?) {
-    val prefix = if (debugLogUrl != null) {
-      "\n${context.getString(R.string.HelpFragment__debug_log)} $debugLogUrl\n\n"
-    } else {
-      ""
-    }
-
-    val body = SupportEmailUtil.generateSupportEmailBody(context, filter, prefix, null)
-    CommunicationActions.openEmail(context, SupportEmailUtil.getSupportEmailAddress(context), subject, body)
   }
 }

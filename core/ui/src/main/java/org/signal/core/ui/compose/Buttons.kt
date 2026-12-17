@@ -29,6 +29,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
@@ -37,12 +38,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -197,19 +201,21 @@ object Buttons {
     imageVector: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    stateDescription: String? = null
   ) {
     ActionButton(
       enabled = enabled,
       onClick = onClick,
       label = label,
-      modifier = modifier
+      modifier = modifier,
+      stateDescription = stateDescription
     ) {
       Icon(
         imageVector = imageVector,
         contentDescription = null,
         modifier = Modifier.padding(16.dp),
-        tint = MaterialTheme.colorScheme.onSecondaryContainer
+        tint = if (enabled) MaterialTheme.colorScheme.onSecondaryContainer else LocalContentColor.current
       )
     }
   }
@@ -220,19 +226,23 @@ object Buttons {
     @DrawableRes iconResId: Int,
     @StringRes labelResId: Int,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    stateDescription: String? = null
   ) {
     ActionButton(
       enabled = enabled,
       onClick = onClick,
       label = stringResource(labelResId),
-      modifier = modifier
+      modifier = modifier,
+      stateDescription = stateDescription
     ) {
       Image(
         painter = painterResource(iconResId),
         contentDescription = null,
         modifier = Modifier.padding(16.dp),
-        colorFilter = ColorFilter.tint(colorAttribute(R.attr.extended_action_button_icon_color))
+        colorFilter = ColorFilter.tint(
+          if (enabled) colorAttribute(R.attr.extended_action_button_icon_color) else LocalContentColor.current
+        )
       )
     }
   }
@@ -243,6 +253,7 @@ object Buttons {
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    stateDescription: String? = null,
     imageContent: @Composable () -> Unit
   ) {
     Column(
@@ -252,7 +263,15 @@ object Buttons {
       FilledTonalIconButton(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.size(56.dp),
+        modifier = Modifier
+          .size(56.dp)
+          .let { base ->
+            if (stateDescription != null) {
+              base.semantics { this.stateDescription = stateDescription }
+            } else {
+              base
+            }
+          },
         colors = IconButtonDefaults.filledTonalIconButtonColors(
           containerColor = colorAttribute(R.attr.extended_action_button_container_color),
           contentColor = colorAttribute(R.attr.extended_action_button_icon_color)
@@ -272,6 +291,7 @@ object Buttons {
 
       Text(
         text = label,
+        color = if (enabled) Color.Unspecified else LocalContentColor.current.copy(alpha = 0.38f),
         textAlign = TextAlign.Center,
         modifier = Modifier
           .padding(top = 12.dp)

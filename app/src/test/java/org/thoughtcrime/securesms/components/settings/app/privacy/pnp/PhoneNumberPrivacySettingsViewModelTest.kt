@@ -39,6 +39,7 @@ import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsEvent
 import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsState
 import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsState.Dialog
 import org.signal.appsettings.phonenumberprivacy.PhoneNumberPrivacySettingsState.Snackbar
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -57,7 +58,8 @@ class PhoneNumberPrivacySettingsViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
-    mockkObject(PhoneNumberPrivacySettingsRepository)
+    mockkObject(CollieFlags, PhoneNumberPrivacySettingsRepository)
+    every { CollieFlags.confirmPhoneNumberExposure } returns true
 
     every { PhoneNumberPrivacySettingsRepository.isPhoneNumberSharingEnabled() } answers { sharing }
     every { PhoneNumberPrivacySettingsRepository.isDiscoverableByPhoneNumber() } answers { discoverable }
@@ -72,7 +74,7 @@ class PhoneNumberPrivacySettingsViewModelTest {
   @After
   fun tearDown() {
     Dispatchers.resetMain()
-    unmockkObject(PhoneNumberPrivacySettingsRepository)
+    unmockkObject(CollieFlags, PhoneNumberPrivacySettingsRepository)
   }
 
   @Test
@@ -280,6 +282,23 @@ class PhoneNumberPrivacySettingsViewModelTest {
 
     assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
     coVerify(exactly = 0) { PhoneNumberPrivacySettingsRepository.setDiscoverableByPhoneNumber(any()) }
+  }
+
+  @Test
+  fun `when confirmPhoneNumberExposure is false, sharing and discovery apply immediately without confirmation`() = runTest(testDispatcher) {
+    every { CollieFlags.confirmPhoneNumberExposure } returns false
+    discoverable = false
+    val viewModel = PhoneNumberPrivacySettingsViewModel(refreshTicks)
+
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanFindMeByNumberClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    assertThat(viewModel.state.value.discoverableByPhoneNumber).isTrue()
+
+    discoverable = false
+    viewModel.onEvent(PhoneNumberPrivacySettingsEvent.EveryoneCanSeeMyNumberClicked)
+    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    assertThat(viewModel.state.value.phoneNumberSharing).isTrue()
+    assertThat(viewModel.state.value.discoverableByPhoneNumber).isTrue()
   }
 
   private fun TestScope.collectActions(actions: Flow<PhoneNumberPrivacySettingsAction>): List<PhoneNumberPrivacySettingsAction> {

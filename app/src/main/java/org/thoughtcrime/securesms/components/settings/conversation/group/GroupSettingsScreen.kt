@@ -28,9 +28,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.AllDevicePreviews
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dialogs
@@ -39,6 +39,8 @@ import org.signal.core.ui.compose.Previews
 import org.signal.core.ui.compose.Rows
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.ui.compose.Texts
+import org.signal.core.ui.fonts.SignalSymbols
+import org.signal.core.ui.fonts.SignalSymbols.buildSignalSymbolAnnotatedString
 import org.signal.emoji.EmojiText
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.AvatarImage
@@ -51,9 +53,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatCo
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationHeader
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DeleteChatRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatTextFiltersRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.GroupMember
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeIconRow
@@ -62,9 +62,9 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.PREVIE
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ROW_AVATAR_SIZE
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ReportSpamRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.SoundsAndNotificationsRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.UnmuteDialog
 import org.thoughtcrime.securesms.components.settings.conversation.shared.callLogSection
+import org.thoughtcrime.securesms.components.settings.conversation.shared.collieConversationSection
 import org.thoughtcrime.securesms.components.settings.conversation.shared.previewRecipient
 import org.thoughtcrime.securesms.components.settings.conversation.shared.sharedMediaSection
 import org.thoughtcrime.securesms.groups.memberlabel.MemberLabelPill
@@ -116,9 +116,16 @@ fun GroupSettingsScreen(
         onAvatarClick = { onEvent(GroupSettingsEvent.AvatarClicked) },
         onAvatarViewCreated = onAvatarViewCreated
       ) {
-        if (state.isTerminated) {
+        if (state.isClosed) {
+          val label = if (state.isTerminated) {
+            val ended = stringResource(R.string.ConversationSettingsFragment__this_group_was_ended)
+            buildSignalSymbolAnnotatedString(glyphStart = SignalSymbols.Glyph.GROUP_X) { append(ended) }
+          } else {
+            AnnotatedString(stringResource(R.string.ConversationSettingsFragment__youre_no_longer_a_member_of_this_group))
+          }
+
           Text(
-            text = stringResource(R.string.ConversationSettingsFragment__this_group_was_ended),
+            text = label,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
               .padding(top = 8.dp)
@@ -129,7 +136,7 @@ fun GroupSettingsScreen(
       }
     }
 
-    if (state.groupId.isV2 && !state.isTerminated) {
+    if (state.groupId.isV2 && !state.isClosed) {
       item {
         GroupDescription(
           description = state.description,
@@ -144,16 +151,6 @@ fun GroupSettingsScreen(
           legacyGroupState = state.legacyGroupState,
           onLearnMoreClick = { onEvent(GroupSettingsEvent.LegacyGroupLearnMoreClicked) },
           onMmsWarningClick = { onEvent(GroupSettingsEvent.LegacyGroupMmsWarningClicked) }
-        )
-      }
-    }
-
-    if (onGroupHubClick != null && state.groupId.isV2 && state.isActive && state.threadId > 0) {
-      item {
-        Rows.TextRow(
-          text = stringResource(R.string.GroupHub__for_general).asCollieSettingTitle(),
-          icon = painterResource(R.drawable.symbol_group_24),
-          onClick = onGroupHubClick
         )
       }
     }
@@ -183,13 +180,11 @@ fun GroupSettingsScreen(
 
     item { Dividers.Default() }
 
-    callLogSection(state.calls)
-
-    if (inlineTranslation != null && !state.recipient.isBlocked && !state.isDeprecatedOrUnregistered) {
-      item { inlineTranslation() }
+    if (!state.isDataDeleted) {
+      callLogSection(state.calls)
     }
 
-    if (!state.recipient.isBlocked) {
+    if (!state.recipient.isBlocked && !state.isDataDeleted) {
       item {
         DisappearingMessagesRow(
           lifespanSeconds = state.disappearingMessagesLifespan,
@@ -197,14 +192,6 @@ fun GroupSettingsScreen(
           onClick = { onEvent(GroupSettingsEvent.DisappearingMessagesClicked) }
         )
       }
-    }
-
-    item {
-      TimerNoticeRetentionRow(state.recipient.id.toLong())
-    }
-
-    item {
-      ChatTextFiltersRow(state.recipient.id.toLong())
     }
 
     item {
@@ -218,22 +205,30 @@ fun GroupSettingsScreen(
       )
     }
 
-    callPermissionContent?.let { content -> item { content() } }
-
-    if (state.starredMessagesEnabled) {
-      item {
-        StarredMessagesRow(onClick = { onEvent(GroupSettingsEvent.StarredMessagesClicked) })
-      }
+    if (!state.isDataDeleted) {
+      sharedMediaSection(
+        state = state.mediaRail,
+        onEvent = { onEvent(GroupSettingsEvent.MediaRailEvent(it)) }
+      )
     }
 
-    sharedMediaSection(
-      state = state.mediaRail,
-      onEvent = { onEvent(GroupSettingsEvent.MediaRailEvent(it)) }
+    collieConversationSection(
+      recipientId = state.recipient.id.toLong(),
+      starredMessagesEnabled = state.starredMessagesEnabled,
+      starredMessagesCount = state.starredMessagesCount,
+      onStarredMessagesClick = { onEvent(GroupSettingsEvent.StarredMessagesClicked) },
+      canConfigureCollieOverrides = state.canConfigureCollieOverrides,
+      isDeprecatedOrUnregistered = state.isDeprecatedOrUnregistered,
+      inlineTranslation = inlineTranslation,
+      callPermissionContent = callPermissionContent,
+      canOpenGroupHub = state.canOpenGroupHub,
+      groupHubRoomCount = state.groupHubRoomCount,
+      onGroupHubClick = onGroupHubClick
     )
 
     membershipSection(state, onEvent)
     managementSection(state, onEvent)
-    terminatedGroupSection(state, onEvent)
+    closedGroupSection(state, onEvent)
     blockAndSpamSection(state, onEvent)
     endGroupSection(state, onEvent)
   }
@@ -306,7 +301,7 @@ private fun LazyListScope.managementSection(
   state: GroupSettingsState,
   onEvent: (GroupSettingsEvent) -> Unit
 ) {
-  if (state.recipient.isPushV2Group && !state.isTerminated) {
+  if (state.recipient.isPushV2Group && !state.isClosed) {
     item { Dividers.Default() }
 
     item {
@@ -387,12 +382,12 @@ private fun LazyListScope.endGroupSection(
   }
 }
 
-/** Archiving and deleting, which we only offer once a group has been ended. */
-private fun LazyListScope.terminatedGroupSection(
+/** Archiving and deleting, which we only offer once a group has been ended or its data deleted. */
+private fun LazyListScope.closedGroupSection(
   state: GroupSettingsState,
   onEvent: (GroupSettingsEvent) -> Unit
 ) {
-  if (!state.isTerminated) {
+  if (!state.isClosed) {
     return
   }
 
@@ -685,6 +680,7 @@ private fun previewState(
   recipient: Recipient = previewRecipient(1L, groupName = "Deep Space Nine", groupId = PREVIEW_GROUP_ID),
   isActive: Boolean = true,
   isTerminated: Boolean = false,
+  isDataDeleted: Boolean = false,
   legacyGroupState: LegacyGroupState = LegacyGroupState.NONE,
   membersExpanded: Boolean = false,
   allMembers: List<GroupMember> = PREVIEW_MEMBERS
@@ -703,6 +699,7 @@ private fun previewState(
     canAddToGroup = true,
     isActive = isActive,
     isTerminated = isTerminated,
+    isDataDeleted = isDataDeleted,
     legacyGroupState = legacyGroupState,
     isSelfAdmin = true,
     detailsLoaded = true,
@@ -737,6 +734,20 @@ private fun GroupSettingsScreenActivePreview() {
 @Composable
 private fun GroupSettingsScreenTerminatedPreview() {
   GroupSettingsScreenPreview(previewState(isActive = false, isTerminated = true))
+}
+
+@DayNightPreviews
+@Composable
+private fun GroupSettingsScreenDataDeletedPreview() {
+  GroupSettingsScreenPreview(
+    previewState(isActive = false, isDataDeleted = true, allMembers = emptyList()).copy(
+      description = null,
+      canEditGroupAttributes = false,
+      canAddToGroup = false,
+      isSelfAdmin = false,
+      callBar = CallBarState(isMuteAvailable = true, isSearchAvailable = true)
+    )
+  )
 }
 
 @DayNightPreviews

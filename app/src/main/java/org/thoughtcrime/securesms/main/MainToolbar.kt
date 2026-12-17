@@ -7,6 +7,7 @@ package org.thoughtcrime.securesms.main
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +62,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -77,6 +81,7 @@ import org.signal.core.ui.compose.TextFields
 import org.signal.core.ui.compose.Tooltips
 import org.signal.core.ui.compose.circularReveal
 import org.signal.core.ui.compose.statusBarsCompat
+import org.signal.core.ui.compose.theme.SignalTheme
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.AvatarImage
 import org.thoughtcrime.securesms.calls.log.CallLogFilter
@@ -89,6 +94,8 @@ import org.thoughtcrime.securesms.main.setup.MainToolbarTitle
 import org.thoughtcrime.securesms.main.setup.StatusLine
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.recipients.rememberRecipientField
+import org.thoughtcrime.securesms.search.SearchFilter
+import org.thoughtcrime.securesms.search.SearchFilterChipBar
 import org.signal.core.ui.R as CoreUiR
 
 interface MainToolbarCallback {
@@ -116,6 +123,10 @@ interface MainToolbarCallback {
   fun onCloseActionModeClick()
   fun onSearchQueryUpdated(query: String)
   fun onSearchFilterClick()
+  fun onSearchAuthorFilterClick() = Unit
+  fun onSearchDateFilterClick() = Unit
+  fun onClearSearchAuthorFilterClick() = Unit
+  fun onClearSearchFiltersClick() = Unit
   fun onStarredMessagesClick()
   fun onNotificationProfileTooltipDismissed()
 
@@ -172,8 +183,15 @@ enum class MainToolbarMode(val crossFadeKey: CrossFadeKey) {
     get() = if (this == SEARCH) 24.dp else 0.dp
 }
 
+@VisibleForTesting
+object MainToolbarTestTags {
+  const val PURE_BLACK_SCROLLED_DIVIDER = "main-toolbar-pure-black-scrolled-divider"
+}
+
 data class MainToolbarState(
   val toolbarColor: Color? = null,
+  val isScrolled: Boolean = false,
+  val scrollTint: ScrollTint? = null,
   val self: Recipient = Recipient.UNKNOWN,
   val mode: MainToolbarMode = MainToolbarMode.FULL,
   val destination: MainListRoute = MainListRoute.Chats,
@@ -189,10 +207,17 @@ data class MainToolbarState(
   @StringRes val searchHint: Int = R.string.SearchToolbar_search,
   val searchQuery: String = "",
   val hasActiveSearchFilter: Boolean = false,
+  val searchFilter: SearchFilter = SearchFilter.EMPTY,
+  val searchFilterAuthorName: String? = null,
   val actionModeCount: Int = 0,
   val statusLine: StatusLine = StatusLine.None,
-  val hasSetupItems: Boolean = false
+  val hasSetupItems: Boolean = false,
+  val configuredHubsCount: Int = 0
 ) {
+  /** The toolbar's colour: the scroll tint's while a list pane is sharing one, which keeps the two in step. */
+  val barColor: Color?
+    get() = scrollTint?.barColor ?: toolbarColor
+
   enum class ProxyState(@DrawableRes val icon: Int) {
     NONE(-1),
     CONNECTING(R.drawable.ic_proxy_connecting_24),
@@ -207,51 +232,88 @@ fun MainToolbar(
   state: MainToolbarState,
   callback: MainToolbarCallback
 ) {
-  Crossfade(
-    targetState = state.mode.crossFadeKey
-  ) { targetState ->
-    when (targetState) {
-      MainToolbarMode.CrossFadeKey.FULL -> Box {
-        var revealOffset by remember { mutableStateOf(Offset.Zero) }
+  val isPureBlack = SignalTheme.isPureBlack
+  Box {
+    Crossfade(
+      targetState = state.mode.crossFadeKey
+    ) { targetState ->
+      when (targetState) {
+        MainToolbarMode.CrossFadeKey.FULL -> Box {
+          var revealOffset by remember { mutableStateOf(Offset.Zero) }
 
-        var toolbarWidthPx by remember { mutableIntStateOf(0) }
+          var toolbarWidthPx by remember { mutableIntStateOf(0) }
 
-        Box(modifier = Modifier.onSizeChanged { toolbarWidthPx = it.width }) {
-          PrimaryToolbar(
-            state = state,
-            callback = callback,
-            enabled = state.mode != MainToolbarMode.SEARCH
-          ) {
-            revealOffset = Offset(if (toolbarWidthPx > 0) it / toolbarWidthPx else 0f, 0.5f)
-          }
-
-          AnimatedVisibility(
-            visible = state.mode == MainToolbarMode.SEARCH,
-            enter = EnterTransition.None,
-            exit = ExitTransition.None
-          ) {
-            val visibility = transition.animateFloat(
-              transitionSpec = { tween(durationMillis = 400, easing = LinearOutSlowInEasing) },
-              label = "Visibility"
-            ) { state ->
-              if (state == EnterExitState.Visible) 1f else 0f
-            }
-
-            SearchToolbar(
+          Box(modifier = Modifier.onSizeChanged { toolbarWidthPx = it.width }) {
+            PrimaryToolbar(
               state = state,
               callback = callback,
-              modifier = Modifier
-                .windowInsetsPadding(WindowInsets.statusBarsCompat)
-                .circularReveal(visibility, revealOffset)
-            )
+              enabled = state.mode != MainToolbarMode.SEARCH
+            ) {
+              revealOffset = Offset(if (toolbarWidthPx > 0) it / toolbarWidthPx else 0f, 0.5f)
+            }
+
+            AnimatedVisibility(
+              visible = state.mode == MainToolbarMode.SEARCH,
+              enter = EnterTransition.None,
+              exit = ExitTransition.None
+            ) {
+              val visibility = transition.animateFloat(
+                transitionSpec = { tween(durationMillis = 400, easing = LinearOutSlowInEasing) },
+                label = "Visibility"
+              ) { state ->
+                if (state == EnterExitState.Visible) 1f else 0f
+              }
+
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .windowInsetsPadding(WindowInsets.statusBarsCompat)
+                  .circularReveal(visibility, revealOffset)
+                  .background(color = resolvedToolbarContainerColor(state.toolbarColor))
+              ) {
+                SearchToolbar(
+                  state = state,
+                  callback = callback
+                )
+
+                if (CollieFlags.searchFilterChips && SignalStore.labs.betterSearch && state.destination == MainListRoute.Chats) {
+                  SearchFilterChipBar(
+                    searchFilter = state.searchFilter,
+                    authorName = state.searchFilterAuthorName,
+                    onSelectAuthorClick = callback::onSearchAuthorFilterClick,
+                    onClearAuthorClick = callback::onClearSearchAuthorFilterClick,
+                    onDateFilterClick = callback::onSearchDateFilterClick,
+                    onClearAllClick = callback::onClearSearchFiltersClick
+                  )
+                }
+              }
+            }
           }
         }
-      }
 
-      MainToolbarMode.CrossFadeKey.BASIC -> ArchiveToolbar(state, callback)
-      MainToolbarMode.CrossFadeKey.ACTION_MODE -> ActionModeToolbar(state, callback)
+        MainToolbarMode.CrossFadeKey.BASIC -> ArchiveToolbar(state, callback)
+        MainToolbarMode.CrossFadeKey.ACTION_MODE -> ActionModeToolbar(state, callback)
+      }
+    }
+    if (shouldShowPureBlackScrolledDivider(isPureBlack, state)) {
+      HorizontalDivider(
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .testTag(MainToolbarTestTags.PURE_BLACK_SCROLLED_DIVIDER)
+      )
     }
   }
+}
+
+internal fun shouldShowPureBlackScrolledDivider(isPureBlack: Boolean, state: MainToolbarState): Boolean {
+  return isPureBlack && state.isScrolled && state.mode != MainToolbarMode.SEARCH
+}
+
+@Composable
+private fun resolvedToolbarContainerColor(toolbarColor: Color?): Color {
+  return if (SignalTheme.isPureBlack) Color.Black else (toolbarColor ?: MaterialTheme.colorScheme.surface)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -263,7 +325,7 @@ private fun ActionModeToolbar(
   ActionModeTopBar(
     title = pluralStringResource(R.plurals.ConversationListFragment_s_selected, state.actionModeCount, state.actionModeCount),
     onCloseClick = callback::onCloseActionModeClick,
-    toolbarColor = state.toolbarColor
+    toolbarColor = resolvedToolbarContainerColor(state.barColor)
   )
 }
 
@@ -343,7 +405,7 @@ private fun SearchToolbar(
         Text(text = stringResource(state.searchHint))
       },
       modifier = modifier
-        .background(color = state.toolbarColor ?: MaterialTheme.colorScheme.surface)
+        .background(color = resolvedToolbarContainerColor(state.barColor))
         .height(dimensionResource(R.dimen.signal_m3_toolbar_height))
         .padding(horizontal = 16.dp, vertical = 10.dp)
         .fillMaxWidth()
@@ -368,7 +430,7 @@ private fun ArchiveToolbar(
 ) {
   TopAppBar(
     colors = TopAppBarDefaults.topAppBarColors(
-      containerColor = state.toolbarColor ?: MaterialTheme.colorScheme.surface
+      containerColor = resolvedToolbarContainerColor(state.barColor)
     ),
     navigationIcon = {
       IconButtons.IconButton(onClick = {
@@ -396,7 +458,7 @@ private fun PrimaryToolbar(
 ) {
   TopAppBar(
     colors = TopAppBarDefaults.topAppBarColors(
-      containerColor = state.toolbarColor ?: MaterialTheme.colorScheme.surface
+      containerColor = resolvedToolbarContainerColor(state.barColor)
     ),
     navigationIcon = {
       val contentDescription = stringResource(R.string.conversation_list_settings_shortcut)
@@ -464,6 +526,18 @@ private fun PrimaryToolbar(
           Icon(
             imageVector = ImageVector.vectorResource(R.drawable.symbol_story_archive_24),
             contentDescription = stringResource(R.string.StoryArchive__story_archive)
+          )
+        }
+      }
+
+      if (CollieFlags.groupHubs && state.destination == MainListRoute.Chats && state.configuredHubsCount > 0) {
+        IconButtons.IconButton(
+          onClick = callback::onGroupHubsClick,
+          modifier = Modifier.testTag("main_toolbar_group_hubs")
+        ) {
+          Icon(
+            imageVector = SignalIcons.Group.imageVector,
+            contentDescription = stringResource(R.string.GroupHub__title)
           )
         }
       }
@@ -679,8 +753,9 @@ private fun CallDropdownItems(callFilter: CallLogFilter, callback: MainToolbarCa
   )
 }
 
+@androidx.annotation.VisibleForTesting
 @Composable
-private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCallback, onOptionSelected: () -> Unit) {
+internal fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCallback, onOptionSelected: () -> Unit) {
   if (state.hasPassphrase) {
     DropdownMenus.Item(
       leadingIconResId = CoreUiR.drawable.symbol_lock_24,
@@ -709,14 +784,16 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
     }
   )
 
-  DropdownMenus.Item(
-    leadingIconResId = R.drawable.symbol_group_24,
-    text = { Text(text = stringResource(R.string.GroupHub__title)) },
-    onClick = {
-      callback.onGroupHubsClick()
-      onOptionSelected()
-    }
-  )
+  if (CollieFlags.groupHubs) {
+    DropdownMenus.Item(
+      leadingIconResId = R.drawable.symbol_group_24,
+      text = { Text(text = stringResource(R.string.GroupHub__title)) },
+      onClick = {
+        callback.onGroupHubsClick()
+        onOptionSelected()
+      }
+    )
+  }
 
   DropdownMenus.Item(
     leadingIconResId = R.drawable.symbol_chat_check,
@@ -806,7 +883,7 @@ private fun ChatDropdownItems(state: MainToolbarState, callback: MainToolbarCall
       leadingIconResId = R.drawable.symbol_star_24,
       text = {
         Text(
-          text = stringResource(R.string.text_secure_normal__starred_messages)
+          text = stringResource(R.string.StarredMessagesActivity__starred_messages)
         )
       },
       onClick = {

@@ -18,12 +18,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.Rows
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 @Composable
 internal fun TimerNoticeRetentionRow(recipientId: Long) {
+  if (!CollieFlags.eventRetention) return
   var selectedOverride by remember(recipientId) { mutableStateOf(SignalStore.settings.getExpireTimerNoticesOverride(recipientId)) }
   var editing by rememberSaveable(recipientId) { mutableStateOf(false) }
   val choices = listOf(
@@ -33,8 +37,8 @@ internal fun TimerNoticeRetentionRow(recipientId: Long) {
   )
 
   Rows.TextRow(
-    text = stringResource(R.string.TimerNoticeRetention__title),
-    label = stringResource(choices.first { it.first == selectedOverride }.second),
+    text = stringResource(R.string.TimerNoticeRetention__title).asCollieSettingTitle(),
+    label = AnnotatedString(stringResource(choices.first { it.first == selectedOverride }.second)),
     onClick = { editing = true }
   )
 

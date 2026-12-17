@@ -31,6 +31,7 @@ import org.thoughtcrime.securesms.calls.permissions.CallContext
 import org.thoughtcrime.securesms.calls.permissions.CallPermission
 import org.thoughtcrime.securesms.calls.permissions.CallPermissions
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
@@ -57,7 +58,8 @@ class CallPermissionRestoreBoundaryTest {
   fun setUp() {
     Log.initialize(SystemOutLogger())
     CallPermissions.setRevocationListener(Runnable {})
-    mockkObject(KeyValueDatabase.Companion, SqlUtil)
+    mockkObject(CollieFlags, KeyValueDatabase.Companion, SqlUtil)
+    every { CollieFlags.callSafety } returns true
     mockkStatic(KeyValueDatabase::class, AppDependencies::class, SqlUtil::class)
     every { SignalStore.account.aci } returns account
     justRun { SignalStore.blockUntilAllWritesFinished() }
@@ -96,7 +98,7 @@ class CallPermissionRestoreBoundaryTest {
   fun tearDown() {
     CallPermissions.endAllSessions()
     unmockkStatic(KeyValueDatabase::class, AppDependencies::class, SqlUtil::class)
-    unmockkObject(KeyValueDatabase.Companion, SqlUtil)
+    unmockkObject(CollieFlags, KeyValueDatabase.Companion, SqlUtil)
   }
 
   @Test

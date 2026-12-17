@@ -46,7 +46,6 @@ import org.signal.core.ui.biometrics.BiometricDeviceLockContract
 import org.signal.core.util.billing.BillingResponseCode
 import org.signal.network.NetworkResult
 import org.signal.network.api.ArchiveApiV2
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.signallogin.R as SignalLoginR
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
@@ -56,12 +55,9 @@ import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.keyvalue.SignalStore
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.BackupUtil
 
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "true")])
 class BackupKeyPromptOwnershipTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
   @get:Rule val compose = createEmptyComposeRule()

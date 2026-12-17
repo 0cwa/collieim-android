@@ -21,6 +21,7 @@ import org.signal.core.util.AppForegroundObserver
 import org.signal.core.util.SafeForegroundService
 import org.signal.core.util.SleepTimer
 import org.signal.core.util.UptimeSleepTimer
+import org.signal.core.util.UuidUtil
 import org.signal.core.util.concurrent.SignalExecutors
 import org.signal.core.util.logging.Log
 import org.signal.network.config.ProxyConfig
@@ -42,6 +43,7 @@ import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.jobmanager.impl.BackoffUtil
 import org.thoughtcrime.securesms.jobs.PushProcessMessageErrorJob
 import org.thoughtcrime.securesms.jobs.PushProcessMessageJob
+import org.thoughtcrime.securesms.jobs.PushProcessMessageJob.MessageProcessingException
 import org.thoughtcrime.securesms.jobs.RequestGroupV2InfoJob
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.messages.MessageDecryptor.FollowUpOperation
@@ -101,6 +103,8 @@ class IncomingMessageObserver(
 
     const val FOREGROUND_ID = 313399
 
+    private val decryptionDrainedListeners: MutableList<Runnable> = CopyOnWriteArrayList()
+
     private val censored: Boolean
       get() = AppDependencies.signalServiceNetworkAccess.isCensored()
 
@@ -112,8 +116,6 @@ class IncomingMessageObserver(
     private val networkConfiguration: SignalServiceConfiguration
       get() = AppDependencies.signalServiceNetworkAccess.getConfiguration()
   }
-
-  private val decryptionDrainedListeners: MutableList<Runnable> = CopyOnWriteArrayList()
 
   private val connectionLock = ReentrantLock()
   private val connectionConditionsChanged = connectionLock.newCondition()
@@ -443,7 +445,12 @@ class IncomingMessageObserver(
     PushHealthActions.onEnvelope(envelope.urgent!!, envelope.serverTimestamp!!, serverDeliveredTimestamp) // MOLLY
     when (result) {
       is MessageDecryptor.Result.Success -> {
-        val job = PushProcessMessageJob.processOrDefer(messageContentProcessor, result, localReceiveMetric, batchCache)
+        val job = try {
+          PushProcessMessageJob.processOrDefer(messageContentProcessor, result, localReceiveMetric, batchCache)
+        } catch (e: MessageProcessingException) {
+          handleProcessingFailure(result.envelope, e)
+          null
+        }
         isNetworkResetRequired = isNetworkResetRequired(result, bufferedProtocolStore.pni)
         if (job != null) {
           return ProcessingResult(
@@ -495,6 +502,19 @@ class IncomingMessageObserver(
       followUpOperations = result.followUpOperations,
       isNetworkResetRequired = isNetworkResetRequired
     )
+  }
+
+  private fun handleProcessingFailure(envelope: Envelope, e: MessageProcessingException) {
+    val serverGuid = UuidUtil.getStringUUID(envelope.serverGuid, envelope.serverGuidBinary)
+
+    if (serverGuid != null && serverGuid == SignalStore.misc.lastCrashedEnvelopeGuid) {
+      Log.w(TAG, "Envelope $serverGuid previously crashed the app during processing. Dropping it.", e)
+      return
+    }
+
+    Log.w(TAG, "Failed to process envelope $serverGuid. Crashing. It will be dropped if redelivered.")
+    SignalStore.misc.lastCrashedEnvelopeGuid = serverGuid
+    Thread.getDefaultUncaughtExceptionHandler()?.uncaughtException(Thread.currentThread(), e.cause ?: e)
   }
 
   /**
@@ -622,8 +642,10 @@ class IncomingMessageObserver(
                   Log.i(TAG, "Decryptions newly-drained.")
                   decryptionDrained = true
 
-                  for (listener in decryptionDrainedListeners.toList()) {
-                    listener.run()
+                  if (!terminated) {
+                    for (listener in decryptionDrainedListeners.toList()) {
+                      listener.run()
+                    }
                   }
                 } else if (!hasMore) {
                   Log.w(TAG, "Got tombstone, but we thought the network was already drained!")
@@ -794,7 +816,8 @@ class IncomingMessageObserver(
    */
   class ForegroundService : SafeForegroundService() {
     override val tag: String = TAG
-    override val notificationId: Int = NotificationIds.INCOMING_MESSAGE_OBSERVER
+
+    override fun notificationId(intent: Intent): Int = NotificationIds.INCOMING_MESSAGE_OBSERVER
 
     override fun getForegroundNotification(intent: Intent): Notification {
       return NotificationCompat.Builder(applicationContext, NotificationChannels.BACKGROUND)

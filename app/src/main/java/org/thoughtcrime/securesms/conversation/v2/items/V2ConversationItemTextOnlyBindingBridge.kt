@@ -7,6 +7,7 @@ package org.thoughtcrime.securesms.conversation.v2.items
 
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.Space
 import android.widget.TextView
@@ -17,6 +18,7 @@ import org.thoughtcrime.securesms.components.AvatarImageView
 import org.thoughtcrime.securesms.components.DeliveryStatusView
 import org.thoughtcrime.securesms.components.ExpirationTimerView
 import org.thoughtcrime.securesms.components.emoji.EmojiTextView
+import org.thoughtcrime.securesms.conversation.translation.InlineTranslationBlockViews
 import org.thoughtcrime.securesms.databinding.V2ConversationItemTextOnlyIncomingBinding
 import org.thoughtcrime.securesms.databinding.V2ConversationItemTextOnlyOutgoingBinding
 import org.thoughtcrime.securesms.reactions.ReactionsConversationView
@@ -48,7 +50,8 @@ data class V2ConversationItemTextOnlyBindingBridge(
   val starredSource: TextView?,
   val starredSourceWrapper: View?,
   val starredSourceAvatar: AvatarImageView?,
-  val translation: TextView? = null
+  val starredSourceUnstarButton: ImageButton? = null,
+  val translation: InlineTranslationBlockViews? = null
 )
 
 /**
@@ -76,7 +79,8 @@ fun V2ConversationItemTextOnlyIncomingBinding.bridge(): V2ConversationItemTextOn
     starredSource = conversationItemStarredSource,
     starredSourceWrapper = conversationItemStarredSourceWrapper,
     starredSourceAvatar = conversationItemStarredSourceAvatar,
-    translation = conversationItemTranslation
+    starredSourceUnstarButton = conversationItemStarredUnstarButton,
+    translation = InlineTranslationBlockViews(conversationItemTranslationContainer)
   )
 }
 

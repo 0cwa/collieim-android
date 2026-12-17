@@ -7,6 +7,7 @@ import org.signal.core.util.DimensionUnit
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.menu.ActionItem
 import org.thoughtcrime.securesms.components.menu.SignalContextMenu
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.signal.core.ui.R as CoreUiR
 
 /**
@@ -82,11 +83,13 @@ object ChatFolderContextMenu {
       }
 
       if (folderType == ChatFolderRecord.FolderType.ALL) {
-        add(
-          ActionItem(CoreUiR.drawable.symbol_edit_24, CollieCatchAllTabEditor.italicTitle(context.getString(R.string.CollieSmartTabs__edit_catch_all_tab))) {
-            callbacks.onEditCatchAll()
-          }
-        )
+        if (CollieFlags.smartChatTabs) {
+          add(
+            ActionItem(CoreUiR.drawable.symbol_edit_24, CollieCatchAllTabEditor.italicTitle(context.getString(R.string.CollieSmartTabs__edit_catch_all_tab))) {
+              callbacks.onEditCatchAll()
+            }
+          )
+        }
         add(
           ActionItem(R.drawable.symbol_folder_settings, context.getString(R.string.conversation_list_fragment__folder_settings)) {
             callbacks.onFolderSettings()

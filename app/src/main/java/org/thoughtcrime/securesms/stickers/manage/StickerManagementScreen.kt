@@ -95,6 +95,7 @@ import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.menu.ActionItem
 import org.thoughtcrime.securesms.components.menu.SignalBottomActionBar
 import org.thoughtcrime.securesms.database.model.StickerPackId
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.stickers.StickerPreviewDataFactory
 import org.thoughtcrime.securesms.stickers.manage.StickerManagementScreen.MAX_PREVIEW_STICKERS
 import org.thoughtcrime.securesms.stickers.manage.StickerPack.DownloadStatus
@@ -149,6 +150,7 @@ interface StickerManagementContentCallbacks {
   fun onHideClick(pack: StickerPack)
   fun onHideStickerPackConfirmed(pack: StickerPack)
   fun onHideStickerPackCanceled()
+  fun onUnhideClick(pack: StickerPack)
   fun onRemoveClick(packIds: Set<StickerPackId>)
   fun onRemoveStickerPacksConfirmed(packIds: Set<StickerPackId>)
   fun onRemoveStickerPacksCanceled()
@@ -164,6 +166,7 @@ interface StickerManagementContentCallbacks {
     override fun onHideClick(pack: StickerPack) = Unit
     override fun onHideStickerPackConfirmed(pack: StickerPack) = Unit
     override fun onHideStickerPackCanceled() = Unit
+    override fun onUnhideClick(pack: StickerPack) = Unit
     override fun onRemoveClick(packIds: Set<StickerPackId>) = Unit
     override fun onRemoveStickerPacksConfirmed(packIds: Set<StickerPackId>) = Unit
     override fun onRemoveStickerPacksCanceled() = Unit
@@ -204,6 +207,7 @@ fun StickerManagementScreen(
         AllStickersContent(
           blessedPacks = uiState.filteredBlessedPacks,
           notBlessedPacks = uiState.filteredNotBlessedPacks,
+          hiddenPacks = uiState.filteredHiddenPacks,
           searchQuery = if (uiState.searchActive) uiState.searchQuery else null,
           callbacks = callbacks
         )
@@ -322,7 +326,9 @@ private fun TopAppBar(
   onSearchClick: () -> Unit,
   onSetMultiSelectModeEnabled: (Boolean) -> Unit
 ) {
-  val launchStickerImport = rememberStickerPackImport()
+  val showCreatePack = CollieFlags.stillStickerPackImport
+  val showMenuButton = showCreatePack || showSelectPacks
+  val launchStickerImport = if (showCreatePack) rememberStickerPackImport() else null
   Scaffolds.DefaultTopAppBar(
     title = stringResource(R.string.StickerManagement_title_stickers),
     titleContent = { _, title -> Text(text = title, style = MaterialTheme.typography.titleLarge) },
@@ -343,7 +349,8 @@ private fun TopAppBar(
     },
     actions = {
       IconButton(
-        onClick = onSearchClick
+        onClick = onSearchClick,
+        modifier = Modifier.padding(horizontal = if (showMenuButton) 0.dp else 8.dp)
       ) {
         Icon(
           imageVector = SignalIcons.Search.imageVector,
@@ -351,37 +358,41 @@ private fun TopAppBar(
         )
       }
 
-      val menuController = remember { DropdownMenus.MenuController() }
-      IconButton(
-        onClick = { menuController.show() },
-        modifier = Modifier.padding(horizontal = 8.dp)
-      ) {
-        Icon(
-          imageVector = ImageVector.vectorResource(R.drawable.symbol_more_vertical),
-          contentDescription = stringResource(R.string.StickerManagement_accessibility_open_top_bar_menu)
-        )
-      }
-
-      DropdownMenus.Menu(
-        controller = menuController,
-        offsetX = 24.dp,
-        offsetY = 0.dp
-      ) {
-        DropdownMenus.Item(
-          text = { Text(stringResource(R.string.StickerImport_create)) },
-          onClick = {
-            menuController.hide()
-            launchStickerImport()
-          }
-        )
-        if (showSelectPacks) {
-          DropdownMenus.Item(
-            text = { Text(text = stringResource(R.string.StickerManagement_menu_select_packs)) },
-            onClick = {
-              onSetMultiSelectModeEnabled(true)
-              menuController.hide()
-            }
+      if (showMenuButton) {
+        val menuController = remember { DropdownMenus.MenuController() }
+        IconButton(
+          onClick = { menuController.show() },
+          modifier = Modifier.padding(horizontal = 8.dp)
+        ) {
+          Icon(
+            imageVector = ImageVector.vectorResource(R.drawable.symbol_more_vertical),
+            contentDescription = stringResource(R.string.StickerManagement_accessibility_open_top_bar_menu)
           )
+        }
+
+        DropdownMenus.Menu(
+          controller = menuController,
+          offsetX = 24.dp,
+          offsetY = 0.dp
+        ) {
+          if (launchStickerImport != null) {
+            DropdownMenus.Item(
+              text = { Text(stringResource(R.string.StickerImport_create)) },
+              onClick = {
+                menuController.hide()
+                launchStickerImport()
+              }
+            )
+          }
+          if (showSelectPacks) {
+            DropdownMenus.Item(
+              text = { Text(text = stringResource(R.string.StickerManagement_menu_select_packs)) },
+              onClick = {
+                onSetMultiSelectModeEnabled(true)
+                menuController.hide()
+              }
+            )
+          }
         }
       }
     }
@@ -457,13 +468,15 @@ private fun SearchTopAppBar(
 private fun AllStickersContent(
   blessedPacks: List<StickerPack>,
   notBlessedPacks: List<StickerPack>,
+  hiddenPacks: List<StickerPack>,
   searchQuery: String? = null,
   callbacks: StickerManagementContentCallbacks = StickerManagementContentCallbacks.Empty,
   modifier: Modifier = Modifier
 ) {
   var expand by remember { mutableStateOf(false) }
+  var hiddenExpanded by remember { mutableStateOf(false) }
 
-  if (blessedPacks.isEmpty() && notBlessedPacks.isEmpty()) {
+  if (blessedPacks.isEmpty() && notBlessedPacks.isEmpty() && hiddenPacks.isEmpty()) {
     EmptyView(
       text = if (searchQuery != null) {
         stringResource(R.string.StickerManagement_search_no_results_s, searchQuery)
@@ -576,6 +589,71 @@ private fun AllStickersContent(
                 }
               )
           )
+        }
+      }
+
+      if (hiddenPacks.isNotEmpty()) {
+        if (blessedPacks.isNotEmpty() || notBlessedPacks.isNotEmpty()) {
+          item(key = "hidden_section_divider") {
+            Dividers.Default()
+          }
+        }
+
+        item(key = "hidden_section_header") {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+              .animateItem()
+              .fillMaxWidth()
+              .clickable(
+                onClickLabel = if (hiddenExpanded) {
+                  stringResource(R.string.StickerManagement_accessibility_collapse_section)
+                } else {
+                  stringResource(R.string.StickerManagement_accessibility_expand_section)
+                },
+                onClick = { hiddenExpanded = !hiddenExpanded }
+              )
+          ) {
+            StickerPackSectionHeader(
+              text = stringResource(R.string.StickerManagement_hidden_header),
+              modifier = Modifier.weight(1f)
+            )
+            Icon(
+              imageVector = ImageVector.vectorResource(if (hiddenExpanded) R.drawable.symbol_chevron_up_24 else R.drawable.symbol_chevron_down_24),
+              contentDescription = null,
+              modifier = Modifier.padding(end = 28.dp)
+            )
+          }
+        }
+
+        if (hiddenExpanded) {
+          items(
+            items = hiddenPacks,
+            key = { it.id.value }
+          ) { pack ->
+            val menuController = remember { DropdownMenus.MenuController() }
+            HiddenStickerPackRow(
+              pack = pack,
+              menuController = menuController,
+              onUnhideClick = callbacks::onUnhideClick,
+              modifier = Modifier
+                .animateItem()
+                .combinedClickable(
+                  interactionSource = null,
+                  indication = null,
+                  onClick = {},
+                  onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menuController.show()
+                  },
+                  onLongClickLabel = stringResource(R.string.StickerManagement_accessibility_open_context_menu)
+                )
+            )
+          }
+        }
+
+        item {
+          Spacer(modifier = Modifier.height(24.dp))
         }
       }
     }
@@ -818,6 +896,13 @@ private fun AllStickersContentPreview() {
           author = "Miguel Ángel Camprubí",
           isBlessed = false,
           downloadStatus = DownloadStatus.Downloaded
+        )
+      ),
+      hiddenPacks = listOf(
+        StickerPreviewDataFactory.stickerPack(
+          title = "Hidden Pack",
+          author = "Someone",
+          isBlessed = false
         )
       )
     )

@@ -8,6 +8,9 @@ package org.thoughtcrime.securesms.keyvalue
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +27,7 @@ import org.signal.storage.keyvalue.KeyValueStore
 import org.signal.storage.keyvalue.MockKeyValuePersistentStorage
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.BuildConfig
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testutil.DirectExecutor
 import org.thoughtcrime.securesms.testutil.MasterSecretRule
 import org.thoughtcrime.securesms.util.DynamicTheme
@@ -193,16 +197,32 @@ class SettingsValuesAppearanceTest {
   @Test
   @Config(sdk = [35])
   fun `supported Android round trips a custom seed and rejects malformed selections`() {
-    val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
-    val values = SettingsValues(store, context)
+    mockkObject(CollieFlags)
+    every { CollieFlags.customAppearanceColor } returns true
+    try {
+      val store = KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()), DirectExecutor())
+      val values = SettingsValues(store, context)
 
-    values.setColorPalette("custom:6750a4")
-    assertFalse(values.isDynamicColorsEnabled)
-    assertEquals("custom:6750a4", values.colorPalette)
-    org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-      values.setColorPalette("custom:6750a")
+      values.setColorPalette("custom:6750a4")
+      assertFalse(values.isDynamicColorsEnabled)
+      assertEquals("custom:6750a4", values.colorPalette)
+      org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+        values.setColorPalette("custom:6750a")
+      }
+      assertEquals("custom:6750a4", values.colorPalette)
+    } finally {
+      unmockkObject(CollieFlags)
     }
-    assertEquals("custom:6750a4", values.colorPalette)
+  }
+
+  @Test
+  @Config(sdk = [35])
+  fun `custom seed falls back to Collie when customAppearanceColor is false`() {
+    ThemePalettes.setStoredId(context, "custom:6750a4")
+
+    assertFalse(CollieFlags.customAppearanceColor)
+    assertFalse(ThemePalettes.isSelectable("custom:6750a4"))
+    assertEquals(ThemePalettes.COLLIE, ThemePalettes.selectedId(context))
   }
 
   @Test

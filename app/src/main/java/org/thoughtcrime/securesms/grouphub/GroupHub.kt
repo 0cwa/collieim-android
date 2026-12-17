@@ -20,6 +20,58 @@ internal fun GroupHub?.containsDirectorySelection(selected: List<String>): Boole
 
 internal data class GroupHubDirectoryEntry(val name: String, val inviteLink: String?)
 
+internal data class GroupHubUnreadSummary(
+  val unreadCount: Int,
+  val hasMarkedUnread: Boolean
+) {
+  val hasUnread: Boolean
+    get() = unreadCount > 0 || hasMarkedUnread
+
+  fun formattedCount(): String? = when {
+    unreadCount > 99 -> "99+"
+    unreadCount > 0 -> unreadCount.toString()
+    else -> null
+  }
+}
+
+internal fun summarizeRoomUnread(unreadCount: Int, isForcedUnread: Boolean): GroupHubUnreadSummary {
+  val count = unreadCount.coerceAtLeast(0)
+  return GroupHubUnreadSummary(
+    unreadCount = count,
+    hasMarkedUnread = isForcedUnread && count <= 0
+  )
+}
+
+internal fun summarizeHubUnread(hub: GroupHub, chatById: Map<String, GroupHubChat>): GroupHubUnreadSummary {
+  val rooms = listOfNotNull(chatById[hub.general]) + hub.subgroups.mapNotNull(chatById::get)
+  val totalUnread = rooms.fold(0) { acc, chat ->
+    val add = chat.unreadCount.coerceAtLeast(0)
+    if (Int.MAX_VALUE - acc < add) Int.MAX_VALUE else acc + add
+  }
+  val hasMarkedUnread = totalUnread == 0 && rooms.any { it.isForcedUnread }
+  return GroupHubUnreadSummary(
+    unreadCount = totalUnread,
+    hasMarkedUnread = hasMarkedUnread
+  )
+}
+
+internal fun resolvedRoomCount(hub: GroupHub, chatById: Map<String, GroupHubChat>): Int {
+  return hub.subgroups.count { it in chatById }
+}
+
+internal fun filterGroupHubChats(
+  chats: List<GroupHubChat>,
+  query: String,
+  unnamedFallback: String
+): List<GroupHubChat> {
+  val trimmed = query.trim()
+  if (trimmed.isEmpty()) return chats
+  return chats.filter { chat ->
+    val displayName = chat.name?.takeIf(String::isNotBlank) ?: unnamedFallback
+    displayName.contains(trimmed, ignoreCase = true)
+  }
+}
+
 /**
  * A selected link that was since disabled or an entry that vanished requires a fresh selection.
  * Resolve only explicit choices, in the order shown in the hub.

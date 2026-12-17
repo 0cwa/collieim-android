@@ -13,6 +13,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,7 @@ import org.signal.camera.CameraCaptureMode
 import org.signal.camera.CameraScreen
 import org.signal.camera.CameraScreenEvents
 import org.signal.camera.CameraScreenState
+import org.signal.camera.rememberWindowRotation
 import org.signal.core.ui.compose.Buttons
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Previews
@@ -54,6 +56,13 @@ fun LinkDeviceQrScanScreen(
         .background(Color.Black)
     ) {
       if (hasPermission) {
+        // This window rotates with the device, so the preview has to be built for the window's rotation
+        // or the viewfinder lays the frame out for portrait and stretches it in landscape.
+        val windowRotation = rememberWindowRotation()
+        LaunchedEffect(windowRotation) {
+          cameraEmitter(CameraScreenEvents.SetDeviceRotation(rotation = windowRotation, isSmallScreen = false))
+        }
+
         CameraScreen(
           state = cameraState,
           emitter = cameraEmitter,

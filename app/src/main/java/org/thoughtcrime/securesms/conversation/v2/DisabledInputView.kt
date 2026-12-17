@@ -137,6 +137,10 @@ class DisabledInputView @JvmOverloads constructor(
             listener?.onAcceptMessageRequestClicked(messageRequestState.consentToken)
           }
         }
+        setRefreshOnClickListener {
+          Log.i(TAG, "[message-request] Refresh group admission tapped. listener present: ${listener != null}")
+          listener?.onRefreshGroupAdmissionClicked()
+        }
         setDeleteOnClickListener {
           Log.i(TAG, "[message-request] Delete tapped. listener present: ${listener != null}")
           listener?.onDeleteClicked()
@@ -287,6 +291,7 @@ class DisabledInputView @JvmOverloads constructor(
     fun onCancelGroupRequestClicked()
     fun onShowAdminsBottomSheetDialog()
     fun onAcceptMessageRequestClicked(expectedGroupEpisode: String?)
+    fun onRefreshGroupAdmissionClicked()
     fun onDeleteClicked()
     fun onBlockClicked()
     fun onUnblockClicked()

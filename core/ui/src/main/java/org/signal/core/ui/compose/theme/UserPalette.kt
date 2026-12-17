@@ -48,8 +48,9 @@ object UserPalettes {
 }
 
 /**
- * Collie: Pure black replaces these base roles with black in an effectively dark theme. Elevated containers, accents
- * and foregrounds keep their palette values, so cards, sheets and dialogs still stand out from the background.
+ * Collie: Pure black replaces these base roles with black in an effectively dark theme. Elevated containers, accents,
+ * foregrounds, and [ColorScheme.outlineVariant] keep their palette values, so cards, sheets, dialogs, and hairline
+ * chrome dividers still stand out crisply against black.
  */
 fun ColorScheme.withPureBlack(): ColorScheme {
   return copy(

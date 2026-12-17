@@ -6,10 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.signal.storage.keyvalue.KeyValueStore
 import org.signal.storage.keyvalue.SignalStoreValues
-import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.calls.permissions.CallPermission
 import org.thoughtcrime.securesms.calls.permissions.CallPolicyCodec
 import org.thoughtcrime.securesms.calls.permissions.CallPolicyState
+import org.thoughtcrime.securesms.flags.CollieFlags
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.channels.FileChannel
@@ -23,9 +23,9 @@ class CallPermissionValues(store: KeyValueStore, noBackupDirectory: File) : Sign
     internal const val RECORD = KEY_PREFIX + "v1"
     internal const val ON_DEMAND = KEY_PREFIX + "on_demand"
 
-    /** Use the existing Beta product and development builds; Stable has no experiment switch. */
+    /** Controlled by [CollieFlags.callSafety]; Stable has no experiment switch. */
     @JvmStatic
-    fun isOnDemandCallingAvailable(): Boolean = BuildConfig.BUILD_TYPE == "beta" || BuildConfig.DEBUG
+    fun isOnDemandCallingAvailable(): Boolean = CollieFlags.callSafety
   }
 
   private var cachedRecord: String? = null
@@ -39,6 +39,10 @@ class CallPermissionValues(store: KeyValueStore, noBackupDirectory: File) : Sign
 
   override fun onFirstEverAppLaunch() = Unit
   override val keysToIncludeInBackup: List<String> = emptyList()
+
+  /** Returns whether a local call permission record or installation anchor has been written. */
+  @Synchronized
+  internal fun hasStoredRecord(): Boolean = store.containsKey(RECORD) || installationFile.exists()
 
   /** A startup preference, not a call grant. Reading it never acquires the calling engine. */
   @Synchronized

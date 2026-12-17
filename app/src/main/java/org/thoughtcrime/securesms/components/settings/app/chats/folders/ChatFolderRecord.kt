@@ -3,6 +3,7 @@ package org.thoughtcrime.securesms.components.settings.app.chats.folders
 import android.os.Parcelable
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
 import org.whispersystems.signalservice.api.storage.StorageId
 
 /**
@@ -26,7 +27,10 @@ data class ChatFolderRecord(
   val storageServiceProto: ByteArray? = null,
   val deletedTimestampMs: Long = 0,
   /** Collie: device-local group-size rule from [CollieChatFolderRulesStore]; never synced. */
-  val groupSizeRule: CollieGroupSizeRule? = null
+  val groupSizeRule: CollieGroupSizeRule? = null,
+  /** Collie: device-local advanced criteria from [CollieChatFolderRulesStore]; never synced. */
+  @IgnoredOnParcel
+  val criteria: CollieCriteriaSpec? = null
 ) : Parcelable {
   enum class FolderType(val value: Int) {
     /** Folder containing all chats */

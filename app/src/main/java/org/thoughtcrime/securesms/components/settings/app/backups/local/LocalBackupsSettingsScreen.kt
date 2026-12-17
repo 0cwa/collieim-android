@@ -22,12 +22,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.appsettings.backups.BackupCreationProgressRow
 import org.signal.core.ui.biometrics.rememberBiometricsAuthentication
 import org.signal.core.ui.compose.Buttons
@@ -40,6 +42,7 @@ import org.signal.core.ui.compose.Snackbars
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.backup.isIdle
 import org.thoughtcrime.securesms.backup.toBackupCreationProgress
+import org.thoughtcrime.securesms.backup.v2.local.BackupMediaSelection
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.components.settings.app.collie.BackupKeyAuthentication
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
@@ -167,15 +170,21 @@ internal fun LocalBackupsSettingsScreen(
                   }
                 }
               },
-              onClick = { showMediaSelection = true }
+              onClick = {
+                if (CollieFlags.backupMediaSelection) {
+                  showMediaSelection = true
+                } else {
+                  callback.onCreateBackupClick(BackupMediaSelection.ALL)
+                }
+              }
             )
           }
         }
 
         item {
           Rows.TextRow(
-            text = stringResource(id = R.string.RoundSyncBackup__title),
-            label = state.roundSyncSummary,
+            text = stringResource(id = R.string.RoundSyncBackup__title).asCollieSettingTitle(),
+            label = state.roundSyncSummary?.let(::AnnotatedString),
             onClick = callback::onRoundSyncClick
           )
         }
@@ -184,22 +193,25 @@ internal fun LocalBackupsSettingsScreen(
           item {
             Rows.TextRow(
               text = stringResource(id = R.string.BackupsPreferenceFragment__backup_folder),
-              label = state.folderDisplayName
+              label = state.folderDisplayName,
+              onClick = if (CollieFlags.backupFolderChange && !isCreating) callback::onChangeBackupFolderClick else null
             )
           }
         }
 
-        item {
-          Rows.TextRow(
-            text = stringResource(id = R.string.UnifiedOnDeviceBackupsSettingsScreen__view_recovery_key),
-            onClick = {
-              if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
-                biometrics?.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
-              } else {
-                callback.onViewBackupKeyClick()
+        if (state.canViewKey) {
+          item {
+            Rows.TextRow(
+              text = stringResource(id = R.string.UnifiedOnDeviceBackupsSettingsScreen__view_recovery_key),
+              onClick = {
+                if (BackupKeyAuthentication.shouldAuthenticateAtSource(context)) {
+                  biometrics?.withBiometricsAuthentication { callback.onViewBackupKeyClick() }
+                } else {
+                  callback.onViewBackupKeyClick()
+                }
               }
-            }
-          )
+            )
+          }
         }
       }
 
@@ -254,7 +266,7 @@ internal fun LocalBackupsSettingsScreen(
     }
   }
 
-  if (showMediaSelection) {
+  if (CollieFlags.backupMediaSelection && showMediaSelection) {
     BackupMediaSelectionDialog(
       onDismiss = { showMediaSelection = false },
       onConfirm = {

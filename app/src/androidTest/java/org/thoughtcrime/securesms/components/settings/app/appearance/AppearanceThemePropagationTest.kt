@@ -46,7 +46,6 @@ import org.signal.appsettings.appearance.AppearanceSettingsTestTags
 import org.signal.appsettings.home.AppSettingsTestTags
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.ui.util.ThemeUtil
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
@@ -57,8 +56,6 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SettingsValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.DynamicTheme
 import org.thoughtcrime.securesms.util.ThemePalettes
@@ -71,7 +68,6 @@ import org.signal.core.ui.R as CoreUiR
 /** Exercises the real settings controls and a retained conversation overview in the same process. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 31)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "false")])
 class AppearanceThemePropagationTest {
 
   @get:Rule
@@ -130,7 +126,7 @@ class AppearanceThemePropagationTest {
   }
 
   @Test
-  fun dynamicColorsRoundTripFromLegacySettingsInLightMode() {
+  fun dynamicColorsRoundTripFromSettingsOverviewInLightMode() {
     assertTrue("Run dynamic-color coverage on a supported Android device", DynamicTheme.isDynamicColorsAvailable())
     assertDynamicColorsRoundTrip(SettingsValues.Theme.LIGHT, initialDynamicColors = true)
   }
@@ -149,7 +145,7 @@ class AppearanceThemePropagationTest {
 
     ActivityScenario.launch(MainActivity::class.java).use { main ->
       for (theme in listOf(SettingsValues.Theme.DARK, SettingsValues.Theme.LIGHT, SettingsValues.Theme.SYSTEM)) {
-        openAppearance(main, navigationSettings = false)
+        openAppearance(main, directRoute = false)
         val previousSettings = awaitSettings()
         compose.onNodeWithTag(AppearanceSettingsTestTags.ROW_THEME).performClick()
         val label = when (theme) {
@@ -178,18 +174,18 @@ class AppearanceThemePropagationTest {
   private fun assertDynamicColorsRoundTrip(theme: SettingsValues.Theme, initialDynamicColors: Boolean) {
     val nightMode = if (theme == SettingsValues.Theme.DARK) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
 
-    for (navigationSettings in listOf(false, true)) {
+    for (directRoute in listOf(false, true)) {
       setInitialTheme(theme, initialDynamicColors)
       val processId = Process.myPid()
       val application = context.applicationContext
 
       ActivityScenario.launch(MainActivity::class.java).use { main ->
         var previousActivity = awaitOverview(dynamicColors = initialDynamicColors, nightMode = nightMode)
-        openAppearance(main, navigationSettings)
+        openAppearance(main, directRoute)
         val initialSettings = awaitSettings()
         assertEquals("The upgrade fallback remains unclaimed before the first picker choice", null, ThemePalettes.storedId(context))
         assertEquals(initialDynamicColors, PlainTextKeyValueStore.isDynamicColorsEnabled)
-        val hostName = if (navigationSettings) "navigation" else "fragment"
+        val hostName = if (directRoute) "navigation" else "overview"
         val initialOption = AppearanceSettingsTestTags.paletteOption(if (initialDynamicColors) "system" else "collie")
         compose.onNodeWithTag(AppearanceSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(initialOption))
         compose.onNodeWithTag(initialOption).assertIsSelected()
@@ -210,7 +206,7 @@ class AppearanceThemePropagationTest {
         previousActivity = activity
 
         if (enabled) {
-          openAppearance(main, navigationSettings)
+          openAppearance(main, directRoute)
           val settings = awaitSettings()
           val collie = AppearanceSettingsTestTags.paletteOption("collie")
           compose.onNodeWithTag(AppearanceSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(collie))
@@ -237,10 +233,10 @@ class AppearanceThemePropagationTest {
     }
   }
 
-  private fun openAppearance(main: ActivityScenario<MainActivity>, navigationSettings: Boolean) {
+  private fun openAppearance(main: ActivityScenario<MainActivity>, directRoute: Boolean) {
     main.onActivity { activity ->
       activity.startActivity(
-        if (navigationSettings) {
+        if (directRoute) {
           AppSettingsNavigationActivity.createIntent(activity, AppSettingsRoute.AppearanceRoute.Appearance)
         } else {
           AppSettingsActivity.home(activity)
@@ -249,7 +245,7 @@ class AppearanceThemePropagationTest {
     }
 
     awaitSettings()
-    if (!navigationSettings) {
+    if (!directRoute) {
       awaitComposeNode(AppSettingsTestTags.SCROLLER)
       compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_APPEARANCE))
       compose.onNodeWithTag(AppSettingsTestTags.ROW_APPEARANCE).performClick()

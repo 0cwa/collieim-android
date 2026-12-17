@@ -1243,9 +1243,12 @@ class CallTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTabl
     """.trimIndent()
 
     writableDatabase.withinTransaction { db ->
-      db.delete(MessageTable.TABLE_NAME)
-        .where("${MessageTable.ID} IN ($messageIdsOnOrBeforeTimestamp)")
-        .run()
+      val sanitizer = databaseHelper.deleteSanitizer
+      sanitizer.deleteWithIndexProtection(db, sanitizer.isEnabled()) {
+        db.delete(MessageTable.TABLE_NAME)
+          .where("${MessageTable.ID} IN ($messageIdsOnOrBeforeTimestamp)")
+          .run()
+      }
 
       updateCallEventDeletionTimestamps(skipSync = true)
     }
@@ -1265,6 +1268,8 @@ class CallTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTabl
     }
 
     if (callRowIds.isEmpty()) {
+      val sanitizer = databaseHelper.deleteSanitizer
+      val sanitize = sanitizer.isEnabled()
       val threadIds = writableDatabase.withinTransaction { db ->
         val ids = db.select(MessageTable.THREAD_ID)
           .from(MessageTable.TABLE_NAME)
@@ -1279,26 +1284,30 @@ class CallTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTabl
           .run()
           .readToList { it.requireLong(MessageTable.THREAD_ID) }
 
-        db.delete(MessageTable.TABLE_NAME)
-          .where(
-            """
-            ${MessageTable.ID} IN (
-              SELECT $MESSAGE_ID FROM $TABLE_NAME
-              WHERE $callFilter
+        sanitizer.deleteWithIndexProtection(db, sanitize) {
+          db.delete(MessageTable.TABLE_NAME)
+            .where(
+              """
+              ${MessageTable.ID} IN (
+                SELECT $MESSAGE_ID FROM $TABLE_NAME
+                WHERE $callFilter
+              )
+            """.toSingleLine()
             )
-          """.toSingleLine()
-          )
-          .run()
+            .run()
+        }
 
         ids.toSet()
       }
 
-      threadIds.forEach {
-        SignalDatabase.threads.update(
-          threadId = it,
-          unarchive = false,
-          allowDeletion = true
-        )
+      sanitizer.rewriteWithCleanup(writableDatabase, sanitize && threadIds.isNotEmpty()) {
+        threadIds.forEach {
+          SignalDatabase.threads.update(
+            threadId = it,
+            unarchive = false,
+            allowDeletion = true
+          )
+        }
       }
 
       notifyConversationListeners(threadIds)
@@ -1415,18 +1424,16 @@ class CallTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTabl
     Log.d(TAG, "Remapped $fromId to $toId. peerCount: $peerCount, ringerCount: $ringerCount")
   }
 
+  /**
+   * Group calls they rang are kept, so that a deleted contact is still shown as the ringer.
+   */
   override fun onDeletedRecipient(recipientId: RecipientId) {
-    val deletedPeer = writableDatabase
+    val deleted = writableDatabase
       .delete(TABLE_NAME)
       .where("$PEER = ?", recipientId)
       .run()
 
-    val deletedRinger = writableDatabase
-      .delete(TABLE_NAME)
-      .where("$RINGER = ?", recipientId)
-      .run()
-
-    Log.d(TAG, "Deleted recipient: $deletedPeer $deletedRinger")
+    Log.d(TAG, "Deleted recipient: $deleted")
   }
 
   sealed interface OneToOneCallUpdate {

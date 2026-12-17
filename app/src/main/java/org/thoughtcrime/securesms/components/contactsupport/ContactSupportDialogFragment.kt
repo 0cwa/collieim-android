@@ -14,7 +14,7 @@ import org.signal.core.ui.compose.ComposeDialogFragment
 import org.signal.core.ui.viewModel
 
 /**
- * Three-option contact support dialog fragment.
+ * Local-first debug log and Collie support dialog fragment.
  */
 class ContactSupportDialogFragment : ComposeDialogFragment() {
 
@@ -45,10 +45,8 @@ class ContactSupportDialogFragment : ComposeDialogFragment() {
   override fun DialogContent() {
     val contactSupportState by contactSupportViewModel.state.collectAsStateWithLifecycle()
 
-    SendSupportEmailEffect(
-      contactSupportState = contactSupportState,
-      subjectRes = { requireArguments().getInt(SUBJECT) },
-      filterRes = { requireArguments().getInt(FILTER) }
+    ContactSupportActionEffect(
+      contactSupportState = contactSupportState
     ) {
       contactSupportViewModel.hideContactSupport()
       dismissAllowingStateLoss()
@@ -56,8 +54,20 @@ class ContactSupportDialogFragment : ComposeDialogFragment() {
 
     if (contactSupportState.show) {
       ContactSupportDialog(
-        showInProgress = contactSupportState.showAsProgress,
-        callbacks = contactSupportViewModel
+        callbacks = object : ContactSupportCallbacks {
+          override fun openDebugLog() {
+            contactSupportViewModel.openDebugLog()
+          }
+
+          override fun openCollieSupport() {
+            contactSupportViewModel.openCollieSupport()
+          }
+
+          override fun cancel() {
+            contactSupportViewModel.cancel()
+            dismissAllowingStateLoss()
+          }
+        }
       )
     }
   }

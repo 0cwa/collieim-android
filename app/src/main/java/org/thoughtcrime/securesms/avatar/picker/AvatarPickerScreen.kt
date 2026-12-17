@@ -74,6 +74,7 @@ import org.signal.core.ui.rememberWindowBreakpoint
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.Avatar
 import org.thoughtcrime.securesms.avatar.compose.AvatarImage
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.signal.core.ui.R as CoreUiR
 
 private val AVATAR_SIZE = 72.dp
@@ -188,7 +189,7 @@ private fun AvatarPickerHeader(
     )
 
     Row(
-      horizontalArrangement = spacedBy(16.dp),
+      horizontalArrangement = spacedBy(if (CollieFlags.externalAvatarPicker) 16.dp else 32.dp),
       modifier = Modifier
         .align(Alignment.CenterHorizontally)
         .padding(top = 32.dp, bottom = 28.dp)
@@ -208,12 +209,14 @@ private fun AvatarPickerHeader(
         modifier = Modifier.testTag(AvatarPickerTestTags.PHOTO_BUTTON)
       )
 
-      Buttons.ActionButton(
-        imageVector = SignalIcons.Photo.imageVector,
-        label = stringResource(R.string.AvatarPickerFragment__file),
-        onClick = { onEvent(AvatarPickerEvents.SelectFile) },
-        modifier = Modifier.testTag(AvatarPickerTestTags.FILE_BUTTON)
-      )
+      if (CollieFlags.externalAvatarPicker) {
+        Buttons.ActionButton(
+          imageVector = SignalIcons.Photo.imageVector,
+          label = stringResource(R.string.AvatarPickerFragment__file),
+          onClick = { onEvent(AvatarPickerEvents.SelectFile) },
+          modifier = Modifier.testTag(AvatarPickerTestTags.FILE_BUTTON)
+        )
+      }
 
       Buttons.ActionButton(
         imageVector = SignalIcons.Text.imageVector,

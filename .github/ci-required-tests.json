@@ -15,6 +15,7 @@
     "feature:media-viewer:testDebugUnitTest",
     "feature:registration:testDebugUnitTest",
     "lib:apng:testDebugUnitTest",
+    "lib:collie-core:test",
     "lib:device-transfer:testDebugUnitTest",
     "lib:donations:testDebugUnitTest",
     "lib:emoji:testDebugUnitTest",
@@ -50,6 +51,11 @@
       "task": "app:testProdWebsiteDebugUnitTest",
       "class": "org.thoughtcrime.securesms.service.KeyCachingServiceTest",
       "min_executed": 5
+    },
+    {
+      "task": "app:testProdWebsiteDebugUnitTest",
+      "class": "org.thoughtcrime.securesms.backup.DatabaseOpenCrashSafetyTest",
+      "min_executed": 4
     },
     {
       "task": "app:testProdWebsiteDebugUnitTest",

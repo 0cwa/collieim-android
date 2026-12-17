@@ -561,13 +561,13 @@ public final class MediaOverviewPageFragment extends LoggingFragment
       ));
 
       Collection<MediaTable.MediaRecord> selectedMedia = getListAdapter().getSelectedMedia();
-      if (selectedMedia.stream().anyMatch(record -> record.getAttachment() != null)) {
+      if (CollieFlags.INSTANCE.getShareSelectedStorageMedia() && selectedMedia.stream().anyMatch(record -> record.getAttachment() != null)) {
         actions.add(1, new ActionItem(org.signal.core.ui.R.drawable.symbol_share_android_24,
                                      getString(R.string.MediaPreviewFragment_share),
                                      this::handleShareSelectedMedia));
       }
       if (!selectedMedia.isEmpty() && selectedMedia.stream().allMatch(MediaActions::canOfferAttachmentRemoval)) {
-        actions.add(2, new ActionItem(org.signal.core.ui.R.drawable.symbol_trash_24,
+        actions.add(2, new ActionItem(org.signal.core.ui.R.drawable.symbol_file_slash_24,
                                      getString(R.string.CollieAttachmentRemoval_short_action),
                                      this::handleRemoveSelectedAttachments));
       }

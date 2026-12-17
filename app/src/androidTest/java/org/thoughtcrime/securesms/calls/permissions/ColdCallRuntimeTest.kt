@@ -45,6 +45,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
 import org.junit.Rule
 import org.signal.core.util.eventbus.EventBus
 import org.signal.ringrtc.CallManager.RingUpdate
@@ -67,6 +69,7 @@ import org.thoughtcrime.securesms.components.webrtc.v2.WebRtcCallActivity
 import org.thoughtcrime.securesms.database.CallTable
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.jobs.GroupRingCleanupJob
 import org.thoughtcrime.securesms.jobs.RefreshCallLinkDetailsJob
@@ -112,6 +115,11 @@ class ColdCallRuntimeTest {
 
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
   private val checkpoints = JSONArray()
+
+  @Before
+  fun requireCallSafetyBeta() {
+    assumeTrue("Requires TrailBlazer Beta callSafety", CollieFlags.callSafety)
+  }
 
   @Test
   @CallStartupForTest(onDemand = true)

@@ -238,7 +238,7 @@ private fun OverflowMenu(
       if (!isDraft) {
         if (attachmentRemovalEnabled) {
           DropdownMenus.Item(
-            leadingIconResId = CoreUiR.drawable.symbol_trash_24,
+            leadingIconResId = CoreUiR.drawable.symbol_file_slash_24,
             text = { Text(text = stringResource(R.string.MediaViewerScreen__remove_attachment)) },
             onClick = {
               controller.hide()

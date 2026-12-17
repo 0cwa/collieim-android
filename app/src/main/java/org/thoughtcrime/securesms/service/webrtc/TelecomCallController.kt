@@ -15,12 +15,17 @@ import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallException
 import androidx.core.telecom.CallsManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.permissions.Permissions
 import org.signal.core.util.ServiceUtil
@@ -38,7 +43,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 sealed class TelecomCommand {
   data class Activate(val acceptWithVideo: Boolean) : TelecomCommand()
-  data class Disconnect(val cause: Int) : TelecomCommand()
   data class ChangeEndpoint(val device: SignalAudioManager.AudioDevice, val isDefault: Boolean = false, val identifier: ParcelUuid? = null) : TelecomCommand()
 }
 
@@ -56,6 +60,7 @@ class TelecomCallController(
   companion object {
     private val TAG: String = Log.tag(TelecomCallController::class.java)
     private const val PREFERRED_ENDPOINT_SETTLE_MS = 2000L
+    private const val DISCONNECT_TIMEOUT_MS = 5000L
 
     private val HEADSET_DEVICES = setOf(SignalAudioManager.AudioDevice.BLUETOOTH, SignalAudioManager.AudioDevice.WIRED_HEADSET)
 
@@ -124,8 +129,10 @@ class TelecomCallController(
 
   private val endpointIds = mutableMapOf<String, Int>()
 
+  private val endCause = CompletableDeferred<Int>()
+
   @Volatile
-  private var disconnected: Boolean = false
+  private var telecomEnded = false
 
   @Volatile
   private var failure: Exception? = null
@@ -177,14 +184,11 @@ class TelecomCallController(
   }
 
   fun disconnect(cause: Int) {
-    if (disconnected) {
-      Log.i(TAG, "disconnect(cause=$cause) already disconnected, ignoring")
-      return
+    if (endCause.complete(cause)) {
+      Log.i(TAG, "disconnect(cause=$cause) recipientId=$recipientId callId=$callId")
+      // End-of-call cannot be dropped when the command queue is full.
+      commandChannel.close()
     }
-    disconnected = true
-
-    Log.i(TAG, "disconnect(cause=$cause) recipientId=$recipientId callId=$callId")
-    commandChannel.trySend(TelecomCommand.Disconnect(cause))
   }
 
   fun requestEndpointChange(device: SignalAudioManager.AudioDevice) {
@@ -231,6 +235,10 @@ class TelecomCallController(
   }
 
   private suspend fun addCallToTelecom() {
+    if (endCause.isCompleted) {
+      return
+    }
+
     val recipient = Recipient.resolved(recipientId)
     val displayContact = SignalStore.settings.messageNotificationsPrivacy.isDisplayContact
     val displayName = if (displayContact) recipient.getDisplayName(context) else context.getString(R.string.Recipient_signal_call)
@@ -255,6 +263,10 @@ class TelecomCallController(
 
     Log.i(TAG, "start() recipientId=$recipientId callId=$callId isOutgoing=$isOutgoing isVideo=$isVideoCall handleMode=${handleMode.logValue}")
 
+    if (endCause.isCompleted) {
+      return
+    }
+
     callsManager.addCall(
       callAttributes = attributes,
       onAnswer = { callType -> onAnswer(callType) },
@@ -262,15 +274,35 @@ class TelecomCallController(
       onSetActive = { onSetActive() },
       onSetInactive = { onSetInactive() }
     ) {
-      try {
-        runCallControl()
-      } catch (e: Exception) {
-        onCallControlFailure(e)
+      launch(start = CoroutineStart.UNDISPATCHED) {
+        try {
+          if (!endCause.isCompleted) {
+            launchGuarded { runCallControl() }
+          }
+          endCause.await()
+        } finally {
+          commandChannel.cancel()
+          callJobs.forEach { it.cancel() }
+          // Telecom may have registered the call before delivering this scope.
+          // Keep the disconnect bound to this specific registration.
+          if (!telecomEnded) {
+            withContext(NonCancellable) {
+              val cause = if (endCause.isCompleted) endCause.await() else DisconnectCause.LOCAL
+              val result = checkNotNull(withTimeoutOrNull(DISCONNECT_TIMEOUT_MS) { disconnect(DisconnectCause(cause)) }) {
+                "Timed out disconnecting Telecom callId=$callId"
+              }
+              Log.i(TAG, "disconnect(cause=$cause) result: $result for callId=$callId")
+              if (result is CallControlResult.Error && result.errorCode != CallException.ERROR_CALL_IS_NOT_BEING_TRACKED && !telecomEnded) {
+                throw CallException(result.errorCode)
+              }
+            }
+          }
+        }
       }
     }
   }
 
-  private fun CallControlScope.launchGuarded(block: suspend CoroutineScope.() -> Unit): Job {
+  private fun CallControlScope.launchGuarded(block: suspend CoroutineScope.() -> Unit) {
     val job = launch {
       try {
         block()
@@ -281,25 +313,21 @@ class TelecomCallController(
       }
     }
     callJobs += job
-    return job
   }
 
-  private fun CallControlScope.onCallControlFailure(e: Exception) {
-    if (failure != null) {
-      Log.w(TAG, "Additional call control failure for callId=$callId", e)
+  private fun onCallControlFailure(e: Exception) {
+    if (failure == null) {
+      Log.w(TAG, "Call control failed for callId=$callId, disconnecting from telecom", e)
+      failure = e
+      disconnect(DisconnectCause.LOCAL)
+    }
+  }
+
+  private suspend fun CallControlScope.runCallControl() {
+    if (endCause.isCompleted) {
       return
     }
 
-    Log.w(TAG, "Call control failed for callId=$callId, disconnecting from telecom", e)
-    failure = e
-    commandChannel.close()
-    launch {
-      disconnect(DisconnectCause(DisconnectCause.ERROR))
-      callJobs.forEach { it.cancel() }
-    }
-  }
-
-  private fun CallControlScope.runCallControl() {
     Log.i(TAG, "addCall block entered, callControlScope active for callId=$callId")
 
     approved = true
@@ -313,7 +341,7 @@ class TelecomCallController(
     var activated = false
     var pendingEndpoint: TelecomCommand.ChangeEndpoint? = null
 
-    val endpointJob = launchGuarded {
+    launchGuarded {
       currentCallEndpoint.collect { endpoint ->
         val activeDevice = endpoint.type.toAudioDevice()
         Log.i(TAG, "currentCallEndpoint changed: ${Scrubber.hashForLog(endpoint.name)} (type=${endpoint.type}) -> $activeDevice")
@@ -349,7 +377,7 @@ class TelecomCallController(
       }
     }
 
-    val muteJob = launchGuarded {
+    launchGuarded {
       isMuted.distinctUntilChanged().collect { muted ->
         val applied = AndroidTelecomUtil.appliedSystemMute
         val systemMuted = AppDependencies.androidCallAudioManager.isMicrophoneMute
@@ -362,7 +390,7 @@ class TelecomCallController(
       }
     }
 
-    val availableEndpointsJob = launchGuarded {
+    launchGuarded {
       availableEndpoints.collect { endpoints ->
         cachedEndpoints = endpoints
         val available = endpoints.map { it.type.toAudioDevice() }.toSet()
@@ -387,73 +415,69 @@ class TelecomCallController(
       }
     }
 
-    launchGuarded {
-      for (command in commandChannel) {
-        when (command) {
-          is TelecomCommand.Activate -> {
-            if (activated) {
-              Log.i(TAG, "Already active, ignoring activate for callId=$callId")
-              continue
-            }
-            val telecomCallType = answeredByTelecomCallType
-            val result = if (isOutgoing) {
-              setActive()
-            } else if (telecomCallType != null) {
-              Log.i(TAG, "Already answered by telecom with callType=$telecomCallType, skipping answer for callId=$callId")
-              CallControlResult.Success()
-            } else {
-              val callType = if (isVideoCall && command.acceptWithVideo) CallAttributesCompat.CALL_TYPE_VIDEO_CALL else CallAttributesCompat.CALL_TYPE_AUDIO_CALL
-              answer(callType)
-            }
-            Log.i(TAG, "activate result: $result acceptWithVideo=${command.acceptWithVideo}")
-            needToResetAudioRoute = false
-            if (result is CallControlResult.Error) {
-              onCallControlFailure(CallException(result.errorCode))
-            } else {
-              activated = true
-              if (!isOutgoing && !command.acceptWithVideo && (isVideoCall || telecomCallType == CallAttributesCompat.CALL_TYPE_VIDEO_CALL)) {
-                val callTypeResult = requestCallType(CallAttributesCompat.CALL_TYPE_AUDIO_CALL)
-                Log.i(TAG, "requestCallType(audio) result: $callTypeResult for callId=$callId")
-              }
-              if (preferredEndpoint != null) {
-                launchGuarded {
-                  delay(PREFERRED_ENDPOINT_SETTLE_MS)
-                  Log.i(TAG, "Preferred endpoint settle window ended for callId=$callId")
-                  preferredEndpoint = null
-                }
-              }
-            }
+    for (command in commandChannel) {
+      if (endCause.isCompleted) {
+        break
+      }
+
+      when (command) {
+        is TelecomCommand.Activate -> {
+          if (activated) {
+            Log.i(TAG, "Already active, ignoring activate for callId=$callId")
+            continue
           }
-          is TelecomCommand.Disconnect -> {
-            val result = disconnect(DisconnectCause(command.cause))
-            Log.i(TAG, "disconnect result: $result")
-            break
+          val telecomCallType = answeredByTelecomCallType
+          val result = if (isOutgoing) {
+            setActive()
+          } else if (telecomCallType != null) {
+            Log.i(TAG, "Already answered by telecom with callType=$telecomCallType, skipping answer for callId=$callId")
+            CallControlResult.Success()
+          } else {
+            val callType = if (isVideoCall && command.acceptWithVideo) CallAttributesCompat.CALL_TYPE_VIDEO_CALL else CallAttributesCompat.CALL_TYPE_AUDIO_CALL
+            answer(callType)
           }
-          is TelecomCommand.ChangeEndpoint -> {
-            needToResetAudioRoute = false
-            pendingEndpoint = null
-            val endpoints = cachedEndpoints
-            when (val resolution = resolveEndpoint(command, endpoints)) {
-              EndpointResolution.Skip -> Log.i(TAG, "Skipping default endpoint ${command.device}, a headset is available: ${endpoints.map { it.type.toAudioDevice() }} for callId=$callId")
-              EndpointResolution.Hold -> {
-                Log.i(TAG, "No endpoints yet, holding ${command.device} (default=${command.isDefault}) until they arrive for callId=$callId")
-                pendingEndpoint = command
+          Log.i(TAG, "activate result: $result acceptWithVideo=${command.acceptWithVideo}")
+          needToResetAudioRoute = false
+          if (result is CallControlResult.Error) {
+            onCallControlFailure(CallException(result.errorCode))
+          } else {
+            activated = true
+            if (!isOutgoing && !command.acceptWithVideo && (isVideoCall || telecomCallType == CallAttributesCompat.CALL_TYPE_VIDEO_CALL)) {
+              val callTypeResult = requestCallType(CallAttributesCompat.CALL_TYPE_AUDIO_CALL)
+              Log.i(TAG, "requestCallType(audio) result: $callTypeResult for callId=$callId")
+            }
+            if (preferredEndpoint != null) {
+              launchGuarded {
+                delay(PREFERRED_ENDPOINT_SETTLE_MS)
+                Log.i(TAG, "Preferred endpoint settle window ended for callId=$callId")
+                preferredEndpoint = null
               }
-              EndpointResolution.NotFound -> Log.w(TAG, "No endpoint found for device: ${command.device}, available: ${endpoints.map { it.type.toAudioDevice() }}")
-              is EndpointResolution.Request -> Log.i(TAG, "requestEndpointChange(${command.device}) result: ${requestEndpointChange(resolution.endpoint)}")
             }
           }
         }
+        is TelecomCommand.ChangeEndpoint -> {
+          needToResetAudioRoute = false
+          pendingEndpoint = null
+          val endpoints = cachedEndpoints
+          when (val resolution = resolveEndpoint(command, endpoints)) {
+            EndpointResolution.Skip -> Log.i(TAG, "Skipping default endpoint ${command.device}, a headset is available: ${endpoints.map { it.type.toAudioDevice() }} for callId=$callId")
+            EndpointResolution.Hold -> {
+              Log.i(TAG, "No endpoints yet, holding ${command.device} (default=${command.isDefault}) until they arrive for callId=$callId")
+              pendingEndpoint = command
+            }
+            EndpointResolution.NotFound -> Log.w(TAG, "No endpoint found for device: ${command.device}, available: ${endpoints.map { it.type.toAudioDevice() }}")
+            is EndpointResolution.Request -> Log.i(TAG, "requestEndpointChange(${command.device}) result: ${requestEndpointChange(resolution.endpoint)}")
+          }
+        }
       }
-
-      Log.i(TAG, "Command loop ended, cancelling flow collectors for callId=$callId")
-      endpointJob.cancel()
-      muteJob.cancel()
-      availableEndpointsJob.cancel()
     }
   }
 
   private fun onAnswer(callType: Int) {
+    if (endCause.isCompleted) {
+      return
+    }
+
     val hasRecordAudio = Permissions.hasAll(context, android.Manifest.permission.RECORD_AUDIO)
     Log.i(TAG, "onAnswer(callType=$callType) recipientId=$recipientId hasRecordAudio=$hasRecordAudio")
     answeredByTelecomCallType = callType
@@ -483,7 +507,10 @@ class TelecomCallController(
 
   private fun onDisconnect(cause: DisconnectCause) {
     Log.i(TAG, "onDisconnect(code=${cause.code}, reason=${cause.reason})")
-    disconnected = true
+    telecomEnded = true
+    if (!endCause.complete(cause.code)) {
+      return
+    }
     commandChannel.close()
 
     when (cause.code) {

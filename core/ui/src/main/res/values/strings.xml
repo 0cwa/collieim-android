@@ -122,4 +122,8 @@
     <string name="user_palette_name_plum_expressive">Plum</string>
     <!-- Name of a gray-blue app color palette with muted colors -->
     <string name="user_palette_name_slate_neutral">Slate</string>
+
+    <!-- Banners -->
+    <!-- Button label that dismisses an in-app banner without taking its suggested action -->
+    <string name="Banners__not_now">Not now</string>
 </resources>

@@ -16,7 +16,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteProgram
 import androidx.sqlite.db.SupportSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteStatement
+import org.sqlite.SQLiteConnection
+import org.sqlite.SQLiteErrorCode
 import org.sqlite.SQLiteException
+import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.PreparedStatement
@@ -41,6 +44,38 @@ class JdbcSqliteDatabase private constructor(private val connection: Connection)
       val connection = DriverManager.getConnection("jdbc:sqlite::memory:")
       connection.autoCommit = true
       return JdbcSqliteDatabase(connection)
+    }
+
+    fun openFile(file: File): JdbcSqliteDatabase {
+      Class.forName("org.sqlite.JDBC")
+      val connection = DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}")
+      connection.autoCommit = true
+      return JdbcSqliteDatabase(connection)
+    }
+
+    fun createInMemoryFromTemplate(templateFile: File): JdbcSqliteDatabase {
+      val db = createInMemory()
+      try {
+        val rc = db.connection.unwrap(SQLiteConnection::class.java)
+          .database
+          .restore("main", templateFile.absolutePath, null)
+        check(rc == SQLiteErrorCode.SQLITE_OK.code) {
+          "SQLite restore from ${templateFile.absolutePath} failed with code $rc"
+        }
+        return db
+      } catch (t: Throwable) {
+        db.close()
+        throw t
+      }
+    }
+  }
+
+  fun backupTo(targetFile: File) {
+    val rc = connection.unwrap(SQLiteConnection::class.java)
+      .database
+      .backup("main", targetFile.absolutePath, null)
+    check(rc == SQLiteErrorCode.SQLITE_OK.code) {
+      "SQLite backup to ${targetFile.absolutePath} failed with code $rc"
     }
   }
 

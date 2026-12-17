@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.help
 
+import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -16,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport
 import org.thoughtcrime.securesms.util.CommunicationActions
 
 /**
@@ -43,14 +45,17 @@ fun HelpEntry(
   }
 
   val faqLink = stringResource(R.string.HelpFragment__link__faq)
-  val whatIsDebugLogLink = stringResource(R.string.HelpFragment__link__debug_info)
 
   HelpScreenContent(
     state = state,
     onEvent = { event ->
       when (event) {
         HelpScreenEvents.FAQClick -> CommunicationActions.openBrowserLink(context, faqLink)
-        HelpScreenEvents.WhatIsDebugLogClick -> CommunicationActions.openBrowserLink(context, whatIsDebugLogLink)
+        HelpScreenEvents.WhatIsDebugLogClick -> {
+          if (!CollieDebugLogSupport.openCollieSupport(context)) {
+            Toast.makeText(context, R.string.CollieDebugLog__error_no_browser, Toast.LENGTH_SHORT).show()
+          }
+        }
         else -> viewModel.onEvent(event)
       }
     },

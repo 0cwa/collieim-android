@@ -165,6 +165,15 @@ sealed interface GroupSettingsEvent {
   /** The group's thread id came back, or -1 if it doesn't have a thread yet. */
   data class ThreadIdLoaded(val threadId: Long) : GroupSettingsEvent
 
+  /** The number of starred messages in this group changed. */
+  data class StarredMessagesCountChanged(val count: Int) : GroupSettingsEvent
+
+  /** The screen resumed, so device-local group hub links may have changed. */
+  data object GroupHubRoomCountRefreshRequested : GroupSettingsEvent
+
+  /** The number of linked rooms in this group's hub finished loading. */
+  data class GroupHubRoomCountLoaded(val count: Int) : GroupSettingsEvent
+
   /** Received an event from the media rail that we want to forward */
   data class MediaRailEvent(val event: RecentMediaRailEvents) : GroupSettingsEvent
 
@@ -175,4 +184,7 @@ sealed interface GroupSettingsEvent {
 
   /** The media rail's presenter decided something needs doing that only this screen can do. */
   data class MediaRailAction(val action: RecentMediaRailAction) : GroupSettingsEvent
+
+  /** Whether device-wide calling is disabled changed. */
+  data class AllCallingDisabledChanged(val disabled: Boolean) : GroupSettingsEvent
 }

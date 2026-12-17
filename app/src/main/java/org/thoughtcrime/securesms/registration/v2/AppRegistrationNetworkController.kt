@@ -490,7 +490,7 @@ class AppRegistrationNetworkController(
     }
 
     AppDependencies.jobManager
-      .startChain(ProfileUploadJob())
+      .startChain(ProfileUploadJob.create())
       .then(listOf(MultiDeviceProfileKeyUpdateJob(), MultiDeviceProfileContentUpdateJob()))
       .enqueue()
 
@@ -909,7 +909,9 @@ class AppRegistrationNetworkController(
       attachmentBackfill,
       spqr,
       usernameChangeSyncMessage,
-      optionalPhoneNumber
+      optionalPhoneNumber,
+      replyPrivately,
+      adminRemoveAndDelete
     )
   }
 }

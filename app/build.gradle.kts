@@ -14,9 +14,8 @@ plugins {
   id("collie-app")
 }
 
-val canonicalVersionCode = 1786
-val canonicalVersionName = "8.37.3"
-
+val canonicalVersionCode = 1797
+val canonicalVersionName = "8.39.5"
 val currentHotfixVersion = 0
 val maxHotfixVersions = 100
 val mollyRevision = 1
@@ -391,6 +390,7 @@ dependencies {
   implementation(project(":core:ui"))
   implementation(project(":core:util"))
 
+  implementation(project(":lib:collie-core"))
   implementation(project(":lib:apng"))
   implementation(project(":lib:archive"))
   implementation(project(":lib:contacts"))
@@ -418,6 +418,7 @@ dependencies {
   implementation(project(":feature:app-settings"))
   implementation(project(":feature:camera"))
   implementation(project(":feature:chat-settings"))
+  implementation(project(":feature:contact-management"))
   implementation(project(":feature:media-keyboard"))
   implementation(project(":feature:media-overview"))
   implementation(project(":feature:registration"))

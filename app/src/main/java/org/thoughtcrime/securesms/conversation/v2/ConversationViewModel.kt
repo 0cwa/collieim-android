@@ -71,6 +71,7 @@ import org.thoughtcrime.securesms.conversation.ScheduledMessagesRepository
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
 import org.thoughtcrime.securesms.conversation.plaintext.PlaintextExportRepository
 import org.thoughtcrime.securesms.conversation.v2.data.ConversationElementKey
+import org.thoughtcrime.securesms.conversation.colors.ChatColors
 import org.thoughtcrime.securesms.conversation.v2.items.ChatColorsDrawable
 import org.thoughtcrime.securesms.database.DatabaseObserver
 import org.thoughtcrime.securesms.database.MessageTable
@@ -127,6 +128,32 @@ class ConversationViewModel(
 
   companion object {
     private val TAG = Log.tag(ConversationViewModel::class.java)
+
+    internal fun buildChatColorsDataObservable(
+      recipient: Observable<Recipient>,
+      refresh: Observable<Unit>,
+      chatBounds: Observable<Rect>
+    ): Observable<ChatColorsDrawable.ChatColorsData> {
+      return Observable.combineLatest(
+        Observable.combineLatest(recipient, refresh) { currentRecipient, _ -> currentRecipient.chatColors }.distinctUntilChanged(),
+        chatBounds.distinctUntilChanged()
+      ) { chatColors, bounds ->
+        val chatMask = chatColors.chatBubbleMask
+
+        chatMask.bounds = bounds
+
+        ChatColorsDrawable.ChatColorsData(chatColors, chatMask)
+      }
+    }
+
+    internal fun buildChatColorsStateFlowable(
+      source: Flowable<ChatColorsDrawable.ChatColorsData>
+    ): Flowable<ChatColors> {
+      return source
+        .filter { it.chatColors != null }
+        .map { requireNotNull(it.chatColors) }
+        .distinctUntilChanged()
+    }
   }
 
   private val disposables = CompositeDisposable()
@@ -146,6 +173,10 @@ class ConversationViewModel(
       .take(10)
       .sortedBy { it == Recipient.self().id }
 
+    if (firstTenIds.isEmpty()) {
+      return@switchMap Observable.just(emptyList())
+    }
+
     Observable.combineLatest(
       firstTenIds.map { Recipient.observable(it) }
     ) { objects ->
@@ -158,6 +189,9 @@ class ConversationViewModel(
 
   val pagingController = ProxyPagingController<ConversationElementKey>()
 
+  /** Set once the thread has scrolled to its start position, so a recreated view restores its scroll state instead. */
+  var hasAppliedStartPosition = false
+
   val groupMemberServiceIds: Observable<List<ServiceId>> = recipientRepository
     .groupRecord
     .filter { it.isPresent && it.get().hasV2GroupProperties }
@@ -166,8 +200,11 @@ class ConversationViewModel(
     .observeOn(AndroidSchedulers.mainThread())
 
   private val chatBounds: BehaviorSubject<Rect> = BehaviorSubject.create()
-  private val chatColors: RxStore<ChatColorsDrawable.ChatColorsData> = RxStore(ChatColorsDrawable.ChatColorsData(null, null))
+  private val chatColorsRefresh: BehaviorSubject<Unit> = BehaviorSubject.createDefault(Unit)
+  private val chatColors: RxStore<ChatColorsDrawable.ChatColorsData> = RxStore(ChatColorsDrawable.ChatColorsData(null, null)).addTo(disposables)
   val chatColorsSnapshot: ChatColorsDrawable.ChatColorsData get() = chatColors.state
+  val chatColorsState: Flowable<ChatColors> = buildChatColorsStateFlowable(chatColors.stateFlowable)
+    .observeOn(AndroidSchedulers.mainThread())
 
   val recipientId = recipientRepository.recipientId
 
@@ -242,16 +279,11 @@ class ConversationViewModel(
         titleViewParticipantsSnapshot = it
       }
 
-    val chatColorsDataObservable: Observable<ChatColorsDrawable.ChatColorsData> = Observable.combineLatest(
-      recipient.map { it.chatColors }.distinctUntilChanged(),
-      chatBounds.distinctUntilChanged()
-    ) { chatColors, bounds ->
-      val chatMask = chatColors.chatBubbleMask
-
-      chatMask.bounds = bounds
-
-      ChatColorsDrawable.ChatColorsData(chatColors, chatMask)
-    }
+    val chatColorsDataObservable: Observable<ChatColorsDrawable.ChatColorsData> = buildChatColorsDataObservable(
+      recipient = recipient,
+      refresh = chatColorsRefresh,
+      chatBounds = chatBounds
+    )
 
     disposables += chatColors.update(chatColorsDataObservable.toFlowable(BackpressureStrategy.LATEST)) { c, _ -> c }
 
@@ -515,6 +547,10 @@ class ConversationViewModel(
     chatBounds.onNext(bounds)
   }
 
+  fun refreshChatColors() {
+    chatColorsRefresh.onNext(Unit)
+  }
+
   fun setSearchQuery(query: String?) {
     _searchQuery.onNext(query ?: "")
   }
@@ -546,6 +582,14 @@ class ConversationViewModel(
 
   fun getQuotedMessagePosition(quoteId: Long, authorId: RecipientId): Single<Int> {
     return repository.getQuotedMessagePosition(threadId, quoteId, authorId)
+  }
+
+  suspend fun getQuotedMessageLocationInGroup(groupRecipientId: RecipientId, quoteId: Long, authorId: RecipientId): ConversationRepository.QuotedMessageLocation? {
+    return repository.getQuotedMessageLocationInGroup(groupRecipientId, quoteId, authorId)
+  }
+
+  suspend fun getMessageLocation(messageRecord: MessageRecord): ConversationRepository.MessageLocation? {
+    return repository.getMessageLocation(messageRecord)
   }
 
   fun moveToDate(receivedTimestamp: Long): Single<Int> {

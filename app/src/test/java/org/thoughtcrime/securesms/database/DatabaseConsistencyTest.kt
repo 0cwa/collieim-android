@@ -19,6 +19,7 @@ import org.signal.core.database.getForeignKeys
 import org.signal.core.database.getIndexes
 import org.signal.core.util.readToList
 import org.signal.core.util.requireNonNullString
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 import org.thoughtcrime.securesms.testing.JdbcSqliteDatabase
 import org.thoughtcrime.securesms.testing.TestSignalSQLiteDatabase
@@ -139,11 +140,16 @@ class DatabaseConsistencyTest {
     val db = JdbcSqliteDatabase.createInMemory()
     SNAPSHOT_V181.forEach { db.execSQL(it.sql) }
     val signalDb = TestSignalSQLiteDatabase(db)
+    val context: Application = ApplicationProvider.getApplicationContext()
     SignalDatabaseMigrations.migrate(
-      context = ApplicationProvider.getApplicationContext(),
+      context = context,
       db = signalDb,
       oldVersion = 181,
       newVersion = SignalDatabaseMigrations.DATABASE_VERSION
+    )
+    CollieDatabaseMigrations.migrate(
+      context = context,
+      db = signalDb
     )
     return signalDb
   }

@@ -8,15 +8,19 @@ package org.thoughtcrime.securesms.components.settings.conversation.shared
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.signal.core.ui.compose.Buttons
 import org.signal.core.ui.compose.DayNightPreviews
@@ -39,7 +43,10 @@ data class CallBarState(
   val isMuteAvailable: Boolean = false,
   val isMuted: Boolean = false,
   val isSearchAvailable: Boolean = false,
-  val isAddToStoryAvailable: Boolean = false
+  val isAddToStoryAvailable: Boolean = false,
+  val isVideoEnabled: Boolean = true,
+  val isAudioEnabled: Boolean = true,
+  val isCallingDisabled: Boolean = false
 )
 
 /**
@@ -63,67 +70,91 @@ fun CallBar(
   enabled: Boolean = true,
   isMuteMenuShown: Boolean = false
 ) {
-  Row(
-    horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
+  val callingDisabledReason = if (state.isCallingDisabled) {
+    stringResource(R.string.CallPermissions__calling_disabled_on_device)
+  } else {
+    null
+  }
+  val showCallingDisabledNote = callingDisabledReason != null && (state.isVideoAvailable || state.isAudioAvailable)
+
+  Column(
+    horizontalAlignment = Alignment.CenterHorizontally,
     modifier = modifier
       .fillMaxWidth()
       .padding(horizontal = 16.dp)
       .padding(top = 24.dp, bottom = 16.dp)
   ) {
-    if (state.isAddToStoryAvailable) {
-      Buttons.ActionButton(
-        onClick = onAddToStoryClick,
-        imageVector = SignalIcons.AddToStory.imageVector,
-        label = stringResource(R.string.ConversationSettingsFragment__story),
-        enabled = enabled
-      )
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      if (state.isAddToStoryAvailable) {
+        Buttons.ActionButton(
+          onClick = onAddToStoryClick,
+          imageVector = SignalIcons.AddToStory.imageVector,
+          label = stringResource(R.string.ConversationSettingsFragment__story),
+          enabled = enabled
+        )
+      }
+
+      if (state.isMessageAvailable) {
+        Buttons.ActionButton(
+          onClick = onMessageClick,
+          imageVector = SignalIcons.ChatMessage.imageVector,
+          label = stringResource(R.string.ConversationSettingsFragment__message),
+          enabled = enabled
+        )
+      }
+
+      if (state.isVideoAvailable) {
+        Buttons.ActionButton(
+          onClick = onVideoCallClick,
+          imageVector = SignalIcons.Video.imageVector,
+          label = stringResource(R.string.ConversationSettingsFragment__video),
+          enabled = enabled && state.isVideoEnabled,
+          stateDescription = if (!state.isVideoEnabled) callingDisabledReason else null
+        )
+      }
+
+      if (state.isAudioAvailable) {
+        Buttons.ActionButton(
+          onClick = onAudioCallClick,
+          imageVector = if (state.isAudioSecure) SignalIcons.Phone.imageVector else SignalIcons.PhoneUnlock.imageVector,
+          label = stringResource(if (state.isAudioSecure) R.string.ConversationSettingsFragment__audio else R.string.ConversationSettingsFragment__call),
+          enabled = enabled && state.isAudioEnabled,
+          stateDescription = if (!state.isAudioEnabled) callingDisabledReason else null
+        )
+      }
+
+      if (state.isMuteAvailable) {
+        MuteButton(
+          isMuted = state.isMuted,
+          isMenuShown = isMuteMenuShown,
+          enabled = enabled,
+          onClick = onMuteClick,
+          onDurationSelected = onMuteDurationSelected,
+          onCustomTimeClick = onMuteUntilCustomTimeClick,
+          onMenuDismissed = onMuteMenuDismissed
+        )
+      }
+
+      if (state.isSearchAvailable) {
+        Buttons.ActionButton(
+          onClick = onSearchClick,
+          imageVector = SignalIcons.Search.imageVector,
+          label = stringResource(R.string.ConversationSettingsFragment__search),
+          enabled = enabled
+        )
+      }
     }
 
-    if (state.isMessageAvailable) {
-      Buttons.ActionButton(
-        onClick = onMessageClick,
-        imageVector = SignalIcons.ChatMessage.imageVector,
-        label = stringResource(R.string.ConversationSettingsFragment__message),
-        enabled = enabled
-      )
-    }
-
-    if (state.isVideoAvailable) {
-      Buttons.ActionButton(
-        onClick = onVideoCallClick,
-        imageVector = SignalIcons.Video.imageVector,
-        label = stringResource(R.string.ConversationSettingsFragment__video),
-        enabled = enabled
-      )
-    }
-
-    if (state.isAudioAvailable) {
-      Buttons.ActionButton(
-        onClick = onAudioCallClick,
-        imageVector = if (state.isAudioSecure) SignalIcons.Phone.imageVector else SignalIcons.PhoneUnlock.imageVector,
-        label = stringResource(if (state.isAudioSecure) R.string.ConversationSettingsFragment__audio else R.string.ConversationSettingsFragment__call),
-        enabled = enabled
-      )
-    }
-
-    if (state.isMuteAvailable) {
-      MuteButton(
-        isMuted = state.isMuted,
-        isMenuShown = isMuteMenuShown,
-        enabled = enabled,
-        onClick = onMuteClick,
-        onDurationSelected = onMuteDurationSelected,
-        onCustomTimeClick = onMuteUntilCustomTimeClick,
-        onMenuDismissed = onMuteMenuDismissed
-      )
-    }
-
-    if (state.isSearchAvailable) {
-      Buttons.ActionButton(
-        onClick = onSearchClick,
-        imageVector = SignalIcons.Search.imageVector,
-        label = stringResource(R.string.ConversationSettingsFragment__search),
-        enabled = enabled
+    if (showCallingDisabledNote) {
+      Text(
+        text = callingDisabledReason,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.padding(top = 12.dp)
       )
     }
   }
@@ -311,6 +342,23 @@ private fun CallBarDisabledPreview() {
       isSearchAvailable = true
     ),
     enabled = false
+  )
+}
+
+@DayNightPreviews
+@Composable
+private fun CallBarCallingDisabledPreview() {
+  CallBarPreview(
+    CallBarState(
+      isVideoAvailable = true,
+      isAudioAvailable = true,
+      isAudioSecure = true,
+      isMuteAvailable = true,
+      isSearchAvailable = true,
+      isVideoEnabled = false,
+      isAudioEnabled = false,
+      isCallingDisabled = true
+    )
   )
 }
 

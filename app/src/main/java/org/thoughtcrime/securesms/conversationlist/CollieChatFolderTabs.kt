@@ -10,6 +10,7 @@ import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieCa
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderEvaluator
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 /**
  * Which folder tabs the conversation list shows and selects once the catch-all tab can hide itself. With the stock
@@ -19,7 +20,7 @@ object CollieChatFolderTabs {
 
   /** The folders to show as tabs: the catch-all tab drops out while it is set to hide and has no chats. */
   fun visibleFolders(folders: List<ChatFolderRecord>, catchAll: CollieCatchAllConfig): List<ChatFolderRecord> {
-    if (!catchAll.isUncategorized || !catchAll.hideWhenEmpty) {
+    if (!CollieFlags.smartChatTabs || !catchAll.isUncategorized || !catchAll.hideWhenEmpty) {
       return folders
     }
 
@@ -33,6 +34,9 @@ object CollieChatFolderTabs {
    * with no visible tabs the hidden catch-all tab stays selected so the list still has a source.
    */
   fun selectedFolderId(visible: List<ChatFolderRecord>, folders: List<ChatFolderRecord>, currentId: Long): Long? {
+    if (!CollieFlags.smartChatTabs) {
+      return if (currentId == -1L) folders.firstOrNull()?.id else currentId
+    }
     if (currentId == -1L) {
       return visible.firstOrNull()?.id ?: folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }?.id
     }
@@ -48,6 +52,6 @@ object CollieChatFolderTabs {
 
   /** The custom name for the catch-all tab while it shows uncategorized chats, or null for any other tab. */
   fun catchAllName(folder: ChatFolderRecord, catchAll: CollieCatchAllConfig): String? {
-    return if (folder.folderType == ChatFolderRecord.FolderType.ALL && catchAll.isUncategorized) catchAll.customName else null
+    return if (CollieFlags.smartChatTabs && folder.folderType == ChatFolderRecord.FolderType.ALL && catchAll.isUncategorized) catchAll.customName else null
   }
 }

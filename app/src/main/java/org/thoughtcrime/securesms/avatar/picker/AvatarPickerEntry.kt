@@ -34,6 +34,7 @@ import org.signal.core.util.getParcelableExtraCompat
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.avatar.Avatar
 import org.thoughtcrime.securesms.avatar.photo.PhotoEditorActivity
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.mediasend.AvatarSelectionActivity
 import org.thoughtcrime.securesms.util.UriUtil
 import java.io.IOException
@@ -127,7 +128,7 @@ fun AvatarPickerEntry(
       AvatarPickerActions.ShowSaveFailed -> scope.launch { snackbarHostState.showSnackbar(saveFailedMessage) }
       AvatarPickerActions.LaunchCameraCapture -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForCameraCapture(context))
       AvatarPickerActions.LaunchPhotoSelection -> photoSelectionLauncher.launch(AvatarSelectionActivity.getIntentForGallery(context))
-      AvatarPickerActions.LaunchFileSelection -> fileSelectionLauncher.launch(arrayOf("image/*"))
+      AvatarPickerActions.LaunchFileSelection -> if (CollieFlags.externalAvatarPicker) fileSelectionLauncher.launch(arrayOf("image/*"))
       AvatarPickerActions.LaunchTextAvatarCreation -> parentEventEmitter(AppSettingsNavigationEvent.NavigateToScreen(textAvatarEditorRoute(null)))
       is AvatarPickerActions.LaunchAvatarEditor -> when (val avatar = action.avatar) {
         is Avatar.Photo -> photoEditorLauncher.launch(avatar)

@@ -2,4 +2,7 @@
 <resources>
     <string name="CollieVoiceNoteRecording__pause">Pause recording</string>
     <string name="CollieVoiceNoteRecording__resume">Resume recording</string>
+    <string name="CollieVoiceNoteRecording__paused_badge">Paused</string>
+    <string name="CollieVoiceNoteRecording__paused">Recording paused</string>
+    <string name="CollieVoiceNoteRecording__recording">Recording voice message</string>
 </resources>

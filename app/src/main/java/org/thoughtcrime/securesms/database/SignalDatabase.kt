@@ -2,6 +2,7 @@ package org.thoughtcrime.securesms.database
 
 import android.app.Application
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.annotation.VisibleForTesting
 import androidx.sqlite.db.SupportSQLiteDatabase
 import net.zetetic.database.sqlcipher.SQLiteOpenHelper
@@ -14,6 +15,8 @@ import org.signal.storage.database.SignalDatabaseOpenHelper
 import org.signal.storage.database.SqlCipherDatabaseHook
 import org.signal.storage.database.SqlCipherErrorHandler
 import org.thoughtcrime.securesms.account.AccountStorage
+import org.thoughtcrime.securesms.database.SignalDatabase.Companion.runInTransaction
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.migration.MigrationDependencies
 import org.thoughtcrime.securesms.database.helpers.migration.OwnerMigrationDependencies
@@ -37,6 +40,11 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
   SignalDatabaseOpenHelper {
 
   val isPrimaryDatabase: Boolean = name == DATABASE_NAME
+  val deleteSanitizer: CollieDeleteSanitizer = CollieDeleteSanitizer(
+    writableDatabaseProvider = { signalWritableDatabase },
+    purgeSearchIndex = { searchTable.optimizeIndex(30_000) },
+    rewriteStalePreviews = { threadTable.rewritePreviewsOfDeletedMessages() }
+  )
 
   /** Executes against this helper's connection; this does not manage helper lifetime. */
   fun <T> withTransaction(block: (SignalSQLiteDatabase) -> T): T = signalWritableDatabase.withinTransaction(block)
@@ -90,8 +98,23 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
   val lastResortKeyTuples: LastResortKeyTupleTable = LastResortKeyTupleTable(context, this)
   val attachmentMetadataTable: AttachmentMetadataTable = AttachmentMetadataTable(context, this)
 
+  override fun onConfigure(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
+    configureCollieDatabase(SignalSQLiteDatabase(db))
+  }
+
+  @VisibleForTesting
+  internal fun configureCollieDatabase(db: SignalSQLiteDatabase) {
+    CollieDatabaseMigrations.recoverLegacyBetaDatabase(context, db)
+  }
+
   override fun onOpen(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
+    ensureCollieSchemaOnOpen(SignalSQLiteDatabase(db), db.isReadOnly)
     db.setForeignKeyConstraintsEnabled(true)
+  }
+
+  @VisibleForTesting
+  internal fun ensureCollieSchemaOnOpen(db: SignalSQLiteDatabase, isReadOnly: Boolean = db.isReadOnly) {
+    CollieDatabaseMigrations.ensureUpToDate(context, db, isReadOnly)
   }
 
   override fun onCreate(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
@@ -176,7 +199,9 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
     executeStatements(db, MessageSendLogTables.CREATE_TRIGGERS)
 
     DistributionListTables.insertInitialDistributionListAtCreationTime(db)
+    RecipientTable.insertDeletedContactAtCreationTime(db)
     ChatFolderTables.insertInitialChatFoldersAtCreationTime(db)
+    CollieDatabaseMigrations.onCreate(db)
   }
 
   override fun onUpgrade(db: net.zetetic.database.sqlcipher.SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -189,7 +214,11 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
     db.setForeignKeyConstraintsEnabled(false)
     try {
       // Transactions and version bumps are handled in the migrate method
-      SignalDatabaseMigrations.migrate(context, SignalSQLiteDatabase(db), oldVersion, newVersion, migrationDependencies)
+      val signalDb = SignalSQLiteDatabase(db)
+      SignalDatabaseMigrations.migrate(context, signalDb, oldVersion, newVersion, migrationDependencies)
+      if (newVersion < 0 || newVersion >= SignalDatabaseMigrations.DATABASE_VERSION) {
+        CollieDatabaseMigrations.migrate(context, signalDb)
+      }
     } finally {
       db.setForeignKeyConstraintsEnabled(true)
 
@@ -199,6 +228,15 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
 
     SignalDatabaseMigrations.migratePostTransaction(context, oldVersion)
     Log.i(TAG, "Upgrade complete. Took " + (System.currentTimeMillis() - startTime) + " ms.")
+  }
+
+  override fun onDowngrade(db: net.zetetic.database.sqlcipher.SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+    handleDowngrade(oldVersion, newVersion)
+  }
+
+  @VisibleForTesting
+  internal fun handleDowngrade(oldVersion: Int, newVersion: Int) {
+    throw SQLiteException("Can't downgrade database from version $oldVersion to $newVersion")
   }
 
   override val readableDatabase: net.zetetic.database.sqlcipher.SQLiteDatabase
@@ -221,6 +259,11 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
 
   override val sqlCipherDatabase: net.zetetic.database.sqlcipher.SQLiteDatabase
     get() = super.writableDatabase
+
+  override fun close() {
+    deleteSanitizer.close()
+    super.close()
+  }
 
   open fun markCurrent(db: net.zetetic.database.sqlcipher.SQLiteDatabase) {
     db.version = SignalDatabaseMigrations.DATABASE_VERSION
@@ -330,6 +373,10 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
           database.endTransaction()
           database.setForeignKeyConstraintsEnabled(true)
         }
+
+        // The restore transaction is a raw one, so cleanup queued by the deletes above has no commit listener to run it.
+        // Record it here, now that the restore has committed.
+        instance!!.deleteSanitizer.markPendingIfEnabled(instance!!.signalWritableDatabase)
 
         instance!!.rawWritableDatabase.close()
         triggerDatabaseAccess()

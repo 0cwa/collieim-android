@@ -19,6 +19,7 @@ import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.calls.permissions.CallLinkPolicy
 import org.thoughtcrime.securesms.calls.permissions.CallPermissions
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.service.webrtc.SignalCallManager
 import org.thoughtcrime.securesms.testutil.EmptyLogger
 import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
@@ -36,7 +37,8 @@ class CallLinkOnDemandTest {
   @Before
   fun setUp() {
     Log.initialize(EmptyLogger())
-    mockkObject(CallPermissions)
+    mockkObject(CollieFlags, CallPermissions)
+    every { CollieFlags.callSafety } returns true
     mockkStatic(CallPermissions::class, AppDependencies::class)
     every { CallPermissions.generation() } answers { generation }
     every { CallPermissions.isCurrent(any()) } answers { allowed && firstArg<Long>() == generation }

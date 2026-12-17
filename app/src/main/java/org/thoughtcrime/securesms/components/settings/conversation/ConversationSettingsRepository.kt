@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.rx3.asFlow
@@ -30,6 +31,7 @@ import org.signal.core.util.orNull
 import org.signal.core.util.readToList
 import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.calls.permissions.CallPermissions
 import org.thoughtcrime.securesms.components.settings.conversation.shared.CallEntry
 import org.thoughtcrime.securesms.components.settings.conversation.shared.GroupMember
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LegacyGroupState
@@ -44,6 +46,8 @@ import org.thoughtcrime.securesms.database.model.GroupRecord
 import org.thoughtcrime.securesms.database.model.IdentityRecord
 import org.thoughtcrime.securesms.database.model.StoryViewState
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.grouphub.GroupHubStore
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.GroupProtoUtil
 import org.thoughtcrime.securesms.groups.GroupsInCommonRepository
@@ -86,12 +90,29 @@ class ConversationSettingsRepository(
     return SignalStore.labs.starredMessages
   }
 
+  fun isGroupHubsEnabled(): Boolean {
+    return CollieFlags.groupHubs
+  }
+
   fun isAddToStoryAvailable(): Boolean {
     return !SignalStore.story.isFeatureDisabled
   }
 
   fun isStoriesFeatureEnabled(): Boolean {
     return Stories.isFeatureEnabled()
+  }
+
+  fun isAllCallingDisabled(): Boolean {
+    return CollieFlags.callSafety && CallPermissions.settings().allCallingDisabled
+  }
+
+  fun observeAllCallingDisabled(): Flow<Boolean> {
+    if (!CollieFlags.callSafety) {
+      return flowOf(false)
+    }
+    return CallPermissions.changes
+      .map { isAllCallingDisabled() }
+      .distinctUntilChanged()
   }
 
   fun getSelfId(): RecipientId {
@@ -162,6 +183,63 @@ class ConversationSettingsRepository(
       .distinctUntilChanged()
       .filter { it > 0 }
       .flatMapLatest { observeCalls(it, callRowIds) }
+  }
+
+  fun observeStarredMessageCount(threadId: Long): Flow<Int> {
+    if (threadId <= 0) {
+      return flowOf(0)
+    }
+
+    return RxDatabaseObserver.conversation(threadId)
+      .toObservable()
+      .asFlow()
+      .map { getStarredMessageCount(threadId) }
+      .distinctUntilChanged()
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  fun observeStarredMessageCount(threadIdFlow: Flow<Long>): Flow<Int> {
+    return threadIdFlow
+      .distinctUntilChanged()
+      .flatMapLatest { threadId ->
+        if (threadId > 0) {
+          observeStarredMessageCount(threadId)
+        } else {
+          flowOf(0)
+        }
+      }
+      .distinctUntilChanged()
+  }
+
+  suspend fun getStarredMessageCount(threadId: Long): Int {
+    if (threadId <= 0) {
+      return 0
+    }
+
+    return withContext(SignalDispatchers.Default) {
+      SignalDatabase.messages.getStarredMessageCount(threadId)
+    }
+  }
+
+  suspend fun getGroupHubRoomCount(groupId: GroupId): Int {
+    if (!isGroupHubsEnabled() || !groupId.isV2) {
+      return 0
+    }
+
+    return withContext(SignalDispatchers.IO) {
+      val accountId = SignalStore.account.aci?.toString() ?: return@withContext 0
+      runCatching {
+        GroupHubStore(accountId)
+          .read()
+          .firstOrNull { it.general == groupId.toString() }
+          ?.subgroups
+          ?.size
+          ?: 0
+      }.getOrElse { error ->
+        Log.w(TAG, "Failed to read group hub room count.", error)
+        0
+      }
+    }
   }
 
   suspend fun getCallEntries(callRowIds: LongArray): List<CallEntry> {
@@ -377,6 +455,8 @@ class ConversationSettingsRepository(
     val self = Recipient.self()
     val selfMemberLevel = record.memberLevel(self)
     val members = record.members
+      .takeUnless { record.isDeletedDataTombstone }
+      .orEmpty()
       .map { Recipient.resolved(it) }
       .map { GroupMember(recipient = it, isAdmin = record.isAdmin(it)) }
       .sortedWith(MEMBER_ORDER)
@@ -394,10 +474,12 @@ class ConversationSettingsRepository(
       descriptionShouldLinkify = RecipientUtil.isMessageRequestAccepted(recipient),
       members = members,
       isSelfAdmin = record.isAdmin(self),
+      isSelfInGroup = selfMemberLevel.isInGroup,
       canEditGroupAttributes = record.isActive && record.attributesAccessControl.allows(selfMemberLevel),
       canAddMembers = record.isActive && record.membershipAdditionAccessControl.allows(selfMemberLevel),
       isActive = record.isActive,
       isTerminated = record.isTerminated,
+      isDataDeleted = record.isDeletedDataTombstone,
       isAnnouncementGroup = record.isAnnouncementGroup,
       groupLinkEnabled = record.isGroupLinkEnabled,
       membershipCountDescription = membershipCountDescription(pendingMemberCount, members.size),
@@ -423,6 +505,7 @@ class ConversationSettingsRepository(
     val descriptionShouldLinkify: Boolean,
     val members: List<GroupMember>,
     val isSelfAdmin: Boolean,
+    val isSelfInGroup: Boolean = true,
     val canEditGroupAttributes: Boolean,
     val canAddMembers: Boolean,
     val isActive: Boolean,
@@ -430,7 +513,8 @@ class ConversationSettingsRepository(
     val isAnnouncementGroup: Boolean,
     val groupLinkEnabled: Boolean,
     val membershipCountDescription: String,
-    val legacyGroupState: LegacyGroupState
+    val legacyGroupState: LegacyGroupState,
+    val isDataDeleted: Boolean = false
   )
 
   companion object {

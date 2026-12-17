@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="GroupAdmission__refresh_membership">Review membership</string>
+    <string name="MessageRequestBottomView_group_admission_checking">Your group invitation settings hold this group until its members are checked. Review membership to see who is in it before you join.</string>
+    <string name="MessageRequestBottomView_group_admission_review">Your group invitation settings held this group for review. Accept to join and share your name and photo with its members.</string>
+</resources>

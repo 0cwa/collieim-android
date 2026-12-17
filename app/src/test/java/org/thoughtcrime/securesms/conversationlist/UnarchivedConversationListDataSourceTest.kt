@@ -57,6 +57,7 @@ class UnarchivedConversationListDataSourceTest {
 
     mockkStatic(CollieChatFolderSql::class)
     every { CollieChatFolderSql.isUncategorizedCatchAll(any()) } returns false
+    every { CollieChatFolderSql.isPinnedFirstDisabled(any()) } returns false
     mockkObject(SignalDatabase)
     every { SignalDatabase.threads } returns threadTable
 
@@ -315,6 +316,31 @@ class UnarchivedConversationListDataSourceTest {
 
     cursor.moveToLast()
     assertEquals(0, cursor.getColumnIndex(ConversationReader.HEADER_COLUMN[0]))
+  }
+
+  @Test
+  fun givenPinnedFirstDisabled_whenIGetTotalCountAndCursor_thenPinnedSplitAndHeadersAreBypassed() {
+    val customFolder = ChatFolderRecord(id = 42, name = "Alpha", folderType = ChatFolderRecord.FolderType.CUSTOM)
+    every { RemoteConfig.inlinePinnedChats } returns false
+    every { CollieChatFolderSql.isPinnedFirstDisabled(customFolder) } returns true
+    every { threadTable.getUnarchivedConversationListCount(ConversationFilter.OFF, customFolder) } returns 12
+    setupThreadDatabaseCursors(pinned = 3, unpinned = 5)
+
+    val dataSource = UnarchivedConversationListDataSource(customFolder, ConversationFilter.OFF, false)
+    assertEquals(12, dataSource.totalCount)
+    assertFalse(dataSource.hasPinnedHeader())
+    assertFalse(dataSource.hasUnpinnedHeader())
+    assertEquals(0, dataSource.headerOffset)
+    verify(exactly = 0) { threadTable.getPinnedConversationListCount(any(), any()) }
+
+    val page1 = dataSource.getCursor(0, 5)
+    assertEquals(5, page1.count)
+    verify(exactly = 0) { threadTable.getUnarchivedConversationList(any(), true, any(), any(), any()) }
+    verify(exactly = 1) { threadTable.getUnarchivedConversationList(ConversationFilter.OFF, false, 0, 5, customFolder) }
+
+    val page2 = dataSource.getCursor(5, 5)
+    assertEquals(5, page2.count)
+    verify(exactly = 1) { threadTable.getUnarchivedConversationList(ConversationFilter.OFF, false, 5, 5, customFolder) }
   }
 
   private fun setupThreadDatabaseCursors(pinned: Int, unpinned: Int) {

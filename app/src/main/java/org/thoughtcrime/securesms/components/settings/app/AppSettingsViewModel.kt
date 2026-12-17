@@ -20,6 +20,7 @@ import org.signal.appsettings.routes.openSection
 import org.signal.core.ui.compose.EventDrivenViewModel
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 /**
  * Drives [org.signal.appsettings.home.AppSettingsScreen]. Navigation goes straight to [parentEventEmitter].
@@ -36,7 +37,9 @@ class AppSettingsViewModel(
     AppSettingsState(
       isPrimaryDevice = AppSettingsRepository.isPrimaryDevice(),
       showInternalPreferences = AppSettingsRepository.showInternalPreferences(),
-      showAppUpdates = AppSettingsRepository.showAppUpdates()
+      showAppUpdates = AppSettingsRepository.showAppUpdates(),
+      maskPhoneNumber = CollieFlags.maskSettingsPhoneNumber,
+      isLastBackupSuccessful = AppSettingsRepository.isLastBackupSuccessful()
     )
   )
   private val _actions = Channel<AppSettingsAction>(Channel.BUFFERED)
@@ -73,7 +76,13 @@ class AppSettingsViewModel(
       AppSettingsEvent.StoriesClicked -> parentEventEmitter.openSection(AppSettingsRoute.StoriesRoute.Privacy(titleId = R.string.preferences__stories))
       AppSettingsEvent.NotificationsClicked -> parentEventEmitter.openSection(AppSettingsRoute.NotificationsRoute.Notifications)
       AppSettingsEvent.PrivacyClicked -> parentEventEmitter.openSection(AppSettingsRoute.PrivacyRoute.Privacy)
-      AppSettingsEvent.BackupsClicked -> parentEventEmitter.openSection(AppSettingsRoute.BackupsRoute.Backups())
+      AppSettingsEvent.BackupsClicked -> {
+        if (_state.value.userUnregistered) {
+          parentEventEmitter.openSection(AppSettingsRoute.BackupsRoute.Local())
+        } else {
+          parentEventEmitter.openSection(AppSettingsRoute.BackupsRoute.Backups())
+        }
+      }
       AppSettingsEvent.BackupsLongClicked -> Unit
       AppSettingsEvent.NetworkClicked -> parentEventEmitter.openSection(AppSettingsRoute.DataAndStorageRoute.Proxy)
       AppSettingsEvent.DataAndStorageClicked -> parentEventEmitter.openSection(AppSettingsRoute.DataAndStorageRoute.DataAndStorage)
@@ -102,8 +111,10 @@ class AppSettingsViewModel(
     _state.update {
       it.copy(
         backupFailureState = AppSettingsRepository.getBackupFailureState(),
+        isLastBackupSuccessful = AppSettingsRepository.isLastBackupSuccessful(),
         clientDeprecated = AppSettingsRepository.isClientDeprecated(),
-        userUnregistered = AppSettingsRepository.isUserUnregistered()
+        userUnregistered = AppSettingsRepository.isUserUnregistered(),
+        onDeviceBackupsEnabled = AppSettingsRepository.isOnDeviceBackupsEnabled()
       )
     }
   }

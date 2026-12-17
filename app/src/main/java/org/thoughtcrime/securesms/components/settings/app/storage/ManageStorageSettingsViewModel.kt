@@ -30,6 +30,7 @@ import org.signal.appsettings.routes.navigateTo
 import org.signal.core.ui.compose.EventDrivenViewModel
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.backup.v2.MessageBackupTier
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 /**
@@ -50,7 +51,8 @@ class ManageStorageSettingsViewModel(
       keepMessagesDuration = SignalStore.settings.keepMessagesDuration,
       lengthLimit = repository.getLengthLimit(),
       syncTrimDeletes = SignalStore.settings.syncThreadTrimDeletes,
-      expireTimerNotices = SignalStore.settings.expireTimerNotices,
+      showExpireTimerNotices = CollieFlags.eventRetention,
+      expireTimerNotices = CollieFlags.eventRetention && SignalStore.settings.expireTimerNotices,
       isPrimaryDevice = SignalStore.account.isPrimaryDevice,
       isMultiDevice = SignalStore.account.isMultiDevice
     )
@@ -92,6 +94,7 @@ class ManageStorageSettingsViewModel(
       ManageStorageSettingsEvent.ChatLengthLimitClicked -> parentEventEmitter.navigateTo(AppSettingsRoute.DataAndStorageRoute.ChatLengthLimit)
       is ManageStorageSettingsEvent.SyncTrimDeletesToggled -> setSyncTrimDeletes(event.enabled)
       is ManageStorageSettingsEvent.ExpireTimerNoticesToggled -> {
+        if (!CollieFlags.eventRetention) return
         SignalStore.settings.expireTimerNotices = event.enabled
         _state.update { it.copy(expireTimerNotices = event.enabled) }
       }

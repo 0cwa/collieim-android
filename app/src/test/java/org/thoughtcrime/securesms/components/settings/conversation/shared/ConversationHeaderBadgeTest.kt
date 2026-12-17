@@ -31,6 +31,7 @@ import org.signal.core.models.badges.Badge
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.ui.CoreUiDependenciesRule
 import org.signal.core.ui.compose.theme.SignalTheme
+import org.thoughtcrime.securesms.avatar.fallback.FallbackAvatar
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.recipients.Recipient
 
@@ -77,6 +78,8 @@ class ConversationHeaderBadgeTest {
     val recipient = mockk<Recipient> {
       every { id } returns RecipientId.from(1)
       every { this@mockk.isSelf } returns isSelf
+      every { isResolving } returns true
+      every { getFallbackAvatar() } returns FallbackAvatar.Transparent
       every { featuredBadge } returns badge
     }
     composeTestRule.setContent {

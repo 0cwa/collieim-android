@@ -3,6 +3,7 @@ package org.thoughtcrime.securesms.calls.runtime;
 
 import org.thoughtcrime.securesms.calls.permissions.CallPermissionSettings;
 import org.thoughtcrime.securesms.calls.permissions.CallPermissions;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 
 /** Startup scheduling only. All operation authorization remains in CallPermissions. */
@@ -10,6 +11,9 @@ public final class CallRuntimePolicy {
   private CallRuntimePolicy() {}
 
   public static boolean isOnDemand() {
+    if (!CollieFlags.INSTANCE.getCallSafety()) {
+      return false;
+    }
     try {
       return SignalStore.callPermissions().isOnDemandCallingEnabled();
     } catch (Exception unavailable) {

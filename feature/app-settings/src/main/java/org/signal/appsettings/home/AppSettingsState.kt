@@ -20,16 +20,22 @@ data class AppSettingsState(
   val allowUserToGoToDonationManagementScreen: Boolean = false,
   val userUnregistered: Boolean = false,
   val clientDeprecated: Boolean = false,
+  val onDeviceBackupsEnabled: Boolean = false,
   val showInternalPreferences: Boolean = false,
   val showPayments: Boolean = false,
   val showAppUpdates: Boolean = false,
+  val maskPhoneNumber: Boolean = false,
   val backupFailureState: BackupFailureState = BackupFailureState.NONE,
+  val isLastBackupSuccessful: Boolean = false,
   val snackbar: Snackbar = Snackbar.None
 ) {
 
   /** Most rows need a working registration, so they're disabled when unregistered or deprecated. */
   val isRegisteredAndUpToDate: Boolean
     get() = !userUnregistered && !clientDeprecated
+
+  val isBackupsRowEnabled: Boolean
+    get() = !clientDeprecated && (!userUnregistered || onDeviceBackupsEnabled)
 
   /** What's shown about the user at the top of the screen. The avatar is drawn by the host. */
   data class Profile(

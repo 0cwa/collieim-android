@@ -10,6 +10,7 @@ import org.thoughtcrime.securesms.audio.AudioHash
 import org.thoughtcrime.securesms.contactshare.Contact
 import org.thoughtcrime.securesms.database.documents.IdentityKeyMismatch
 import org.thoughtcrime.securesms.database.documents.NetworkFailure
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.ParentStoryId
 import org.thoughtcrime.securesms.database.model.Quote
@@ -166,7 +167,9 @@ object FakeMessageRecords {
     payment: Payment? = null,
     call: CallTable.Call? = null,
     poll: PollRecord? = null,
-    deletedBy: RecipientId? = null
+    deletedBy: RecipientId? = null,
+    sourceKind: MessageSourceKind = MessageSourceKind.UNKNOWN,
+    sourceDeviceId: Int? = null
   ): MmsMessageRecord {
     return MmsMessageRecord(
       id,
@@ -215,7 +218,9 @@ object FakeMessageRecords {
       CollapsedState.NONE,
       0,
       null,
-      false
+      false,
+      sourceKind,
+      sourceDeviceId
     )
   }
 }

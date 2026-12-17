@@ -21,6 +21,7 @@ import org.signal.network.util.JsonUtil
 import org.thoughtcrime.securesms.backup.v2.ArchivedMediaObject
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.jobs.ArchiveCommitAttachmentDeletesJob
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
@@ -120,6 +121,8 @@ class InternalMessageDetailsViewModel(val messageId: Long) : ViewModel() {
       serverSentTimestamp = messageRecord.serverTimestamp,
       from = messageRecord.fromRecipient.id,
       to = messageRecord.toRecipient.id,
+      sourceKind = messageRecord.sourceKind,
+      sourceDeviceId = messageRecord.verifiedSourceDeviceId,
       attachments = attachments.map { attachment ->
         val info = SignalDatabase.attachments.getDataFileInfo(attachment.attachmentId)
 
@@ -149,6 +152,8 @@ class InternalMessageDetailsViewModel(val messageId: Long) : ViewModel() {
     val serverSentTimestamp: Long,
     val from: RecipientId,
     val to: RecipientId,
+    val sourceKind: MessageSourceKind,
+    val sourceDeviceId: Int?,
     val attachments: List<AttachmentInfo>
   )
 

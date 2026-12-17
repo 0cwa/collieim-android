@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown beneath the disabled Web link preview images toggle when Generate link previews is off. -->
+    <string name="ChatsSettingsScreen__web_link_preview_images_requires_link_previews">Turn on link previews to use this.</string>
+</resources>

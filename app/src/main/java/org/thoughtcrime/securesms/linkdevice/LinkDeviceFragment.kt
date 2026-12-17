@@ -76,9 +76,9 @@ import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.linkdevice.LinkDeviceRepository.LinkDeviceResult
 import org.thoughtcrime.securesms.linkdevice.LinkDeviceSettingsState.DialogState
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport
 import org.thoughtcrime.securesms.util.CommunicationActions
 import org.thoughtcrime.securesms.util.DateUtils
-import org.thoughtcrime.securesms.util.SupportEmailUtil
 import org.thoughtcrime.securesms.util.navigation.safeNavigate
 import org.signal.core.ui.R as CoreUiR
 
@@ -160,7 +160,7 @@ class LinkDeviceFragment : ComposeFragment() {
           Log.i(TAG, "Acquiring wake lock for linked device")
           linkDeviceWakeLock.acquire()
         }
-        DialogState.Unlinking, DialogState.ContactSupport, DialogState.LoadingDebugLog -> Unit
+        DialogState.Unlinking, DialogState.ContactSupport -> Unit
       }
     }
 
@@ -197,11 +197,6 @@ class LinkDeviceFragment : ComposeFragment() {
         }
         LinkDeviceSettingsState.OneTimeEvent.SnackbarNameChangeFailure -> Unit
         LinkDeviceSettingsState.OneTimeEvent.SnackbarNameChangeSuccess -> Unit
-        LinkDeviceSettingsState.OneTimeEvent.LaunchEmail -> {
-          val subject = getString(R.string.LinkDeviceFragment__link_sync_failure_support_email)
-          val body = getEmailBody(state.debugLogUrl)
-          CommunicationActions.openEmail(requireContext(), SupportEmailUtil.getSupportEmailAddress(requireContext()), subject, body)
-        }
       }
 
       if (state.oneTimeEvent != LinkDeviceSettingsState.OneTimeEvent.None) {
@@ -240,20 +235,18 @@ class LinkDeviceFragment : ComposeFragment() {
           navController.safeNavigate(R.id.action_linkDeviceFragment_to_editDeviceNameFragment)
         },
         onDialogDismissed = { viewModel.onDialogDismissed() },
-        onContactWithLogs = { viewModel.onContactSupport(includeLogs = true) },
-        onContactWithoutLogs = { viewModel.onContactSupport(includeLogs = false) }
+        onOpenDebugLog = {
+          viewModel.onDialogDismissed()
+          CollieDebugLogSupport.openDebugLogActivity(context)
+        },
+        onOpenCollieSupport = {
+          viewModel.onDialogDismissed()
+          if (!CollieDebugLogSupport.openCollieSupport(context)) {
+            Toast.makeText(context, R.string.CollieDebugLog__error_no_browser, Toast.LENGTH_SHORT).show()
+          }
+        }
       )
     }
-  }
-
-  private fun getEmailBody(debugLog: String?): String {
-    val filter = R.string.LinkDeviceFragment__link_sync_failure_support_email_filter
-    val prefix = StringBuilder()
-    if (debugLog != null) {
-      prefix.append("\n")
-      prefix.append(getString(R.string.HelpFragment__debug_log)).append(" ").append(debugLog).append("\n\n")
-    }
-    return SupportEmailUtil.generateSupportEmailBody(requireContext(), filter, prefix.toString(), null)
   }
 
   private fun NavController.navigateToQrScannerIfAuthed() {
@@ -312,8 +305,8 @@ fun DeviceListScreen(
   onSyncCancelled: () -> Unit = {},
   onEditDevice: (Device) -> Unit = {},
   onDialogDismissed: () -> Unit = {},
-  onContactWithLogs: () -> Unit = {},
-  onContactWithoutLogs: () -> Unit = {}
+  onOpenDebugLog: () -> Unit = {},
+  onOpenCollieSupport: () -> Unit = {}
 ) {
   // If a bottom sheet is showing, we don't want the spinner underneath
   if (!state.bottomSheetVisible) {
@@ -391,16 +384,15 @@ fun DeviceListScreen(
           onDismiss = onDialogDismissed
         )
       }
-      DialogState.LoadingDebugLog -> { Dialogs.IndeterminateProgressDialog() }
       DialogState.ContactSupport -> {
         Dialogs.AdvancedAlertDialog(
-          title = stringResource(R.string.LinkDeviceFragment__submit_debug_log),
-          body = stringResource(R.string.LinkDeviceFragment__your_debug_logs),
-          positive = stringResource(R.string.LinkDeviceFragment__submit_with_debug),
-          onPositive = onContactWithLogs,
-          neutral = stringResource(R.string.LinkDeviceFragment__submit_without_debug),
-          onNeutral = onContactWithoutLogs,
-          negative = stringResource(R.string.LinkDeviceFragment__cancel),
+          title = stringResource(R.string.CollieDebugLog__contact_support_title),
+          body = stringResource(R.string.CollieDebugLog__contact_support_body),
+          positive = stringResource(R.string.CollieDebugLog__open_debug_log),
+          onPositive = onOpenDebugLog,
+          neutral = stringResource(R.string.CollieDebugLog__open_support),
+          onNeutral = onOpenCollieSupport,
+          negative = stringResource(R.string.CollieDebugLog__no_thanks),
           onNegative = onDialogDismissed
         )
       }

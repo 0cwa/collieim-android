@@ -8,11 +8,11 @@ package org.signal.registration
 import android.content.Context
 
 /**
- * Controller to let users contact support with a debug log
+ * Controller to let users open the local debug log or Collie support during registration.
  */
 interface ContactSupportController {
 
-  suspend fun uploadDebugLog(): String?
+  fun openDebugLog(context: Context)
 
-  fun sendSupportEmail(context: Context, subject: String, filter: String, debugLogUrl: String?)
+  fun openCollieSupport(context: Context)
 }

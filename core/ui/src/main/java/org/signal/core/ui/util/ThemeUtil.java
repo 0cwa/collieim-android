@@ -29,6 +29,10 @@ public class ThemeUtil {
     return getAttribute(context, R.attr.theme_type, "light").equals("dark");
   }
 
+  public static boolean isPureBlackTheme(@NonNull Context context) {
+    return getThemedBoolean(context, R.attr.collie_pure_black);
+  }
+
   public static int getThemedResourceId(@NonNull Context context, @AttrRes int attr) {
     TypedValue      typedValue = new TypedValue();
     Resources.Theme theme      = context.getTheme();

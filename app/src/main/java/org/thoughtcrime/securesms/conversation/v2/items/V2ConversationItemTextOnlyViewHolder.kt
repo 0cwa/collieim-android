@@ -201,6 +201,10 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
       }
     }
     binding.footerDate.setOnLongClickListener(passthroughClickListener)
+    binding.translation?.apply {
+      canInteract = { conversationContext.selectedItems.isEmpty() }
+      onInteractionBlocked = { conversationContext.clickListener.onItemClick(getMultiselectPartForLatestTouch()) }
+    }
   }
 
   override fun invalidateChatColorsDrawable(coordinateRoot: ViewGroup) {
@@ -420,9 +424,10 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
 
   private fun presentBody() {
     val bodyTextColor = themeDelegate.getBodyTextColor(conversationMessage)
+    val bubbleBackgroundColor = themeDelegate.getBodyBubbleColor(conversationMessage)
     binding.body.setTextColor(bodyTextColor)
     binding.body.setLinkTextColor(bodyTextColor)
-    binding.translation?.setTextColor(bodyTextColor)
+    binding.translation?.applyBubbleColors(bodyTextColor, bubbleBackgroundColor)
 
     val record = conversationMessage.messageRecord
     var styledText: Spannable = conversationMessage.getDisplayBody(context)
@@ -569,9 +574,11 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
     starred.visible = conversationMessage.messageRecord.isStarred
   }
 
-  private fun presentStarredSource() {
+  @androidx.annotation.VisibleForTesting
+  internal fun presentStarredSource() {
     val wrapper = binding.starredSourceWrapper ?: return
     val sourceView = binding.starredSource ?: return
+    val unstarButton = binding.starredSourceUnstarButton
 
     if (conversationContext.displayMode is ConversationItemDisplayMode.Starred) {
       val senderName = conversationMessage.messageRecord.fromRecipient.getShortDisplayName(context)
@@ -579,8 +586,19 @@ open class V2ConversationItemTextOnlyViewHolder<Model : MappingModel<Model>>(
       sourceView.text = context.getString(R.string.StarredMessages__s_chevron_s, senderName, chatName)
       wrapper.visible = true
       binding.starredSourceAvatar?.setAvatar(conversationContext.requestManager, conversationMessage.messageRecord.fromRecipient, false)
+      unstarButton?.apply {
+        val messageId = conversationMessage.messageRecord.id
+        visible = true
+        setOnClickListener {
+          conversationContext.clickListener.onUnstarMessageClicked(messageId)
+        }
+      }
     } else {
       wrapper.visible = false
+      unstarButton?.apply {
+        visible = false
+        setOnClickListener(null)
+      }
     }
   }
 

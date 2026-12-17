@@ -37,17 +37,15 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.CallBa
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatColorAndWallpaperRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationHeader
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
-import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatTextFiltersRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
 import org.thoughtcrime.securesms.components.settings.conversation.shared.LargeIconRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.RecipientRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ReportSpamRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.SoundsAndNotificationsRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.UnmuteDialog
 import org.thoughtcrime.securesms.components.settings.conversation.shared.callLogSection
+import org.thoughtcrime.securesms.components.settings.conversation.shared.collieConversationSection
 import org.thoughtcrime.securesms.components.settings.conversation.shared.previewRecipient
 import org.thoughtcrime.securesms.components.settings.conversation.shared.sharedMediaSection
 import org.thoughtcrime.securesms.profiles.ProfileName
@@ -127,10 +125,6 @@ fun IndividualSettingsScreen(
 
     callLogSection(state.calls)
 
-    if (inlineTranslation != null && !state.recipient.isBlocked && !state.isDeprecatedOrUnregistered) {
-      item { inlineTranslation() }
-    }
-
     if (!state.recipient.isBlocked) {
       item {
         DisappearingMessagesRow(
@@ -139,14 +133,6 @@ fun IndividualSettingsScreen(
           onClick = { onEvent(IndividualSettingsEvent.DisappearingMessagesClicked) }
         )
       }
-    }
-
-    item {
-      TimerNoticeRetentionRow(state.recipient.id.toLong())
-    }
-
-    item {
-      ChatTextFiltersRow(state.recipient.id.toLong())
     }
 
     item {
@@ -166,14 +152,6 @@ fun IndividualSettingsScreen(
         enabled = !state.isDeprecatedOrUnregistered,
         onClick = { onEvent(IndividualSettingsEvent.SoundsAndNotificationsClicked) }
       )
-    }
-
-    callPermissionContent?.let { content -> item { content() } }
-
-    if (state.starredMessagesEnabled) {
-      item {
-        StarredMessagesRow(onClick = { onEvent(IndividualSettingsEvent.StarredMessagesClicked) })
-      }
     }
 
     when (state.contactLinkState) {
@@ -208,6 +186,17 @@ fun IndividualSettingsScreen(
     sharedMediaSection(
       state = state.mediaRail,
       onEvent = { onEvent(IndividualSettingsEvent.MediaRailEvent(it)) }
+    )
+
+    collieConversationSection(
+      recipientId = state.recipient.id.toLong(),
+      starredMessagesEnabled = state.starredMessagesEnabled,
+      starredMessagesCount = state.starredMessagesCount,
+      onStarredMessagesClick = { onEvent(IndividualSettingsEvent.StarredMessagesClicked) },
+      canConfigureCollieOverrides = state.canConfigureCollieOverrides,
+      isDeprecatedOrUnregistered = state.isDeprecatedOrUnregistered,
+      inlineTranslation = inlineTranslation,
+      callPermissionContent = callPermissionContent
     )
 
     badgeSection(state)

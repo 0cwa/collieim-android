@@ -80,7 +80,9 @@ class SignalServiceAccountManagerLinkedRegistrationTest {
             "attachmentBackfill": true,
             "spqr": true,
             "usernameChangeSyncMessage": true,
-            "optionalPhoneNumber": false
+            "optionalPhoneNumber": false,
+            "replyPrivately": true,
+            "adminRemoveAndDelete": true
           }
         }"""
       ),
@@ -168,7 +170,7 @@ class SignalServiceAccountManagerLinkedRegistrationTest {
       )
       val credentials = StaticCredentialsProvider(null, null, null, SignalServiceAddress.DEFAULT_DEVICE_ID, DEVICE_PASSWORD)
       val socket = PushServiceSocket(configuration, credentials, "MollySocket-test", false)
-      val manager = SignalServiceAccountManager(null, null, socket, mockk<GroupsV2Operations>())
+      val manager = SignalServiceAccountManager(null, null, socket, null, mockk<GroupsV2Operations>())
       val attributes = AccountAttributes(
         signalingKey = null,
         registrationId = 123,
@@ -176,7 +178,16 @@ class SignalServiceAccountManagerLinkedRegistrationTest {
         registrationLock = null,
         unidentifiedAccessKey = null,
         unrestrictedUnidentifiedAccess = true,
-        capabilities = AccountAttributes.Capabilities(false, true, true, true, true, false),
+        capabilities = AccountAttributes.Capabilities(
+          storage = false,
+          versionedExpirationTimer = true,
+          attachmentBackfill = true,
+          spqr = true,
+          usernameChangeSyncMessage = true,
+          optionalPhoneNumber = false,
+          replyPrivately = true,
+          adminRemoveAndDelete = true
+        ),
         discoverableByPhoneNumber = false,
         name = "ZW5jcnlwdGVkLW5hbWU=",
         pniRegistrationId = 456,

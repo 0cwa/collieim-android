@@ -23,7 +23,6 @@ data class LinkDeviceSettingsState(
   val bottomSheetVisible: Boolean = false,
   val deviceToEdit: Device? = null,
   val shouldCancelArchiveUpload: Boolean = false,
-  val debugLogUrl: String? = null,
   val isInternalUser: Boolean = false
 ) {
   sealed interface DialogState {
@@ -34,7 +33,6 @@ data class LinkDeviceSettingsState(
     data object SyncingTimedOut : DialogState
     data class SyncingFailed(val deviceId: Int, val deviceRegistrationId: Int, val syncFailType: SyncFailType) : DialogState
     data class DeviceUnlinked(val deviceCreatedAt: Long) : DialogState
-    data object LoadingDebugLog : DialogState
     data object ContactSupport : DialogState
   }
 
@@ -50,7 +48,6 @@ data class LinkDeviceSettingsState(
     data object ShowFinishedSheet : OneTimeEvent
     data object HideFinishedSheet : OneTimeEvent
     data object LaunchQrCodeScanner : OneTimeEvent
-    data object LaunchEmail : OneTimeEvent
   }
 
   enum class QrCodeState {

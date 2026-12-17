@@ -2,6 +2,7 @@ package org.whispersystems.signalservice.internal.websocket
 
 import io.mockk.Runs
 import io.mockk.clearAllMocks
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -9,15 +10,20 @@ import io.mockk.verify
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.core.Single
 import io.reactivex.rxjava3.observers.TestObserver
+import kotlinx.coroutines.runBlocking
 import okio.ByteString.Companion.toByteString
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
+import org.signal.core.util.logging.Log
 import org.signal.libsignal.internal.CompletableFuture
 import org.signal.libsignal.net.ChatConnection
 import org.signal.libsignal.net.ChatConnectionListener
@@ -36,11 +42,14 @@ import org.whispersystems.signalservice.api.websocket.WebSocketConnectionState
 import org.whispersystems.signalservice.internal.push.OutgoingPushMessageList
 import org.whispersystems.signalservice.internal.push.http.CancelationSignal
 import java.io.IOException
+import java.net.SocketException
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.time.Duration.Companion.seconds
 
 class LibSignalChatConnectionTest {
 
@@ -67,6 +76,7 @@ class LibSignalChatConnectionTest {
   fun before() {
     clearAllMocks()
     every { healthMonitor.onMessageError(any(), any()) }
+    every { healthMonitor.onKeepAliveResponse(any(), any()) }
     every { healthMonitor.onReceivedAlerts(any(), any()) }
     every { healthMonitor.onServerTimestamp(any(), any()) } just Runs
 
@@ -107,6 +117,11 @@ class LibSignalChatConnectionTest {
     every { chatConnection.start() } returns Unit
     every { chatConnection.info() } returns connectionInfo
     every { connectionInfo.isDirect() } returns true
+  }
+
+  @After
+  fun after() {
+    Log.initialize()
   }
 
   @Test
@@ -279,6 +294,92 @@ class LibSignalChatConnectionTest {
     observer.assertNoConsecutiveDuplicates()
   }
 
+  @Test
+  fun keepAliveSuccess() {
+    setupConnectedConnection()
+
+    sendLatch = CountDownLatch(1)
+
+    connection.sendKeepAlive()
+    sendLatch!!.await(100, TimeUnit.MILLISECONDS)
+
+    verify(exactly = 1) {
+      healthMonitor.onKeepAliveResponse(any(), false)
+    }
+    verify(exactly = 0) {
+      healthMonitor.onMessageError(any(), any())
+    }
+  }
+
+  @Test
+  fun keepAliveFailure() {
+    for (response in listOf(RESPONSE_ERROR, RESPONSE_SERVER_ERROR)) {
+      clearMocks(healthMonitor)
+
+      every { chatConnection.send(any()) } answers {
+        delay {
+          it.complete(response)
+          sendLatch?.countDown()
+        }
+      }
+
+      setupConnectedConnection()
+
+      sendLatch = CountDownLatch(1)
+
+      connection.sendKeepAlive()
+      sendLatch!!.await(100, TimeUnit.MILLISECONDS)
+
+      verify(exactly = 1) {
+        healthMonitor.onMessageError(response.status, false)
+      }
+      verify(exactly = 0) {
+        healthMonitor.onKeepAliveResponse(any(), any())
+      }
+    }
+  }
+
+  @Test
+  fun keepAliveConnectionFailure() {
+    val connectionFailure = RuntimeException("Sending keep-alive failed")
+
+    val keepAliveFailureLatch = CountDownLatch(1)
+    disconnectLatch = CountDownLatch(1)
+
+    every { chatConnection.send(any()) } answers {
+      delay {
+        it.completeExceptionally(connectionFailure)
+        keepAliveFailureLatch.countDown()
+      }
+    }
+
+    setupConnectedConnection()
+
+    val observer = TestObserver<WebSocketConnectionState>()
+    connection.state.subscribe(observer)
+
+    connection.sendKeepAlive()
+
+    keepAliveFailureLatch.await(100, TimeUnit.MILLISECONDS)
+    disconnectLatch!!.await(100, TimeUnit.MILLISECONDS)
+    observer.awaitCount(3)
+
+    observer.assertNotComplete()
+    observer.assertValues(
+      WebSocketConnectionState.CONNECTED,
+      WebSocketConnectionState.DISCONNECTING,
+      WebSocketConnectionState.DISCONNECTED
+    )
+    observer.assertNoConsecutiveDuplicates()
+    verify(exactly = 1) {
+      chatConnection.disconnect()
+    }
+    verify(exactly = 0) {
+      healthMonitor.onKeepAliveResponse(any(), any())
+      healthMonitor.onMessageError(any(), any())
+    }
+  }
+
   // Test that an incoming "connection interrupted" event from ChatConnection sets our state to DISCONNECTED.
   @Test
   fun connectionInterruptedTest() {
@@ -300,6 +401,7 @@ class LibSignalChatConnectionTest {
     )
     observer.assertNoConsecutiveDuplicates()
     verify(exactly = 0) {
+      healthMonitor.onKeepAliveResponse(any(), any())
       healthMonitor.onMessageError(any(), any())
     }
   }
@@ -588,6 +690,63 @@ class LibSignalChatConnectionTest {
     }
   }
 
+  @Test
+  fun `sendRequestSuspend logs libsignal request failures without a stack trace`() {
+    val logger = WarningCapturingLogger()
+    Log.initialize(logger)
+    setupConnectedConnection()
+
+    every { chatConnection.send(any()) } answers {
+      delay { it.completeExceptionally(ChatServiceException("timed out while sending a request")) }
+    }
+
+    assertThrows(SocketException::class.java) {
+      runBlocking { connection.sendRequestSuspend(WebSocketRequestMessage("GET", "/test"), 1.seconds) }
+    }
+
+    val warning = logger.warnings.single { it.first?.contains("[sendRequestSuspend]") == true }
+    assertTrue(warning.first!!.contains("ChatServiceException: timed out while sending a request"))
+    assertNull(warning.second)
+  }
+
+  @Test
+  fun `sendRequestSuspend logs unexpected failures with a stack trace`() {
+    val logger = WarningCapturingLogger()
+    Log.initialize(logger)
+    setupConnectedConnection()
+
+    val unexpected = IllegalStateException("unexpected")
+    every { chatConnection.send(any()) } answers {
+      delay { it.completeExceptionally(unexpected) }
+    }
+
+    assertThrows(SocketException::class.java) {
+      runBlocking { connection.sendRequestSuspend(WebSocketRequestMessage("GET", "/test"), 1.seconds) }
+    }
+
+    val warning = logger.warnings.single { it.first?.contains("[sendRequestSuspend]") == true }
+    assertNotNull(warning.second)
+  }
+
+  @Test
+  fun `sendRequest logs libsignal request failures without a stack trace`() {
+    val logger = WarningCapturingLogger()
+    Log.initialize(logger)
+    setupConnectedConnection()
+
+    every { chatConnection.send(any()) } answers {
+      delay { it.completeExceptionally(ChatServiceException("timed out while sending a request")) }
+    }
+
+    val observer = connection.sendRequest(WebSocketRequestMessage("GET", "/test")).test()
+    observer.awaitDone(1, TimeUnit.SECONDS)
+    observer.assertError(SocketException::class.java)
+
+    val warning = logger.warnings.single { it.first?.contains("[sendRequest]") == true }
+    assertTrue(warning.first!!.contains("ChatServiceException: timed out while sending a request"))
+    assertNull(warning.second)
+  }
+
   private fun <T> delay(action: ((CompletableFuture<T>) -> Unit)): CompletableFuture<T> {
     val future = CompletableFuture<T>()
     executor.submit {
@@ -609,5 +768,21 @@ class LibSignalChatConnectionTest {
 
   companion object {
     private val RESPONSE_SUCCESS = ChatConnection.Response(200, "", emptyMap(), byteArrayOf())
+    private val RESPONSE_ERROR = ChatConnection.Response(400, "", emptyMap(), byteArrayOf())
+    private val RESPONSE_SERVER_ERROR = ChatConnection.Response(500, "", emptyMap(), byteArrayOf())
+  }
+
+  private class WarningCapturingLogger : Log.Logger() {
+    val warnings: MutableList<Pair<String?, Throwable?>> = Collections.synchronizedList(mutableListOf())
+
+    override fun v(tag: String, message: String?, t: Throwable?, keepLonger: Boolean) = Unit
+    override fun d(tag: String, message: String?, t: Throwable?, keepLonger: Boolean) = Unit
+    override fun i(tag: String, message: String?, t: Throwable?, keepLonger: Boolean) = Unit
+    override fun w(tag: String, message: String?, t: Throwable?, keepLonger: Boolean) {
+      warnings += message to t
+    }
+    override fun e(tag: String, message: String?, t: Throwable?, keepLonger: Boolean) = Unit
+    override fun flush() = Unit
+    override fun clear() = Unit
   }
 }

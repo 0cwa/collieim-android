@@ -48,7 +48,8 @@ fun V2ConversationItemMediaIncomingBinding.bridge(): V2ConversationItemMediaBind
     footerStarred = conversationItemFooterStarred,
     starredSource = conversationItemStarredSource,
     starredSourceWrapper = conversationItemStarredSourceWrapper,
-    starredSourceAvatar = conversationItemStarredSourceAvatar
+    starredSourceAvatar = conversationItemStarredSourceAvatar,
+    starredSourceUnstarButton = conversationItemStarredUnstarButton
   )
 
   return V2ConversationItemMediaBindingBridge(

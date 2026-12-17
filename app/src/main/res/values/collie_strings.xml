@@ -14,12 +14,16 @@
     <string name="UnifiedPushSettingsFragment__remove_relay_access_title">Remove relay access</string>
     <string name="UnifiedPushSettingsFragment__remove_relay_access_summary">Use Linked devices on your primary phone</string>
     <string name="UnifiedPushSettingsFragment__remove_relay_access_message">Switch delivery to WebSocket first. On your primary phone, open Settings &gt; Linked devices and unlink the relay to revoke its access.</string>
+    <string name="UnifiedPushSettingsFragment__remove_relay_access_linked_message">To revoke the relay’s Signal access, open Settings &gt; Linked devices on your primary phone and unlink the relay.\n\nClearing local relay setup only removes the saved relay state on this linked device, switches delivery to WebSocket if needed, and lets you pair again with a fresh QR code.</string>
+    <string name="UnifiedPushSettingsFragment__remove_relay_access_linked_confirm">Clear local setup</string>
+    <string name="UnifiedPushSettingsFragment__remove_relay_access_linked_done">Local relay setup cleared. You can now pair with a fresh QR code.</string>
+    <string name="UnifiedPushSettingsFragment__remove_relay_access_linked_failed">Could not clear local relay setup.</string>
     <!-- Collie -->
     <!-- Title of the later reminder about the same linked device, not a second linking event. -->
     <string name="NewLinkedDeviceNotification__reminder_new_device_linked">Reminder: A new device was linked</string>
     <string name="donate_collie_url" translatable="false">https://liberapay.com/Collie</string>
     <string name="donate_molly_url" translatable="false">https://opencollective.com/mollyim</string>
-    <string name="AppSettingsFragment__donate_to_collie">Donate to Collie 🧡🦴</string>
+    <string name="AppSettingsFragment__donate_to_collie">Donate to Collie 🦴</string>
     <string name="AppSettingsFragment__donate_to_molly">Donate to Molly</string>
     <string name="DonateMegaphone__support_collie">Support Collie</string>
     <string name="DonateMegaphone__collie_support_body">If you enjoy Collie, consider supporting its development with a donation.</string>
@@ -89,4 +93,8 @@
     <string name="BarkupSettings__disconnect">Disconnect</string>
     <string name="BarkupSettings__disconnect_info">Disconnecting stops uploads from this device. Backups on the server stay there.</string>
     <string name="BarkupSettings__disconnect_failed">Could not disconnect Barkup on this device. Try again.</string>
+    <string name="ConversationSettings__collie_section_title">Collie</string>
+    <string name="ConversationSettings__collie_section_footer">These settings apply only to this chat on this device.</string>
+    <string name="CollieStarredMessages__unstar">Unstar</string>
+    <string name="collie_asset_statements" translatable="false">[{\"include\": \"https://collie.im/.well-known/assetlinks.json\"}]</string>
 </resources>

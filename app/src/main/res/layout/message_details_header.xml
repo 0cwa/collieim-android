@@ -128,6 +128,47 @@
                 app:layout_constraintTop_toBottomOf="@+id/message_details_header_expires_in"
                 tools:text="@string/message_details_header_via" />
 
+            <LinearLayout
+                android:id="@+id/message_details_header_sending_device_container"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="48dp"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@+id/message_details_header_transport"
+                tools:visibility="visible">
+
+                <TextView
+                    android:id="@+id/message_details_header_sending_device"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:textAppearance="@style/Signal.Text.BodyMedium"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone"
+                    tools:text="Sending device ID Primary device (1)"
+                    tools:visibility="visible" />
+
+                <androidx.appcompat.widget.AppCompatImageButton
+                    android:id="@+id/message_details_header_sending_device_copy"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/MessageDetailsHeader__copy_sending_device_id"
+                    android:padding="14dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/symbol_copy_android_24"
+                    android:visibility="gone"
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    tools:visibility="visible" />
+
+            </LinearLayout>
+
         </androidx.constraintlayout.widget.ConstraintLayout>
 
         <com.google.android.material.button.MaterialButton

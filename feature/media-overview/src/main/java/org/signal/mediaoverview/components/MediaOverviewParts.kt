@@ -149,6 +149,7 @@ internal fun SelectedCheck(modifier: Modifier = Modifier) {
 @Composable
 internal fun MediaContextMenu(
   item: MediaOverviewItem,
+  attachmentRemovalEnabled: Boolean,
   onEvent: (MediaOverviewEvent) -> Unit
 ) {
   DropdownMenus.Menu(
@@ -181,6 +182,15 @@ internal fun MediaContextMenu(
         label = R.string.MediaOverviewScreen__save,
         testTag = MediaOverviewTestTags.CONTEXT_MENU_SAVE,
         onClick = { onEvent(MediaOverviewEvent.ContextMenuSaveClicked) }
+      )
+    }
+
+    if (attachmentRemovalEnabled && item.canRemoveAttachment) {
+      ContextMenuItem(
+        icon = CoreUiR.drawable.symbol_file_slash_24,
+        label = R.string.MediaOverviewScreen__remove_attachment,
+        testTag = MediaOverviewTestTags.CONTEXT_MENU_REMOVE_ATTACHMENT,
+        onClick = { onEvent(MediaOverviewEvent.ContextMenuRemoveAttachmentClicked) }
       )
     }
 

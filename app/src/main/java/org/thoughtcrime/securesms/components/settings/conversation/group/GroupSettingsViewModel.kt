@@ -53,12 +53,19 @@ class GroupSettingsViewModel(
   private val isCallInfoVariant: Boolean = callMessageIds.isNotEmpty()
 
   private val _state = MutableStateFlow(
-    GroupSettingsState(
-      groupId = groupId,
-      isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
-      starredMessagesEnabled = repository.isStarredMessagesEnabled(),
-      displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled()
-    )
+    repository.isAllCallingDisabled().let { allCallingDisabled ->
+      GroupSettingsState(
+        groupId = groupId,
+        isDeprecatedOrUnregistered = repository.isDeprecatedOrUnregistered(),
+        starredMessagesEnabled = repository.isStarredMessagesEnabled(),
+        displayInternalRecipientDetails = repository.isInternalRecipientDetailsEnabled(),
+        callBar = CallBarState(
+          isVideoEnabled = !allCallingDisabled,
+          isAudioEnabled = !allCallingDisabled,
+          isCallingDisabled = allCallingDisabled
+        )
+      )
+    }
   )
 
   private val _actions = Channel<ConversationSettingsAction>(Channel.BUFFERED)
@@ -83,6 +90,11 @@ class GroupSettingsViewModel(
       .onEach { onEvent(GroupSettingsEvent.StoryViewStateChanged(it)) }
       .launchIn(viewModelScope)
 
+    repository
+      .observeAllCallingDisabled()
+      .onEach { onEvent(GroupSettingsEvent.AllCallingDisabledChanged(it)) }
+      .launchIn(viewModelScope)
+
     mediaRailPresenter
       .state
       .onEach { onEvent(GroupSettingsEvent.MediaRailStateChanged(it)) }
@@ -98,6 +110,19 @@ class GroupSettingsViewModel(
         .observeCalls(_state.map { it.threadId }, callMessageIds)
         .onEach { onEvent(GroupSettingsEvent.CallsChanged(it)) }
         .launchIn(viewModelScope)
+    }
+
+    if (repository.isStarredMessagesEnabled()) {
+      repository
+        .observeStarredMessageCount(_state.map { it.threadId })
+        .onEach { onEvent(GroupSettingsEvent.StarredMessagesCountChanged(it)) }
+        .launchIn(viewModelScope)
+    }
+
+    if (repository.isGroupHubsEnabled() && groupId.isV2) {
+      viewModelScope.launch {
+        onEvent(GroupSettingsEvent.GroupHubRoomCountLoaded(repository.getGroupHubRoomCount(groupId)))
+      }
     }
 
     viewModelScope.launch {
@@ -312,6 +337,21 @@ class GroupSettingsViewModel(
         mediaRailPresenter.onEvent(RecentMediaRailEvents.SourceChanged(event.threadId))
       }
 
+      is GroupSettingsEvent.StarredMessagesCountChanged -> {
+        _state.update { it.copy(starredMessagesCount = event.count) }
+      }
+
+      GroupSettingsEvent.GroupHubRoomCountRefreshRequested -> {
+        if (repository.isGroupHubsEnabled() && groupId.isV2) {
+          val count = repository.getGroupHubRoomCount(groupId)
+          _state.update { it.copy(groupHubRoomCount = count) }
+        }
+      }
+
+      is GroupSettingsEvent.GroupHubRoomCountLoaded -> {
+        _state.update { it.copy(groupHubRoomCount = event.count) }
+      }
+
       is GroupSettingsEvent.MediaRailEvent -> {
         mediaRailPresenter.onEvent(event.event)
       }
@@ -322,6 +362,18 @@ class GroupSettingsViewModel(
 
       is GroupSettingsEvent.MediaRailAction -> {
         event.action.toConversationSettingsAction(sharedMediaLoader, state.threadId)?.let { _actions.send(it) }
+      }
+
+      is GroupSettingsEvent.AllCallingDisabledChanged -> {
+        _state.update {
+          it.copy(
+            callBar = it.callBar.copy(
+              isVideoEnabled = !event.disabled,
+              isAudioEnabled = !event.disabled,
+              isCallingDisabled = event.disabled
+            )
+          )
+        }
       }
     }
   }
@@ -417,17 +469,22 @@ class GroupSettingsViewModel(
         isMuteAvailable = true,
         isMuted = recipient.isMuted,
         isSearchAvailable = !isCallInfoVariant,
-        isAddToStoryAvailable = recipient.isPushV2Group && !recipient.isBlocked && recipient.isActiveGroup && repository.isAddToStoryAvailable()
+        isAddToStoryAvailable = recipient.isPushV2Group && !recipient.isBlocked && recipient.isActiveGroup && repository.isAddToStoryAvailable(),
+        isVideoEnabled = !callBar.isCallingDisabled,
+        isAudioEnabled = !callBar.isCallingDisabled,
+        isCallingDisabled = callBar.isCallingDisabled
       ),
       disappearingMessagesLifespan = recipient.expiresInSeconds,
       canModifyBlockedState = repository.isBlockable(recipient),
       isArchived = isArchived,
       allMembers = details.members,
       isSelfAdmin = details.isSelfAdmin,
+      isSelfInGroup = details.isSelfInGroup,
       canAddToGroup = details.canAddMembers,
       canEditGroupAttributes = details.canEditGroupAttributes,
       isActive = details.isActive,
       isTerminated = details.isTerminated,
+      isDataDeleted = details.isDataDeleted,
       title = details.title,
       description = details.description,
       descriptionShouldLinkify = details.descriptionShouldLinkify,

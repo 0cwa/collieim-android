@@ -71,7 +71,7 @@ class AppearanceSettingsViewModel(
       }
 
       is AppearanceSettingsEvent.PaletteSelected -> {
-        val validCustom = currentState.isDynamicColorsAvailable && CustomThemeColor.fromSelection(event.palette) != null
+        val validCustom = currentState.customColorEnabled && currentState.isDynamicColorsAvailable && CustomThemeColor.fromSelection(event.palette) != null
         if (!currentState.userThemingEnabled || event.palette == currentState.palette ||
           (event.palette !in currentState.availablePalettes && !validCustom)
         ) return
@@ -122,6 +122,7 @@ class AppearanceSettingsViewModel(
       dynamicColors = AppearanceSettingsRepository.isDynamicColorsEnabled(),
       isDynamicColorsAvailable = AppearanceSettingsRepository.isDynamicColorsAvailable(),
       userThemingEnabled = CollieFlags.userTheming,
+      customColorEnabled = CollieFlags.customAppearanceColor,
       palette = if (CollieFlags.userTheming) AppearanceSettingsRepository.getPalette() else ThemePalettes.COLLIE,
       availablePalettes = if (CollieFlags.userTheming) AppearanceSettingsRepository.getAvailablePalettes() else emptyList(),
       pureBlack = CollieFlags.userTheming && AppearanceSettingsRepository.isPureBlackEnabled(),

@@ -139,7 +139,7 @@ class EncryptedArchiveRoundTripTest {
     assertTrue("source backup has no duplicable chat items", chatItems.isNotEmpty())
 
     val sizes = mutableListOf<Int>()
-    var lastBackup = ByteArray(0)
+    var largestBackup = ByteArray(0)
 
     repeat(4) {
       val out = ByteArrayOutputStream()
@@ -151,8 +151,11 @@ class EncryptedArchiveRoundTripTest {
           chatItems.forEach { writer.write(Frame(chatItem = it.copy(dateSent = it.dateSent + copy * 1_000L))) }
         }
       }
-      lastBackup = out.toByteArray()
-      sizes += lastBackup.size
+      val backup = out.toByteArray()
+      sizes += backup.size
+      if (backup.size > largestBackup.size) {
+        largestBackup = backup
+      }
     }
 
     Log.d(TAG, "Inflated backup sizes: $sizes")
@@ -160,11 +163,11 @@ class EncryptedArchiveRoundTripTest {
     assertTrue("identical content produced only one size, so padding was not randomized: $sizes", sizes.distinct().size > 1)
 
     val readBack = EncryptedBackupReader
-      .createForLocalOrLinking(SignalStore.backup.messageBackupKey, SELF_ACI, lastBackup.size.toLong()) { lastBackup.inputStream() }
+      .createForLocalOrLinking(SignalStore.backup.messageBackupKey, SELF_ACI, largestBackup.size.toLong()) { largestBackup.inputStream() }
       .use { it.asSequence().toList() }
     assertEquals("inflated backup did not round trip", frames.count { it.chatItem == null } + chatItems.size * COPIES, readBack.size)
 
-    val backupFile = File.createTempFile("large-padding", ".backup").apply { writeBytes(lastBackup) }
+    val backupFile = File.createTempFile("large-padding", ".backup").apply { writeBytes(largestBackup) }
     try {
       val validation = ArchiveValidator.validateLocalOrLinking(backupFile, SignalStore.backup.messageBackupKey, forTransfer = false)
       assertEquals("libsignal rejected a backup with large randomized padding", ArchiveValidator.ValidationResult.Success, validation)

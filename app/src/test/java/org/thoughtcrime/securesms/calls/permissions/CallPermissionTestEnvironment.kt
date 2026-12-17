@@ -1,5 +1,7 @@
 package org.thoughtcrime.securesms.calls.permissions
 
+import io.mockk.clearMocks
+import io.mockk.clearStaticMockk
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -14,6 +16,7 @@ import org.thoughtcrime.securesms.database.SQLiteDatabase
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.GroupRecord
 import org.thoughtcrime.securesms.database.model.RecipientRecord
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.v2.admission.AdmissionAccountState
 import org.thoughtcrime.securesms.groups.v2.admission.AdmissionMembership
@@ -48,11 +51,28 @@ internal class CallPermissionTestEnvironment {
   @Volatile private var state = CallPolicyState(account = accountId.toString())
   @Volatile private var groupAdmission = AdmissionAccountState(accountId.toString())
 
-  fun setUp() {
-    mockkStatic(SignalStore::class, Recipient::class, SignalDatabase::class)
-    // Kotlin calls the companion directly; mocking only the Java static bridge leaves
-    // Recipient.resolved executing its real recipient-cache lookup during stub recording.
-    mockkObject(SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
+  companion object {
+    fun installClassMocks() {
+      mockkStatic(SignalStore::class, Recipient::class, SignalDatabase::class)
+      // Kotlin calls the companion directly; mocking only the Java static bridge leaves
+      // Recipient.resolved executing its real recipient-cache lookup during stub recording.
+      mockkObject(CollieFlags, SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
+    }
+
+    fun uninstallClassMocks() {
+      unmockkObject(CollieFlags, SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
+      unmockkStatic(SignalStore::class, Recipient::class, SignalDatabase::class)
+    }
+  }
+
+  fun setUp(classScopedMocks: Boolean = false) {
+    if (classScopedMocks) {
+      clearStaticMockk(SignalStore::class, Recipient::class, SignalDatabase::class)
+      clearMocks(CollieFlags, SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
+    } else {
+      installClassMocks()
+    }
+    every { CollieFlags.callSafety } returns true
     every { SignalStore.isInitialized } returns true
     every { SignalStore.account } returns account
     every { SignalStore.callPermissions } returns values
@@ -98,11 +118,12 @@ internal class CallPermissionTestEnvironment {
     CallPermissions.endAllSessions()
   }
 
-  fun tearDown() {
+  fun tearDown(classScopedMocks: Boolean = false) {
     CallPermissions.setRevocationListener(Runnable {})
     CallPermissions.endAllSessions()
-    unmockkObject(SignalStore.Companion, Recipient.Companion, SignalDatabase.Companion)
-    unmockkStatic(SignalStore::class, Recipient::class, SignalDatabase::class)
+    if (!classScopedMocks) {
+      uninstallClassMocks()
+    }
   }
 
   /** Delivers the old immutable read result after an interleaved policy write has completed. */

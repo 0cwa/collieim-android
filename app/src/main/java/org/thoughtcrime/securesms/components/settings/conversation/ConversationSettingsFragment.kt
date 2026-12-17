@@ -20,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.IntRect
 import androidx.core.view.doOnPreDraw
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.Navigation
 import androidx.navigation.fragment.navArgs
@@ -51,6 +53,7 @@ import org.thoughtcrime.securesms.components.settings.conversation.individual.Re
 import org.thoughtcrime.securesms.conversation.translation.CollieglotIdentity
 import org.thoughtcrime.securesms.conversation.translation.InlineTranslationSetting
 import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.grouphub.GroupHubActivity
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.memberlabel.MemberLabelEducationSheet
@@ -126,6 +129,7 @@ class ConversationSettingsFragment : ComposeFragment() {
 
   private lateinit var addToGroupStoryDelegate: AddToGroupStoryDelegate
   private lateinit var nicknameLauncher: ActivityResultLauncher<NicknameActivity.Args>
+  private lateinit var chatWallpaperLauncher: ActivityResultLauncher<RecipientId?>
 
   private val navController get() = Navigation.findNavController(requireView())
 
@@ -141,6 +145,8 @@ class ConversationSettingsFragment : ComposeFragment() {
     nicknameLauncher = registerForActivityResult(NicknameActivity.Contract()) {
       // No result to handle -- the nickname is saved to the database, and the recipient observer picks it up
     }
+
+    chatWallpaperLauncher = registerForActivityResult(ChatWallpaperActivity.Contract()) {}
   }
 
   override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -206,7 +212,7 @@ class ConversationSettingsFragment : ComposeFragment() {
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
       onAvatarViewCreated = { avatarView = it },
       inlineTranslation = translationSetting(state.recipient.id),
-      callPermissionContent = { CallPermissionOverrideEntry(state.recipient) }
+      callPermissionContent = if (CollieFlags.callSafety) { { CallPermissionOverrideEntry(state.recipient) } } else null
     )
   }
 
@@ -249,6 +255,12 @@ class ConversationSettingsFragment : ComposeFragment() {
   private fun GroupContent() {
     val state by groupViewModel.state.collectAsStateWithLifecycle()
 
+    if (CollieFlags.groupHubs && state.groupId.isV2) {
+      LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        groupViewModel.onEvent(GroupSettingsEvent.GroupHubRoomCountRefreshRequested)
+      }
+    }
+
     CollectActions(groupViewModel.actions) { action -> handleAction(action) }
     NotifyWhenLoaded(state.isLoaded)
 
@@ -257,9 +269,9 @@ class ConversationSettingsFragment : ComposeFragment() {
       onEvent = groupViewModel::onEvent,
       onNavigationClick = { requireActivity().onBackPressedDispatcher.onBackPressed() },
       onAvatarViewCreated = { avatarView = it },
-      onGroupHubClick = { startActivity(GroupHubActivity.forGeneral(requireContext(), state.groupId)) },
+      onGroupHubClick = if (CollieFlags.groupHubs) { { startActivity(GroupHubActivity.forGeneral(requireContext(), state.groupId)) } } else null,
       inlineTranslation = translationSetting(state.recipient.id),
-      callPermissionContent = if (state.recipient.isPushV2Group) {
+      callPermissionContent = if (CollieFlags.callSafety && state.recipient.isPushV2Group) {
         { CallPermissionOverrideEntry(state.recipient) }
       } else {
         null
@@ -411,7 +423,7 @@ class ConversationSettingsFragment : ComposeFragment() {
         nicknameLauncher.launch(NicknameActivity.Args(action.recipientId, false))
       }
       is ConversationSettingsAction.OpenChatWallpaper -> {
-        startActivity(ChatWallpaperActivity.createIntent(requireContext(), action.recipientId))
+        chatWallpaperLauncher.launch(action.recipientId)
       }
       is ConversationSettingsAction.NavigateToSoundsAndNotifications -> {
         val directions = ConversationSettingsFragmentDirections.actionConversationSettingsFragmentToSoundsAndNotificationsSettingsFragment(action.recipientId)
@@ -502,7 +514,7 @@ class ConversationSettingsFragment : ComposeFragment() {
         LeaveGroupDialog.handleLeavePushGroup(requireActivity(), action.groupId.requirePush(), null)
       }
       is ConversationSettingsAction.ShowEndGroupDialog -> {
-        EndGroupDialog.show(requireActivity(), action.groupId, action.groupTitle)
+        EndGroupDialog.show(this, action.groupId, action.groupTitle)
       }
       is ConversationSettingsAction.ShowBlockDialog -> {
         BlockUnblockDialog.showBlockFor(requireContext(), action.recipient) {

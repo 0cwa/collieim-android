@@ -17,5 +17,6 @@ data class LabsSettingsState(
   val betterSearch: Boolean = false,
   val starredMessages: Boolean = false,
   val improvedMessageDeletion: Boolean = false,
-  val bluetoothVoiceNoteInput: Boolean = false
+  val bluetoothVoiceNoteInput: Boolean = false,
+  val composeChatList: Boolean = false
 )

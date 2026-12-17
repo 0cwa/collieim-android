@@ -42,4 +42,7 @@ sealed interface DataAndStorageSettingsEvent {
 
   /** Dismisses whatever is in [DataAndStorageSettingsState.dialog]. */
   data object DialogDismissed : DataAndStorageSettingsEvent
+
+  /** The user flipped the auto-download large files toggle. */
+  data class AutoDownloadLargeFilesToggled(val enabled: Boolean) : DataAndStorageSettingsEvent
 }

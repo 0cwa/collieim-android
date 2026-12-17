@@ -54,6 +54,9 @@ internal fun MediaOverviewBottomBar(
       shadowElevation = 4.dp,
       modifier = Modifier.fillMaxWidth()
     ) {
+      val compact = items.size >= 5
+      val horizontalPadding = if (compact) 4.dp else 6.dp
+      val labelStyle = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium
       Row(horizontalArrangement = Arrangement.SpaceEvenly) {
         items.forEach { item ->
           Column(
@@ -61,7 +64,7 @@ internal fun MediaOverviewBottomBar(
             modifier = Modifier
               .weight(1f)
               .clickable(onClick = item.onClick)
-              .padding(horizontal = 6.dp, vertical = 12.dp)
+              .padding(horizontal = horizontalPadding, vertical = 12.dp)
               .testTag(item.testTag)
           ) {
             Icon(
@@ -72,7 +75,7 @@ internal fun MediaOverviewBottomBar(
             )
             Text(
               text = item.label,
-              style = MaterialTheme.typography.bodyMedium,
+              style = labelStyle,
               textAlign = TextAlign.Center,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis

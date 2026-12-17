@@ -32,6 +32,11 @@ val buildTimestamp = providers.gradleProperty("collieBuildTimestamp")
 val buildRevision = providers.gradleProperty("collieBuildRevision")
 
 val testShard = providers.gradleProperty("collieAppTestShard")
+val testShards = providers.gradleProperty("collieAppTestShards")
+val testForks = providers.gradleProperty("collieAppTestForks")
+val testMaxHeap = providers.gradleProperty("collieAppTestMaxHeap")
+val testWeightsFile = rootProject.layout.projectDirectory.file("tooling/ci/app-test-weights.properties")
+val testWeightsText = providers.fileContents(testWeightsFile).asText.orElse("")
 val isolatedPushTests = providers.gradleProperty("isolatedPushTests").isPresent
 val imoTests = providers.gradleProperty("imoTests").isPresent
 val collieReleasePrepared = providers.gradleProperty("collieReleasePrepared").map { it.toBoolean() }.orElse(false)
@@ -145,15 +150,53 @@ pluginManager.withPlugin("com.android.application") {
   }
   }
 
-  // Unit tests run in two CI shards with a bounded heap.
+  // Unit tests run in CI shards with a bounded heap. CI also runs several test processes per shard.
   extensions.configure<ApplicationExtension> {
     testOptions.unitTests.all { task ->
-      task.maxHeapSize = "1g"
+      task.maxHeapSize = testMaxHeap.orNull?.takeIf { it.isNotBlank() } ?: "1g"
+      task.outputs.doNotCacheIf("Unit test results must never be reused from cache") { true }
+      testForks.orNull?.toInt()?.let { forks ->
+        require(forks >= 1)
+        task.maxParallelForks = forks
+      }
       testShard.orNull?.toInt()?.let { shard ->
-        require(shard in 0..1)
+        val shardCount = testShards.orNull?.toInt() ?: 2
+        require(shardCount >= 1)
+        require(shard in 0 until shardCount)
+        val rawWeights = testWeightsText.get()
+        val parsedWeights = rawWeights.lineSequence()
+          .map(String::trim)
+          .filter { it.isNotEmpty() && !it.startsWith("#") }
+          .mapNotNull { line ->
+            val sep = line.indexOf('=')
+            if (sep <= 0) null else {
+              val key = line.substring(0, sep).trim()
+              val weight = line.substring(sep + 1).trim().toIntOrNull()
+              if (key.isNotEmpty() && weight != null && weight > 0) key to weight else null
+            }
+          }
+          .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
+          .toList()
+        val loads = LongArray(shardCount)
+        val lptShardByClass = HashMap<String, Int>(parsedWeights.size * 2)
+        for ((classPath, weight) in parsedWeights) {
+          var best = 0
+          for (i in 1 until shardCount) {
+            if (loads[i] < loads[best]) best = i
+          }
+          lptShardByClass[classPath] = best
+          loads[best] += weight.toLong()
+        }
+        task.inputs.property("collieAppTestShard", shard)
+        task.inputs.property("collieAppTestShards", shardCount)
+        task.inputs.property("collieAppTestWeights", rawWeights.hashCode())
         task.include { element ->
           val className = element.relativePath.pathString.substringBefore('$').removeSuffix(".class")
-          element.isDirectory || Math.floorMod(className.hashCode(), 2) == shard
+          val assigned = lptShardByClass[className] ?: run {
+            val h = className.hashCode()
+            Math.floorMod(h xor (h ushr 16), shardCount)
+          }
+          element.isDirectory || assigned == shard
         }
       }
     }

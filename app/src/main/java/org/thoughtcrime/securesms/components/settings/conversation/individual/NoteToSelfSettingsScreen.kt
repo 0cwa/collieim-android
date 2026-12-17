@@ -18,11 +18,9 @@ import org.thoughtcrime.securesms.components.settings.conversation.shared.CallBa
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatColorAndWallpaperRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationHeader
 import org.thoughtcrime.securesms.components.settings.conversation.shared.ConversationSettingsScaffold
-import org.thoughtcrime.securesms.components.settings.conversation.shared.ChatTextFiltersRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.DisappearingMessagesRow
-import org.thoughtcrime.securesms.components.settings.conversation.shared.TimerNoticeRetentionRow
 import org.thoughtcrime.securesms.components.settings.conversation.shared.InternalDetailsButton
-import org.thoughtcrime.securesms.components.settings.conversation.shared.StarredMessagesRow
+import org.thoughtcrime.securesms.components.settings.conversation.shared.collieConversationSection
 import org.thoughtcrime.securesms.components.settings.conversation.shared.previewRecipient
 import org.thoughtcrime.securesms.components.settings.conversation.shared.sharedMediaSection
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -92,26 +90,20 @@ fun NoteToSelfSettingsScreen(
     }
 
     item {
-      TimerNoticeRetentionRow(state.recipient.id.toLong())
-    }
-
-    item {
-      ChatTextFiltersRow(state.recipient.id.toLong())
-    }
-
-    item {
       ChatColorAndWallpaperRow(onClick = { onEvent(IndividualSettingsEvent.ChatColorAndWallpaperClicked) })
-    }
-
-    if (state.starredMessagesEnabled) {
-      item {
-        StarredMessagesRow(onClick = { onEvent(IndividualSettingsEvent.StarredMessagesClicked) })
-      }
     }
 
     sharedMediaSection(
       state = state.mediaRail,
       onEvent = { onEvent(IndividualSettingsEvent.MediaRailEvent(it)) }
+    )
+
+    collieConversationSection(
+      recipientId = state.recipient.id.toLong(),
+      starredMessagesEnabled = state.starredMessagesEnabled,
+      starredMessagesCount = state.starredMessagesCount,
+      onStarredMessagesClick = { onEvent(IndividualSettingsEvent.StarredMessagesClicked) },
+      canConfigureCollieOverrides = true
     )
   }
 }

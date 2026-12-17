@@ -11,10 +11,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.reactivex.rxjava3.core.Flowable
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.rx3.asFlowable
@@ -23,15 +26,36 @@ import org.signal.core.util.concurrent.SignalDispatchers
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
 import org.thoughtcrime.securesms.calls.log.CallLogFilter
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
+import org.thoughtcrime.securesms.flags.CollieFlags
+import org.thoughtcrime.securesms.grouphub.GroupHubStore
 import org.thoughtcrime.securesms.main.setup.StatusLine
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.recipients.Recipient
+import org.thoughtcrime.securesms.search.SearchFilter
 
 class MainToolbarViewModel : ViewModel() {
   private val internalStateFlow = MutableStateFlow(MainToolbarState())
   private val internalEvents = MutableSharedFlow<Event>()
+  private val groupHubRefreshTriggers = MutableSharedFlow<Unit>(
+    extraBufferCapacity = 1,
+    onBufferOverflow = BufferOverflow.DROP_OLDEST
+  )
 
   val state: StateFlow<MainToolbarState> = internalStateFlow
+
+  init {
+    if (CollieFlags.groupHubs) {
+      viewModelScope.launch(SignalDispatchers.IO) {
+        merge(
+          GroupHubStore.changes.map { },
+          groupHubRefreshTriggers
+        ).collect {
+          val count = GroupHubStore.configuredHubCountForCurrentAccount()
+          internalStateFlow.update { it.copy(configuredHubsCount = count) }
+        }
+      }
+    }
+  }
 
   fun setSetupStatus(statusLine: StatusLine, hasSetupItems: Boolean) {
     internalStateFlow.update { it.copy(statusLine = statusLine, hasSetupItems = hasSetupItems) }
@@ -46,6 +70,10 @@ class MainToolbarViewModel : ViewModel() {
       internalStateFlow.update {
         it.copy(self = self)
       }
+    }
+
+    if (CollieFlags.groupHubs) {
+      groupHubRefreshTriggers.tryEmit(Unit)
     }
 
     internalStateFlow.update {
@@ -63,9 +91,32 @@ class MainToolbarViewModel : ViewModel() {
     }
   }
 
+  /**
+   * Has the toolbar take its colour straight from [tint], so that it changes in the same frame as everything else
+   * reading it.
+   */
+  fun setScrollTint(tint: ScrollTint) {
+    internalStateFlow.update { it.copy(scrollTint = tint) }
+  }
+
+  /**
+   * Stops following [tint], unless another pane has shared its own since. The toolbar keeps the colour it had.
+   */
+  fun clearScrollTint(tint: ScrollTint) {
+    internalStateFlow.update {
+      if (it.scrollTint === tint) it.copy(scrollTint = null, toolbarColor = tint.barColor) else it
+    }
+  }
+
   fun setToolbarColor(@ColorInt color: Int) {
     internalStateFlow.update {
       it.copy(toolbarColor = Color(color))
+    }
+  }
+
+  fun setScrolled(isScrolled: Boolean) {
+    internalStateFlow.update {
+      it.copy(isScrolled = isScrolled)
     }
   }
 
@@ -95,7 +146,7 @@ class MainToolbarViewModel : ViewModel() {
     setToolbarMode(MainToolbarMode.BASIC, destination = MainListRoute.Chats)
   }
 
-  fun presentToolbarForStoriesLandingFragment() {
+  fun presentToolbarForStoriesLanding() {
     setToolbarMode(MainToolbarMode.FULL, destination = MainListRoute.Stories)
   }
 
@@ -133,8 +184,16 @@ class MainToolbarViewModel : ViewModel() {
       ""
     }
 
+    val clearSearch = newMode != MainToolbarMode.SEARCH
     internalStateFlow.update {
-      it.copy(mode = newMode, destination = destination ?: it.destination, searchQuery = newSearchQuery)
+      it.copy(
+        mode = newMode,
+        destination = destination ?: it.destination,
+        searchQuery = newSearchQuery,
+        searchFilter = if (clearSearch) SearchFilter.EMPTY else it.searchFilter,
+        searchFilterAuthorName = if (clearSearch) null else it.searchFilterAuthorName,
+        hasActiveSearchFilter = if (clearSearch) false else it.hasActiveSearchFilter
+      )
     }
 
     emitPossibleSearchStateChangeEvent(previousMode, newMode)
@@ -218,6 +277,16 @@ class MainToolbarViewModel : ViewModel() {
     }
   }
 
+  fun setSearchFilter(filter: SearchFilter, authorName: String?) {
+    internalStateFlow.update {
+      it.copy(
+        searchFilter = filter,
+        searchFilterAuthorName = if (filter.author != null) authorName else null,
+        hasActiveSearchFilter = !filter.isEmpty
+      )
+    }
+  }
+
   private fun emitPossibleSearchStateChangeEvent(previousMode: MainToolbarMode, mode: MainToolbarMode) {
     if (previousMode == MainToolbarMode.SEARCH && mode != MainToolbarMode.SEARCH) {
       emitEvent(Event.Search.Close)
@@ -237,6 +306,8 @@ class MainToolbarViewModel : ViewModel() {
       data object ApplyFilter : Chats
       data object ClearFilter : Chats
       data object CloseArchive : Chats
+      data object CloseActionMode : Chats
+      data object ShowSearchFilter : Chats
     }
 
     sealed interface CallLog : Event {

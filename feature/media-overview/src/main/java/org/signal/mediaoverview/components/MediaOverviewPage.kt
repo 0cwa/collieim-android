@@ -156,6 +156,7 @@ private fun MediaCell(
       isSelected = isSelected,
       showThread = state.isAllThreads,
       isContextMenuOpen = isContextMenuOpen,
+      attachmentRemovalEnabled = state.attachmentRemovalEnabled,
       audioPlayback = state.audioPlayback,
       onEvent = onEvent
     )
@@ -165,6 +166,7 @@ private fun MediaCell(
       isSelected = isSelected,
       showFileSize = state.showFileSizes,
       isContextMenuOpen = isContextMenuOpen,
+      attachmentRemovalEnabled = state.attachmentRemovalEnabled,
       sharedElements = sharedElements,
       onEvent = onEvent
     )

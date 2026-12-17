@@ -10,6 +10,8 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +27,7 @@ import org.signal.appsettings.managestorage.KeepMessagesSettingsEvent
 import org.signal.appsettings.managestorage.KeepMessagesSettingsState.Dialog
 import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.core.models.storage.KeepMessagesDuration
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
 import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
 
@@ -120,23 +123,47 @@ class KeepMessagesSettingsViewModelTest {
 
   @Test
   fun `custom durations use days to decide whether to confirm deletion`() = runTest(testDispatcher) {
-    every { signalStore.settings.keepMessagesDuration } returns KeepMessagesDuration.THIRTY_DAYS
-    val viewModel = createViewModel()
-    val shorter = KeepMessagesDuration.Custom(7)
-    val longer = KeepMessagesDuration.Custom(45)
+    mockkObject(CollieFlags)
+    every { CollieFlags.customMessageRetention } returns true
+    try {
+      every { signalStore.settings.keepMessagesDuration } returns KeepMessagesDuration.THIRTY_DAYS
+      val viewModel = createViewModel()
+      val shorter = KeepMessagesDuration.Custom(7)
+      val longer = KeepMessagesDuration.Custom(45)
 
-    viewModel.onEvent(KeepMessagesSettingsEvent.DurationSelected(shorter))
+      viewModel.onEvent(KeepMessagesSettingsEvent.DurationSelected(shorter))
 
-    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmDuration(shorter))
-    verify(exactly = 0) { repository.setKeepMessagesDuration(any()) }
+      assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.ConfirmDuration(shorter))
+      verify(exactly = 0) { repository.setKeepMessagesDuration(any()) }
 
-    viewModel.onEvent(KeepMessagesSettingsEvent.DurationConfirmed)
-    viewModel.onEvent(KeepMessagesSettingsEvent.DurationSelected(longer))
+      viewModel.onEvent(KeepMessagesSettingsEvent.DurationConfirmed)
+      viewModel.onEvent(KeepMessagesSettingsEvent.DurationSelected(longer))
 
-    verify { repository.setKeepMessagesDuration(shorter) }
-    verify { repository.setKeepMessagesDuration(longer) }
-    assertThat(viewModel.state.value.selection).isEqualTo(longer)
-    assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+      verify { repository.setKeepMessagesDuration(shorter) }
+      verify { repository.setKeepMessagesDuration(longer) }
+      assertThat(viewModel.state.value.selection).isEqualTo(longer)
+      assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+    } finally {
+      unmockkObject(CollieFlags)
+    }
+  }
+
+  @Test
+  fun `custom duration is ignored when customMessageRetention is false`() = runTest(testDispatcher) {
+    mockkObject(CollieFlags)
+    every { CollieFlags.customMessageRetention } returns false
+    try {
+      every { signalStore.settings.keepMessagesDuration } returns KeepMessagesDuration.THIRTY_DAYS
+      val viewModel = createViewModel()
+
+      viewModel.onEvent(KeepMessagesSettingsEvent.DurationSelected(KeepMessagesDuration.Custom(7)))
+
+      verify(exactly = 0) { repository.setKeepMessagesDuration(any()) }
+      assertThat(viewModel.state.value.dialog).isEqualTo(Dialog.None)
+      assertThat(viewModel.state.value.selection).isEqualTo(KeepMessagesDuration.THIRTY_DAYS)
+    } finally {
+      unmockkObject(CollieFlags)
+    }
   }
 
   private fun createViewModel(): KeepMessagesSettingsViewModel {

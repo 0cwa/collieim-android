@@ -42,7 +42,7 @@ object ChatColorsMapper {
     put(SingleColorChatWallpaper.PINK, ChatColorsPalette.Bubbles.PLUM)
     put(SingleColorChatWallpaper.EGGPLANT, ChatColorsPalette.Bubbles.TAUPE)
     put(SingleColorChatWallpaper.SILVER, ChatColorsPalette.Bubbles.STEEL)
-    put(GradientChatWallpaper.SUNSET, ChatColorsPalette.Bubbles.autoDefault)
+    // GradientChatWallpaper.SUNSET intentionally falls through to dynamic Bubbles.autoDefault in getChatColors().
     put(GradientChatWallpaper.NOIR, ChatColorsPalette.Bubbles.MIDNIGHT)
     put(GradientChatWallpaper.HEATMAP, ChatColorsPalette.Bubbles.INFRARED)
     put(GradientChatWallpaper.AQUA, ChatColorsPalette.Bubbles.LAGOON)

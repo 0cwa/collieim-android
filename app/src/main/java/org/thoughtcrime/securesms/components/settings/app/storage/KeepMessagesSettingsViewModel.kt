@@ -17,6 +17,7 @@ import org.signal.appsettings.routes.navigateBack
 import org.signal.core.models.storage.KeepMessagesDuration
 import org.signal.core.ui.compose.EventDrivenViewModel
 import org.signal.core.util.logging.Log
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 
 /**
@@ -31,7 +32,12 @@ class KeepMessagesSettingsViewModel(
     private val TAG = Log.tag(KeepMessagesSettingsViewModel::class)
   }
 
-  private val _state = MutableStateFlow(KeepMessagesSettingsState(selection = SignalStore.settings.keepMessagesDuration))
+  private val _state = MutableStateFlow(
+    KeepMessagesSettingsState(
+      selection = SignalStore.settings.keepMessagesDuration,
+      allowCustomDuration = CollieFlags.customMessageRetention
+    )
+  )
 
   val state: StateFlow<KeepMessagesSettingsState> = _state.asStateFlow()
 
@@ -41,6 +47,7 @@ class KeepMessagesSettingsViewModel(
         parentEventEmitter.navigateBack()
       }
       is KeepMessagesSettingsEvent.DurationSelected -> {
+        if (event.duration is KeepMessagesDuration.Custom && !_state.value.allowCustomDuration) return
         val deletesMoreMessages = event.duration.duration < _state.value.selection.duration
         if (deletesMoreMessages) {
           _state.update { it.copy(dialog = Dialog.ConfirmDuration(event.duration)) }

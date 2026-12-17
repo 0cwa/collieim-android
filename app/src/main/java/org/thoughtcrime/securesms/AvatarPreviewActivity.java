@@ -8,6 +8,8 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.transition.TransitionInflater;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 
 import androidx.annotation.NonNull;
@@ -21,6 +23,7 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.target.Target;
@@ -28,12 +31,15 @@ import com.bumptech.glide.request.transition.Transition;
 import com.github.chrisbanes.photoview.PhotoView;
 
 import org.signal.core.models.recipients.RecipientId;
+import org.signal.core.ui.permissions.Permissions;
 import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.avatar.fallback.FallbackAvatar;
 import org.thoughtcrime.securesms.avatar.fallback.FallbackAvatarDrawable;
 import org.thoughtcrime.securesms.components.emoji.EmojiTextView;
 import org.thoughtcrime.securesms.contacts.avatars.ContactPhoto;
 import org.thoughtcrime.securesms.contacts.avatars.ProfileContactPhoto;
+import org.thoughtcrime.securesms.flags.CollieFlags;
+import org.thoughtcrime.securesms.profiles.AvatarPhotoSaver;
 import org.thoughtcrime.securesms.recipients.Recipient;
 import org.thoughtcrime.securesms.util.DynamicMediaPreviewTheme;
 import org.thoughtcrime.securesms.util.DynamicTheme;
@@ -68,6 +74,7 @@ public final class AvatarPreviewActivity extends PassphraseRequiredActivity {
   }
 
   private final DynamicTheme dynamicTheme = new DynamicMediaPreviewTheme();
+  private @Nullable ContactPhoto loadedContactPhoto;
 
   @Override
   protected void onPreCreate() {
@@ -124,6 +131,10 @@ public final class AvatarPreviewActivity extends PassphraseRequiredActivity {
       Drawable fallbackDrawable = new FallbackAvatarDrawable(context, fallbackAvatar);
 
       Resources resources = this.getResources();
+      int       maxSize   = Math.max(resources.getDisplayMetrics().widthPixels, resources.getDisplayMetrics().heightPixels);
+
+      loadedContactPhoto = null;
+      invalidateOptionsMenu();
 
       Glide.with(this)
               .asBitmap()
@@ -131,6 +142,7 @@ public final class AvatarPreviewActivity extends PassphraseRequiredActivity {
               .fallback(fallbackDrawable)
               .error(fallbackDrawable)
               .diskCacheStrategy(DiskCacheStrategy.ALL)
+              .downsample(DownsampleStrategy.CENTER_INSIDE)
               .addListener(new RequestListener<Bitmap>() {
                 @Override
                 public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Bitmap> target, boolean isFirstResource) {
@@ -144,10 +156,14 @@ public final class AvatarPreviewActivity extends PassphraseRequiredActivity {
                   return false;
                 }
               })
-              .into(new CustomTarget<Bitmap>() {
+              .into(new CustomTarget<Bitmap>(maxSize, maxSize) {
                 @Override
                 public void onResourceReady(@NonNull Bitmap resource, @Nullable Transition<? super Bitmap> transition) {
                   avatar.setImageDrawable(RoundedBitmapDrawableFactory.create(resources, resource));
+                  if (contactPhoto != null) {
+                    loadedContactPhoto = contactPhoto;
+                    invalidateOptionsMenu();
+                  }
                   startPostponedEnterTransition();
                 }
 
@@ -166,6 +182,30 @@ public final class AvatarPreviewActivity extends PassphraseRequiredActivity {
     fullscreenHelper.configureToolbarLayout(findViewById(R.id.toolbar_cutout_spacer), toolbar);
 
     fullscreenHelper.showAndHideWithSystemUI(getWindow(), findViewById(R.id.toolbar_layout));
+  }
+
+  @Override
+  public boolean onCreateOptionsMenu(@NonNull Menu menu) {
+    if (CollieFlags.INSTANCE.getSaveProfilePhotos() && loadedContactPhoto != null) {
+      getMenuInflater().inflate(R.menu.collie_avatar_preview, menu);
+      return true;
+    }
+    return super.onCreateOptionsMenu(menu);
+  }
+
+  @Override
+  public boolean onOptionsItemSelected(@NonNull MenuItem item) {
+    if (item.getItemId() == R.id.menu_save_avatar) {
+      AvatarPhotoSaver.saveFromActivity(this, loadedContactPhoto);
+      return true;
+    }
+    return super.onOptionsItemSelected(item);
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    Permissions.onRequestPermissionsResult(this, requestCode, permissions, grantResults);
   }
 
   @Override

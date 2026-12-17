@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "description": "Supplemental cross-platform sorting fixtures. Pinned grouping has priority. Unread first ignores direction. Nearest compares WGS-84 centers to sort.anchor. Missing primary values sort last in both directions. Ties use descending domain timestamp, then ascending ordinal ID.",
+  "chatDataset": [
+    { "id": "unread-b", "lastActivityMs": 20, "isUnread": true, "isPinned": false },
+    { "id": "unknown", "lastActivityMs": 60, "isUnread": null, "isPinned": false },
+    { "id": "pinned-read", "lastActivityMs": 50, "isUnread": false, "isPinned": true },
+    { "id": "read", "lastActivityMs": 30, "isUnread": false, "isPinned": false },
+    { "id": "unread-a", "lastActivityMs": 20, "isUnread": true, "isPinned": false },
+    { "id": "unread-old", "lastActivityMs": 10, "isUnread": true, "isPinned": false }
+  ],
+  "storyDataset": [
+    { "id": "wide", "createdAtMs": 10, "hasLocation": true, "locationPrecision": "approximate", "locationLat": 0, "locationLng": 0.02, "locationRadiusMeters": 5000 },
+    { "id": "center-b", "createdAtMs": 30, "hasLocation": true, "locationPrecision": "exact", "locationLat": 0, "locationLng": 0, "locationRadiusMeters": 0 },
+    { "id": "missing", "createdAtMs": 50, "hasLocation": false, "locationPrecision": null, "locationLat": null, "locationLng": null, "locationRadiusMeters": null },
+    { "id": "invalid", "createdAtMs": 60, "hasLocation": true, "locationPrecision": "exact", "locationLat": 91, "locationLng": 0, "locationRadiusMeters": 0 },
+    { "id": "center-a", "createdAtMs": 30, "hasLocation": true, "locationPrecision": "exact", "locationLat": 0, "locationLng": 0, "locationRadiusMeters": 0 },
+    { "id": "center-old", "createdAtMs": 20, "hasLocation": true, "locationPrecision": "exact", "locationLat": 0, "locationLng": 0, "locationRadiusMeters": 0 }
+  ],
+  "cases": [
+    {
+      "name": "unread-first-ascending-keeps-unknown-last",
+      "domain": "chat",
+      "sort": { "primary": "unreadFirst", "direction": "asc", "pinnedFirst": false },
+      "expectedSortedIds": ["unread-a", "unread-b", "unread-old", "pinned-read", "read", "unknown"]
+    },
+    {
+      "name": "unread-first-descending-keeps-unknown-last",
+      "domain": "chat",
+      "sort": { "primary": "unreadFirst", "direction": "desc", "pinnedFirst": false },
+      "expectedSortedIds": ["unread-a", "unread-b", "unread-old", "pinned-read", "read", "unknown"]
+    },
+    {
+      "name": "pinned-first-outranks-unread-first",
+      "domain": "chat",
+      "sort": { "primary": "unreadFirst", "direction": "desc", "pinnedFirst": true },
+      "expectedSortedIds": ["pinned-read", "unread-a", "unread-b", "unread-old", "read", "unknown"]
+    },
+    {
+      "name": "nearest-anchor-ignores-approximate-radius",
+      "domain": "story",
+      "sort": { "primary": "nearestToArea", "direction": "asc", "pinnedFirst": false, "anchor": { "lat": 0, "lng": 0 } },
+      "expectedSortedIds": ["center-a", "center-b", "center-old", "wide", "invalid", "missing"]
+    },
+    {
+      "name": "furthest-anchor-keeps-missing-and-invalid-last",
+      "domain": "story",
+      "sort": { "primary": "nearestToArea", "direction": "desc", "pinnedFirst": false, "anchor": { "lat": 0, "lng": 0 } },
+      "expectedSortedIds": ["wide", "center-a", "center-b", "center-old", "invalid", "missing"]
+    }
+  ]
+}

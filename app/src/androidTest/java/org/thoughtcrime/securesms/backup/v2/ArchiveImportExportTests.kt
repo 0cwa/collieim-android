@@ -11,6 +11,7 @@ import com.github.difflib.DiffUtils
 import com.github.difflib.UnifiedDiffUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,10 +27,14 @@ import org.signal.libsignal.messagebackup.ComparableBackup
 import org.signal.libsignal.messagebackup.MessageBackup
 import org.signal.libsignal.zkgroup.profiles.ProfileKey
 import org.signal.storage.keyvalue.KeyValueDatabase
+import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
+import org.thoughtcrime.securesms.preferences.widgets.PassphraseLockTriggerPreference
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
@@ -59,6 +64,7 @@ class ArchiveImportExportTests {
 
   @Test
   fun timerOffNoticeKeepsItsLocalDeadlineThroughNativeBackupRestore() {
+    assumeTrue("Requires TrailBlazer Beta event retention", CollieFlags.eventRetention)
     resetAllData()
     val asset = "$TESTS_FOLDER/chat_item_expiration_timer_update_00.binproto"
     val fixture = InstrumentationRegistry.getInstrumentation().context.assets.open(asset).readFully(true)
@@ -96,6 +102,13 @@ class ArchiveImportExportTests {
     assertTrue(import(input.toByteArray()) is ImportResult.Success)
     val key = SignalStore.backup.messageBackupKey
     val encrypted = BackupRepository.exportInMemoryForTests(plaintext = false, currentTime = backupTime)
+    val backupFile = File.createTempFile("timer-notice", ".backup", AppDependencies.application.cacheDir)
+    try {
+      backupFile.writeBytes(encrypted)
+      assertEquals(ArchiveValidator.ValidationResult.Success, ArchiveValidator.validateLocalOrLinking(backupFile, key, forTransfer = false))
+    } finally {
+      backupFile.delete()
+    }
 
     resetAllData()
     assertTrue(
@@ -107,8 +120,10 @@ class ArchiveImportExportTests {
       ) is ImportResult.Success
     )
 
+    val restoredMessage = SignalDatabase.messages.getMessagesBySentTimestamp(noticeDate).single()
+    assertEquals(deadline, SignalDatabase.messages.getLocalEventExpiryDeadlines()[restoredMessage.id])
+
     val exported = BackupRepository.exportInMemoryForTests(plaintext = true, currentTime = backupTime)
-    ComparableBackup.readUnencrypted(MessageBackup.Purpose.REMOTE_BACKUP, exported.inputStream(), exported.size.toLong())
     val restored = exported.toFrames().mapNotNull { it.chatItem }.single { it.dateSent == noticeDate && it.updateMessage?.expirationTimerChange != null }
     assertEquals(0L, restored.updateMessage!!.expirationTimerChange!!.expiresInMs)
     assertEquals(deadline, requireNotNull(restored.expireStartDate) + requireNotNull(restored.expiresInMs))
@@ -326,6 +341,11 @@ class ArchiveImportExportTests {
     runTests { it.startsWith("recipient_groups_") }
   }
 
+//  @Test
+  fun recipientGroupsDeletedTombstone() {
+    runTests { it.startsWith("recipient_groups_deleted_tombstone_") }
+  }
+
   //  @Test
   fun recipientSelf() {
     runTests { it.startsWith("recipient_self_") }
@@ -391,9 +411,28 @@ class ArchiveImportExportTests {
 
     val inputFileBytes: ByteArray = InstrumentationRegistry.getInstrumentation().context.resources.assets.open("$TESTS_FOLDER/$filename").readFully(true)
 
+    // Archive metadata must not change this device's lock configuration.
+    SignalStore.settings.screenLockEnabled = true
+    SignalStore.settings.screenLockTimeout = 123L
+    SignalStore.settings.passphraseTimeoutEnabled = true
+    SignalStore.settings.passphraseTimeout = 456
+    val localPassphraseTriggers = setOf("timeout", "screen_off")
+    SignalStore.molly.passphraseLockTimeout = 789L
+    SignalStore.molly.passphraseLockTrigger = PassphraseLockTriggerPreference(localPassphraseTriggers)
+    SignalStore.molly.appInactivityLockEnabled = true
+    SignalStore.molly.appInactivityLockTimeout = 654L
     val importResult = import(inputFileBytes)
     assertTrue(importResult is ImportResult.Success)
     val success = importResult as ImportResult.Success
+    if (!SignalStore.settings.screenLockEnabled || SignalStore.settings.screenLockTimeout != 123L ||
+      !SignalStore.settings.passphraseTimeoutEnabled || SignalStore.settings.passphraseTimeout != 456 ||
+      SignalStore.molly.passphraseLockTimeout != 789L ||
+      SignalStore.molly.passphraseLockTrigger.triggers != localPassphraseTriggers ||
+      !SignalStore.molly.appInactivityLockEnabled ||
+      SignalStore.molly.appInactivityLockTimeout != 654L
+    ) {
+      return TestResult.Failure(filename, "Import changed the device-local lock configuration")
+    }
 
     val generatedBackupData = BackupRepository.exportInMemoryForTests(plaintext = true, currentTime = success.backupTime)
     checkEquivalent(filename, inputFileBytes, generatedBackupData)?.let { return it }
@@ -448,16 +487,12 @@ class ArchiveImportExportTests {
 //      return TestResult.Failure(testName, "Imported backup contains unknown fields: ${importComparable.unknownFieldMessages.contentToString()}")
 //    }
 
-    // Molly's passphrase lock is device-local and does not restore Signal's screen-lock timeout.
-    // Check that the exported backup omits it, then remove only that field from the expected backup.
+    // Signal's screen-lock timeout is preserved as compatibility metadata and compared normally.
+    // Molly's device-local lock configuration is checked separately after import.
     val importFrames = import.toFrames()
-    val hasScreenLockTimeout = importFrames.any { it.account?.accountSettings?.screenLockTimeoutMinutes != null }
     val hasUnsupportedPaymentRecords = importFrames.any { it.isUnsupportedPaymentRecord() }
-    val canonicalImport = if (hasScreenLockTimeout || hasUnsupportedPaymentRecords) {
+    val canonicalImport = if (hasUnsupportedPaymentRecords) {
       val exportFrames = export.toFrames()
-      if (hasScreenLockTimeout && exportFrames.any { it.account?.accountSettings?.screenLockTimeoutMinutes != null }) {
-        return TestResult.Failure(testName, "Export unexpectedly retained the device-local screen-lock timeout")
-      }
       if (hasUnsupportedPaymentRecords && exportFrames.any { it.isUnsupportedPaymentRecord() }) {
         return TestResult.Failure(testName, "Export unexpectedly retained unsupported payment history")
       }
@@ -468,15 +503,7 @@ class ArchiveImportExportTests {
           for (frame in reader) {
             // Molly does not support Signal payments: these exact history records are omitted.
             if (frame.isUnsupportedPaymentRecord()) continue
-            val account = frame.account
-            val settings = account?.accountSettings
-            writer.write(
-              if (account != null && settings?.screenLockTimeoutMinutes != null) {
-                frame.copy(account = account.copy(accountSettings = settings.copy(screenLockTimeoutMinutes = null)))
-              } else {
-                frame
-              }
-            )
+            writer.write(frame)
           }
         }
       }

@@ -46,6 +46,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStub;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -79,6 +80,7 @@ import org.signal.core.util.eventbus.RestartableSubscription;
 import org.signal.core.util.eventbus.ThreadMode;
 import org.signal.core.util.logging.Log;
 import org.signal.remoteconfig.RemoteConfig;
+import org.signal.ringrtc.CallLinkRootKey;
 import org.thoughtcrime.securesms.calls.permissions.ManagedCallLinkRootKey;
 import org.thoughtcrime.securesms.BindableConversationItem;
 import org.thoughtcrime.securesms.R;
@@ -138,6 +140,7 @@ import org.thoughtcrime.securesms.recipients.Recipient;
 import org.thoughtcrime.securesms.recipients.RecipientForeverObserver;
 import org.thoughtcrime.securesms.revealable.ViewOnceMessageView;
 import org.thoughtcrime.securesms.stickers.StickerUrl;
+import org.thoughtcrime.securesms.util.AttachmentUtil;
 import org.thoughtcrime.securesms.util.DateUtils;
 import org.thoughtcrime.securesms.util.InterceptableLongClickCopyLinkSpan;
 import org.thoughtcrime.securesms.util.LongClickMovementMethod;
@@ -220,6 +223,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
   @Nullable private View                       starredSourceWrapper;
   @Nullable private TextView                   starredSourceView;
   @Nullable private AvatarImageView            starredSourceAvatar;
+  @Nullable private ImageButton                starredUnstarButton;
   private           AvatarImageView            contactPhoto;
   private           AlertView                  alertView;
   private           ReactionsConversationView  reactionsView;
@@ -521,6 +525,16 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
       return super.onInterceptTouchEvent(ev);
     } else {
       return true;
+    }
+  }
+
+  @Override
+  protected void onAttachedToWindow() {
+    super.onAttachedToWindow();
+    if (starredUnstarButton != null &&
+        displayMode instanceof ConversationItemDisplayMode.Starred &&
+        messageRecord != null) {
+      bindStarredUnstarListener(messageRecord.getId());
     }
   }
 
@@ -840,6 +854,10 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
     }
 
     bodyBubble.setQuoteViewProjection(null);
+
+    if (starredUnstarButton != null) {
+      starredUnstarButton.setOnClickListener(null);
+    }
 
     requestManager = null;
   }
@@ -1481,7 +1499,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
       );
       documentViewStub.get().setDocumentClickListener(new ThumbnailClickListener());
       documentViewStub.get().setCancelTransferClickListener(attachmentCancelClickListener);
-      documentViewStub.get().setResendTransferClickListener(new ResendClickListener(messageRecord));
+      documentViewStub.get().setResendTransferClickListener(messageRecord.isOutgoing() ? new ResendClickListener(messageRecord) : downloadClickListener);
       documentViewStub.get().setDownloadClickListener(singleDownloadClickListener);
       documentViewStub.get().setOnLongClickListener(passthroughClickListener);
 
@@ -1853,12 +1871,13 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
                          quote.getId(),
                          Recipient.live(quote.getAuthor()).get(),
                          quote.getDisplayText(),
-                         quote.isOriginalMissing(),
+                         quote.getMissingState(),
                          quote.getAttachment(),
                          isStoryReaction(current) ? current.getBody() : null,
                          quote.getQuoteType(),
                          false,
-                         conversationMessage.getQuoteMemberLabel());
+                         conversationMessage.getQuoteMemberLabel(),
+                         quote.getGroupRecipientId() != null ? Recipient.live(quote.getGroupRecipientId()).get() : null);
 
       quoteView.setWallpaperEnabled(hasWallpaper);
       quoteView.setVisibility(View.VISIBLE);
@@ -2156,6 +2175,7 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
         starredSourceWrapper = starredSourceStub.inflate();
         starredSourceView    = starredSourceWrapper.findViewById(R.id.conversation_item_starred_source);
         starredSourceAvatar  = starredSourceWrapper.findViewById(R.id.conversation_item_starred_source_avatar);
+        starredUnstarButton  = starredSourceWrapper.findViewById(R.id.conversation_item_starred_unstar_button);
         starredSourceStub    = null;
       }
 
@@ -2167,11 +2187,28 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
       if (starredSourceAvatar != null) {
         starredSourceAvatar.setAvatar(requestManager, current.getFromRecipient(), false);
       }
+      if (starredUnstarButton != null) {
+        starredUnstarButton.setVisibility(VISIBLE);
+        bindStarredUnstarListener(current.getId());
+      }
     } else {
       if (starredSourceWrapper != null) {
         starredSourceWrapper.setVisibility(GONE);
       }
+      if (starredUnstarButton != null) {
+        starredUnstarButton.setVisibility(GONE);
+        starredUnstarButton.setOnClickListener(null);
+      }
     }
+  }
+
+  private void bindStarredUnstarListener(long messageId) {
+    if (starredUnstarButton == null) return;
+    starredUnstarButton.setOnClickListener(v -> {
+      if (eventListener != null) {
+        eventListener.onUnstarMessageClicked(messageId);
+      }
+    });
   }
 
   private void adjustMarginsForSenderVisibility() {
@@ -2757,9 +2794,23 @@ public final class ConversationItem extends RelativeLayout implements BindableCo
         Log.w(TAG, "Ignoring MMS download.");
       } else {
         Log.i(TAG, "Scheduling push attachment downloads for " + slides.size() + " items");
+        boolean showFirstLargeFileDownload = false;
+        boolean hasSeenLargeFileDownload   = SignalStore.uiHints().getHasSeenAutoDownloadLargeFileSheet();
 
         for (Slide slide : slides) {
-          AttachmentDownloadJob.downloadAttachmentIfNeeded((DatabaseAttachment) slide.asAttachment());
+          DatabaseAttachment attachment = (DatabaseAttachment) slide.asAttachment();
+          String             jobId      = AttachmentDownloadJob.downloadAttachmentIfNeeded(attachment);
+
+          if (!hasSeenLargeFileDownload) {
+            boolean isQualifyingFile = slide.hasDocument() && jobId != null && (attachment.transferState == AttachmentTable.TRANSFER_PROGRESS_PENDING || attachment.transferState == AttachmentTable.TRANSFER_PROGRESS_FAILED);
+            if (isQualifyingFile && AttachmentUtil.isDocumentAutoDownloadBlockedBySize(getContext(), attachment, messageRecord, conversationRecipient.get())) {
+              showFirstLargeFileDownload = true;
+            }
+          }
+        }
+
+        if (showFirstLargeFileDownload && eventListener != null) {
+          eventListener.onFirstLargeAttachmentDownloadStarted();
         }
       }
     }

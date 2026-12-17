@@ -47,6 +47,8 @@ class SearchTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
     private const val TRIGGER_AFTER_INSERT = "message_ai"
     private const val TRIGGER_AFTER_DELETE = "message_ad"
     private const val TRIGGER_AFTER_UPDATE = "message_au"
+    val TRIGGER_NAMES = listOf(TRIGGER_AFTER_INSERT, TRIGGER_AFTER_DELETE, TRIGGER_AFTER_UPDATE)
+
     private const val AFTER_MESSAGE_DELETE_TRIGGER = """
       CREATE TRIGGER $TRIGGER_AFTER_DELETE AFTER DELETE ON ${MessageTable.TABLE_NAME} BEGIN
         INSERT INTO $FTS_TABLE_NAME($FTS_TABLE_NAME, $ID, $BODY, $THREAD_ID) VALUES('delete', old.${MessageTable.ID}, old.${MessageTable.BODY}, old.${MessageTable.THREAD_ID});
@@ -267,14 +269,18 @@ class SearchTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
     var totalBatches = 0
     var actualWorkTime = 0L
     var finished = false
+    var mergeStarted = false
 
     while (!finished) {
       var batchIterations = 0
       val batchStartTime = System.currentTimeMillis()
 
       writableDatabase.withinTransaction { db ->
-        // Note the negative page size -- see sqlite docs ref'd in kdoc
-        db.execSQL("INSERT INTO $FTS_TABLE_NAME ($FTS_TABLE_NAME, rank) values ('merge', -$pageSize)")
+        // A negative page size starts a new merge, so only the first command uses one -- see sqlite docs ref'd in kdoc
+        if (!mergeStarted) {
+          db.execSQL("INSERT INTO $FTS_TABLE_NAME ($FTS_TABLE_NAME, rank) values ('merge', -$pageSize)")
+          mergeStarted = true
+        }
         var previousCount = SqlUtil.getTotalChanges(db)
 
         val iterativeStatement = db.compileStatement("INSERT INTO $FTS_TABLE_NAME ($FTS_TABLE_NAME, rank) values ('merge', $pageSize)")

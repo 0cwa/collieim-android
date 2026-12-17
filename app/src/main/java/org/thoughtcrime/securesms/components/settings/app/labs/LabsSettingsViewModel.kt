@@ -63,6 +63,10 @@ class LabsSettingsViewModel(
         LabsSettingsRepository.setBluetoothVoiceNoteInput(event.enabled)
         _state.update { it.copy(bluetoothVoiceNoteInput = event.enabled) }
       }
+      is LabsSettingsEvent.ComposeChatListToggled -> {
+        LabsSettingsRepository.setComposeChatList(event.enabled)
+        _state.update { it.copy(composeChatList = event.enabled) }
+      }
     }
   }
 }

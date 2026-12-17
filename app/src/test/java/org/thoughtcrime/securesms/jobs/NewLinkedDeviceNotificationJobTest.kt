@@ -63,7 +63,6 @@ class NewLinkedDeviceNotificationJobTest {
     self = mockk()
     every { Recipient.self() } returns self
     every { self.isRegistered } returns true
-    every { RemoteConfig.useAppSettingsNavigation } returns false
     val seededStore = KeyValueDataSet().apply { putInteger("misc.first_install_version", 1) }
     misc = MiscellaneousValues(KeyValueStore(SnapshotKeyValuePersistentStorage(seededStore), Runnable::run), context)
     every { SignalStore.misc } returns misc

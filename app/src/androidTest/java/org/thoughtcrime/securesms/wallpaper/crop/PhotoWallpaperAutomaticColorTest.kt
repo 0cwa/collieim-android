@@ -53,6 +53,7 @@ import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.testing.actions.scrollToDescendant
 import org.thoughtcrime.securesms.util.DynamicTheme
 import org.thoughtcrime.securesms.wallpaper.ChatWallpaperPreviewActivity
+import org.thoughtcrime.securesms.wallpaper.ChatWallpaperPreviewContract
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CompletableFuture
@@ -110,7 +111,10 @@ class PhotoWallpaperAutomaticColorTest {
       ChatColorSelectionRepository.create(harness.context, recipientId).getChatColors { picker.complete(it) }
       assertEquals(color.asSingleColor(), picker.get(10, TimeUnit.SECONDS).asSingleColor())
 
-      val preview = ChatWallpaperPreviewActivity.create(harness.context, wallpaper, recipientId, false)
+      val preview = ChatWallpaperPreviewContract().createIntent(
+        harness.context,
+        ChatWallpaperPreviewContract.Args(wallpaper, recipientId, dimInDarkTheme = false)
+      )
       ActivityScenario.launch<ChatWallpaperPreviewActivity>(preview).use { scenario ->
         compose.waitUntil(timeoutMillis = 10_000) {
           var photoReady = false

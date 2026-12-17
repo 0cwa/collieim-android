@@ -7,9 +7,17 @@
   "resource": "libsignal_jni_testing_amd64.so",
   "public_url": null,
   "complete_host_build_recipe": "tooling/host-tests/build_libsignal.py",
-  "prepared_libsignal_tree": "3070b7fd0192ebc4daec368a8fad70932950da1d",
+  "prepared_libsignal_tree": "95a66c7ac6dc705dca64177e23da724232b65108",
   "generated_resources": "build/host-tests/resources",
   "generated_receipt": "build/host-tests/receipt.json",
   "gradle_property": "collieHostJniDir",
-  "limitation": "Generated Linux host JNI is for JVM tests only. It is not a production Maven input and must never be packaged in an APK. Build and test results are recorded by CI, not by this manifest."
+  "limitation": "Generated Linux host JNI is for JVM tests only. It is not a production Maven input and must never be packaged in an APK. Build and test results are recorded by CI, not by this manifest.",
+  "source_revision": "99d56dde75071cfdb886d3fefb41da3dda409f10",
+  "client_version": "0.109.2",
+  "output_version": "0.109.2-collie.1",
+  "client_jar_sha256": "82efa90ababe9343588fe9a4ce62eccabc8530b7805a9edea3e955cea13c2545",
+  "rust_version": "1.98.1",
+  "patch_revision": "a2fb80fe5191774e60e4d6c14caf8f7e55072e1f",
+  "patch_path": "patches/libsignal-0.109.2-attributed.mbox",
+  "patch_sha256": "56db63aafe770da39e249fcce6f9bac47cdffafa3734dab980ac85e0715e555e"
 }

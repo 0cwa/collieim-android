@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.conversation.translation
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Binder
@@ -14,9 +15,12 @@ import android.view.View
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.openActionBarOverflowOrOptionsMenu
+import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.Visibility
 import androidx.test.espresso.matcher.ViewMatchers.hasSibling
+import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -25,7 +29,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -60,6 +66,8 @@ import org.signal.core.util.Hex
 import org.thoughtcrime.securesms.BuildConfig
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
+import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.components.settings.conversation.ConversationSettingsActivity
 import org.thoughtcrime.securesms.conversation.ConversationIntents
 import org.thoughtcrime.securesms.conversation.v2.ConversationAdapterV2
@@ -71,6 +79,8 @@ import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.testing.actions.scrollToDescendant
 import java.security.MessageDigest
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -111,12 +121,18 @@ class InlineTranslationDeviceTest {
       assertNull(InlineTranslationMessage.from(SignalDatabase.messages.getMessageRecord(viewOnce)))
       val intent = ConversationIntents.createBuilder(harness.context, from, threadId).blockingGet().build()
       val original = withText(fixture.original)
-      val translation = allOf<View>(withId(R.id.conversation_item_translation), hasSibling(original))
+      val translationBlock = allOf<View>(withId(R.id.conversation_item_translation_container), hasSibling(original))
+      val translation = allOf<View>(withId(R.id.conversation_item_translation), isDescendantOfA(translationBlock))
+      val headerLabel = allOf<View>(withId(R.id.conversation_item_translation_label), isDescendantOfA(translationBlock))
+      val hideButton = allOf<View>(withId(R.id.conversation_item_translation_hide), isDescendantOfA(translationBlock))
+      val device = UiDevice.getInstance(instrumentation)
 
       ActivityScenario.launch(MainActivity::class.java).use { scenario ->
         openConversation(scenario, intent)
         scrollToDescendant(R.id.conversation_item_recycler, original, timeoutMs = 20_000)
+        onView(translationBlock).check(matches(withEffectiveVisibility(Visibility.GONE)))
         onView(translation).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        assertFalse(device.hasObject(By.text(harness.context.getString(R.string.InlineTranslation__active_banner))))
         if (capture) captureState("off")
       }
 
@@ -132,11 +148,23 @@ class InlineTranslationDeviceTest {
           }
           translated
         }
+        assertTrue(
+          "Active translation banner must appear below toolbar",
+          device.wait(Until.hasObject(By.text(harness.context.getString(R.string.InlineTranslation__active_banner))), 5_000L)
+        )
+        assertTrue(
+          "Banner Turn off button must be visible",
+          device.hasObject(By.text(harness.context.getString(R.string.InlineTranslation__turn_off)))
+        )
         onView(original).check(matches(isDisplayed()))
+        onView(headerLabel).check(matches(allOf(isDisplayed(), withText(R.string.InlineTranslation__header_translated))))
+        onView(hideButton).check(matches(allOf(isDisplayed(), withText(R.string.InlineTranslation__hide))))
         onView(allOf(withId(R.id.conversation_item_translation), isDisplayed())).check { view, error ->
           if (error != null) throw error
           val translated = view as TextView
-          val bubble = translated.parent as View
+          assertFalse("Translated text must not include legacy prefix", translated.text.toString().startsWith("Translation:"))
+          val container = translated.parent as View
+          val bubble = container.parent as View
           val body = bubble.findViewById<TextView>(R.id.conversation_item_body)
           val footer = (bubble.parent as View).findViewById<TextView>(R.id.conversation_item_footer_date)
           assertEquals(body.currentTextColor, translated.currentTextColor)
@@ -148,8 +176,13 @@ class InlineTranslationDeviceTest {
         if (capture) captureState("translated")
 
         instrumentation.runOnMainSync { preferences.write(null) }
+        onView(translationBlock).check(matches(withEffectiveVisibility(Visibility.GONE)))
         onView(translation).check(matches(withEffectiveVisibility(Visibility.GONE)))
         onView(original).check(matches(isDisplayed()))
+        assertTrue(
+          "Active translation banner must hide when turned off",
+          device.wait(Until.gone(By.text(harness.context.getString(R.string.InlineTranslation__active_banner))), 5_000L)
+        )
       }
     } finally {
       instrumentation.runOnMainSync {
@@ -157,6 +190,162 @@ class InlineTranslationDeviceTest {
         if (capture) SignalStore.settings.isScreenSecurityEnabled = previousScreenSecurity
       }
       listOf(disappearing, viewOnce, ordinary).forEach { SignalDatabase.messages.deleteMessage(it) }
+    }
+  }
+
+  @Test
+  fun activeBannerHideTranslationUnavailableAndQuickMenuToggle() {
+    assumeTrue("Run against the explicitly pinned development artifacts", CollieglotIdentity.configured)
+    assertTrue("Install the approved Collieglot APK first", CollieglotIdentity(harness.context).service() != null)
+    val fixture = routeFixture()
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device = UiDevice.getInstance(instrumentation)
+    val from = harness.others.single()
+    val preferences = InlineTranslationPreferences(harness.context, from)
+    assertNull(preferences.read())
+    SignalDatabase.recipients.setProfileSharing(from, true)
+    val threadId = SignalDatabase.threads.getOrCreateThreadIdFor(Recipient.resolved(from))
+    val now = System.currentTimeMillis()
+    val firstId = insert(from, threadId, now - 1, fixture.original)
+    val messages = mutableListOf(firstId)
+    val capture = InstrumentationRegistry.getArguments().getString("collieglotCapture") == "true"
+    val previousScreenSecurity = SignalStore.settings.isScreenSecurityEnabled
+
+    try {
+      if (capture) instrumentation.runOnMainSync { SignalStore.settings.isScreenSecurityEnabled = false }
+      SignalDatabase.threads.setRead(threadId)
+      enableDirectionThroughSettings(from, fixture.direction)
+      assertEquals(fixture.direction, preferences.read())
+
+      val intent = ConversationIntents.createBuilder(harness.context, from, threadId).blockingGet().build()
+      val firstOriginal = allOf(withId(R.id.conversation_item_body), withText(fixture.original))
+      val firstBlock = allOf<View>(withId(R.id.conversation_item_translation_container), hasSibling(firstOriginal))
+      val firstTranslated = allOf<View>(withId(R.id.conversation_item_translation), isDescendantOfA(firstBlock))
+      val firstHide = allOf<View>(withId(R.id.conversation_item_translation_hide), isDescendantOfA(firstBlock))
+
+      ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        openConversation(scenario, intent)
+        scrollToDescendant(R.id.conversation_item_recycler, firstOriginal, timeoutMs = 20_000)
+
+        // 1. Active banner + structured "Translated" inline block.
+        waitUntil("The visible message did not render the structured translation block", 30_000) {
+          var ready = false
+          onView(firstTranslated).check { view, _ ->
+            ready = allOf(isDisplayed(), withText(containsString(fixture.expected))).matches(view)
+          }
+          ready
+        }
+        assertTrue(
+          "Active translation banner must be visible",
+          device.wait(Until.hasObject(By.text(harness.context.getString(R.string.InlineTranslation__active_banner))), 5_000L)
+        )
+        assertTrue(device.hasObject(By.text(harness.context.getString(R.string.InlineTranslation__turn_off))))
+        onView(allOf<View>(withId(R.id.conversation_item_translation_label), isDescendantOfA(firstBlock)))
+          .check(matches(allOf(isDisplayed(), withText(R.string.InlineTranslation__header_translated))))
+        onView(firstHide).check(matches(allOf(isDisplayed(), withText(R.string.InlineTranslation__hide))))
+        if (capture) captureState("banner_and_translated")
+
+        // 2. Per-message "Hide translation" hides the message block while banner remains active.
+        onView(firstHide).perform(click())
+        onView(firstBlock).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        onView(firstOriginal).check(matches(isDisplayed()))
+        assertTrue(
+          "Banner must remain active after hiding one message's translation",
+          device.hasObject(By.text(harness.context.getString(R.string.InlineTranslation__active_banner)))
+        )
+        if (capture) captureState("message_hidden")
+
+        // 3. "Translation unavailable" + "Retry" / "Dismiss" error block and recovery.
+        val failNext = java.util.concurrent.atomic.AtomicBoolean(true)
+        scenario.onActivity { activity ->
+          val rows = inlineRows(activity)
+          val session = requireNotNull(rows.testField("session").get(rows) as? InlineTranslationSession)
+          val activeSession = requireNotNull(session.testField("session").get(session))
+          val caps = activeSession.testField("capabilities").get(activeSession) as InlineTranslationCapabilities
+          val providerField = session.testField("provider")
+          val real = providerField.get(session) as TranslationProviderConnection
+          providerField.set(session, object : TranslationProviderConnection by real {
+            override fun submitTranslation(request: TranslationRequest): SubmitAck? {
+              if (failNext.get()) {
+                return SubmitAck().apply {
+                  statusCode = TranslationContract.STATUS_BUSY
+                  capabilityEpoch = caps.capabilityEpoch
+                  grantEpoch = caps.grantEpoch
+                }
+              }
+              return real.submitTranslation(request)
+            }
+          })
+        }
+
+        val retrySentence = when (fixture.direction.source) {
+          "es" -> "Buenas tardes."
+          "de" -> "Guten Tag."
+          else -> "Good afternoon."
+        }
+        val retryMessageId = insert(from, threadId, now, retrySentence)
+        messages += retryMessageId
+        val retryOriginal = allOf(withId(R.id.conversation_item_body), withText(retrySentence))
+        val retryBlock = allOf<View>(withId(R.id.conversation_item_translation_container), hasSibling(retryOriginal))
+        val retryError = allOf<View>(withId(R.id.conversation_item_translation_error), isDescendantOfA(retryBlock))
+        val retryButton = allOf<View>(withId(R.id.conversation_item_translation_retry), isDescendantOfA(retryBlock))
+        val dismissButton = allOf<View>(withId(R.id.conversation_item_translation_dismiss), isDescendantOfA(retryBlock))
+        val retryTranslated = allOf<View>(withId(R.id.conversation_item_translation), isDescendantOfA(retryBlock))
+
+        scrollToDescendant(R.id.conversation_item_recycler, retryOriginal, timeoutMs = 20_000)
+        waitUntil("Unavailable error block did not appear on failed translation", 15_000) {
+          var visible = false
+          onView(retryError).check { view, _ ->
+            visible = isDisplayed().matches(view)
+          }
+          visible
+        }
+        onView(allOf<View>(withId(R.id.conversation_item_translation_error_label), isDescendantOfA(retryBlock)))
+          .check(matches(allOf(isDisplayed(), withText(R.string.InlineTranslation__error_unavailable))))
+        onView(retryButton).check(matches(allOf(isDisplayed(), withText(R.string.InlineTranslation__retry))))
+        onView(dismissButton).check(matches(allOf(isDisplayed(), withText(R.string.InlineTranslation__dismiss))))
+        if (capture) captureState("unavailable")
+
+        failNext.set(false)
+        onView(retryButton).perform(click())
+        waitUntil("Retry did not translate the message", 30_000) {
+          var translated = false
+          onView(retryTranslated).check { view, _ ->
+            translated = isDisplayed().matches(view)
+          }
+          translated
+        }
+        onView(retryError).check(matches(withEffectiveVisibility(Visibility.GONE)))
+
+        // 4. Quick toggle in options menu: "Turn off translation" -> off -> "Translate messages".
+        openActionBarOverflowOrOptionsMenu(harness.context)
+        val turnOffMenu = checkNotNull(
+          device.wait(Until.findObject(By.text(harness.context.getString(R.string.InlineTranslation__menu_turn_off))), 5_000L)
+        ) { "Options menu did not show Turn off translation while active" }
+        if (capture) captureState("menu_turn_off")
+        turnOffMenu.click()
+
+        assertTrue(
+          "Active translation banner must disappear after tapping Turn off translation",
+          device.wait(Until.gone(By.text(harness.context.getString(R.string.InlineTranslation__active_banner))), 5_000L)
+        )
+        assertNull(preferences.read())
+        onView(retryBlock).check(matches(withEffectiveVisibility(Visibility.GONE)))
+
+        openActionBarOverflowOrOptionsMenu(harness.context)
+        assertTrue(
+          "Options menu must show Translate messages when inactive",
+          device.wait(Until.hasObject(By.text(harness.context.getString(R.string.InlineTranslation__menu_translate))), 5_000L)
+        )
+        if (capture) captureState("menu_translate")
+        device.pressBack()
+      }
+    } finally {
+      instrumentation.runOnMainSync {
+        preferences.write(null)
+        if (capture) SignalStore.settings.isScreenSecurityEnabled = previousScreenSecurity
+      }
+      messages.forEach { SignalDatabase.messages.deleteMessage(it) }
     }
   }
 
@@ -215,10 +404,12 @@ class InlineTranslationDeviceTest {
       SignalDatabase.threads.setRead(threadId)
       val intent = ConversationIntents.createBuilder(harness.context, from, threadId).blockingGet().build()
       val original = allOf(withId(R.id.conversation_item_body), withText(fixture.original))
-      val translation = allOf<View>(withId(R.id.conversation_item_translation), hasSibling(original))
+      val translationBlock = allOf<View>(withId(R.id.conversation_item_translation_container), hasSibling(original))
+      val translation = allOf<View>(withId(R.id.conversation_item_translation), isDescendantOfA(translationBlock))
       ActivityScenario.launch(MainActivity::class.java).use { scenario ->
         openConversation(scenario, intent)
         scrollToDescendant(R.id.conversation_item_recycler, original, timeoutMs = 20_000)
+        onView(translationBlock).check(matches(withEffectiveVisibility(Visibility.GONE)))
         onView(translation).check(matches(withEffectiveVisibility(Visibility.GONE)))
       }
 
@@ -289,6 +480,7 @@ class InlineTranslationDeviceTest {
         assertTrue(acknowledgementReturned.await(5, TimeUnit.SECONDS))
         waitUntil("The retired submission did not finish", 5_000) { session.testField("pending").get(session) == null }
         scrollToDescendant(R.id.conversation_item_recycler, original, timeoutMs = 20_000)
+        onView(translationBlock).check(matches(withEffectiveVisibility(Visibility.GONE)))
         onView(translation).check(matches(withEffectiveVisibility(Visibility.GONE)))
         onView(original).check(matches(isDisplayed()))
         assertEquals("The visible message must submit one request", 1, calls.get())
@@ -525,7 +717,7 @@ class InlineTranslationDeviceTest {
     try {
       preferences.write(direction)
       ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
-        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)).click()
+        findConversationSetting(device, context, context.getString(R.string.InlineTranslation__title)).click()
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.InlineTranslation__selected_unavailable))), 15_000L))
         assertFalse(device.hasObject(By.text(context.getString(R.string.InlineTranslation__via_english))))
       }
@@ -587,7 +779,11 @@ class InlineTranslationDeviceTest {
           done
         }
         assertEquals("A saved pivot with a missing leg cannot submit text", 0, calls.get())
-        onView(allOf<View>(withId(R.id.conversation_item_translation), hasSibling(original))).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        val block = allOf<View>(withId(R.id.conversation_item_translation_container), hasSibling(original))
+        onView(allOf<View>(withId(R.id.conversation_item_translation), isDescendantOfA(block))).check(matches(withEffectiveVisibility(Visibility.GONE)))
+        onView(allOf<View>(withId(R.id.conversation_item_translation_error), isDescendantOfA(block))).check(matches(isDisplayed()))
+        onView(allOf<View>(withId(R.id.conversation_item_translation_retry), isDescendantOfA(block))).check(matches(isDisplayed()))
+        onView(allOf<View>(withId(R.id.conversation_item_translation_dismiss), isDescendantOfA(block))).check(matches(isDisplayed()))
         onView(original).check(matches(isDisplayed()))
       }
     } finally {
@@ -668,7 +864,7 @@ class InlineTranslationDeviceTest {
     try {
       preferences.write(removed)
       ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
-        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)).click()
+        findConversationSetting(device, context, context.getString(R.string.InlineTranslation__title)).click()
         assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.InlineTranslation__selected_unavailable))), 15_000L))
         if (fixture == "empty") {
           assertTrue(device.hasObject(By.text(context.getString(R.string.InlineTranslation__no_directions))))
@@ -677,6 +873,138 @@ class InlineTranslationDeviceTest {
       assertEquals(removed, preferences.read())
     } finally {
       preferences.write(previous)
+    }
+  }
+
+  @Test
+  fun collieSettingsAndChatPickerClarifyAuthorizationFlow() {
+    assumeTrue("Run against the explicitly pinned development artifacts", CollieglotIdentity.configured)
+    assertTrue("Install the approved Collieglot APK first", CollieglotIdentity(harness.context).service() != null)
+    val context = harness.context
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device = UiDevice.getInstance(instrumentation)
+    val capture = InstrumentationRegistry.getArguments().getString("collieglotCapture") == "true"
+    val previousScreenSecurity = SignalStore.settings.isScreenSecurityEnabled
+
+    fun saveScreenshot(fileName: String) {
+      if (!capture) return
+      instrumentation.waitForIdleSync()
+      SystemClock.sleep(400)
+      val bitmap = instrumentation.uiAutomation.takeScreenshot()
+      try {
+        val outDir = requireNotNull(context.getExternalFilesDir(null))
+        FileOutputStream(File(outDir, fileName)).use { out ->
+          check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out))
+        }
+      } finally {
+        bitmap.recycle()
+      }
+    }
+
+    fun revokeIfGranted() {
+      val launch = requireNotNull(context.packageManager.getLaunchIntentForPackage(CollieglotIdentity.PACKAGE))
+      context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+      fun providerButton(label: String) = By.pkg(CollieglotIdentity.PACKAGE).text(Pattern.compile(label, Pattern.CASE_INSENSITIVE))
+      device.wait(Until.findObject(providerButton("Translation app access")), 10_000L)?.click()
+      device.wait(Until.findObject(providerButton("Revoke access")), 5_000L)?.click()
+      device.waitForIdle()
+    }
+
+    fun scrollToText(text: String): UiObject2 {
+      val selector = By.pkg(context.packageName).text(text)
+      device.wait(Until.hasObject(By.pkg(context.packageName)), 10_000L)
+      device.wait(Until.findObject(selector), 3_000L)?.let { return it }
+      repeat(12) {
+        device.findObject(selector)?.let { return it }
+        val scroller = device.findObject(By.pkg(context.packageName).scrollable(true))
+          ?: device.findObject(By.scrollable(true))
+          ?: return@repeat
+        val moved = try {
+          scroller.scroll(Direction.DOWN, 0.6f)
+        } catch (_: androidx.test.uiautomator.StaleObjectException) {
+          true
+        }
+        device.waitForIdle()
+        if (!moved) return@repeat
+      }
+      return checkNotNull(device.wait(Until.findObject(selector), 5_000L)) { "Could not find \"$text\"" }
+    }
+
+    try {
+      if (capture) instrumentation.runOnMainSync { SignalStore.settings.isScreenSecurityEnabled = false }
+      revokeIfGranted()
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use {
+        scrollToText("Collie").click()
+        val offlineRow = scrollToText("Offline translation")
+        val needsAccess = context.getString(R.string.InlineTranslation__status_needs_access)
+        device.wait(Until.hasObject(By.textContains(needsAccess)), 2_000L)
+        saveScreenshot("collie_settings_needs_access.png")
+
+        offlineRow.click()
+        assertTrue(
+          "Collieglot setup dialog should explain permission is needed",
+          device.wait(Until.hasObject(By.text(context.getString(R.string.InlineTranslation__auth_needed_title))), 10_000L)
+        )
+        assertTrue(
+          "Collieglot setup dialog should expose Authorize in Collieglot",
+          device.hasObject(By.text(context.getString(R.string.InlineTranslation__authorize_action)))
+        )
+        saveScreenshot("collie_settings_auth_dialog.png")
+      }
+
+      val recipient = harness.others.single()
+      val convIntent = ConversationSettingsActivity.forRecipient(context, Recipient.resolved(recipient))
+      ActivityScenario.launch<ConversationSettingsActivity>(convIntent).use {
+        findConversationSetting(
+          device = device,
+          context = context,
+          title = context.getString(R.string.InlineTranslation__title)
+        ).click()
+
+        assertTrue(
+          "Per-chat picker should show permission needed before authorization",
+          device.wait(Until.hasObject(By.text(context.getString(R.string.InlineTranslation__auth_needed_title))), 10_000L)
+        )
+        val authorizeButton = checkNotNull(
+          device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__authorize_action))), 5_000L)
+        )
+        saveScreenshot("chat_picker_needs_access.png")
+
+        authorizeButton.click()
+        val allowAccess = By.pkg(CollieglotIdentity.PACKAGE).text(Pattern.compile("Allow access", Pattern.CASE_INSENSITIVE))
+        checkNotNull(device.wait(Until.findObject(allowAccess), 15_000L)) {
+          "Collieglot did not show Allow access prompt"
+        }.click()
+
+        val authorized = device.wait(
+          Until.hasObject(By.text(context.getString(R.string.InlineTranslation__off))),
+          15_000L
+        ) || device.wait(
+          Until.hasObject(By.text(context.getString(R.string.InlineTranslation__no_packs_title))),
+          5_000L
+        )
+        assertTrue("Per-chat picker did not refresh into authorized state after Allow access", authorized)
+        saveScreenshot("chat_picker_after_authorize.png")
+      }
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use {
+        scrollToText("Collie").click()
+        val offlineRow = scrollToText("Offline translation")
+        device.wait(Until.hasObject(By.textContains(context.getString(R.string.InlineTranslation__status_ready))), 2_000L)
+        saveScreenshot("collie_settings_after_authorize.png")
+        offlineRow.click()
+        val setupAuthorized = device.wait(
+          Until.hasObject(By.text(context.getString(R.string.InlineTranslation__setup_ready_title))),
+          10_000L
+        ) || device.wait(
+          Until.hasObject(By.text(context.getString(R.string.InlineTranslation__no_packs_title))),
+          5_000L
+        )
+        assertTrue("Settings -> Collie setup dialog should reflect authorized state after Allow access", setupAuthorized)
+      }
+    } finally {
+      if (capture) instrumentation.runOnMainSync { SignalStore.settings.isScreenSecurityEnabled = previousScreenSecurity }
     }
   }
 
@@ -690,12 +1018,15 @@ class InlineTranslationDeviceTest {
     val viaEnglish = pair.mode == TranslationMode.VIA_ENGLISH
     val direction = By.text(if (viaEnglish) context.getString(R.string.InlineTranslation__via_english) else "$source → $target")
     ActivityScenario.launch<ConversationSettingsActivity>(intent).use {
-      checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__title))), 15_000L)) {
-        "The beta conversation settings did not expose incoming translation"
-      }.click()
+      findConversationSetting(
+        device = device,
+        context = context,
+        title = context.getString(R.string.InlineTranslation__title),
+        failureMessage = "The beta conversation settings did not expose incoming translation"
+      ).click()
 
       val ready = device.wait(Until.findObject(direction), 5_000L) ?: run {
-        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__set_up))), 10_000L)) {
+        checkNotNull(device.wait(Until.findObject(By.text(context.getString(R.string.InlineTranslation__authorize_action))), 10_000L)) {
           "The approved provider could not be opened for pairing"
         }.click()
         val allowAccess = By.pkg(CollieglotIdentity.PACKAGE).text(Pattern.compile("Allow access", Pattern.CASE_INSENSITIVE))
@@ -712,6 +1043,28 @@ class InlineTranslationDeviceTest {
         checkNotNull(device.wait(Until.findObject(By.text(target)), 15_000L)).click()
       }
     }
+  }
+
+  private fun findConversationSetting(
+    device: UiDevice,
+    context: Context,
+    title: String,
+    failureMessage: String = "Conversation settings did not expose \"$title\""
+  ): UiObject2 {
+    val selector = By.text(title)
+    device.wait(Until.hasObject(By.text(context.getString(R.string.ConversationSettingsFragment__sounds_and_notifications))), 15_000L)
+    device.findObject(selector)?.let { return it }
+    val scroller = device.wait(Until.findObject(By.scrollable(true)), 5_000L)
+    if (scroller != null) {
+      repeat(12) {
+        device.findObject(selector)?.let { return it }
+        if (!scroller.scroll(Direction.DOWN, 0.6f)) {
+          return@repeat
+        }
+        device.waitForIdle()
+      }
+    }
+    return checkNotNull(device.wait(Until.findObject(selector), 5_000L)) { failureMessage }
   }
 
   private data class RouteFixture(val direction: TranslationDirection, val original: String, val expected: String)

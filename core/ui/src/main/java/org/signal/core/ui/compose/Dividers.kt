@@ -33,6 +33,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.signal.core.ui.R
+import org.signal.core.ui.compose.theme.SignalTheme
 
 /**
  * Thin divider lines for separating content.
@@ -44,12 +45,17 @@ object Dividers {
    */
   @Composable
   fun Default(modifier: Modifier = Modifier) {
+    val color = if (SignalTheme.isPureBlack) {
+      MaterialTheme.colorScheme.outlineVariant
+    } else {
+      MaterialTheme.colorScheme.surfaceVariant
+    }
     Box(
       modifier = modifier
         .padding(vertical = 16.25.dp)
         .fillMaxWidth()
         .height(1.5.dp)
-        .then(FullWidthLineElement(MaterialTheme.colorScheme.surfaceVariant, dimensionResource(R.dimen.gutter)))
+        .then(FullWidthLineElement(color, dimensionResource(R.dimen.gutter)))
     )
   }
 

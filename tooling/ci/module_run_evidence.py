@@ -24,7 +24,7 @@ def collect():
             "workflow_revision": "GITHUB_WORKFLOW_SHA", "event": "GITHUB_EVENT_NAME",
             "repository": "GITHUB_REPOSITORY", "ref": "GITHUB_REF",
         }.items()},
-        "scope": {"shard": os.getenv("SHARD"), "gradle_tasks": ["testDebugUnitTest", ":core:util-jvm:test", ":lib:libsignal-service:test", ":core:network:test", ":lib:network:test", ":fast-lint:test", ":lintchecks:test"]},
+        "scope": {"shard": os.getenv("SHARD"), "gradle_tasks": ["testDebugUnitTest", ":lib:collie-core:test", ":core:util-jvm:test", ":lib:libsignal-service:test", ":core:network:test", ":lib:network:test", ":fast-lint:test", ":lintchecks:test"]},
         "runner": {key: os.getenv(env) for key, env in {"os": "RUNNER_OS", "arch": "RUNNER_ARCH", "image_os": "ImageOS", "image_version": "ImageVersion"}.items()},
         "tools": {"java": command("java", "-version"), "gradle_wrapper_sha256": command("sha256sum", "gradlew"), "gradle_properties_sha256": command("sha256sum", "tooling/gradle.properties.docker")},
         "unmeasured": ["resolved Gradle dependency graph and artifact bytes", "actual JDK distribution and full build environment", "hosted runner image contents beyond exposed image identifiers", "runtime configuration and external service state"],

@@ -16,6 +16,8 @@ import assertk.assertions.isTrue
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,7 @@ import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.core.models.storage.KeepMessagesDuration
 import org.thoughtcrime.securesms.backup.v2.MessageBackupTier
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
 import org.thoughtcrime.securesms.testutil.MockSignalStoreRule
 
@@ -371,6 +374,26 @@ class ManageStorageSettingsViewModelTest {
 
     verify(exactly = 0) { repository.offloadOptimizedMedia() }
     verify(exactly = 0) { repository.restoreOptimizedMedia() }
+  }
+
+  @Test
+  fun `showExpireTimerNotices and toggle writes follow CollieFlags eventRetention`() = runTest(testDispatcher) {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.eventRetention } returns false
+      val stableViewModel = createViewModel()
+      stableViewModel.onEvent(ManageStorageSettingsEvent.ExpireTimerNoticesToggled(true))
+      assertThat(stableViewModel.state.value.showExpireTimerNotices).isEqualTo(false)
+      verify(exactly = 0) { signalStore.settings.expireTimerNotices = any() }
+
+      every { CollieFlags.eventRetention } returns true
+      val betaViewModel = createViewModel()
+      assertThat(betaViewModel.state.value.showExpireTimerNotices).isTrue()
+      betaViewModel.onEvent(ManageStorageSettingsEvent.ExpireTimerNoticesToggled(true))
+      verify(exactly = 1) { signalStore.settings.expireTimerNotices = true }
+    } finally {
+      unmockkObject(CollieFlags)
+    }
   }
 
   private fun createViewModel(): ManageStorageSettingsViewModel {

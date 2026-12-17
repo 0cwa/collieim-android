@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 1,
+  "description": "Shared cross-platform parity fixtures for CollieCriteriaSpec (Android Kotlin + Desktop TypeScript). Both implementations must produce identical match results, explainability reasons, and sort orders.",
+  "chatDataset": [
+    { "id": "dm-alice", "type": "direct", "title": "Alice", "groupMemberCount": null, "isUnread": true, "hasUnreadMention": false, "isMuted": false, "isPinned": false, "isInContacts": true, "hasDisappearingTimer": true, "lastActivityMs": 1700000500000 },
+    { "id": "dm-bob", "type": "direct", "title": "Bob", "groupMemberCount": null, "isUnread": false, "hasUnreadMention": false, "isMuted": true, "isPinned": true, "isInContacts": true, "hasDisappearingTimer": false, "lastActivityMs": 1700000300000 },
+    { "id": "grp-small-4", "type": "group", "title": "Weekend Cycling", "groupMemberCount": 4, "isUnread": true, "hasUnreadMention": true, "isMuted": false, "isPinned": false, "isInContacts": false, "hasDisappearingTimer": false, "lastActivityMs": 1700000400000 },
+    { "id": "grp-family-12", "type": "group", "title": "Family", "groupMemberCount": 12, "isUnread": false, "hasUnreadMention": false, "isMuted": false, "isPinned": true, "isInContacts": false, "hasDisappearingTimer": false, "lastActivityMs": 1700000600000 },
+    { "id": "grp-big-30", "type": "group", "title": "City Announcements", "groupMemberCount": 30, "isUnread": true, "hasUnreadMention": false, "isMuted": true, "isPinned": false, "isInContacts": false, "hasDisappearingTimer": false, "lastActivityMs": 1700000200000 }
+  ],
+  "storyDataset": [
+    {
+      "id": "story-1",
+      "sourceContextType": "direct_friend",
+      "immediateSender": "aci:ben",
+      "sourceGroup": null,
+      "originType": "original",
+      "hopCount": 0,
+      "corroboratingFriendCount": 2,
+      "tags": { "original": ["cycling", "road-closure"], "sender": [], "inherited": [], "private": ["check-later"] },
+      "sharingPreference": "allow",
+      "hasCollieMetadata": true,
+      "hasLocation": true,
+      "locationPrecision": "exact",
+      "locationLat": 55.6050,
+      "locationLng": 13.0038,
+      "locationRadiusMeters": 0,
+      "hasDirectionArrow": true,
+      "format": "photo",
+      "text": "Bridge closed for bike race",
+      "remainingHours": 14.5,
+      "createdAtMs": 1700000400000,
+      "expiresAtMs": 1700052600000
+    },
+    {
+      "id": "story-2",
+      "sourceContextType": "direct_friend",
+      "immediateSender": "aci:cara",
+      "sourceGroup": null,
+      "originType": "repost",
+      "hopCount": 2,
+      "corroboratingFriendCount": 1,
+      "tags": { "original": ["cycling", "pro-race"], "sender": ["local"], "inherited": [], "private": [] },
+      "sharingPreference": "allow",
+      "hasCollieMetadata": true,
+      "hasLocation": true,
+      "locationPrecision": "approximate",
+      "locationLat": 55.6200,
+      "locationLng": 13.0200,
+      "locationRadiusMeters": 2500,
+      "hasDirectionArrow": false,
+      "format": "video",
+      "text": "Pro race highlights",
+      "remainingHours": 1.0,
+      "createdAtMs": 1700000500000,
+      "expiresAtMs": 1700004100000
+    },
+    {
+      "id": "story-3",
+      "sourceContextType": "group",
+      "immediateSender": "aci:dev",
+      "sourceGroup": "grp:neighbours",
+      "originType": "original",
+      "hopCount": 0,
+      "corroboratingFriendCount": 3,
+      "tags": { "original": ["bike-path"], "sender": ["personal"], "inherited": [], "private": [] },
+      "sharingPreference": "unspecified",
+      "hasCollieMetadata": true,
+      "hasLocation": false,
+      "locationPrecision": null,
+      "locationLat": null,
+      "locationLng": null,
+      "locationRadiusMeters": null,
+      "hasDirectionArrow": false,
+      "format": "text",
+      "text": "New path open near park",
+      "remainingHours": 20.0,
+      "createdAtMs": 1700000600000,
+      "expiresAtMs": 1700072600000
+    },
+    {
+      "id": "story-4",
+      "sourceContextType": "direct_friend",
+      "immediateSender": "aci:ben",
+      "sourceGroup": null,
+      "originType": "repost",
+      "hopCount": 1,
+      "corroboratingFriendCount": 1,
+      "tags": { "original": ["cycling"], "sender": [], "inherited": ["road-closure"], "private": [] },
+      "sharingPreference": "request_not_to",
+      "hasCollieMetadata": true,
+      "hasLocation": true,
+      "locationPrecision": "exact",
+      "locationLat": 59.3293,
+      "locationLng": 18.0686,
+      "locationRadiusMeters": 0,
+      "hasDirectionArrow": false,
+      "format": "photo",
+      "text": "Stockholm ride",
+      "remainingHours": 10.0,
+      "createdAtMs": 1700000300000,
+      "expiresAtMs": 1700036300000
+    }
+  ],
+  "cases": [
+    {
+      "name": "chat-small-groups-with-pinned-large-family-and-exclusion",
+      "spec": {
+        "schemaVersion": 1,
+        "domain": "chat",
+        "matchGroups": [
+          {
+            "id": "g1",
+            "conditions": [
+              { "field": "chat.type", "op": "is", "value": "group" },
+              { "field": "chat.groupMemberCount", "op": "between", "value": { "min": 2, "max": 6 } }
+            ]
+          },
+          {
+            "id": "g2",
+            "conditions": [
+              { "field": "chat.type", "op": "is", "value": "direct" }
+            ]
+          }
+        ],
+        "except": [
+          { "field": "chat.isMuted", "op": "is_true" }
+        ],
+        "alwaysIncludeIds": ["grp-family-12"],
+        "alwaysExcludeIds": ["dm-alice"],
+        "sort": { "primary": "lastActivity", "direction": "desc", "pinnedFirst": true }
+      },
+      "expectedMatchedIdsInOrder": ["grp-family-12", "grp-small-4"]
+    },
+    {
+      "name": "chat-sort-group-size-desc-without-pinned-first",
+      "spec": {
+        "schemaVersion": 1,
+        "domain": "chat",
+        "matchGroups": [
+          { "id": "g1", "conditions": [{ "field": "chat.type", "op": "is", "value": "group" }] }
+        ],
+        "except": [],
+        "alwaysIncludeIds": [],
+        "alwaysExcludeIds": [],
+        "sort": { "primary": "groupSize", "direction": "desc", "pinnedFirst": false }
+      },
+      "expectedMatchedIdsInOrder": ["grp-big-30", "grp-family-12", "grp-small-4"]
+    },
+    {
+      "name": "story-dnf-mutually-exclusive-without-xor",
+      "description": "Expresses (cycling without pro-race) OR (bike-path without cycling) using two plain-English matchGroups.",
+      "spec": {
+        "schemaVersion": 1,
+        "domain": "story",
+        "matchGroups": [
+          {
+            "id": "cycling-not-pro",
+            "conditions": [
+              { "field": "story.tags", "op": "has_any", "value": ["cycling"], "scope": "original_only" },
+              { "field": "story.tags", "op": "has_none", "value": ["pro-race"], "scope": "original_only" }
+            ]
+          },
+          {
+            "id": "bikepath-not-cycling",
+            "conditions": [
+              { "field": "story.tags", "op": "has_any", "value": ["bike-path"], "scope": "original_only" },
+              { "field": "story.tags", "op": "has_none", "value": ["cycling"], "scope": "original_only" }
+            ]
+          }
+        ],
+        "except": [
+          { "field": "story.sharingPreference", "op": "is", "value": "request_not_to" }
+        ],
+        "alwaysIncludeIds": [],
+        "alwaysExcludeIds": [],
+        "sort": { "primary": "mostFriendsShared", "direction": "desc", "pinnedFirst": false }
+      },
+      "expectedMatchedIdsInOrder": ["story-3", "story-1"]
+    },
+    {
+      "name": "story-tag-trust-scope-blocks-sender-or-inherited-injection",
+      "spec": {
+        "schemaVersion": 1,
+        "domain": "story",
+        "matchGroups": [
+          {
+            "id": "orig-road-closure",
+            "conditions": [
+              { "field": "story.tags", "op": "has_any", "value": ["road-closure"], "scope": "original_only" },
+              { "field": "story.remainingHours", "op": "gte", "value": 2 }
+            ]
+          }
+        ],
+        "except": [],
+        "alwaysIncludeIds": [],
+        "alwaysExcludeIds": [],
+        "sort": { "primary": "soonestExpiring", "direction": "asc", "pinnedFirst": false }
+      },
+      "expectedMatchedIdsInOrder": ["story-1"]
+    },
+    {
+      "name": "story-geo-area-intersects-vs-fully-inside-malmo",
+      "spec": {
+        "schemaVersion": 1,
+        "domain": "story",
+        "matchGroups": [
+          {
+            "id": "malmo-intersects",
+            "conditions": [
+              {
+                "field": "story.geoArea",
+                "op": "within_area",
+                "value": { "lat": 55.6050, "lng": 13.0038, "radiusMeters": 3000, "approximateMode": "intersects" }
+              }
+            ]
+          }
+        ],
+        "except": [],
+        "alwaysIncludeIds": [],
+        "alwaysExcludeIds": [],
+        "sort": { "primary": "soonestExpiring", "direction": "asc", "pinnedFirst": false }
+      },
+      "expectedMatchedIdsInOrder": ["story-2", "story-1"]
+    },
+    {
+      "name": "story-geo-area-fully-inside-excludes-wide-approximate-circle",
+      "spec": {
+        "schemaVersion": 1,
+        "domain": "story",
+        "matchGroups": [
+          {
+            "id": "malmo-strict",
+            "conditions": [
+              {
+                "field": "story.geoArea",
+                "op": "within_area",
+                "value": { "lat": 55.6050, "lng": 13.0038, "radiusMeters": 3000, "approximateMode": "fully_inside" }
+              }
+            ]
+          }
+        ],
+        "except": [],
+        "alwaysIncludeIds": [],
+        "alwaysExcludeIds": [],
+        "sort": { "primary": "soonestExpiring", "direction": "asc", "pinnedFirst": false }
+      },
+      "expectedMatchedIdsInOrder": ["story-1"]
+    }
+  ]
+}

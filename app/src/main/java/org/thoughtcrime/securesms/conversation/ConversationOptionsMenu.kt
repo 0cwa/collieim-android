@@ -5,17 +5,20 @@
 
 package org.thoughtcrime.securesms.conversation
 
+import android.content.Context
 import android.text.SpannableString
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import androidx.annotation.IdRes
+import androidx.core.view.MenuItemCompat
 import androidx.core.view.MenuProvider
 import io.reactivex.rxjava3.core.Observable
 import io.reactivex.rxjava3.kotlin.subscribeBy
 import org.signal.core.util.concurrent.LifecycleDisposable
 import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.messagerequests.MessageRequestState
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -26,11 +29,14 @@ import org.thoughtcrime.securesms.recipients.Recipient
 internal object ConversationOptionsMenu {
 
   private val TAG = Log.tag(ConversationOptionsMenu::class.java)
+  internal const val ENABLED_MENU_ICON_ALPHA = 255
+  internal const val DISABLED_MENU_ICON_ALPHA = 97
 
   /**
    * MenuProvider implementation for the conversation options menu.
    */
   class Provider(
+    private val context: Context,
     private val callback: Callback,
     private val lifecycleDisposable: LifecycleDisposable,
     var afterFirstRenderMode: Boolean = false
@@ -57,7 +63,10 @@ internal object ConversationOptionsMenu {
         distributionType,
         threadId,
         messageRequestState,
-        isInBubble
+        isInBubble,
+        isCallingDisabled,
+        showInlineTranslationToggle,
+        isInlineTranslationActive
       ) = callback.getSnapshot()
       displayedConsentToken = messageRequestState.consentToken
 
@@ -74,6 +83,9 @@ internal object ConversationOptionsMenu {
           hideMenuItem(menu, R.id.menu_accept)
         } else {
           hideMenuItem(menu, R.id.menu_unblock)
+          if (messageRequestState.isGroupAdmissionChecking) {
+            hideMenuItem(menu, R.id.menu_accept)
+          }
         }
 
         if (messageRequestState.reportedAsSpam) {
@@ -100,6 +112,8 @@ internal object ConversationOptionsMenu {
           hideMenuItem(menu, R.id.menu_call_secure)
           hideMenuItem(menu, R.id.menu_video_secure)
         }
+
+        applyCallMenuState(menu, isCallingDisabled)
 
         return
       }
@@ -133,6 +147,20 @@ internal object ConversationOptionsMenu {
       }
 
       menuInflater.inflate(R.menu.conversation, menu)
+
+      if (CollieFlags.inlineTranslation && showInlineTranslationToggle) {
+        menuInflater.inflate(R.menu.collie_conversation_translation, menu)
+        menu.findItem(R.id.menu_inline_translation)?.apply {
+          setTitle(
+            if (isInlineTranslationActive) {
+              R.string.InlineTranslation__menu_turn_off
+            } else {
+              R.string.InlineTranslation__menu_translate
+            }
+          )
+          applyTitleSpan(MessageStyler.italicStyle())
+        }
+      }
 
       if (!recipient.isGroup && !isPushAvailable && !recipient.isReleaseNotes) {
         menuInflater.inflate(R.menu.conversation_insecure, menu)
@@ -179,6 +207,10 @@ internal object ConversationOptionsMenu {
         }
       }
 
+      if (!SignalStore.labs.starredMessages || recipient.isReleaseNotes) {
+        hideMenuItem(menu, R.id.menu_starred_messages)
+      }
+
       if (!SignalStore.labs.individualChatPlaintextExport) {
         hideMenuItem(menu, R.id.menu_export)
       }
@@ -204,6 +236,8 @@ internal object ConversationOptionsMenu {
       menu.findItem(R.id.edittext_strikethrough).applyTitleSpan(MessageStyler.strikethroughStyle())
       menu.findItem(R.id.edittext_monospace).applyTitleSpan(MessageStyler.monoStyle())
 
+      applyCallMenuState(menu, isCallingDisabled)
+
       callback.onOptionsMenuCreated(menu)
     }
 
@@ -220,6 +254,7 @@ internal object ConversationOptionsMenu {
         R.id.menu_call_secure -> callback.handleDial()
         R.id.menu_video_secure -> callback.handleVideo()
         R.id.menu_view_media -> callback.handleViewMedia()
+        R.id.menu_starred_messages -> callback.onStarredMessages()
         R.id.menu_add_shortcut -> callback.handleAddShortcut()
         R.id.menu_search -> callback.handleSearch()
         R.id.menu_add_to_contacts -> callback.handleAddToContacts()
@@ -231,6 +266,7 @@ internal object ConversationOptionsMenu {
         R.id.menu_conversation_settings -> callback.handleConversationSettings()
         R.id.menu_expiring_messages_off, R.id.menu_expiring_messages -> callback.handleSelectMessageExpiration()
         R.id.menu_export -> callback.handleExportChat()
+        R.id.menu_inline_translation -> callback.handleInlineTranslationToggle()
         R.id.menu_create_bubble -> callback.handleCreateBubble()
         androidx.appcompat.R.id.home -> callback.handleGoHome()
         R.id.menu_block -> callback.handleBlock()
@@ -248,6 +284,27 @@ internal object ConversationOptionsMenu {
       }
 
       return true
+    }
+
+    private fun applyCallMenuState(menu: Menu, isCallingDisabled: Boolean) {
+      applyCallMenuItemState(menu, R.id.menu_video_secure, isCallingDisabled)
+      applyCallMenuItemState(menu, R.id.menu_call_secure, isCallingDisabled)
+    }
+
+    private fun applyCallMenuItemState(menu: Menu, @IdRes menuItemId: Int, isCallingDisabled: Boolean) {
+      val item = menu.findItem(menuItemId) ?: return
+      val enabled = !isCallingDisabled
+      item.isEnabled = enabled
+      item.icon?.mutate()?.alpha = if (enabled) ENABLED_MENU_ICON_ALPHA else DISABLED_MENU_ICON_ALPHA
+      if (!enabled) {
+        val reason = context.getString(R.string.CallPermissions__calling_disabled_on_device)
+        MenuItemCompat.setTooltipText(item, reason)
+        val contentDescription = item.title?.takeIf { it.isNotBlank() }?.let { "$it, $reason" } ?: reason
+        MenuItemCompat.setContentDescription(item, contentDescription)
+      } else {
+        MenuItemCompat.setTooltipText(item, null)
+        MenuItemCompat.setContentDescription(item, null)
+      }
     }
 
     private fun hideMenuItem(menu: Menu, @IdRes menuItem: Int) {
@@ -275,7 +332,10 @@ internal object ConversationOptionsMenu {
     val distributionType: Int,
     val threadId: Long,
     val messageRequestState: MessageRequestState,
-    val isInBubble: Boolean
+    val isInBubble: Boolean,
+    val isCallingDisabled: Boolean = false,
+    val showInlineTranslationToggle: Boolean = false,
+    val isInlineTranslationActive: Boolean = false
   )
 
   /**
@@ -290,6 +350,7 @@ internal object ConversationOptionsMenu {
     fun handleVideo()
     fun handleDial()
     fun handleViewMedia()
+    fun onStarredMessages()
     fun handleAddShortcut()
     fun handleSearch()
     fun handleAddToContacts()
@@ -311,5 +372,6 @@ internal object ConversationOptionsMenu {
     fun handleMessageRequestAccept(expectedGroupEpisode: String?)
     fun handleDeleteConversation()
     fun handleExportChat()
+    fun handleInlineTranslationToggle()
   }
 }

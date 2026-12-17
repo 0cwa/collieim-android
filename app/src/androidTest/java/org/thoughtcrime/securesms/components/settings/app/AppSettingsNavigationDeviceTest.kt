@@ -16,12 +16,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -55,24 +60,22 @@ import org.signal.appsettings.routes.AppSettingsRouter
 import org.signal.core.ui.compose.split.detailEntry
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.isSplitPane
-import org.signal.remoteconfig.RemoteConfig
 import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.R
+import org.signal.appsettings.R as AppSettingsR
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.KeyCachingService
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.SignalActivityRule
 import org.thoughtcrime.securesms.util.SignalE164Util
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.Espresso.pressBackUnconditionally
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
-import org.thoughtcrime.securesms.BuildConfig
 import org.signal.mediaviewer.MediaViewerScreenTestTags
 import org.signal.core.models.media.TransformProperties
 import org.thoughtcrime.securesms.attachments.UriAttachment
@@ -81,6 +84,7 @@ import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.MmsHelper
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.mediapreview.MediaIntentFactory
 import org.thoughtcrime.securesms.mediaviewer.MediaViewerActivity
 import org.thoughtcrime.securesms.mms.OutgoingMessage
@@ -100,7 +104,6 @@ import io.mockk.unmockkObject
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 35, maxSdkVersion = 35)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "true")])
 class AppSettingsNavigationDeviceTest {
   @get:Rule val harness = SignalActivityRule(othersCount = 0, networkEnabled = false)
   @get:Rule val compose = createComposeRule()
@@ -137,7 +140,6 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun settingsHomeOpensAppearanceAndBackMatchesLayout() {
-    assertTrue("The navigation feature must be enabled for this test", RemoteConfig.useAppSettingsNavigation)
     val context = harness.context
     val intent = AppSettingsActivity.home(context)
     assertEquals(AppSettingsNavigationActivity::class.java.name, intent.component?.className)
@@ -246,6 +248,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun timerNoticeRetentionControlsCaptureApi35Evidence() {
+    assumeTrue("Requires TrailBlazer Beta eventRetention", CollieFlags.eventRetention)
     ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.manageStorage(harness.context)).use { scenario ->
       compose.waitUntil(15_000) {
         compose.onAllNodesWithText("Auto-delete timer-change notices").fetchSemanticsNodes().isNotEmpty()
@@ -259,6 +262,13 @@ class AppSettingsNavigationDeviceTest {
     val intent = ConversationSettingsActivity.forRecipient(harness.context, harness.self)
     ActivityScenario.launch<ConversationSettingsActivity>(intent).use { scenario ->
       compose.waitUntil(15_000) {
+        compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().singleOrNull()?.let { node ->
+          val rows = node.config.getOrNull(SemanticsProperties.CollectionInfo)?.rowCount ?: 0
+          rows > 0 && node.boundsInRoot.width > 0f && node.boundsInRoot.height > 0f
+        } == true
+      }
+      compose.onNode(hasScrollAction()).performScrollToNode(hasText("Timer-change notices"))
+      compose.waitUntil(15_000) {
         compose.onAllNodesWithText("Timer-change notices").fetchSemanticsNodes().isNotEmpty()
       }
       compose.onNodeWithText("Timer-change notices").assertIsDisplayed()
@@ -271,7 +281,6 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun navigationOpensNotificationsStorageAndLinkedDevices() {
-    assertTrue(RemoteConfig.useAppSettingsNavigation)
     ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(harness.context)).use {
       fun openHomeRow(tag: String) {
         awaitNode(AppSettingsTestTags.SCROLLER)
@@ -291,7 +300,61 @@ class AppSettingsNavigationDeviceTest {
   }
 
   @Test
+  fun deletedMessageCleanupIsBetaOnlyAndPersists() {
+    val context = harness.context
+    val settings = SignalStore.settings
+    val original = settings.deletedMessageCleanupEnabled
+    val tag = CollieSettingsTestTags.ROW_DELETED_MESSAGE_CLEANUP
+
+    fun openHardening() {
+      awaitNode(AppSettingsTestTags.SCROLLER)
+      compose.onNodeWithTag(AppSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_COLLIE))
+      compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
+      awaitNode(CollieSettingsTestTags.SCROLLER)
+      compose.onNodeWithTag(CollieSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(CollieSettingsTestTags.SECTION_HARDENING))
+    }
+
+    fun cleanupSwitch(): SemanticsNodeInteraction {
+      compose.onNodeWithTag(CollieSettingsTestTags.SCROLLER).performScrollToNode(hasTestTag(tag))
+      return compose.onNode(isToggleable() and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+    }
+
+    try {
+      settings.deletedMessageCleanupEnabled = !CollieFlags.deletedMessageCleanup
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        openHardening()
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          if (CollieFlags.deletedMessageCleanup) {
+            cleanupSwitch().assertIsOff()
+            captureScreenshot(scenario, "trailblazer-deleted-message-cleanup-off")
+            compose.onNodeWithTag(tag).performClick()
+            cleanupSwitch().assertIsOn()
+            assertTrue(settings.deletedMessageCleanupEnabled)
+            captureScreenshot(scenario, "trailblazer-deleted-message-cleanup-on")
+          } else {
+            compose.onNodeWithTag(tag).assertDoesNotExist()
+            captureScreenshot(scenario, "stable-hardening-no-deleted-message-cleanup")
+          }
+        }
+      }
+
+      if (CollieFlags.deletedMessageCleanup) {
+        ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use {
+          openHardening()
+          cleanupSwitch().assertIsOn()
+          compose.onNodeWithTag(tag).performClick()
+          cleanupSwitch().assertIsOff()
+          assertFalse(settings.deletedMessageCleanupEnabled)
+        }
+      }
+    } finally {
+      settings.deletedMessageCleanupEnabled = original
+    }
+  }
+
+  @Test
   fun usbLockInHardeningShowsDefaultsAndPersistsIndependentSelections() {
+    assumeTrue("Requires TrailBlazer Beta usbLock", CollieFlags.usbLock)
     val context = harness.context
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val molly = SignalStore.molly
@@ -363,9 +426,11 @@ class AppSettingsNavigationDeviceTest {
         compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
         awaitNode(CollieSettingsTestTags.ROW_APP_UPDATES)
         compose.onNodeWithTag(CollieSettingsTestTags.ROW_APP_UPDATES).assertIsDisplayed()
+        compose.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertDoesNotExist()
+        compose.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertDoesNotExist()
         compose.onNodeWithTag(CollieSettingsTestTags.SECTION_HARDENING).assertIsDisplayed()
-        compose.onNodeWithTag(CollieSettingsTestTags.SECTION_GROUP_PRIVACY).assertDoesNotExist()
         compose.onNodeWithTag(CollieSettingsTestTags.ROW_GROUP_PRIVACY).assertDoesNotExist()
+        compose.onNodeWithTag(CollieSettingsTestTags.ROW_CALLS).assertDoesNotExist()
         captureScreenshot(scenario, "stable-collie-settings")
       }
     }
@@ -390,7 +455,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun trailblazerBluetoothVoiceNoteInputLabsToggleDefaultsOffAndCanBeEnabled() {
-    assumeTrue("TrailBlazer-only Labs setting", BuildConfig.TRAILBLAZER_BETA)
+    assumeTrue("TrailBlazer-only Labs setting", CollieFlags.bluetoothVoiceNoteInput)
     val context = harness.context
     val original = SignalStore.labs.bluetoothVoiceNoteInput
 
@@ -610,6 +675,7 @@ class AppSettingsNavigationDeviceTest {
 
   @Test
   fun generateNicknameUsesReservationAndCapturesApi35Evidence() {
+    assumeTrue("Requires TrailBlazer Beta generateUsernameNickname", CollieFlags.generateUsernameNickname)
     val reserved = java.util.concurrent.atomic.AtomicReference<String>()
     mockkObject(UsernameEditRepository)
     every { UsernameEditRepository.getUsername() } returns null
@@ -641,6 +707,105 @@ class AppSettingsNavigationDeviceTest {
       }
     } finally {
       unmockkObject(UsernameEditRepository)
+    }
+  }
+
+  @Test
+  fun settingsRearrangementAndCollieSettingsCaptureApi35Evidence() {
+    val context = harness.context
+    val collieTitle = context.getString(AppSettingsR.string.CollieSettings__title)
+    val collieSupport = context.getString(R.string.AppSettingsFragment__donate_to_collie)
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val backup = SignalStore.backup
+    val originalLocalEnabled = backup.newLocalBackupsEnabled
+    val originalLocalLastBackupTime = backup.newLocalBackupsLastBackupTime
+    val originalLocalLastBackupFailed = backup.newLocalBackupsLastBackupFailed
+
+    try {
+      instrumentation.runOnMainSync {
+        backup.newLocalBackupsEnabled = true
+        backup.newLocalBackupsLastBackupTime = System.currentTimeMillis()
+        backup.newLocalBackupsLastBackupFailed = false
+      }
+
+      ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
+        awaitNode(AppSettingsTestTags.ROW_ACCOUNT)
+        val homeScroller = compose.onNodeWithTag(AppSettingsTestTags.SCROLLER)
+
+        withScreenSecurityTemporarilyDisabled(scenario) {
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_ACCOUNT).assertIsDisplayed()
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_APPEARANCE).assertIsDisplayed()
+          captureScreenshot(scenario, "settings-home-top")
+
+          homeScroller.performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_BACKUPS))
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_BACKUPS).assertIsDisplayed()
+          compose.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertIsDisplayed()
+
+          homeScroller.performScrollToNode(hasText(collieSupport))
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).assertIsDisplayed()
+          val collieLabel = compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE)
+            .fetchSemanticsNode()
+            .config[SemanticsProperties.Text]
+            .single()
+          assertEquals(collieTitle, collieLabel.text)
+          assertTrue(
+            "Collie title should be bold",
+            collieLabel.spanStyles.any {
+              it.start == 0 && it.end == collieLabel.length && it.item.fontWeight == FontWeight.Bold
+            }
+          )
+          assertTrue(
+            "Collie title should not be italic",
+            collieLabel.spanStyles.none { it.item.fontStyle == FontStyle.Italic }
+          )
+          compose.onNodeWithText(collieSupport).assertIsDisplayed()
+          captureScreenshot(scenario, "settings-home-bottom")
+
+          homeScroller.performScrollToNode(hasTestTag(AppSettingsTestTags.ROW_COLLIE))
+          compose.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).performClick()
+
+          awaitNode(CollieSettingsTestTags.SCROLLER)
+          awaitNode(CollieSettingsTestTags.ROW_APP_UPDATES)
+          compose.onNodeWithTag(CollieSettingsTestTags.ROW_APP_UPDATES).assertIsDisplayed()
+          val hasChatsSection = CollieFlags.configurableReplySwipe ||
+            CollieFlags.disableSwipeToArchive ||
+            CollieFlags.textFilters ||
+            CollieFlags.voiceNoteAudioFocus
+          if (hasChatsSection) {
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertIsDisplayed()
+          } else {
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_CHATS).assertDoesNotExist()
+          }
+          captureScreenshot(scenario, "collie-settings-top")
+
+          val collieScroller = compose.onNodeWithTag(CollieSettingsTestTags.SCROLLER)
+          val hasPrivacySection = CollieFlags.groupAdmission || CollieFlags.callSafety
+          if (hasPrivacySection) {
+            collieScroller.performScrollToNode(hasTestTag(CollieSettingsTestTags.SECTION_PRIVACY))
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertIsDisplayed()
+          } else {
+            compose.onNodeWithTag(CollieSettingsTestTags.SECTION_PRIVACY).assertDoesNotExist()
+          }
+          collieScroller.performScrollToNode(hasTestTag(CollieSettingsTestTags.SECTION_HARDENING))
+          compose.onNodeWithTag(CollieSettingsTestTags.SECTION_HARDENING).assertIsDisplayed()
+          collieScroller.performScrollToNode(hasTestTag(CollieSettingsTestTags.SECTION_LABS))
+          compose.onNodeWithTag(CollieSettingsTestTags.SECTION_LABS).assertIsDisplayed()
+          val lastLabsTag = if (CollieFlags.bluetoothVoiceNoteInput) {
+            CollieSettingsTestTags.ROW_BLUETOOTH_VOICE_NOTE_INPUT
+          } else {
+            CollieSettingsTestTags.ROW_STARRED_MESSAGES
+          }
+          collieScroller.performScrollToNode(hasTestTag(lastLabsTag))
+          compose.onNodeWithTag(lastLabsTag).assertIsDisplayed()
+          captureScreenshot(scenario, "collie-settings-bottom")
+        }
+      }
+    } finally {
+      instrumentation.runOnMainSync {
+        backup.newLocalBackupsEnabled = originalLocalEnabled
+        backup.newLocalBackupsLastBackupTime = originalLocalLastBackupTime
+        backup.newLocalBackupsLastBackupFailed = originalLocalLastBackupFailed
+      }
     }
   }
 

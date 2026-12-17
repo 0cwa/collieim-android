@@ -4,6 +4,8 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.content.res.AppCompatResources
+import androidx.appcompat.widget.TooltipCompat
+import androidx.core.view.ViewCompat
 import org.signal.core.ui.util.ViewUtil
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.settings.DSLSettingsIcon
@@ -90,10 +92,37 @@ object ButtonStripPreference {
         }
       }
 
-      listOf(messageContainer, videoContainer, audioContainer, muteContainer, addToStoryContainer, searchContainer).forEach {
-        it.alpha = if (model.enabled) 1.0f else 0.5f
-        ViewUtil.setEnabledRecursive(it, model.enabled)
+      val videoEnabled = model.enabled && model.state.isVideoEnabled
+      val audioEnabled = model.enabled && model.state.isAudioEnabled
+
+      listOf(
+        messageContainer to model.enabled,
+        videoContainer to videoEnabled,
+        audioContainer to audioEnabled,
+        muteContainer to model.enabled,
+        addToStoryContainer to model.enabled,
+        searchContainer to model.enabled
+      ).forEach { (container, itemEnabled) ->
+        container.alpha = if (itemEnabled) 1.0f else 0.5f
+        ViewUtil.setEnabledRecursive(container, itemEnabled)
       }
+
+      val callingDisabledReason = if (model.state.isCallingDisabled) {
+        context.getString(R.string.CallPermissions__calling_disabled_on_device)
+      } else {
+        null
+      }
+
+      applyCallDisabledAccessibility(
+        container = videoContainer,
+        button = videoCall,
+        reason = if (!model.state.isVideoEnabled) callingDisabledReason else null
+      )
+      applyCallDisabledAccessibility(
+        container = audioContainer,
+        button = audioCall,
+        reason = if (!model.state.isAudioEnabled) callingDisabledReason else null
+      )
 
       message.setOnClickListener { model.onMessageClick() }
       videoCall.setOnClickListener { model.onVideoClick() }
@@ -101,6 +130,12 @@ object ButtonStripPreference {
       mute.setOnClickListener { model.onMuteClick(it) }
       search.setOnClickListener { model.onSearchClick() }
       addToStory.setOnClickListener { model.onAddToStoryClick() }
+    }
+
+    private fun applyCallDisabledAccessibility(container: View, button: View, reason: CharSequence?) {
+      TooltipCompat.setTooltipText(container, reason)
+      TooltipCompat.setTooltipText(button, reason)
+      ViewCompat.setStateDescription(button, reason)
     }
   }
 
@@ -112,6 +147,9 @@ object ButtonStripPreference {
     val isSearchAvailable: Boolean = false,
     val isAudioSecure: Boolean = false,
     val isMuted: Boolean = false,
-    val isAddToStoryAvailable: Boolean = false
+    val isAddToStoryAvailable: Boolean = false,
+    val isVideoEnabled: Boolean = true,
+    val isAudioEnabled: Boolean = true,
+    val isCallingDisabled: Boolean = false
   )
 }

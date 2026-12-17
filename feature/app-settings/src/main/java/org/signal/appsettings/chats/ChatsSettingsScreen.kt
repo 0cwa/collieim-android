@@ -98,10 +98,15 @@ fun ChatsSettingsScreen(
       }
 
       item {
+        val webLinkPreviewImagesSummaryRes = if (state.isRegisteredAndUpToDate() && !state.generateLinkPreviews) {
+          R.string.ChatsSettingsScreen__web_link_preview_images_requires_link_previews
+        } else {
+          R.string.ChatsSettingsScreen__web_link_preview_images_summary
+        }
         Rows.ToggleRow(
           modifier = Modifier.testTag(ChatsSettingsTestTags.ROW_WEB_LINK_PREVIEW_IMAGES),
           text = stringResource(R.string.ChatsSettingsScreen__web_link_preview_images).asCollieSettingTitle(),
-          label = AnnotatedString(stringResource(R.string.ChatsSettingsScreen__web_link_preview_images_summary)),
+          label = AnnotatedString(stringResource(webLinkPreviewImagesSummaryRes)),
           enabled = state.isRegisteredAndUpToDate() && state.generateLinkPreviews,
           checked = state.webLinkPreviewImagesEnabled,
           onCheckChanged = { onEvent(ChatsSettingsEvents.WebLinkPreviewImagesChanged(it)) }

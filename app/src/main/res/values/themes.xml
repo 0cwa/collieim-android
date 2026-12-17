@@ -854,4 +854,9 @@
         <item name="colorControlHighlight">?attr/signal_accent_primary</item>
         <item name="colorControlActivated">?attr/signal_accent_primary</item>
     </style>
+
+    <!-- Collie: Extends ThemeOverlay.Collie.PureBlack with app-level chrome attributes. -->
+    <style name="ThemeOverlay.Collie.App.PureBlack" parent="@style/ThemeOverlay.Collie.PureBlack">
+        <item name="navbar_container_color">@android:color/black</item>
+    </style>
 </resources>

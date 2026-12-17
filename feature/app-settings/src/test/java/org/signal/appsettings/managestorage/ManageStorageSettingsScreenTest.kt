@@ -6,16 +6,21 @@
 package org.signal.appsettings.managestorage
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.text.font.FontStyle
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.isTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,6 +115,24 @@ class ManageStorageSettingsScreenTest {
   }
 
   @Test
+  fun `expire timer notices row is hidden when showExpireTimerNotices is false`() {
+    setContent(ManageStorageSettingsState(showExpireTimerNotices = false))
+
+    composeTestRule.onNodeWithText("Auto-delete timer-change notices").assertDoesNotExist()
+  }
+
+  @Test
+  fun `toggling expire timer notices emits ExpireTimerNoticesToggled when enabled`() {
+    setContent(ManageStorageSettingsState(showExpireTimerNotices = true, expireTimerNotices = false))
+
+    composeTestRule.onNodeWithTag(ManageStorageSettingsTestTags.SCROLLER)
+      .performScrollToNode(hasText("Auto-delete timer-change notices"))
+    composeTestRule.onNodeWithText("Auto-delete timer-change notices").performClick()
+
+    assertThat(interactionEvents).containsExactly(ManageStorageSettingsEvent.ExpireTimerNoticesToggled(true))
+  }
+
+  @Test
   fun `toggling apply limits to linked devices emits SyncTrimDeletesToggled`() {
     setContent(ManageStorageSettingsState(syncTrimDeletes = false))
 
@@ -177,6 +200,18 @@ class ManageStorageSettingsScreenTest {
     composeTestRule.onNodeWithText("OK").performClick()
 
     assertThat(interactionEvents).containsExactly(ManageStorageSettingsEvent.DialogDismissed)
+  }
+
+  @Test
+  fun `expire timer notices title is italicized as a Collie setting`() {
+    setContent(ManageStorageSettingsState(showExpireTimerNotices = true))
+
+    val titleNode = composeTestRule.onNodeWithText("Auto-delete timer-change notices")
+      .performScrollTo()
+      .assertIsDisplayed()
+      .fetchSemanticsNode()
+    val titleText = titleNode.config[SemanticsProperties.Text].first()
+    assertThat(titleText.spanStyles.any { it.start == 0 && it.end == titleText.length && it.item.fontStyle == FontStyle.Italic }).isTrue()
   }
 
   private fun setContent(state: ManageStorageSettingsState) {

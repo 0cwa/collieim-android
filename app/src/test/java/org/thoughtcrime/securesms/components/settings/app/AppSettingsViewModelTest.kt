@@ -43,6 +43,7 @@ import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.database.model.InAppPaymentSubscriberRecord
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.testing.CoroutineDispatcherRule
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,6 +63,7 @@ class AppSettingsViewModelTest {
   private var accountRegistered = true
   private var unauthorizedReceived = false
   private var backupFailureState = BackupFailureState.NONE
+  private var isLastBackupSuccessful = false
 
   @Before
   fun setUp() {
@@ -73,11 +75,13 @@ class AppSettingsViewModelTest {
     every { AppSettingsRepository.isPrimaryDevice() } answers { isPrimaryDevice }
     every { AppSettingsRepository.isUserUnregistered() } answers { userUnregistered || unauthorizedReceived || !accountRegistered }
     every { AppSettingsRepository.isClientDeprecated() } returns false
+    every { AppSettingsRepository.isOnDeviceBackupsEnabled() } returns false
     every { AppSettingsRepository.hasExpiredGiftBadge() } returns false
     every { AppSettingsRepository.showInternalPreferences() } returns false
     every { AppSettingsRepository.showPayments() } returns true
     every { AppSettingsRepository.showAppUpdates() } returns false
     every { AppSettingsRepository.getBackupFailureState() } answers { backupFailureState }
+    every { AppSettingsRepository.isLastBackupSuccessful() } answers { isLastBackupSuccessful }
     every { AppSettingsRepository.markBackupFailedIndicatorClicked() } just Runs
     every { AppSettingsRepository.markBackupAlreadyRedeemedIndicatorClicked() } just Runs
     coEvery { AppSettingsRepository.copySubscriberIdToClipboard(any()) } returns true
@@ -107,12 +111,35 @@ class AppSettingsViewModelTest {
     val viewModel = createViewModel()
     userUnregistered = true
     backupFailureState = BackupFailureState.OUT_OF_STORAGE_SPACE
+    isLastBackupSuccessful = false
 
     viewModel.onEvent(AppSettingsEvent.ScreenResumed)
 
     assertThat(viewModel.state.value.userUnregistered).isTrue()
     assertThat(viewModel.state.value.isRegisteredAndUpToDate).isFalse()
     assertThat(viewModel.state.value.backupFailureState).isEqualTo(BackupFailureState.OUT_OF_STORAGE_SPACE)
+    assertThat(viewModel.state.value.isLastBackupSuccessful).isFalse()
+  }
+
+  @Test
+  fun `ScreenResumed refreshes isLastBackupSuccessful`() = runTest(testDispatcher) {
+    val viewModel = createViewModel()
+    assertThat(viewModel.state.value.isLastBackupSuccessful).isFalse()
+
+    isLastBackupSuccessful = true
+    viewModel.onEvent(AppSettingsEvent.ScreenResumed)
+
+    assertThat(viewModel.state.value.isLastBackupSuccessful).isTrue()
+  }
+
+  @Test
+  fun `BackupsClicked opens on-device backups while unregistered`() = runTest(testDispatcher) {
+    userUnregistered = true
+    val viewModel = createViewModel()
+
+    viewModel.onEvent(AppSettingsEvent.BackupsClicked)
+
+    assertThat(navigationEvents.map { (it as AppSettingsNavigationEvent.NavigateToScreen).route }).containsExactly(AppSettingsRoute.BackupsRoute.Local())
   }
 
   @Test
@@ -267,6 +294,20 @@ class AppSettingsViewModelTest {
     viewModel.onEvent(AppSettingsEvent.BackupWarningClicked)
 
     assertThat(navigationEvents).isEmpty()
+  }
+
+  @Test
+  fun `maskPhoneNumber state mirrors CollieFlags maskSettingsPhoneNumber`() = runTest(testDispatcher) {
+    mockkObject(CollieFlags)
+    try {
+      every { CollieFlags.maskSettingsPhoneNumber } returns false
+      assertThat(createViewModel().state.value.maskPhoneNumber).isFalse()
+
+      every { CollieFlags.maskSettingsPhoneNumber } returns true
+      assertThat(createViewModel().state.value.maskPhoneNumber).isTrue()
+    } finally {
+      unmockkObject(CollieFlags)
+    }
   }
 
   private fun createViewModel(): AppSettingsViewModel {

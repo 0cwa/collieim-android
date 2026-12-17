@@ -13,11 +13,18 @@ import kotlinx.coroutines.withContext
 import org.signal.core.models.recipients.RecipientId
 import org.signal.core.util.swap
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.collie.criteria.CollieCriteriaSpec
+import org.thoughtcrime.securesms.collie.criteria.CriteriaDomain
+import org.thoughtcrime.securesms.collie.criteria.SmartChatTabsCriteriaBridge
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderEvent
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderReducer
+import org.thoughtcrime.securesms.collie.criteria.ui.RuleBuilderState
 import org.thoughtcrime.securesms.contacts.paged.ChatType
 import org.thoughtcrime.securesms.conversationlist.model.ConversationFilter
 import org.thoughtcrime.securesms.database.CollieChatFolderSql
 import org.thoughtcrime.securesms.database.RxDatabaseObserver
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.recipients.Recipient
 import java.util.concurrent.TimeUnit
@@ -45,6 +52,9 @@ class ChatFoldersViewModel : ViewModel() {
   }
 
   private fun loadCollieCatchAll(folders: List<ChatFolderRecord>): Pair<CollieCatchAllConfig, Int> {
+    if (!CollieFlags.smartChatTabs) {
+      return CollieCatchAllConfig() to 0
+    }
     val catchAll = CollieChatFolderRulesStore.catchAll()
     val allChats = folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }
     val uncategorized = if (catchAll.isUncategorized && allChats != null) {
@@ -55,11 +65,22 @@ class ChatFoldersViewModel : ViewModel() {
     return catchAll to uncategorized
   }
 
-  /** Loads the chats the live match count runs over. */
+  /** Loads the chats the live match count and rule builder preview run over. */
   fun loadCollieChatFacts() {
+    if (!CollieFlags.smartChatTabs) return
     viewModelScope.launch(Dispatchers.IO) {
       val facts = CollieChatFolderSql.loadChatFacts()
-      internalState.update { it.copy(collieChatFacts = facts) }
+      val folders = if (CollieFlags.criteriaRuleBuilder && internalState.value.folders.isEmpty()) {
+        ChatFoldersRepository.getCurrentFolders()
+      } else {
+        null
+      }
+      internalState.update {
+        it.copy(
+          collieChatFacts = facts,
+          folders = folders ?: it.folders
+        )
+      }
     }
   }
 
@@ -77,7 +98,53 @@ class ChatFoldersViewModel : ViewModel() {
     }
   }
 
-  fun hasCollieRuleProblem(): Boolean = state.value.collieGroupRuleDraft.problem != null
+  /** Compiles current simple rules (without explicit includes/excludes) into [RuleBuilderState] and enters Advanced mode. */
+  fun enterAdvancedCollieRules() {
+    if (!CollieFlags.smartChatTabs || !CollieFlags.criteriaRuleBuilder) return
+    internalState.update { state ->
+      val record = state.currentFolder.folderRecord
+      val simpleBase = record.copy(
+        folderType = ChatFolderRecord.FolderType.CUSTOM,
+        includedChats = emptyList(),
+        excludedChats = emptyList()
+      )
+      val compiled = SmartChatTabsCriteriaBridge.fromRecord(simpleBase)?.spec
+        ?: CollieCriteriaSpec.empty(CriteriaDomain.CHAT)
+      val stripped = CollieChatFolderEvaluator.stripExceptions(compiled)
+      state.copy(
+        currentFolder = state.currentFolder.copy(folderRecord = record.copy(criteria = stripped)),
+        collieRuleBuilderState = RuleBuilderState(stripped)
+      )
+    }
+  }
+
+  /** Switches back to Simple mode by clearing criteria while preserving the previous simple rule draft. */
+  fun exitAdvancedCollieRules() {
+    internalState.update { state ->
+      state.copy(
+        currentFolder = state.currentFolder.copy(folderRecord = state.currentFolder.folderRecord.copy(criteria = null)),
+        collieRuleBuilderState = null
+      )
+    }
+  }
+
+  /** Applies a [RuleBuilderEvent] to the active advanced criteria draft, keeping explicit includes/excludes stripped. */
+  fun onCollieRuleBuilderEvent(event: RuleBuilderEvent) {
+    if (!CollieFlags.smartChatTabs || !CollieFlags.criteriaRuleBuilder) return
+    internalState.update { state ->
+      val builderState = state.collieRuleBuilderState
+        ?: state.currentFolder.folderRecord.criteria?.let { RuleBuilderState(it) }
+        ?: return@update state
+      val reduced = RuleBuilderReducer.reduce(builderState, event)
+      val stripped = CollieChatFolderEvaluator.stripExceptions(reduced.spec)
+      state.copy(
+        collieRuleBuilderState = reduced.copy(spec = stripped),
+        currentFolder = state.currentFolder.copy(folderRecord = state.currentFolder.folderRecord.copy(criteria = stripped))
+      )
+    }
+  }
+
+  fun hasCollieRuleProblem(): Boolean = state.value.hasCollieRuleProblem()
 
   fun loadCurrentFolders(context: Context) {
     viewModelScope.launch(Dispatchers.Default) {
@@ -92,6 +159,7 @@ class ChatFoldersViewModel : ViewModel() {
           currentFolder = ChatFolder(),
           originalFolder = ChatFolder(),
           collieGroupRuleDraft = CollieGroupRuleDraft(),
+          collieRuleBuilderState = null,
           collieCatchAll = catchAll,
           collieUncategorizedCount = uncategorized
         )
@@ -177,8 +245,14 @@ class ChatFoldersViewModel : ViewModel() {
         excludedRecipients = excludedRecipients.toSet()
       )
 
+      val initialCriteria = if (CollieFlags.smartChatTabs && CollieFlags.criteriaRuleBuilder) folder.criteria else null
       internalState.update {
-        it.copy(originalFolder = updatedFolder, currentFolder = updatedFolder, collieGroupRuleDraft = CollieGroupRuleDraft.from(folder))
+        it.copy(
+          originalFolder = updatedFolder,
+          currentFolder = updatedFolder,
+          collieGroupRuleDraft = CollieGroupRuleDraft.from(folder),
+          collieRuleBuilderState = initialCriteria?.let { spec -> RuleBuilderState(spec) }
+        )
       }
     }
   }
@@ -410,7 +484,10 @@ class ChatFoldersViewModel : ViewModel() {
     val originalFolder = state.value.originalFolder
 
     return if (currentFolder.folderRecord.id == -1L) {
-      currentFolder.includedRecipients.isNotEmpty() || currentFolder.folderRecord.showIndividualChats || currentFolder.folderRecord.showGroupChats
+      currentFolder.includedRecipients.isNotEmpty() ||
+        currentFolder.folderRecord.showIndividualChats ||
+        currentFolder.folderRecord.showGroupChats ||
+        (CollieFlags.smartChatTabs && CollieFlags.criteriaRuleBuilder && currentFolder.folderRecord.criteria != null)
     } else {
       originalFolder != currentFolder ||
         originalFolder.includedRecipients != currentFolder.includedRecipients ||

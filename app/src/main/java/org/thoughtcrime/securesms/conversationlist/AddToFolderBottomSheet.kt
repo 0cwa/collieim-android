@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.VisibleForTesting
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -32,7 +34,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.os.bundleOf
-import androidx.fragment.app.activityViewModels
 import org.signal.core.ui.compose.BottomSheets
 import org.signal.core.ui.compose.ComposeBottomSheetDialogFragment
 import org.signal.core.ui.compose.DayNightPreviews
@@ -40,8 +41,11 @@ import org.signal.core.ui.compose.Previews
 import org.signal.core.ui.compose.SignalIcons
 import org.signal.core.util.getParcelableArrayListCompat
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.chatlist.ChatListRepository
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
 import org.thoughtcrime.securesms.components.settings.app.chats.folders.ChatFolderRecord
+import org.thoughtcrime.securesms.components.settings.app.chats.folders.CollieChatFolderRulesStore
+import org.thoughtcrime.securesms.flags.CollieFlags
 
 /**
  * Bottom sheet shown when choosing to add a chat to a folder
@@ -59,12 +63,6 @@ class AddToFolderBottomSheet private constructor(private val onDismissListener: 
     GROUP(2),
     OTHER(3)
   }
-
-  private val viewModel: ConversationListViewModel.UnarchivedConversationListViewModel by activityViewModels(
-    factoryProducer = {
-      ConversationListViewModel.Factory(isArchived = false)
-    }
-  )
 
   companion object {
     private const val ARG_FOLDERS = "argument.folders"
@@ -108,7 +106,7 @@ class AddToFolderBottomSheet private constructor(private val onDismissListener: 
           )
           Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         } else {
-          viewModel.addToFolder(folder.id, threadIds)
+          ChatListRepository.addToFolder(folder.id, threadIds)
           Toast.makeText(context, requireContext().getString(R.string.AddToFolderBottomSheet_added_to_s, folder.name), Toast.LENGTH_SHORT).show()
           dismissAllowingStateLoss()
           onDismissListener.onDismiss()
@@ -144,6 +142,15 @@ private fun AddToChatFolderSheetContent(
       modifier = Modifier.padding(top = 30.dp)
     )
 
+    val isInspection = LocalInspectionMode.current
+    val advancedCriteriaFolderIds = remember(folders, isInspection) {
+      if (isInspection) {
+        emptySet()
+      } else {
+        folders.filter { hasAdvancedCriteria(it) }.mapTo(HashSet()) { it.chatFolderId }
+      }
+    }
+
     LazyColumn(
       modifier = Modifier
         .fillMaxWidth()
@@ -151,7 +158,12 @@ private fun AddToChatFolderSheetContent(
         .background(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp))
     ) {
       items(folders) { folder ->
-        val isAlreadyAdded = isThreadListAlreadyAdded(folder, threadIds, threadTypes)
+        val isAlreadyAdded = isThreadListAlreadyAdded(
+          folder = folder,
+          threadIds = threadIds,
+          threadTypes = threadTypes,
+          hasAdvancedCriteria = folder.chatFolderId in advancedCriteriaFolderIds
+        )
 
         Row(
           verticalAlignment = Alignment.CenterVertically,
@@ -227,12 +239,30 @@ private fun AddToChatFolderSheetContent(
   }
 }
 
-private fun isThreadListAlreadyAdded(folder: ChatFolderRecord, threadIds: List<Long>, threadTypes: List<Int>): Boolean {
+@VisibleForTesting
+internal fun hasAdvancedCriteria(folder: ChatFolderRecord): Boolean {
+  if (!CollieFlags.smartChatTabs || !CollieFlags.criteriaRuleBuilder) {
+    return false
+  }
+  return folder.criteria != null || runCatching { CollieChatFolderRulesStore.criteria(folder.chatFolderId) != null }.getOrDefault(false)
+}
+
+@VisibleForTesting
+internal fun isThreadListAlreadyAdded(
+  folder: ChatFolderRecord,
+  threadIds: List<Long>,
+  threadTypes: List<Int>,
+  hasAdvancedCriteria: Boolean = hasAdvancedCriteria(folder)
+): Boolean {
   val isAnyExcluded = threadIds.any {
     folder.excludedChats.contains(it)
   }
   if (isAnyExcluded) {
     return false
+  }
+
+  if (hasAdvancedCriteria) {
+    return folder.includedChats.containsAll(threadIds)
   }
 
   if (folder.showIndividualChats) {

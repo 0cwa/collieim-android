@@ -39,16 +39,15 @@ import org.signal.debuglogsviewer.DebugLogsViewer
 import org.signal.registration.screens.captcha.CaptchaScreen
 import org.signal.registration.screens.captcha.CaptchaScreenEvents
 import org.signal.registration.screens.captcha.CaptchaState
-import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.SignalInstrumentationApplicationContext
+import org.signal.appsettings.routes.AppSettingsRoute
 import org.thoughtcrime.securesms.components.settings.app.AppSettingsActivity
+import org.thoughtcrime.securesms.components.settings.app.AppSettingsNavigationActivity
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.ratelimit.RecaptchaProofActivity
 import org.thoughtcrime.securesms.registration.ui.captcha.CaptchaFragment
 import org.thoughtcrime.securesms.testing.SignalActivityRule
-import org.thoughtcrime.securesms.testing.RawFlag
-import org.thoughtcrime.securesms.testing.RemoteConfigForTest
 import org.thoughtcrime.securesms.testing.endpoints.EndpointResponse
 import org.thoughtcrime.securesms.testing.endpoints.EndpointTransport
 import org.thoughtcrime.securesms.testing.endpoints.MockEndpoints
@@ -59,7 +58,6 @@ import java.util.concurrent.atomic.AtomicReference
 
 /** Offline synthetic pages exercise the real WebView clients; no vendor request or payment is made. */
 @RunWith(AndroidJUnit4::class)
-@RemoteConfigForTest(rawFlags = [RawFlag(RemoteConfig.APP_SETTINGS_NAVIGATION_KEY, "false")])
 class WebViewRuntimeAcceptanceTest {
   @get:Rule(order = 0) val harness = SignalActivityRule(othersCount = 0)
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -97,10 +95,11 @@ class WebViewRuntimeAcceptanceTest {
     val token = AtomicReference<String>()
     LegacyCaptcha.token.set(token)
     try {
-      ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.home(context)).use { scenario ->
+      ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.legacyIntent(context, AppSettingsRoute.DataAndStorageRoute.DataAndStorage)).use { scenario ->
         lateinit var web: WebView
         scenario.onActivity { activity ->
           val nav = Navigation.findNavController(activity, R.id.nav_host_fragment)
+          assertTrue(nav.popBackStack(R.id.appSettingsFragment, false))
           nav.navigate(R.id.action_appSettingsFragment_to_chatsSettingsFragment)
           assertEquals(R.id.appSettingsFragment, nav.previousBackStackEntry?.destination?.id)
           val fragment = LegacyCaptcha()
@@ -144,7 +143,7 @@ class WebViewRuntimeAcceptanceTest {
   }
 
   @Test fun debugViewerLoadsAssetAndRoundTripsSyntheticLogs() {
-    ActivityScenario.launch<AppSettingsActivity>(AppSettingsActivity.home(context)).use { scenario ->
+    ActivityScenario.launch<AppSettingsNavigationActivity>(AppSettingsActivity.home(context)).use { scenario ->
       val finished = CountDownLatch(1)
       lateinit var web: WebView
       scenario.onActivity { activity ->

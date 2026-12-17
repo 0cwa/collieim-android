@@ -7,6 +7,8 @@ package org.signal.appsettings.appearance
 
 import org.junit.Test
 import org.signal.core.ui.SignalLayoutStressTest
+import org.signal.core.ui.compose.theme.CustomThemeColor
+import org.signal.core.ui.compose.theme.UserPalettes
 
 class AppearanceSettingsLayoutTest : SignalLayoutStressTest() {
 
@@ -40,5 +42,28 @@ class AppearanceSettingsLayoutTest : SignalLayoutStressTest() {
   @Test
   fun `picking a navigation bar size`() = assertPassesLayoutChecks {
     AppearanceSettingsScreen(state = populated.copy(dialog = AppearanceSettingsState.Dialog.NavigationBarSize(isCompact = true)), onEvent = {})
+  }
+
+  @Test
+  fun `palette picker with system note and inline custom swatch`() = assertPassesLayoutChecks {
+    AppearanceSettingsScreen(
+      state = populated.copy(
+        userThemingEnabled = true,
+        customColorEnabled = true,
+        isDynamicColorsAvailable = true,
+        palette = UserPalettes.SYSTEM_ID,
+        availablePalettes = listOf(UserPalettes.COLLIE_ID, UserPalettes.SYSTEM_ID) + UserPalettes.all.map { it.id }
+      ),
+      onEvent = {}
+    )
+  }
+
+  @Test
+  fun `custom color dialog`() = assertPassesLayoutChecks {
+    CustomColorDialog(
+      initialColor = CustomThemeColor.DEFAULT_PREVIEW_COLOR,
+      onDismiss = {},
+      onApply = {}
+    )
   }
 }

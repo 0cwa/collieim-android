@@ -7,6 +7,11 @@
         android:title="@string/conversation__menu_view_all_media" />
 
     <item
+        android:id="@+id/menu_starred_messages"
+        android:title="@string/StarredMessagesActivity__starred_messages"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/menu_conversation_settings"
         android:title="@string/conversation__menu_conversation_settings" />
 

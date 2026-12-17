@@ -15,10 +15,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.tooling.preview.PreviewWrapper
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import org.signal.appsettings.R
 import org.signal.appsettings.appSettingsScreen
+import org.signal.appsettings.asCollieSettingTitle
 import org.signal.appsettings.managestorage.ManageStorageSettingsState.Dialog
 import org.signal.core.models.storage.KeepMessagesDuration
 import org.signal.core.ui.compose.DayNightPreviews
@@ -114,12 +116,14 @@ fun ManageStorageSettingsScreen(
         modifier = Modifier.testTag(ManageStorageSettingsTestTags.ROW_CHAT_LENGTH_LIMIT)
       )
 
-      Rows.ToggleRow(
-        text = stringResource(R.string.ManageStorageSettings__expire_timer_notices),
-        label = stringResource(R.string.ManageStorageSettings__expire_timer_notices_description),
-        checked = state.expireTimerNotices,
-        onCheckChanged = { onEvent(ManageStorageSettingsEvent.ExpireTimerNoticesToggled(it)) }
-      )
+      if (state.showExpireTimerNotices) {
+        Rows.ToggleRow(
+          text = stringResource(R.string.ManageStorageSettings__expire_timer_notices).asCollieSettingTitle(),
+          label = AnnotatedString(stringResource(R.string.ManageStorageSettings__expire_timer_notices_description)),
+          checked = state.expireTimerNotices,
+          onCheckChanged = { onEvent(ManageStorageSettingsEvent.ExpireTimerNoticesToggled(it)) }
+        )
+      }
 
       if (state.isPrimaryDevice) {
         Rows.ToggleRow(

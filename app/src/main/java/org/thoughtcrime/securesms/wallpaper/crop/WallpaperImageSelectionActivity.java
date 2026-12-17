@@ -20,18 +20,9 @@ import org.thoughtcrime.securesms.util.DynamicTheme;
 public final class WallpaperImageSelectionActivity extends AppCompatActivity
         implements MediaGalleryFragment.Callbacks
 {
-  private static final String EXTRA_RECIPIENT_ID = "RECIPIENT_ID";
-  private static final int    CROP               = 901;
+  private static final int CROP = 901;
 
   private final DynamicTheme dynamicTheme = new DynamicNoActionBarTheme();
-
-  public static Intent getIntent(@NonNull Context context,
-                                 @Nullable RecipientId recipientId)
-  {
-    Intent intent = new Intent(context, WallpaperImageSelectionActivity.class);
-    intent.putExtra(EXTRA_RECIPIENT_ID, recipientId);
-    return intent;
-  }
 
   @Override
   protected void onResume() {
@@ -64,7 +55,7 @@ public final class WallpaperImageSelectionActivity extends AppCompatActivity
   }
 
   private RecipientId getRecipientId() {
-    return getIntent().getParcelableExtra(EXTRA_RECIPIENT_ID);
+    return WallpaperImageSelectionContract.parseRecipientId(getIntent());
   }
 
   @Override protected void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {

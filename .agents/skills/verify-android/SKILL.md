@@ -1,0 +1,54 @@
+---
+name: verify-android
+description: Run local verification checks for 0cwa/collieim-android (preflight, fast-lint, targeted JVM/property tests, API 35 emulator UI smoke & screenshots, upgrade test, and monkey explorer).
+---
+
+# Verify `collieim-android`
+
+## Prerequisites
+- **JDK 21** and `ANDROID_HOME` are required by Gradle; `:app:compileProdWebsiteDebugKotlin` can OOM on the default `2.6 GiB` heap.
+- Prefer `tooling/ci/gradle-local.sh` inside `agent-heavy --mem 8G -- ...`: it auto-detects JDK 21 and `ANDROID_HOME`, passes `--no-daemon`, and defaults to `-Dorg.gradle.jvmargs='-Xmx5g -XX:MaxMetaspaceSize=1g'` (override via `COLLIE_GRADLE_JVMARGS`).
+- Use `tooling/ci/gradle-local.sh --print-env` to verify resolved `JAVA_HOME` and `ANDROID_HOME`.
+
+## Fast inner loop (seconds to minutes)
+```sh
+python3 tooling/ci/preflight.py
+agent-heavy --mem 8G -- tooling/ci/gradle-local.sh :fast-lint:test :fast-lint:fastLint
+agent-heavy --mem 8G -- tooling/ci/gradle-local.sh :app:testProdWebsiteDebugUnitTest --tests 'org.thoughtcrime.securesms.<ClassName>'
+```
+
+## Seeded property tests
+```sh
+# Deterministic PR cases (300) or reproduce a nightly seed:
+COLLIE_PROPERTY_SEED=<seed> agent-heavy --mem 8G -- tooling/ci/gradle-local.sh :app:testProdWebsiteDebugUnitTest --tests '*PropertyTest'
+```
+
+## Real-surface verification on API 35 emulator
+- Reuse an existing local API 35 AVD via `device_list` + `device_open` instead of creating new one-off AVDs:
+  - **General UI smoke / screenshots:** reuse an existing idle API 35 AVD from `device_list` (for example `CollieIsolatedThumbnail_API35` or `ColliePassphrase_API35`).
+  - **TrailBlazer ↔ Collieglot translation tests:** reuse `TrailBlazerTranslation_API35`.
+- Install the app APK and `androidTest` APK from the **same build**; a run that collected 0 tests is a failure.
+- For UI/screen/theme changes, capture API 35 screenshots (turn Screen Security / `FLAG_SECURE` off for capture and restore it afterward) and link them in the PR description (never commit screenshots or logs).
+- Collieglot dev builds (auto-computes both lowercase SHA-256 pins from a reviewed local APK):
+```sh
+python3 tooling/ci/collieglot_dev_pins.py --apk /path/to/collieglot-dev.apk
+agent-heavy --mem 8G -- python3 tooling/ci/collieglot_dev_pins.py --apk /path/to/collieglot-dev.apk --exec-gradle -- :app:assembleProdWebsiteBeta :app:assembleProdWebsiteBetaAndroidTest
+```
+- Curated smoke suites:
+```sh
+python3 tooling/ci/run_ui_smoke.py --edition stable
+python3 tooling/ci/run_ui_smoke.py --edition beta
+```
+- Real APK upgrade & passphrase verification:
+```sh
+python3 tooling/upgrade-test/run.py --old <published.apk> --new <candidate.apk> --test <androidTest.apk>
+```
+- Seeded runtime exploration:
+```sh
+python3 tooling/explore/monkey.py --app <debug.apk> --test <androidTest.apk> --minutes 10 --seed 314 --output-dir build/explore
+```
+
+## Repro-first and incident-to-check discipline
+- Make a bug fail in a focused unit, property, or instrumentation test before patching production code.
+- Before closing a bug fix, check whether a `fast-lint` rule, `Property.kt` suite, or regression test prevents the entire class of bug.
+- Update this skill in the same PR whenever Gradle flags, test entry points, or emulator scripts change.

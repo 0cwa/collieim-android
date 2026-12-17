@@ -5,6 +5,7 @@
 
 package org.signal.appsettings.routes
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewWrapper
@@ -57,6 +59,16 @@ import org.signal.core.ui.compose.systemBarsCompat
 import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.core.ui.navigation.LocalResultEventBus
 import org.signal.core.ui.rememberIsSplitPane
+
+@VisibleForTesting
+@Composable
+internal fun appSettingsNavigationContainerColor(isSplitPane: Boolean): Color {
+  return if (isSplitPane && !SignalTheme.isPureBlack) {
+    SignalTheme.colors.colorSurface1
+  } else {
+    MaterialTheme.colorScheme.background
+  }
+}
 
 /**
  * Displays app settings as a list/detail split, with the home screen in the list pane and every [AppSettingsRoute] in
@@ -159,7 +171,7 @@ fun AppSettingsNavigation(
   BoxWithConstraints(
     modifier = modifier
       .fillMaxSize()
-      .background(if (isSplitPane) SignalTheme.colors.colorSurface1 else MaterialTheme.colorScheme.background)
+      .background(appSettingsNavigationContainerColor(isSplitPane))
       .then(insetsModifier)
   ) {
     // Settings screens are shared with the fragment host, which keeps their current look until it goes away.

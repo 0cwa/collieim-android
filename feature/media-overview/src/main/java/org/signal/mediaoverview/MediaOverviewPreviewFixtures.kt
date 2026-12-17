@@ -26,7 +26,8 @@ object MediaOverviewPreviewFixtures {
     isOutgoing: Boolean = false,
     fileName: String? = null,
     isOffloaded: Boolean = false,
-    linkUrl: String? = null
+    linkUrl: String? = null,
+    canRemoveAttachment: Boolean = kind != MediaOverviewItem.Kind.LINK && !isOffloaded
   ): MediaOverviewItem {
     val key = if (kind == MediaOverviewItem.Kind.LINK) {
       MediaOverviewItem.Key.Message(id)
@@ -72,7 +73,8 @@ object MediaOverviewPreviewFixtures {
       threadName = "Book Club",
       isThreadGroup = true,
       linkUrl = linkUrl,
-      linkTitle = if (linkUrl != null) "An interesting article" else null
+      linkTitle = if (linkUrl != null) "An interesting article" else null,
+      canRemoveAttachment = canRemoveAttachment
     )
   }
 

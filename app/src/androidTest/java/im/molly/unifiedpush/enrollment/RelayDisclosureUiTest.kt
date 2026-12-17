@@ -192,17 +192,16 @@ class RelayDisclosureUiTest {
     val sub = fixture["subscription"]
     val previousDeviceId = SignalStore.account.deviceId
     val distributor = instrumentation.context.packageName
-    val connector = context.getSharedPreferences("unifiedpush.connector", Context.MODE_PRIVATE)
-    val savedKey = "unifiedpush.distributor"
-    val ackKey = "unifiedpush.distributor_ack"
-    val previousDistributor = connector.getString(savedKey, null)
-    val previousAck = connector.getBoolean(ackKey, false).takeIf { connector.contains(ackKey) }
+    val previousDistributor = im.molly.unifiedpush.UnifiedPushConnectorTestStore.readPrimaryDistributor(context)
     SignalStore.account.deviceId = 3
     val instance = sub["instance"].asText()
     val endpoint = sub["endpoint"].asText()
     try {
       check(distributor in org.unifiedpush.android.connector.UnifiedPush.getDistributors(context))
-      check(connector.edit().putString(savedKey, distributor).putBoolean(ackKey, true).commit())
+      im.molly.unifiedpush.UnifiedPushConnectorTestStore.setPrimaryDistributor(
+        context,
+        im.molly.unifiedpush.UnifiedPushConnectorTestStore.SavedDistributor(distributor, ack = true),
+      )
       values.v4ReceiverState = ReceiverControlState(
         receiverId = fixture["receiver_id"].asText(), importId = fixture["request_id"].asText(),
         accountId = SignalStore.account.aci.toString(), bridgeDeviceId = 2, instance = instance,
@@ -233,9 +232,7 @@ class RelayDisclosureUiTest {
     } finally {
       values.v4ReceiverState = null
       SignalStore.account.deviceId = previousDeviceId
-      check(connector.edit().putString(savedKey, previousDistributor).apply {
-        if (previousAck == null) remove(ackKey) else putBoolean(ackKey, previousAck)
-      }.commit())
+      im.molly.unifiedpush.UnifiedPushConnectorTestStore.setPrimaryDistributor(context, previousDistributor)
     }
   }
 
@@ -248,8 +245,8 @@ class RelayDisclosureUiTest {
     scenario.onActivity { activity ->
       RelayDisclosureDialogs.showRelay(activity, MollySocket.WebServer("v".repeat(87), relayUrl)) { confirmed++ }
     }
-    onView(withId(android.R.id.message)).check(matches(withText(containsString(relayOrigin))))
-    onView(withId(android.R.id.message)).check(matches(withText(not(containsString(relayUrl)))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(containsString(relayOrigin))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(not(containsString(relayUrl)))))
     assertTrustVisible()
     screenshot("02-web-relay-trust")
     cancelDialog()
@@ -258,8 +255,8 @@ class RelayDisclosureUiTest {
     scenario.onActivity { activity ->
       RelayDisclosureDialogs.showRelay(activity, MollySocket.AirGapped("v".repeat(87))) { confirmed++ }
     }
-    onView(withId(android.R.id.message)).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__manual_destination)))))
-    onView(withId(android.R.id.message)).check(matches(withText(not(containsString(relayOrigin)))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__manual_destination)))))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(not(containsString(relayOrigin)))))
     assertTrustVisible()
     screenshot("03-manual-relay-trust")
     cancelDialog()
@@ -460,19 +457,16 @@ class RelayDisclosureUiTest {
 
   private fun withFixtureDistributor(block: () -> Unit) {
     val distributor = instrumentation.context.packageName
-    val connector = context.getSharedPreferences("unifiedpush.connector", Context.MODE_PRIVATE)
-    val savedKey = "unifiedpush.distributor"
-    val ackKey = "unifiedpush.distributor_ack"
-    val previousDistributor = connector.getString(savedKey, null)
-    val previousAck = connector.getBoolean(ackKey, false).takeIf { connector.contains(ackKey) }
+    val previousDistributor = im.molly.unifiedpush.UnifiedPushConnectorTestStore.readPrimaryDistributor(context)
     check(distributor in org.unifiedpush.android.connector.UnifiedPush.getDistributors(context))
-    check(connector.edit().putString(savedKey, distributor).putBoolean(ackKey, true).commit())
+    im.molly.unifiedpush.UnifiedPushConnectorTestStore.setPrimaryDistributor(
+      context,
+      im.molly.unifiedpush.UnifiedPushConnectorTestStore.SavedDistributor(distributor, ack = true),
+    )
     try {
       block()
     } finally {
-      check(connector.edit().putString(savedKey, previousDistributor).apply {
-        if (previousAck == null) remove(ackKey) else putBoolean(ackKey, previousAck)
-      }.commit())
+      im.molly.unifiedpush.UnifiedPushConnectorTestStore.setPrimaryDistributor(context, previousDistributor)
     }
   }
 
@@ -516,12 +510,12 @@ class RelayDisclosureUiTest {
   }
 
   private fun assertTrustVisible() {
-    onView(withId(android.R.id.message)).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__trust_message)))))
-    onView(withText(android.R.string.cancel)).check(matches(isDisplayed()))
+    onView(withId(android.R.id.message)).inRoot(isDialog()).check(matches(withText(containsString(context.getString(R.string.RelayDisclosureDialog__trust_message)))))
+    onView(withText(android.R.string.cancel)).inRoot(isDialog()).check(matches(isDisplayed()))
   }
 
   private fun cancelDialog() {
-    onView(withText(android.R.string.cancel)).perform(click())
+    onView(withText(android.R.string.cancel)).inRoot(isDialog()).perform(click())
   }
 
   private fun assertAuthorizationUnchanged() {

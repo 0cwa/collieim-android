@@ -20,7 +20,9 @@ import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
 import org.thoughtcrime.securesms.backup.v2.local.SnapshotFileSystem
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobmanager.Job
+import org.thoughtcrime.securesms.keyvalue.BackupValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.keyvalue.protos.LocalBackupCreationProgress
 import org.thoughtcrime.securesms.notifications.NotificationChannels
@@ -50,13 +52,34 @@ class LocalArchiveJob internal constructor(
     private val TAG = Log.tag(LocalArchiveJob::class.java)
 
     fun enqueueManual(mediaSelection: BackupMediaSelection) {
+      val effectiveSelection = if (CollieFlags.backupMediaSelection) mediaSelection else BackupMediaSelection.ALL
       val parameters = Parameters.Builder()
         .setQueue(LocalBackupJob.QUEUE)
         .setMaxAttempts(3)
         .build()
-      AppDependencies.jobManager.add(LocalArchiveJob(parameters, mediaSelection))
+      AppDependencies.jobManager.add(LocalArchiveJob(parameters, effectiveSelection))
+    }
+
+    internal fun recordFailureUnlessCanceled(isCanceled: Boolean, backup: BackupValues = SignalStore.backup) {
+      if (!isCanceled) {
+        backup.newLocalBackupsLastBackupFailed = true
+      }
+    }
+
+    internal fun recordSuccessUnlessCanceled(
+      isCanceled: Boolean,
+      timestampMs: Long = System.currentTimeMillis(),
+      backup: BackupValues = SignalStore.backup
+    ) {
+      if (!isCanceled && backup.newLocalBackupsEnabled) {
+        backup.newLocalBackupsLastBackupTime = timestampMs
+        backup.newLocalBackupsLastBackupFailed = false
+      }
     }
   }
+
+  private val effectiveMediaSelection: BackupMediaSelection
+    get() = if (CollieFlags.backupMediaSelection) mediaSelection else BackupMediaSelection.ALL
 
   override fun serialize(): ByteArray? {
     return byteArrayOf(mediaSelection.mask.toByte())
@@ -100,18 +123,19 @@ class LocalArchiveJob internal constructor(
       if (archiveFileSystem == null) {
         BackupFileIOError.ACCESS_ERROR.postNotification(context)
         Log.w(TAG, "Cannot write to backup directory location.")
-        return Result.failure()
+        return failUnlessCanceled()
       }
       stopwatch.split("create-fs")
 
       archiveFileSystem.deleteOldTemporaryBackups()
       stopwatch.split("delete-old")
 
-      val snapshotFileSystem: SnapshotFileSystem = archiveFileSystem.createSnapshot() ?: return Result.failure()
+      val snapshotFileSystem: SnapshotFileSystem = archiveFileSystem.createSnapshot() ?: return failUnlessCanceled()
       stopwatch.split("create-snapshot")
 
       try {
-        if (mediaSelection == BackupMediaSelection.ALL) {
+        val selection = effectiveMediaSelection
+        if (selection == BackupMediaSelection.ALL) {
           SignalDatabase.attachments.createRemoteKeyForAttachmentsThatNeedArchiveUpload()
           SignalDatabase.attachmentMetadata.insertNewKeysForExistingAttachments()
         }
@@ -124,14 +148,14 @@ class LocalArchiveJob internal constructor(
         }
 
         try {
-          val result = LocalArchiver.export(snapshotFileSystem, archiveFileSystem.filesFileSystem, stopwatch, mediaSelection, cancellationSignal = { isCanceled })
+          val result = LocalArchiver.export(snapshotFileSystem, archiveFileSystem.filesFileSystem, stopwatch, selection, cancellationSignal = { isCanceled })
           Log.i(TAG, "Archive finished with result: $result")
           if (result !is org.signal.core.util.Result.Success) {
-            return Result.failure()
+            return failUnlessCanceled()
           }
         } catch (e: Exception) {
           Log.w(TAG, "Unable to create local archive", e)
-          return Result.failure()
+          return failUnlessCanceled()
         } finally {
           progressScope.cancel()
         }
@@ -172,7 +196,7 @@ class LocalArchiveJob internal constructor(
       stopwatch.stop(TAG)
 
       setProgress(LocalBackupCreationProgress(idle = LocalBackupCreationProgress.Idle()), notification)
-      SignalStore.backup.newLocalBackupsLastBackupTime = System.currentTimeMillis()
+      recordSuccessUnlessCanceled(isCanceled)
       RoundSyncBackupTrigger.triggerIfEnabled(context)
     } finally {
       notification?.close()
@@ -181,7 +205,13 @@ class LocalArchiveJob internal constructor(
     return Result.success()
   }
 
+  private fun failUnlessCanceled(): Result {
+    recordFailureUnlessCanceled(isCanceled)
+    return Result.failure()
+  }
+
   override fun onFailure() {
+    recordFailureUnlessCanceled(isCanceled)
     LocalExportProgress.setEncryptedProgress(LocalBackupCreationProgress(idle = LocalBackupCreationProgress.Idle()))
   }
 

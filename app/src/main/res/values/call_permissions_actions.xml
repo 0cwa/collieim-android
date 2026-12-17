@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="CallPermissions__calling_restricted">Calling is unavailable under your current call permissions. Review Settings → Collie → Hardening → Calls.</string>
+    <string name="CallPermissions__calling_disabled_on_device">Calling is disabled on this device</string>
     <string name="CallPermissions__starting_call">Starting call…</string>
 </resources>

@@ -93,6 +93,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     private const val SENT_MEDIA_QUALITY = "settings.sentMediaQuality"
     private const val CENSORSHIP_CIRCUMVENTION_ENABLED = "settings.censorshipCircumventionEnabled"
     private const val KEEP_MUTED_CHATS_ARCHIVED = "settings.keepMutedChatsArchived"
+    private const val DELETED_MESSAGE_CLEANUP_ENABLED = "collie.settings.deletedMessageCleanupEnabled"
     private const val SWIPE_TO_ARCHIVE = "collie.settings.swipeToArchive"
     private const val USE_COMPACT_NAVIGATION_BAR = "settings.useCompactNavigationBar"
     private const val SWIPE_TO_REPLY_TOWARD_START = "settings.swipeToReplyTowardStart"
@@ -123,6 +124,7 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
     const val SHOW_UNIDENTIFIED_DELIVERY_INDICATORS = "settings.show.unidentified.delivery.indicators"
     const val UNIVERSAL_UNIDENTIFIED_ACCESS = "settings.universal.unidentified.access"
     const val ALWAYS_RELAY_CALLS = "settings.always.relay.calls"
+    const val AUTODOWNLOAD_LARGE_FILES = "settings.autodownload.large.files"
 
     const val BACKUP_DEFAULT_HOUR = 2
     const val BACKUP_DEFAULT_MINUTE = 0
@@ -544,6 +546,9 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
 
   var keepMutedChatsArchived: Boolean by booleanValue(KEEP_MUTED_CHATS_ARCHIVED, false)
 
+  /** Local to this installation; intentionally not exported in backups. */
+  var deletedMessageCleanupEnabled: Boolean by booleanValue(DELETED_MESSAGE_CLEANUP_ENABLED, false)
+
   var swipeToArchive: Boolean by booleanValue(SWIPE_TO_ARCHIVE, true)
 
   var useCompactNavigationBar: Boolean by booleanValue(USE_COMPACT_NAVIGATION_BAR, false)
@@ -576,6 +581,8 @@ class SettingsValues internal constructor(store: KeyValueStore, private val cont
   var isUniversalUnidentifiedAccess: Boolean by booleanValue(UNIVERSAL_UNIDENTIFIED_ACCESS, false)
 
   var isTurnOnly: Boolean by booleanValue(ALWAYS_RELAY_CALLS, false)
+
+  var autoDownloadLargeFiles: Boolean by booleanValue(AUTODOWNLOAD_LARGE_FILES, false)
 
   var automaticVerificationEnabled: Boolean
     get() = getBoolean(AUTOMATIC_VERIFICATION_ENABLED, true)

@@ -69,6 +69,7 @@ internal fun MediaDetailRow(
   isSelected: Boolean,
   showThread: Boolean,
   isContextMenuOpen: Boolean,
+  attachmentRemovalEnabled: Boolean,
   audioPlayback: MediaOverviewState.AudioPlayback?,
   onEvent: (MediaOverviewEvent) -> Unit,
   modifier: Modifier = Modifier
@@ -131,7 +132,11 @@ internal fun MediaDetailRow(
     }
 
     if (isContextMenuOpen) {
-      MediaContextMenu(item = item, onEvent = onEvent)
+      MediaContextMenu(
+        item = item,
+        attachmentRemovalEnabled = attachmentRemovalEnabled,
+        onEvent = onEvent
+      )
     }
   }
 }

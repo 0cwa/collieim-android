@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="MediaOverviewScreen__remove_attachment">Remove attachment, keep message</string>
+  <string name="MediaOverviewScreen__remove_files">Remove files</string>
+  <plurals name="MediaOverviewScreen__remove_attachments_confirm_title">
+    <item quantity="one">Remove attachment?</item>
+    <item quantity="other">Remove attachments?</item>
+  </plurals>
+  <plurals name="MediaOverviewScreen__remove_attachments_confirm_message">
+    <item quantity="one">Remove this attachment from its message on this device? The message, text and reactions will stay, with an attachment-removed marker.\n\nThis cannot be undone here. Copies on other devices, in other messages, in edit history and in existing backups are kept.</item>
+    <item quantity="other">Remove these %1$d attachments from their messages on this device? The messages, text and reactions will stay, with attachment-removed markers.\n\nThis cannot be undone here. Copies on other devices, in other messages, in edit history and in existing backups are kept.</item>
+  </plurals>
+  <plurals name="MediaOverviewScreen__remove_attachments_confirm_button">
+    <item quantity="one">Remove attachment</item>
+    <item quantity="other">Remove attachments</item>
+  </plurals>
+  <plurals name="MediaOverviewScreen__removing_attachments">
+    <item quantity="one">Removing attachment…</item>
+    <item quantity="other">Removing attachments…</item>
+  </plurals>
+  <plurals name="MediaOverviewScreen__remove_attachments_complete">
+    <item quantity="one">Message kept</item>
+    <item quantity="other">Messages kept</item>
+  </plurals>
+  <string name="MediaOverviewScreen__remove_attachments_partial">Some attachments were kept</string>
+  <plurals name="MediaOverviewScreen__remove_attachments_error">
+    <item quantity="one">Could not remove attachment</item>
+    <item quantity="other">Could not remove attachments</item>
+  </plurals>
+  <plurals name="MediaOverviewScreen__remove_attachments_result">
+    <item quantity="one">Removed %1$d of %2$d attachment. Your message and text were kept.</item>
+    <item quantity="other">Removed %1$d of %2$d attachments. Your messages and text were kept.</item>
+  </plurals>
+  <plurals name="MediaOverviewScreen__remove_attachments_skipped">
+    <item quantity="one">%1$d attachment was already removed or is no longer eligible. %2$d could not be removed. You can select the remaining files and try again.</item>
+    <item quantity="other">%1$d attachments were already removed or are no longer eligible. %2$d could not be removed. You can select the remaining files and try again.</item>
+  </plurals>
+</resources>

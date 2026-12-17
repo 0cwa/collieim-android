@@ -5,10 +5,13 @@ no desktop native library. Android gets its native implementation from the
 separate Android AAR. JVM unit tests need a Linux library instead.
 
 `build_libsignal.py` builds the testing JNI library from the same libsignal
-revision and proxy patches pinned in `build-inputs/native-lock.json`. It fetches
-the patch from the revision recorded in `build-inputs/engineering.json`, checks
-its SHA-256, and checks the complete patched source tree against
-`build-inputs/host-test-inputs.json`. It uses upstream's desktop build script,
+revision and proxy patch pinned in `build-inputs/host-test-inputs.json`. It fetches
+the patch from the pinned engineering revision, checks its SHA-256 and the complete
+patched source tree, and checks the selected Gradle version and verified JAR hash
+against the host pin. The older `native-lock.json` describes v3 and is not the
+v4 host source pin. The v4 engineering candidate records a different prepared tree;
+applying its pinned patch to its pinned upstream commit yields the host manifest tree,
+which also matches the checkout used for the published v4 build. It uses upstream's desktop build script,
 including its required Linux thin LTO settings.
 
 ## Run locally
@@ -35,7 +38,7 @@ python3 .github/scripts/check-unit-test-results.py \
   --json-output build/ci/unit-test-results.json
 ```
 
-The script reads the exact Rust version from the native lock and verifies it
+The script reads the exact Rust version from the host manifest and verifies it
 against the pinned source. The first build downloads Cargo dependencies and
 compiles libsignal. Later builds reuse the generated checkout and Cargo
 outputs under `build/host-tests/libsignal`. Use `--work-dir <directory>` to
@@ -68,8 +71,9 @@ Source verification runs before and after compilation. If the source pins
 change or a generated checkout is modified, remove the generated
 `build/host-tests/libsignal` directory and rebuild. If the pinned patch SHA-256
 changes, also remove `build/host-tests/libsignal.mbox` before rebuilding. Cache
-keys in CI must cover the native lock, engineering revision, host-test manifest,
-and this builder.
+keys in CI must stay in sync with the pinned modules producer and cover its
+native lock, engineering origin, host-test manifest, and builder. Cache hits
+still validate the selected Gradle version and JAR checksum.
 CI may cache just `build/host-tests/resources` and `build/host-tests/receipt.json`
 and run `--verify-only` on an exact cache hit.
 Do not reuse a testing binary solely because it has the expected filename.

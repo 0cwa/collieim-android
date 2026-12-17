@@ -49,6 +49,7 @@ import org.signal.appsettings.routes.AppSettingsNavigationEvent
 import org.signal.appsettings.routes.AppSettingsRoute
 import org.signal.appsettings.routes.navigateBack
 import org.signal.appsettings.routes.navigateTo
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.signal.core.ui.compose.Buttons
 import org.signal.core.ui.compose.ComposeFragment
 import org.signal.core.ui.compose.DayNightPreviews
@@ -223,23 +224,36 @@ fun FoldersScreen(
         val elevation = if (isDragging) 1.dp else 0.dp
         val isAllChats = folder.folderType == ChatFolderRecord.FolderType.ALL
         val resources = LocalResources.current
-        // Collie: the built-in tab opens its catch-all settings, and every row describes its rules on one line.
+        // Collie: the built-in tab opens its catch-all settings when Smart Chat Tabs is enabled.
+        val smartTabs = CollieFlags.smartChatTabs
         FolderRow(
           icon = R.drawable.symbol_folder_24,
-          title = if (isAllChats) collieCatchAllTitle(state.collieCatchAll) else folder.name,
-          subtitle = if (isAllChats) {
-            collieCatchAllSummary(state.collieCatchAll, state.collieUncategorizedCount, resources)
+          title = if (isAllChats) {
+            if (smartTabs) collieCatchAllTitle(state.collieCatchAll) else stringResource(R.string.ChatFoldersFragment__all_chats)
           } else {
-            collieFolderSummary(folder, resources)
+            folder.name
           },
-          onClick = if (!isAllChats) {
-            { onFolderClicked(folder) }
+          subtitle = if (smartTabs) {
+            if (isAllChats) {
+              collieCatchAllSummary(state.collieCatchAll, state.collieUncategorizedCount, resources)
+            } else {
+              collieFolderSummary(folder, resources)
+            }
           } else {
-            onCatchAllClicked
+            getFolderDescription(folder)
+          },
+          onClick = when {
+            !isAllChats -> ({ onFolderClicked(folder) })
+            smartTabs -> onCatchAllClicked
+            else -> null
           },
           onDelete = if (!isAllChats) {
             { onDeleteClicked(folder) }
-          } else null,
+          } else if (smartTabs) {
+            null
+          } else {
+            { onDeleteClicked(folder) }
+          },
           elevation = elevation,
           showDragHandle = true
         )
@@ -313,7 +327,6 @@ private fun collieCatchAllTitle(config: CollieCatchAllConfig): String {
   }
 }
 
-@Suppress("unused")
 @Composable
 private fun getFolderDescription(folder: ChatFolderRecord): String {
   val chatTypeCount = folder.showIndividualChats.toInt() + folder.showGroupChats.toInt()

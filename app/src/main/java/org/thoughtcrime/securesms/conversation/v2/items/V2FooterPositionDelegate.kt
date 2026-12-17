@@ -28,7 +28,7 @@ class V2FooterPositionDelegate private constructor(
   private val body: EmojiTextView,
   private val footerSpacer: Space?,
   private val thumbnailView: Stub<V2ConversationItemThumbnail>?,
-  private val translation: TextView? = null
+  private val translation: View? = null
 ) : V2ConversationItemLayout.OnMeasureListener {
 
   constructor(binding: V2ConversationItemTextOnlyBindingBridge) : this(
@@ -45,7 +45,7 @@ class V2FooterPositionDelegate private constructor(
     binding.body,
     binding.footerSpace,
     null,
-    binding.translation
+    binding.translation?.container
   )
 
   constructor(binding: V2ConversationItemMediaBindingBridge) : this(

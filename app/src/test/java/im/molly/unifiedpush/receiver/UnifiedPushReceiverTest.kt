@@ -13,8 +13,11 @@ import im.molly.unifiedpush.components.settings.app.notifications.ownsCurrentV4P
 import im.molly.unifiedpush.components.settings.app.notifications.hasLivePendingV4PairingConfirmation
 import im.molly.unifiedpush.UnifiedPushDistributor
 import im.molly.unifiedpush.UnifiedPushNotificationBuilder
+import io.mockk.clearConstructorMockk
 import io.mockk.clearMocks
+import io.mockk.clearStaticMockk
 import io.mockk.every
+import io.mockk.isMockKMock
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
@@ -30,7 +33,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.After
+import org.junit.AfterClass
 import org.junit.Before
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,8 +107,25 @@ import com.fasterxml.jackson.databind.ObjectMapper
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, application = Application::class, sdk = [28])
 class UnifiedPushReceiverTest {
+  companion object {
+    @JvmStatic
+    @BeforeClass
+    fun setUpClass() {
+      Log.initialize(SystemOutLogger())
+      mockkStatic(KeyCachingService::class, NotificationChannels::class, PushFetchHandler::class)
+      mockkConstructor(UnifiedPushNotificationBuilder::class)
+    }
+
+    @JvmStatic
+    @AfterClass
+    fun tearDownClass() {
+      unmockkConstructor(UnifiedPushNotificationBuilder::class)
+      unmockkStatic(KeyCachingService::class, NotificationChannels::class, PushFetchHandler::class)
+    }
+  }
+
   @get:Rule val dependencies = MockAppDependenciesRule()
-  @get:Rule val signalStore = MockSignalStoreRule()
+  @get:Rule val signalStore = MockSignalStoreRule(mockCompanion = false)
 
   // A real values object over an in-memory store, so the control record is the real one; a spy lets tests stub and verify.
   private val values = spyk(UnifiedPushValues(KeyValueStore(MockKeyValuePersistentStorage.withDataSet(KeyValueDataSet()))))
@@ -122,20 +144,18 @@ class UnifiedPushReceiverTest {
 
   @Before
   fun setUp() {
-    Log.initialize(SystemOutLogger())
     UnifiedPushLifecycle.resetForTests()
-    mockkStatic(KeyCachingService::class)
-    mockkStatic(NotificationChannels::class)
+    clearStaticMockk(KeyCachingService::class, NotificationChannels::class, PushFetchHandler::class)
+    clearConstructorMockk(UnifiedPushNotificationBuilder::class)
     every { NotificationChannels.supported() } returns false
     every { KeyCachingService.isLocked() } returns false
-    every { SignalStore.unifiedpush } returns values
+    signalStore.stubUnifiedPush(values)
     every { values.registrationFailed } answers { failed }
     every { values.registrationFailed = any() } answers { failed = firstArg() }
     every { values.registrationRetryScheduled } answers { retryScheduled }
     every { values.registrationRetryScheduled = any() } answers { retryScheduled = firstArg() }
     every { values.health } returns healthStore
     every { AppDependencies.jobManager.add(any<UnifiedPushRefreshJob>()) } returns Unit
-    mockkConstructor(UnifiedPushNotificationBuilder::class)
     every { anyConstructed<UnifiedPushNotificationBuilder>().setNotificationRegistrationFailed() } returns Unit
     every { anyConstructed<UnifiedPushNotificationBuilder>().clearRegistrationFailed() } returns Unit
     context.getSystemService(NotificationManager::class.java).cancelAll()
@@ -149,10 +169,9 @@ class UnifiedPushReceiverTest {
       unmockkStatic(LockedPushState::class)
       lockedPushStateMocked = false
     }
-    unmockkStatic(UnifiedPush::class)
-    unmockkConstructor(UnifiedPushNotificationBuilder::class)
-    unmockkStatic(KeyCachingService::class)
-    unmockkStatic(NotificationChannels::class)
+    if (isMockKMock(UnifiedPush::class, regular = false, staticMock = true)) {
+      unmockkStatic(UnifiedPush::class)
+    }
   }
 
   @Test
@@ -175,6 +194,7 @@ class UnifiedPushReceiverTest {
     val endpoint = mockk<PushEndpoint>()
     every { endpoint.url } returns "https://example.org/push"
     every { endpoint.pubKeySet } returns null
+    every { endpoint.temporary } returns false
     every { values.endpoint } returns endpoint.url
     receiver.onRegistrationFailed(context, FailedReason.NETWORK, "instance")
     receiver.onNewEndpoint(context, endpoint, "instance")
@@ -195,7 +215,7 @@ class UnifiedPushReceiverTest {
     every { values.endpoint } returns null
     every { values.endpoint = any() } returns Unit
     every { values.airGapped } returns false
-    val endpoint = PushEndpoint("https://example.org/push", PublicKeySet("pub-key", "auth-secret"))
+    val endpoint = PushEndpoint("https://example.org/push", PublicKeySet("pub-key", "auth-secret"), false)
 
     receiver.onNewEndpoint(context, endpoint, "default")
 
@@ -208,7 +228,7 @@ class UnifiedPushReceiverTest {
     fakeAccount()
     values.device = null
     mockPendingEndpointStorage()
-    val endpoint = PushEndpoint("https://push.example.invalid/first", null)
+    val endpoint = PushEndpoint("https://push.example.invalid/first", null, false)
 
     UnifiedPushReceiver().onNewEndpoint(context, endpoint, "default")
 
@@ -231,7 +251,7 @@ class UnifiedPushReceiverTest {
     failed = true
     retryScheduled = true
     mockPendingEndpointStorage()
-    val endpoint = PushEndpoint("https://push.example.invalid/new", null)
+    val endpoint = PushEndpoint("https://push.example.invalid/new", null, false)
 
     UnifiedPushReceiver().onNewEndpoint(context, endpoint, "default")
 
@@ -252,7 +272,7 @@ class UnifiedPushReceiverTest {
     val lease = checkNotNull(UnifiedPushAccountTransition.acquireLease())
 
     try {
-      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(values.endpoint!!, PublicKeySet("public-key", "auth-key")), "default")
+      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(values.endpoint!!, PublicKeySet("public-key", "auth-key"), false), "default")
 
       assertTrue(UnifiedPushLifecycle.isCurrentGeneration(lease.generation))
       assertNotNull(UnifiedPushAccountTransition.acquireFetchLease(UnifiedPushAccountTransition.fetchAuthorization(lease))?.also { it.close() })
@@ -271,7 +291,7 @@ class UnifiedPushReceiverTest {
     val lease = checkNotNull(UnifiedPushAccountTransition.acquireLease())
 
     try {
-      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(values.endpoint!!, null), "default")
+      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(values.endpoint!!, null, false), "default")
 
       assertTrue(UnifiedPushLifecycle.isCurrentGeneration(lease.generation))
       assertEquals("default", values.endpointInstance)
@@ -291,7 +311,7 @@ class UnifiedPushReceiverTest {
     val lease = checkNotNull(UnifiedPushAccountTransition.acquireLease())
 
     try {
-      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(endpoint.url!!, PublicKeySet(endpoint.p256dh!!, endpoint.auth!!)), endpoint.instance)
+      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(endpoint.url!!, PublicKeySet(endpoint.p256dh!!, endpoint.auth!!), false), endpoint.instance)
 
       assertFalse("pending work must not be bypassed just because the stored tuple matches", UnifiedPushLifecycle.isCurrentGeneration(lease.generation))
       assertEquals("the latest callback replaces the pending tuple", endpoint, pending.get())
@@ -336,7 +356,7 @@ class UnifiedPushReceiverTest {
 
     val committed = checkNotNull(UnifiedPushReceiver.commitPendingEndpoint(context))
     UnifiedPushReceiver.publishPendingEndpointEffects(context, committed)
-    UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(url, PublicKeySet(fixtureP256dh, "rotated-auth")), "default")
+    UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(url, PublicKeySet(fixtureP256dh, "rotated-auth"), false), "default")
 
     assertEquals(0L, values.lastReceivedTime)
     assertEquals("rotated-auth", values.endpointAuth)
@@ -417,7 +437,7 @@ class UnifiedPushReceiverTest {
     val lease = checkNotNull(UnifiedPushAccountTransition.acquireLease())
 
     try {
-      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(endpoint.url!!, PublicKeySet(endpoint.p256dh!!, endpoint.auth!!)), endpoint.instance)
+      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint(endpoint.url!!, PublicKeySet(endpoint.p256dh!!, endpoint.auth!!), false), endpoint.instance)
 
       assertFalse(UnifiedPushLifecycle.isCurrentGeneration(lease.generation))
       assertNull(UnifiedPushAccountTransition.acquireFetchLease(UnifiedPushAccountTransition.fetchAuthorization(lease)))
@@ -559,7 +579,6 @@ class UnifiedPushReceiverTest {
     every { UnifiedPush.getSavedDistributor(context) } returns "org.example.distributor"
     every { UnifiedPush.getAckDistributor(context) } returns "org.example.distributor"
     every { UnifiedPush.forceRemoveDistributor(context) } returns Unit
-    mockkStatic(PushFetchHandler::class)
     every { PushFetchHandler.handleReceivedNotification(any(), any(), any()) } returns Unit
     val pending = mockPendingEndpointStorage()
     val transitionStarted = CountDownLatch(1)
@@ -589,7 +608,7 @@ class UnifiedPushReceiverTest {
       UnifiedPushReceiver().onMessage(context, urgent(), "default")
       verify(exactly = 0) { PushFetchHandler.handleReceivedNotification(any(), any(), any()) }
 
-      val endpoint = PushEndpoint("https://example.org/new", PublicKeySet("new-pub", "new-auth"))
+      val endpoint = PushEndpoint("https://example.org/new", PublicKeySet("new-pub", "new-auth"), false)
       UnifiedPushReceiver().onNewEndpoint(context, endpoint, "default")
       UnifiedPushReceiver().onUnregistered(context, "default")
       assertEquals("https://example.org/old", values.endpoint)
@@ -608,7 +627,6 @@ class UnifiedPushReceiverTest {
     } finally {
       finishTransition.countDown()
       unmockkStatic(UnifiedPush::class)
-      unmockkStatic(PushFetchHandler::class)
     }
   }
 
@@ -688,7 +706,7 @@ class UnifiedPushReceiverTest {
     try {
       UnifiedPushReceiver().onNewEndpoint(
         context,
-        PushEndpoint("https://push.example.invalid/stale", PublicKeySet(fixtureP256dh, fixtureAuth)),
+        PushEndpoint("https://push.example.invalid/stale", PublicKeySet(fixtureP256dh, fixtureAuth), false),
         "default",
       )
       assertEquals(tombstone, pending.get())
@@ -709,7 +727,7 @@ class UnifiedPushReceiverTest {
     try {
       UnifiedPushReceiver().onNewEndpoint(
         context,
-        PushEndpoint("https://push.example.invalid/latest", PublicKeySet(fixtureP256dh, fixtureAuth)),
+        PushEndpoint("https://push.example.invalid/latest", PublicKeySet(fixtureP256dh, fixtureAuth), false),
         "default",
       )
       assertEquals(
@@ -771,7 +789,6 @@ class UnifiedPushReceiverTest {
     val pending = LockedPushState.Endpoint("https://push.example.invalid/pending", "p", "a", "default")
     val lockChecked = CountDownLatch(1)
     mockPendingEndpointStorage(pending)
-    mockkStatic(KeyCachingService::class)
     every { KeyCachingService.isLocked() } answers { lockChecked.countDown(); true }
 
     try {
@@ -819,7 +836,7 @@ class UnifiedPushReceiverTest {
     every { KeyCachingService.isLocked() } returns true
     UnifiedPushReceiver().onRegistrationFailed(context, FailedReason.NETWORK, "instance")
 
-    verify(exactly = 0) { SignalStore.unifiedpush }
+    signalStore.verifyUnifiedPushNotAccessed()
     verify(exactly = 0) { AppDependencies.jobManager.add(any<UnifiedPushRefreshJob>()) }
   }
 
@@ -828,29 +845,34 @@ class UnifiedPushReceiverTest {
     fakeAccount()
     mockPendingEndpointStorage()
     unmockkConstructor(UnifiedPushNotificationBuilder::class)
-    val manager = context.getSystemService(NotificationManager::class.java)
-    val receiver = UnifiedPushReceiver()
-    val endpoint = mockk<PushEndpoint>()
-    every { endpoint.url } returns "https://example.org/push"
-    every { endpoint.pubKeySet } returns null
-    every { values.endpoint } returns endpoint.url
+    try {
+      val manager = context.getSystemService(NotificationManager::class.java)
+      val receiver = UnifiedPushReceiver()
+      val endpoint = mockk<PushEndpoint>()
+      every { endpoint.url } returns "https://example.org/push"
+      every { endpoint.pubKeySet } returns null
+      every { endpoint.temporary } returns false
+      every { values.endpoint } returns endpoint.url
 
-    receiver.onRegistrationFailed(context, FailedReason.NETWORK, "instance")
-    UnifiedPushNotificationBuilder(context).setNotificationMollySocketForbiddenUuid()
-    receiver.onNewEndpoint(context, endpoint, "instance")
-    awaitLifecycleReady()
-    awaitCondition("only the unrelated notification should remain") {
-      val current = shadowOf(manager).allNotifications
-      current.size == 1 && current.single().extras.getCharSequence(Notification.EXTRA_TEXT).toString() ==
-        context.getString(R.string.UnifiedPushNotificationBuilder__mollysocket_forbidden_uuid)
+      receiver.onRegistrationFailed(context, FailedReason.NETWORK, "instance")
+      UnifiedPushNotificationBuilder(context).setNotificationMollySocketForbiddenUuid()
+      receiver.onNewEndpoint(context, endpoint, "instance")
+      awaitLifecycleReady()
+      awaitCondition("only the unrelated notification should remain") {
+        val current = shadowOf(manager).allNotifications
+        current.size == 1 && current.single().extras.getCharSequence(Notification.EXTRA_TEXT).toString() ==
+          context.getString(R.string.UnifiedPushNotificationBuilder__mollysocket_forbidden_uuid)
+      }
+
+      val notifications = shadowOf(manager).allNotifications
+      org.junit.Assert.assertEquals(1, notifications.size)
+      org.junit.Assert.assertEquals(
+        context.getString(R.string.UnifiedPushNotificationBuilder__mollysocket_forbidden_uuid),
+        notifications.single().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+      )
+    } finally {
+      mockkConstructor(UnifiedPushNotificationBuilder::class)
     }
-
-    val notifications = shadowOf(manager).allNotifications
-    org.junit.Assert.assertEquals(1, notifications.size)
-    org.junit.Assert.assertEquals(
-      context.getString(R.string.UnifiedPushNotificationBuilder__mollysocket_forbidden_uuid),
-      notifications.single().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-    )
   }
 
   @Test
@@ -892,8 +914,12 @@ class UnifiedPushReceiverTest {
 
     val validOffer = PairingTransport.parse(offerJson, now).offer
     assertEquals("pair_bridge", validOffer.intent)
-    org.junit.Assert.assertThrows(EnrollmentFile.Invalid::class.java) { coordinator.parseScan(offerJson, now) }
-    assertTrue(coordinator.evaluateOffer(validOffer) is PairingV1Coordinator.OfferPlan.Failed)
+    val scanError = org.junit.Assert.assertThrows(EnrollmentFile.Invalid::class.java) { coordinator.parseScan(offerJson, now) }
+    assertEquals("linked_device_requires_add_receiver", scanError.code)
+    assertEquals(
+      PairingV1Coordinator.OfferPlan.Failed(context.getString(R.string.PairingV1__linked_device_requires_add_receiver)),
+      coordinator.evaluateOffer(validOffer),
+    )
     assertNull(values.device)
     assertNull(PairingRegistrationGate.current())
   }
@@ -1950,19 +1976,23 @@ class UnifiedPushReceiverTest {
   @Test
   fun `clearing recovered relay alerts retains distributor failure`() {
     unmockkConstructor(UnifiedPushNotificationBuilder::class)
-    val manager = context.getSystemService(NotificationManager::class.java)
-    val builder = UnifiedPushNotificationBuilder(context)
-    builder.setNotificationRegistrationFailed()
-    builder.setNotificationMollySocketForbiddenUuid()
+    try {
+      val manager = context.getSystemService(NotificationManager::class.java)
+      val builder = UnifiedPushNotificationBuilder(context)
+      builder.setNotificationRegistrationFailed()
+      builder.setNotificationMollySocketForbiddenUuid()
 
-    builder.clearAlerts(clearRegistrationFailure = false)
+      builder.clearAlerts(clearRegistrationFailure = false)
 
-    val notifications = shadowOf(manager).allNotifications
-    org.junit.Assert.assertEquals(1, notifications.size)
-    org.junit.Assert.assertEquals(
-      context.getString(R.string.UnifiedPushNotificationBuilder__registration_failed),
-      notifications.single().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
-    )
+      val notifications = shadowOf(manager).allNotifications
+      org.junit.Assert.assertEquals(1, notifications.size)
+      org.junit.Assert.assertEquals(
+        context.getString(R.string.UnifiedPushNotificationBuilder__registration_failed),
+        notifications.single().extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+      )
+    } finally {
+      mockkConstructor(UnifiedPushNotificationBuilder::class)
+    }
   }
 
   private fun wake(epoch: Long = 1, id: String = "11111111-1111-4111-8111-111111111111", version: Int = 1): ByteArray {
@@ -1996,7 +2026,6 @@ class UnifiedPushReceiverTest {
     every { values.enabled } returns true
     every { values.registrationStatus } returns RegistrationStatus.REGISTERED
     every { SignalStore.account.isRegistered } returns true
-    mockkStatic(PushFetchHandler::class)
     every { PushFetchHandler.handleReceivedNotification(any(), any(), any()) } returns Unit
     clearMocks(values, answers = false, recordedCalls = true)
     block()
@@ -2005,7 +2034,6 @@ class UnifiedPushReceiverTest {
   @After
   fun unmockFetch() {
     EnrollmentExporter.removeFiles(context)
-    unmockkStatic(PushFetchHandler::class)
   }
 
   private fun urgent(decrypted: Boolean = true) = PushMessage("""{"urgent":true}""".toByteArray(), decrypted)
@@ -2435,8 +2463,7 @@ class UnifiedPushReceiverTest {
     durableValues.mutateControl { it.copy(activeEpoch = 1, highestEpoch = 1) }
     durableValues.replayState = EncryptedPush.ReplayState(System.currentTimeMillis() / 1000 - 1, emptyList()).serialize()
     persistent.nextWriteFailure = IllegalStateException("synthetic replay write failure")
-    every { SignalStore.unifiedpush } returns durableValues
-    mockkStatic(PushFetchHandler::class)
+    signalStore.stubUnifiedPush(durableValues)
     every { PushFetchHandler.handleReceivedNotification(any(), any(), any()) } returns Unit
 
     val controlBefore = durableValues.controlState
@@ -2701,8 +2728,8 @@ class UnifiedPushReceiverTest {
   fun `endpoint received while locked is not applied to the stored values`() {
     every { KeyCachingService.isLocked() } returns true
     clearMocks(values, answers = false, recordedCalls = true)
-    UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint("https://example.org/push", PublicKeySet("pub", "auth")), "default")
-    verify(exactly = 0) { SignalStore.unifiedpush }
+    UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint("https://example.org/push", PublicKeySet("pub", "auth"), false), "default")
+    signalStore.verifyUnifiedPushNotAccessed()
   }
 
   @Test
@@ -2713,7 +2740,7 @@ class UnifiedPushReceiverTest {
 
     UnifiedPushReceiver().onNewEndpoint(
       context,
-      PushEndpoint("https://push.example.invalid/stale", PublicKeySet("stale-public", "stale-auth")),
+      PushEndpoint("https://push.example.invalid/stale", PublicKeySet("stale-public", "stale-auth"), false),
       "default",
     )
 
@@ -2841,7 +2868,7 @@ class UnifiedPushReceiverTest {
     mockPendingEndpointStorage()
     values.endpoint = "https://push.example.invalid/old"
     enrollment(active = 3, pending = 0, key = fixtureKey, state = { it.copy(highestEpoch = 3, serverTarget = oldTarget) }) {
-      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint("https://push.example.invalid/new", PublicKeySet(fixtureP256dh, fixtureAuth)), "default")
+      UnifiedPushReceiver().onNewEndpoint(context, PushEndpoint("https://push.example.invalid/new", PublicKeySet(fixtureP256dh, fixtureAuth), false), "default")
       awaitLifecycleReady()
 
       awaitCondition("endpoint reconciliation should build its update",) { values.controlState.update != null }
@@ -2859,7 +2886,7 @@ class UnifiedPushReceiverTest {
     fakeAccount()
     mockPendingEndpointStorage()
     values.endpoint = "https://push.example.invalid/old"
-    val endpoint = PushEndpoint("https://push.example.invalid/new", PublicKeySet(fixtureP256dh, fixtureAuth))
+    val endpoint = PushEndpoint("https://push.example.invalid/new", PublicKeySet(fixtureP256dh, fixtureAuth), false)
     enrollment(active = 3, pending = 0, key = null) {
       UnifiedPushReceiver().onNewEndpoint(context, endpoint, "default")
       awaitLifecycleReady()

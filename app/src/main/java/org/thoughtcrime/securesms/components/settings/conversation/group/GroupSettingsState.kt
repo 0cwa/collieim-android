@@ -27,6 +27,8 @@ data class GroupSettingsState(
   val isDeprecatedOrUnregistered: Boolean = false,
   val displayInternalRecipientDetails: Boolean = false,
   val starredMessagesEnabled: Boolean = false,
+  val starredMessagesCount: Int = 0,
+  val groupHubRoomCount: Int = 0,
   val disappearingMessagesLifespan: Int = 0,
   val canModifyBlockedState: Boolean = false,
   val isArchived: Boolean = false,
@@ -42,10 +44,12 @@ data class GroupSettingsState(
   val memberLabels: Map<RecipientId, StyledMemberLabel> = emptyMap(),
   val canSetOwnMemberLabel: Boolean = false,
   val isSelfAdmin: Boolean = false,
+  val isSelfInGroup: Boolean = true,
   val canAddToGroup: Boolean = false,
   val canEditGroupAttributes: Boolean = false,
   val isActive: Boolean = false,
   val isTerminated: Boolean = false,
+  val isDataDeleted: Boolean = false,
   val isAnnouncementGroup: Boolean = false,
   val groupLinkEnabled: Boolean = false,
   val legacyGroupState: LegacyGroupState = LegacyGroupState.NONE,
@@ -67,11 +71,18 @@ data class GroupSettingsState(
   /** Disappearing messages can only be changed by those who can edit group attributes, and never on a blocked chat. */
   val canEditDisappearingMessages: Boolean = canEditGroupAttributes && !recipient.isBlocked
 
+  val canConfigureCollieOverrides: Boolean = isActive && !isTerminated && !recipient.isBlocked
+
+  val canOpenGroupHub: Boolean = groupId.isV2 && isSelfInGroup && canConfigureCollieOverrides && threadId > 0
+
   val canLeave: Boolean = isActive && groupId.isPush
 
   val canEndGroup: Boolean = isActive && groupId.isV2 && isSelfAdmin
 
   val canAddMembers: Boolean = canAddToGroup && !isTerminated && !isDeprecatedOrUnregistered
+
+  /** The group was ended or its local data was deleted. */
+  val isClosed: Boolean = isTerminated || isDataDeleted
 
   /** Only group admins can add to an announcement group's story or start a call in one. */
   val isAnnouncementGroupRestricted: Boolean = isAnnouncementGroup && !isSelfAdmin
@@ -80,7 +91,7 @@ data class GroupSettingsState(
    * Whether the line under the group name should be the member count. V2 groups normally put their description there
    * instead.
    */
-  val showMembershipCountAsSubhead: Boolean = groupId.isV1 || (!canEditGroupAttributes && description.isNullOrEmpty())
+  val showMembershipCountAsSubhead: Boolean = !isDataDeleted && (groupId.isV1 || (!canEditGroupAttributes && description.isNullOrEmpty()))
 
   sealed interface Dialog {
     data object None : Dialog

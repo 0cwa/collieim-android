@@ -15,37 +15,50 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.signal.appsettings.asCollieSettingTitle
 import org.signal.core.ui.compose.BottomSheets
@@ -54,8 +67,9 @@ import org.signal.core.ui.compose.ComposeBottomSheetDialogFragment
 import org.signal.core.ui.compose.DayNightPreviews
 import org.signal.core.ui.compose.Dialogs
 import org.signal.core.ui.compose.Previews
-import org.signal.core.util.concurrent.SignalExecutors
+import org.signal.core.util.logging.Log
 import org.thoughtcrime.securesms.R
+import org.signal.core.ui.R as CoreUiR
 
 /**
  * Edits the built-in "All chats" tab: keep it, or turn it into a renamable tab of uncategorized chats that can hide
@@ -74,13 +88,14 @@ class CollieCatchAllTabEditorSheet : ComposeBottomSheetDialogFragment() {
     }
 
     initial?.let { config ->
-      CatchAllTabEditor(
+      CollieCatchAllTabEditorContent(
         initial = config,
         onDirtyChanged = { isCancelable = !it },
         onClose = { dismissAllowingStateLoss() },
         onSave = { updated ->
-          SignalExecutors.BOUNDED.execute { ChatFoldersRepository.saveCatchAll(updated) }
-          dismissAllowingStateLoss()
+          withContext(Dispatchers.IO) {
+            ChatFoldersRepository.saveCatchAll(updated)
+          }
         }
       )
     }
@@ -107,19 +122,27 @@ object CollieCatchAllTabEditor {
 }
 
 @Composable
-fun CatchAllTabEditor(
+fun CollieCatchAllTabEditorContent(
   initial: CollieCatchAllConfig,
-  onSave: (CollieCatchAllConfig) -> Unit,
+  onSave: suspend (CollieCatchAllConfig) -> Unit,
   onClose: () -> Unit = {},
   onDirtyChanged: (Boolean) -> Unit = {}
 ) {
-  var mode by remember { mutableStateOf(initial.mode) }
-  var name by remember { mutableStateOf(initial.customName) }
-  var hideWhenEmpty by remember { mutableStateOf(initial.hideWhenEmpty) }
+  val scope = rememberCoroutineScope()
+  var mode by remember(initial) { mutableStateOf(initial.mode) }
+  var name by remember(initial) { mutableStateOf(initial.customName) }
+  var hideWhenEmpty by remember(initial) { mutableStateOf(initial.hideWhenEmpty) }
   var showDiscard by remember { mutableStateOf(false) }
-  val dirty = mode != initial.mode || name != initial.customName || hideWhenEmpty != initial.hideWhenEmpty
-  SideEffect { onDirtyChanged(dirty) }
-  val requestClose = { if (dirty) showDiscard = true else onClose() }
+  var saving by remember { mutableStateOf(false) }
+  var saveError by remember { mutableStateOf(false) }
+  val trimmedName = name.trim()
+  val dirty = mode != initial.mode || trimmedName != initial.customName.trim() || hideWhenEmpty != initial.hideWhenEmpty
+  SideEffect { onDirtyChanged(dirty || saving) }
+  val requestClose = {
+    if (!saving) {
+      if (dirty) showDiscard = true else onClose()
+    }
+  }
   BackHandler { requestClose() }
 
   if (showDiscard) {
@@ -155,25 +178,63 @@ fun CatchAllTabEditor(
         selected = mode == CollieCatchAllMode.ALL,
         title = stringResource(R.string.CollieSmartTabs__mode_all_title),
         description = stringResource(R.string.CollieSmartTabs__mode_all_description),
-        onClick = { mode = CollieCatchAllMode.ALL },
+        enabled = !saving,
+        onClick = {
+          mode = CollieCatchAllMode.ALL
+          saveError = false
+        },
         modifier = Modifier.testTag(CollieSmartTabsTestTags.MODE_ALL)
       )
       ModeCard(
         selected = mode == CollieCatchAllMode.UNCATEGORIZED,
         title = stringResource(R.string.CollieSmartTabs__mode_uncategorized_title),
         description = stringResource(R.string.CollieSmartTabs__mode_uncategorized_description),
-        onClick = { mode = CollieCatchAllMode.UNCATEGORIZED },
+        enabled = !saving,
+        onClick = {
+          mode = CollieCatchAllMode.UNCATEGORIZED
+          saveError = false
+        },
         modifier = Modifier.testTag(CollieSmartTabsTestTags.MODE_UNCATEGORIZED)
       )
     }
 
     AnimatedVisibility(visible = mode == CollieCatchAllMode.UNCATEGORIZED) {
+      val graphemeCount = remember(name) { CollieCatchAllConfig.countGraphemes(name) }
       Column(modifier = Modifier.padding(top = 16.dp)) {
         TextField(
           value = name,
-          onValueChange = { name = CollieCatchAllConfig.capCatchAllName(it) },
+          onValueChange = {
+            name = CollieCatchAllConfig.capCatchAllName(it)
+            saveError = false
+          },
+          enabled = !saving,
           label = { Text(text = stringResource(R.string.CollieSmartTabs__tab_name).asCollieSettingTitle()) },
           placeholder = { Text(text = stringResource(R.string.CollieSmartTabs__other)) },
+          supportingText = {
+            Text(
+              text = stringResource(R.string.CollieSmartTabs__tab_name_count, graphemeCount, CollieCatchAllConfig.NAME_LIMIT),
+              modifier = Modifier.testTag(CollieSmartTabsTestTags.NAME_COUNT)
+            )
+          },
+          trailingIcon = if (name.isNotEmpty()) {
+            {
+              IconButton(
+                onClick = {
+                  name = ""
+                  saveError = false
+                },
+                enabled = !saving,
+                modifier = Modifier.testTag(CollieSmartTabsTestTags.NAME_CLEAR)
+              ) {
+                Icon(
+                  painter = painterResource(CoreUiR.drawable.symbol_x_24),
+                  contentDescription = stringResource(R.string.CollieSmartTabs__clear_tab_name)
+                )
+              }
+            }
+          } else {
+            null
+          },
           singleLine = true,
           keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
           modifier = Modifier
@@ -185,7 +246,15 @@ fun CatchAllTabEditor(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier
             .fillMaxWidth()
-            .toggleable(value = hideWhenEmpty, role = Role.Switch, onValueChange = { hideWhenEmpty = it })
+            .toggleable(
+              value = hideWhenEmpty,
+              enabled = !saving,
+              role = Role.Switch,
+              onValueChange = {
+                hideWhenEmpty = it
+                saveError = false
+              }
+            )
             .padding(vertical = 16.dp)
             .testTag(CollieSmartTabsTestTags.HIDE_WHEN_EMPTY)
         ) {
@@ -200,7 +269,7 @@ fun CatchAllTabEditor(
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
-          Switch(checked = hideWhenEmpty, onCheckedChange = null, modifier = Modifier.padding(start = 16.dp))
+          Switch(checked = hideWhenEmpty, onCheckedChange = null, enabled = !saving, modifier = Modifier.padding(start = 16.dp))
         }
 
         Text(
@@ -211,17 +280,59 @@ fun CatchAllTabEditor(
       }
     }
 
+    if (saveError) {
+      Text(
+        text = stringResource(R.string.CollieSmartTabs__save_error),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier
+          .padding(top = 12.dp)
+          .semantics { liveRegion = LiveRegionMode.Assertive }
+          .testTag(CollieSmartTabsTestTags.SAVE_ERROR)
+      )
+    }
+
     Row(
       modifier = Modifier.align(Alignment.End).padding(top = 24.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      TextButton(onClick = requestClose, modifier = Modifier.testTag(CollieSmartTabsTestTags.CANCEL)) {
+      TextButton(
+        onClick = requestClose,
+        enabled = !saving,
+        modifier = Modifier.testTag(CollieSmartTabsTestTags.CANCEL)
+      ) {
         Text(text = stringResource(android.R.string.cancel))
       }
       Buttons.LargeTonal(
-        onClick = { onSave(CollieCatchAllConfig(mode = mode, customName = name.trim(), hideWhenEmpty = hideWhenEmpty)) },
+        enabled = dirty && !saving,
+        onClick = {
+          if (!dirty || saving) return@LargeTonal
+          saving = true
+          saveError = false
+          val updated = CollieCatchAllConfig(mode = mode, customName = trimmedName, hideWhenEmpty = hideWhenEmpty)
+          scope.launch {
+            try {
+              onSave(updated)
+              saving = false
+              onClose()
+            } catch (e: CancellationException) {
+              throw e
+            } catch (t: Throwable) {
+              Log.w(CollieCatchAllTabEditorSheet.TAG, "Failed to save catch-all tab settings", t)
+              saving = false
+              saveError = true
+            }
+          }
+        },
         modifier = Modifier.testTag(CollieSmartTabsTestTags.SAVE)
       ) {
+        if (saving) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            strokeWidth = 2.dp
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+        }
         Text(text = stringResource(R.string.CreateFoldersFragment__save))
       }
     }
@@ -233,6 +344,7 @@ private fun ModeCard(
   selected: Boolean,
   title: String,
   description: String,
+  enabled: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -242,13 +354,13 @@ private fun ModeCard(
     border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
     modifier = modifier
       .fillMaxWidth()
-      .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+      .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
     ) {
-      RadioButton(selected = selected, onClick = null, modifier = Modifier.padding(horizontal = 8.dp))
+      RadioButton(selected = selected, onClick = null, enabled = enabled, modifier = Modifier.padding(horizontal = 8.dp))
       Column(modifier = Modifier.weight(1f)) {
         Text(text = title, style = MaterialTheme.typography.bodyLarge)
         Text(
@@ -266,20 +378,26 @@ object CollieSmartTabsTestTags {
   const val MODE_ALL = "collie_catch_all_mode_all"
   const val MODE_UNCATEGORIZED = "collie_catch_all_mode_uncategorized"
   const val NAME = "collie_catch_all_name"
+  const val NAME_COUNT = "collie_catch_all_name_count"
+  const val NAME_CLEAR = "collie_catch_all_name_clear"
   const val HIDE_WHEN_EMPTY = "collie_catch_all_hide_when_empty"
   const val SAVE = "collie_catch_all_save"
+  const val SAVE_ERROR = "collie_catch_all_save_error"
   const val CANCEL = "collie_catch_all_cancel"
   const val DIRECT_MESSAGES = "collie_rules_direct_messages"
   const val GROUPS_PREFIX = "collie_rules_groups_"
   const val MIN_FIELD = "collie_rules_min"
   const val MAX_FIELD = "collie_rules_max"
   const val MATCH_COUNT = "collie_rules_match_count"
+  const val ADVANCED_RULES = "collie_rules_advanced"
+  const val SIMPLE_RULES = "collie_rules_simple"
+  const val FOLDER_SAVE = "collie_folder_save"
 }
 
 @DayNightPreviews
 @Composable
 private fun CatchAllTabEditorPreview() {
   Previews.BottomSheetPreview {
-    CatchAllTabEditor(initial = CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED), onSave = {})
+    CollieCatchAllTabEditorContent(initial = CollieCatchAllConfig(mode = CollieCatchAllMode.UNCATEGORIZED), onSave = {})
   }
 }

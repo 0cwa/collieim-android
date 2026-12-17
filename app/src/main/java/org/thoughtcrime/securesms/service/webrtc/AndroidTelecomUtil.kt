@@ -32,7 +32,9 @@ object AndroidTelecomUtil {
   /** Our call audio routing and picker rely on the API 31 communication device APIs. */
   private const val MIN_SDK = 31
 
-  private const val BACKWARDS_COMPAT_SDK_LEVEL = 36
+  // Android 17 Telecom retained a transactional incoming call after process death. Use Core
+  // Telecom's ConnectionService path on that release, as on previous releases.
+  private const val BACKWARDS_COMPAT_SDK_LEVEL = 37
 
   private val context = AppDependencies.application
 
@@ -125,6 +127,14 @@ object AndroidTelecomUtil {
       preferredEndpoint = preferredEndpoint
     )
     synchronized(controllers) {
+      val previous = controllers[recipientId]
+      if (previous?.callId == callId) {
+        return
+      }
+      if (previous != null) {
+        Log.i(TAG, "Ending replaced controller for recipientId=$recipientId callId=${previous.callId}")
+        previous.disconnect(DisconnectCause.LOCAL)
+      }
       controllers.remove(recipientId)
       controllers[recipientId] = controller
     }
@@ -174,9 +184,9 @@ object AndroidTelecomUtil {
   /** The legacy backend reports every refusal as [CallException.ERROR_UNKNOWN], so check for the call that is in the way. */
   private fun isAnotherCallInProgress(): Boolean {
     val audioMode = AppDependencies.androidCallAudioManager.mode
-    val pstnBusy = TelephonyUtil.isAnyPstnLineBusy(context)
-    Log.i(TAG, "Checking for another call after a legacy refusal: audioMode=$audioMode pstnBusy=$pstnBusy")
-    return pstnBusy || audioMode != AudioManager.MODE_NORMAL
+    val telecomInCall = TelephonyUtil.isAnyTelecomCallInProgress(context)
+    Log.i(TAG, "Checking for another call after a legacy refusal: audioMode=$audioMode telecomInCall=$telecomInCall")
+    return telecomInCall || audioMode != AudioManager.MODE_NORMAL
   }
 
   @JvmStatic

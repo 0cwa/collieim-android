@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.ColorDrawable;
 import android.text.SpannableString;
 import android.text.format.DateUtils;
@@ -26,9 +27,12 @@ import androidx.annotation.DimenRes;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.widget.ImageViewCompat;
 import androidx.lifecycle.Observer;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -64,9 +68,11 @@ import org.thoughtcrime.securesms.database.model.MessageId;
 import org.thoughtcrime.securesms.database.model.MessageRecord;
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord;
 import org.thoughtcrime.securesms.database.model.Quote;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.linkpreview.LinkPreview;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.linkpreview.LinkPreviewRepository;
+import org.thoughtcrime.securesms.mms.QuoteMissingState;
 import org.thoughtcrime.securesms.mms.QuoteModel;
 import org.thoughtcrime.securesms.mms.Slide;
 import org.thoughtcrime.securesms.mms.SlideDeck;
@@ -105,6 +111,7 @@ public class InputPanel extends ConstraintLayout
   private final int[]           recordingContainerLocation = new int[2];
   private View                  recordLockCancel;
   private ImageButton           recordPauseResume;
+  private TextView              recordAccessibilityStatus;
   private View                  composeContainer;
   private View                  editMessageCancel;
   private ImageView             editMessageThumbnail;
@@ -172,17 +179,19 @@ public class InputPanel extends ConstraintLayout
     this.quickAudioToggle       = findViewById(R.id.quick_audio_toggle);
     this.buttonToggle           = findViewById(R.id.button_toggle);
     this.sendButton             = findViewById(R.id.send_button);
-    this.recordingContainer     = findViewById(R.id.recording_container);
-    this.recordLockCancel       = findViewById(R.id.record_cancel);
-    this.recordPauseResume      = findViewById(R.id.record_pause_resume);
-    this.voiceNoteDraftViewStub = new Stub<>(findViewById(R.id.voice_note_draft_view_stub));
-    this.slideToCancel          = new SlideToCancel(findViewById(R.id.slide_to_cancel));
-    this.microphoneRecorderView = findViewById(R.id.recorder_view);
+    this.recordingContainer        = findViewById(R.id.recording_container);
+    this.recordLockCancel          = findViewById(R.id.record_cancel);
+    this.recordPauseResume         = findViewById(R.id.record_pause_resume);
+    this.recordAccessibilityStatus = findViewById(R.id.record_accessibility_status);
+    this.voiceNoteDraftViewStub    = new Stub<>(findViewById(R.id.voice_note_draft_view_stub));
+    this.slideToCancel             = new SlideToCancel(findViewById(R.id.slide_to_cancel));
+    this.microphoneRecorderView    = findViewById(R.id.recorder_view);
     this.microphoneRecorderView.setHandler(this);
-    this.recordTime             = new RecordTime(findViewById(R.id.record_time),
-                                                 findViewById(R.id.microphone),
-                                                 TimeUnit.HOURS.toSeconds(1),
-                                                 () -> microphoneRecorderView.cancelAction(false));
+    this.recordTime                = new RecordTime(findViewById(R.id.record_time),
+                                                    findViewById(R.id.microphone),
+                                                    findViewById(R.id.record_paused_badge),
+                                                    TimeUnit.HOURS.toSeconds(1),
+                                                    () -> microphoneRecorderView.cancelAction(false));
     this.editMessageCancel      = findViewById(R.id.input_panel_exit_edit_mode);
     this.editMessageTitle       = findViewById(R.id.edit_message_title);
     this.editMessageThumbnail   = findViewById(R.id.edit_message_thumbnail);
@@ -265,11 +274,12 @@ public class InputPanel extends ConstraintLayout
                        @NonNull Recipient author,
                        @Nullable CharSequence body,
                        @NonNull SlideDeck attachments,
-                       @NonNull QuoteModel.Type quoteType)
+                       @NonNull QuoteModel.Type quoteType,
+                       @Nullable Recipient group)
   {
     QuoteView quoteView = requireQuoteView();
 
-    quoteView.setQuote(requestManager, id, author, body, false, attachments, null, quoteType, true, null);
+    quoteView.setQuote(requestManager, id, author, body, QuoteMissingState.None, attachments, null, quoteType, true, null, group);
     if (listener != null) {
       quoteView.setOnClickListener(v -> listener.onQuoteClicked(id, author.getId()));
     }
@@ -378,11 +388,12 @@ public class InputPanel extends ConstraintLayout
       return Optional.of(new QuoteModel(quoteView.getQuoteId(),
                                         quoteView.getAuthor().getId(),
                                         quoteView.getBody().toString(),
-                                        false,
+                                        QuoteMissingState.None,
                                         quoteView.getAttachment(),
                                         quoteView.getMentions(),
                                         quoteView.getQuoteType(),
-                                        quoteView.getBodyRanges()));
+                                        quoteView.getBodyRanges(),
+                                        quoteView.getGroup() != null ? quoteView.getGroup().getId() : null));
     } else {
       return Optional.empty();
     }
@@ -544,7 +555,8 @@ public class InputPanel extends ConstraintLayout
     if (quote == null || clearQuote) {
       clearQuote();
     } else {
-      setQuote(requestManager, quote.getId(), Recipient.resolved(quote.getAuthor()), quote.getDisplayText(), quote.getAttachment(), quote.getQuoteType());
+      Recipient quoteGroup = quote.getGroupRecipientId() != null ? Recipient.resolved(quote.getGroupRecipientId()) : null;
+      setQuote(requestManager, quote.getId(), Recipient.resolved(quote.getAuthor()), quote.getDisplayText(), quote.getAttachment(), quote.getQuoteType(), quoteGroup);
     }
 
     this.messageToEdit = conversationMessageToEdit.getMessageRecord();
@@ -785,9 +797,24 @@ public class InputPanel extends ConstraintLayout
   @Override
   public void onRecordLocked() {
     slideToCancel.hide();
+    boolean pauseEnabled = CollieFlags.INSTANCE.getVoiceNoteRecordingPause();
+    ViewGroup.LayoutParams cancelParams = recordLockCancel.getLayoutParams();
+    if (cancelParams instanceof ConstraintLayout.LayoutParams) {
+      ConstraintLayout.LayoutParams lp = (ConstraintLayout.LayoutParams) cancelParams;
+      lp.startToEnd = pauseEnabled ? ConstraintLayout.LayoutParams.UNSET : R.id.record_time;
+      recordLockCancel.setLayoutParams(lp);
+    }
     recordLockCancel.setVisibility(View.VISIBLE);
-    recordPauseResume.setVisibility(View.VISIBLE);
-    updateRecordPauseResumeButton();
+    if (pauseEnabled) {
+      recordPauseResume.setVisibility(View.VISIBLE);
+      recordAccessibilityStatus.setText(null);
+      recordAccessibilityStatus.setVisibility(View.VISIBLE);
+      updateRecordPauseResumeButton();
+    } else {
+      recordPauseResume.setVisibility(View.GONE);
+      recordAccessibilityStatus.setVisibility(View.GONE);
+      recordAccessibilityStatus.setText(null);
+    }
     fadeIn(buttonToggle);
     if (listener != null) listener.onRecorderLocked();
   }
@@ -796,14 +823,20 @@ public class InputPanel extends ConstraintLayout
   public void onRecordPaused() {
     recordTime.pause();
     if (!microphoneRecorderView.isRecordingPaused()) return;
-    updateRecordPauseResumeButton();
+    if (CollieFlags.INSTANCE.getVoiceNoteRecordingPause()) {
+      updateRecordPauseResumeButton();
+      announceRecordingStatus(R.string.CollieVoiceNoteRecording__paused);
+    }
     if (listener != null) listener.onRecorderPaused();
   }
 
   @Override
   public void onRecordResumed() {
     recordTime.resume();
-    updateRecordPauseResumeButton();
+    if (CollieFlags.INSTANCE.getVoiceNoteRecordingPause()) {
+      updateRecordPauseResumeButton();
+      announceRecordingStatus(R.string.CollieVoiceNoteRecording__recording);
+    }
     if (listener != null) listener.onRecorderResumed();
   }
 
@@ -841,6 +874,9 @@ public class InputPanel extends ConstraintLayout
   private long onRecordHideEvent() {
     recordLockCancel.setVisibility(View.GONE);
     recordPauseResume.setVisibility(View.GONE);
+    resetRecordPauseResumeButton();
+    recordAccessibilityStatus.setVisibility(View.GONE);
+    recordAccessibilityStatus.setText(null);
 
     ListenableFuture<Void> future      = slideToCancel.hide();
     long                   elapsedTime = recordTime.hide();
@@ -859,11 +895,34 @@ public class InputPanel extends ConstraintLayout
 
   private void updateRecordPauseResumeButton() {
     boolean paused = microphoneRecorderView.isRecordingPaused();
+    recordPauseResume.setSelected(paused);
     recordPauseResume.setContentDescription(getContext().getString(paused
         ? R.string.CollieVoiceNoteRecording__resume
         : R.string.CollieVoiceNoteRecording__pause));
-    recordPauseResume.setImageResource(paused ? org.signal.core.ui.R.drawable.symbol_play_24
+    ViewCompat.setStateDescription(recordPauseResume, getContext().getString(paused
+        ? R.string.CollieVoiceNoteRecording__paused
+        : R.string.CollieVoiceNoteRecording__recording));
+    recordPauseResume.setImageResource(paused ? org.signal.core.ui.R.drawable.symbol_mic_24
                                               : org.signal.core.ui.R.drawable.symbol_pause_24);
+    int tintAttr = paused ? com.google.android.material.R.attr.colorPrimary
+                          : com.google.android.material.R.attr.colorOnSurfaceVariant;
+    ImageViewCompat.setImageTintList(recordPauseResume, ColorStateList.valueOf(ThemeUtil.getThemedColor(getContext(), tintAttr)));
+  }
+
+  private void resetRecordPauseResumeButton() {
+    recordPauseResume.setSelected(false);
+    recordPauseResume.setContentDescription(getContext().getString(R.string.CollieVoiceNoteRecording__pause));
+    ViewCompat.setStateDescription(recordPauseResume, null);
+    recordPauseResume.setImageResource(org.signal.core.ui.R.drawable.symbol_pause_24);
+    ImageViewCompat.setImageTintList(
+        recordPauseResume,
+        ColorStateList.valueOf(ThemeUtil.getThemedColor(getContext(), com.google.android.material.R.attr.colorOnSurfaceVariant))
+    );
+  }
+
+  private void announceRecordingStatus(@StringRes int statusRes) {
+    recordAccessibilityStatus.setVisibility(View.VISIBLE);
+    recordAccessibilityStatus.setText(statusRes);
   }
 
   @Override
@@ -1083,18 +1142,30 @@ public class InputPanel extends ConstraintLayout
 
   private static class RecordTime implements Runnable {
 
-    private final @NonNull TextView recordTimeView;
-    private final @NonNull View     microphone;
-    private final @NonNull Runnable onLimitHit;
-    private final          long     limitSeconds;
-    private                long     elapsedBeforePauseMs;
-    private                long     startTime;
+    private static final float ACTIVE_TIMER_ALPHA = 1f;
+    private static final float PAUSED_TIMER_ALPHA = 0.72f;
 
-    private RecordTime(@NonNull TextView recordTimeView, @NonNull View microphone, long limitSeconds, @NonNull Runnable onLimitHit) {
-      this.recordTimeView = recordTimeView;
-      this.microphone     = microphone;
-      this.limitSeconds   = limitSeconds;
-      this.onLimitHit     = onLimitHit;
+    private final @NonNull TextView       recordTimeView;
+    private final @NonNull ImageView      microphone;
+    private final @NonNull TextView       recordPausedBadge;
+    private final @NonNull ColorStateList defaultRecordTimeColors;
+    private final @NonNull Runnable       onLimitHit;
+    private final          long           limitSeconds;
+    private                long           elapsedBeforePauseMs;
+    private                long           startTime;
+
+    private RecordTime(@NonNull TextView recordTimeView,
+                       @NonNull ImageView microphone,
+                       @NonNull TextView recordPausedBadge,
+                       long limitSeconds,
+                       @NonNull Runnable onLimitHit)
+    {
+      this.recordTimeView          = recordTimeView;
+      this.microphone              = microphone;
+      this.recordPausedBadge       = recordPausedBadge;
+      this.defaultRecordTimeColors = recordTimeView.getTextColors();
+      this.limitSeconds            = limitSeconds;
+      this.onLimitHit              = onLimitHit;
     }
 
     @MainThread
@@ -1102,6 +1173,7 @@ public class InputPanel extends ConstraintLayout
       this.elapsedBeforePauseMs = 0;
       this.startTime = System.currentTimeMillis();
       this.recordTimeView.setText(DateUtils.formatElapsedTime(0));
+      applyActiveVisualState();
       ViewUtil.fadeIn(this.recordTimeView, FADE_TIME);
       ThreadUtil.runOnMainDelayed(this, TimeUnit.SECONDS.toMillis(1));
       microphone.setVisibility(View.VISIBLE);
@@ -1114,6 +1186,7 @@ public class InputPanel extends ConstraintLayout
       this.startTime = 0;
       this.elapsedBeforePauseMs = 0;
       ThreadUtil.cancelRunnableOnMain(this);
+      applyActiveVisualState();
       ViewUtil.fadeOut(this.recordTimeView, FADE_TIME, View.INVISIBLE);
       microphone.clearAnimation();
       ViewUtil.fadeOut(this.microphone, FADE_TIME, View.INVISIBLE);
@@ -1131,6 +1204,10 @@ public class InputPanel extends ConstraintLayout
         recordTimeView.setText(DateUtils.formatElapsedTime(elapsedSeconds));
         if (elapsedSeconds >= limitSeconds) {
           onLimitHit.run();
+          return;
+        }
+        if (CollieFlags.INSTANCE.getVoiceNoteRecordingPause()) {
+          applyPausedVisualState();
         }
       }
     }
@@ -1139,9 +1216,36 @@ public class InputPanel extends ConstraintLayout
     public void resume() {
       if (startTime == 0) {
         startTime = System.currentTimeMillis();
+        applyActiveVisualState();
         ThreadUtil.runOnMainDelayed(this, TimeUnit.SECONDS.toMillis(1));
         microphone.startAnimation(pulseAnimation());
       }
+    }
+
+    private void applyActiveVisualState() {
+      Context context = recordTimeView.getContext();
+      microphone.setImageResource(R.drawable.ic_mic_24);
+      ImageViewCompat.setImageTintList(
+          microphone,
+          ColorStateList.valueOf(ContextCompat.getColor(context, org.signal.core.ui.R.color.red_500))
+      );
+      if (CollieFlags.INSTANCE.getVoiceNoteRecordingPause()) {
+        recordTimeView.setTextColor(ThemeUtil.getThemedColor(context, com.google.android.material.R.attr.colorOnSurface));
+      } else {
+        recordTimeView.setTextColor(defaultRecordTimeColors);
+      }
+      recordTimeView.setAlpha(ACTIVE_TIMER_ALPHA);
+      recordPausedBadge.setVisibility(View.GONE);
+    }
+
+    private void applyPausedVisualState() {
+      Context context = recordTimeView.getContext();
+      int mutedColor = ThemeUtil.getThemedColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant);
+      microphone.setImageResource(org.signal.core.ui.R.drawable.symbol_pause_24);
+      ImageViewCompat.setImageTintList(microphone, ColorStateList.valueOf(mutedColor));
+      recordTimeView.setTextColor(mutedColor);
+      recordTimeView.setAlpha(PAUSED_TIMER_ALPHA);
+      recordPausedBadge.setVisibility(View.VISIBLE);
     }
 
     @Override

@@ -6,8 +6,12 @@
 package org.signal.appsettings.home
 
 import android.app.Application
+import android.view.ContextThemeWrapper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
@@ -22,12 +26,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isLessThanOrEqualTo
+import assertk.assertions.isNotEqualTo
 import assertk.assertions.isTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,8 +44,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.appsettings.R
 import org.signal.appsettings.routes.AppSettingsRoute
+import org.signal.core.ui.compose.LocalSplitPaneSettingsEnabled
 import org.signal.core.ui.compose.Rows
+import org.signal.core.ui.compose.theme.SignalTheme
 import org.signal.emoji.EmojiDependenciesRule
+import org.signal.core.ui.R as CoreUiR
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -103,6 +114,61 @@ class AppSettingsScreenTest {
     assertThat(collie.boundsInRoot.bottom).isLessThanOrEqualTo(donation.boundsInRoot.top)
     val label = composeTestRule.onNodeWithText("Collie").fetchSemanticsNode().config[SemanticsProperties.Text].single()
     assertThat(label.spanStyles.any { it.start == 0 && it.end == label.length && it.item.fontWeight == FontWeight.Bold }).isTrue()
+    assertThat(label.spanStyles.any { it.item.fontStyle == FontStyle.Italic }).isFalse()
+  }
+
+  @Test
+  fun `main settings rows appear in the expected order`() {
+    setContent(createState())
+
+    val orderedTags = listOf(
+      AppSettingsTestTags.ROW_ACCOUNT,
+      AppSettingsTestTags.ROW_APPEARANCE,
+      AppSettingsTestTags.ROW_NOTIFICATIONS,
+      AppSettingsTestTags.ROW_CHATS,
+      AppSettingsTestTags.ROW_STORIES,
+      AppSettingsTestTags.ROW_PRIVACY,
+      AppSettingsTestTags.ROW_BACKUPS,
+      AppSettingsTestTags.ROW_DATA_AND_STORAGE,
+      AppSettingsTestTags.ROW_COLLIE,
+      AppSettingsTestTags.ROW_HELP
+    )
+
+    val positions = orderedTags.map { tag ->
+      scrollTo(tag)
+      composeTestRule.onNodeWithTag(AppSettingsTestTags.SCROLLER)
+        .fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() to
+        composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.top
+    }
+
+    positions.zipWithNext().forEach { (prev, next) ->
+      if (prev.first == next.first) {
+        assertThat(prev.second).isLessThanOrEqualTo(next.second)
+      } else {
+        assertThat(prev.first).isLessThanOrEqualTo(next.first)
+      }
+    }
+  }
+
+  @Test
+  fun `the backups healthy indicator is shown only when backups succeeded without failure`() {
+    setContent(createState(isLastBackupSuccessful = false, backupFailureState = BackupFailureState.NONE))
+    scrollTo(AppSettingsTestTags.ROW_BACKUPS)
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertDoesNotExist()
+  }
+
+  @Test
+  fun `the backups healthy indicator is shown when last backup succeeded and there is no failure`() {
+    setContent(createState(isLastBackupSuccessful = true, backupFailureState = BackupFailureState.NONE))
+    scrollTo(AppSettingsTestTags.ROW_BACKUPS)
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun `the backups healthy indicator is hidden when there is a backup failure`() {
+    setContent(createState(isLastBackupSuccessful = true, backupFailureState = BackupFailureState.COULD_NOT_COMPLETE_BACKUP))
+    scrollTo(AppSettingsTestTags.ROW_BACKUPS)
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ICON_BACKUP_HEALTHY, useUnmergedTree = true).assertDoesNotExist()
   }
 
   @Test
@@ -115,8 +181,16 @@ class AppSettingsScreenTest {
   }
 
   @Test
+  fun `phone number is shown directly without reveal button when masking is disabled`() {
+    setContent(createState(maskPhoneNumber = false))
+
+    composeTestRule.onNodeWithText("+1 555-555-5555", useUnmergedTree = true).assertIsDisplayed()
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.BUTTON_PHONE_VISIBILITY).assertDoesNotExist()
+  }
+
+  @Test
   fun `phone number is hidden from semantics until the accessible reveal action is clicked`() {
-    setContent(createState())
+    setContent(createState(maskPhoneNumber = true))
 
     composeTestRule.onNodeWithText("+1 555-555-5555", useUnmergedTree = true).assertDoesNotExist()
     composeTestRule.onNodeWithText("••••••••").assertIsDisplayed()
@@ -182,14 +256,14 @@ class AppSettingsScreenTest {
 
     val rows = listOf(
       AppSettingsTestTags.ROW_ACCOUNT to AppSettingsEvent.AccountClicked,
-      AppSettingsTestTags.ROW_COLLIE to AppSettingsEvent.CollieClicked,
       AppSettingsTestTags.ROW_APPEARANCE to AppSettingsEvent.AppearanceClicked,
+      AppSettingsTestTags.ROW_NOTIFICATIONS to AppSettingsEvent.NotificationsClicked,
       AppSettingsTestTags.ROW_CHATS to AppSettingsEvent.ChatsClicked,
       AppSettingsTestTags.ROW_STORIES to AppSettingsEvent.StoriesClicked,
-      AppSettingsTestTags.ROW_NOTIFICATIONS to AppSettingsEvent.NotificationsClicked,
       AppSettingsTestTags.ROW_PRIVACY to AppSettingsEvent.PrivacyClicked,
       AppSettingsTestTags.ROW_BACKUPS to AppSettingsEvent.BackupsClicked,
       AppSettingsTestTags.ROW_DATA_AND_STORAGE to AppSettingsEvent.DataAndStorageClicked,
+      AppSettingsTestTags.ROW_COLLIE to AppSettingsEvent.CollieClicked,
       AppSettingsTestTags.ROW_HELP to AppSettingsEvent.HelpClicked,
       AppSettingsTestTags.ROW_LABS to AppSettingsEvent.LabsClicked,
       AppSettingsTestTags.ROW_INTERNAL to AppSettingsEvent.InternalClicked
@@ -229,6 +303,16 @@ class AppSettingsScreenTest {
     }
 
     assertThat(interactionEvents).isEmpty()
+  }
+
+  @Test
+  fun `backups row stays clickable while unregistered when on-device backups are on`() {
+    setContent(createState(userUnregistered = true, onDeviceBackupsEnabled = true))
+
+    scrollTo(AppSettingsTestTags.ROW_BACKUPS)
+    composeTestRule.onNodeWithTag(AppSettingsTestTags.ROW_BACKUPS).performClick()
+
+    assertThat(interactionEvents).containsExactly(AppSettingsEvent.BackupsClicked)
   }
 
   @Test
@@ -323,6 +407,44 @@ class AppSettingsScreenTest {
     composeTestRule.onNodeWithTag(AppSettingsTestTags.ROW_COLLIE).assertIsSelected()
   }
 
+  @Test
+  @Config(qualifiers = "w800dp-h700dp")
+  fun `split-pane settings sidebar uses true black chrome in Pure Black and elevated surface otherwise`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val pureBlackContext = ContextThemeWrapper(app, CoreUiR.style.ThemeOverlay_Collie_PureBlack)
+
+    var pureBlackContainer: Color? = null
+    var pureBlackScrolled: Color? = null
+    var regularDarkContainer: Color? = null
+    var regularDarkScrolled: Color? = null
+    var elevatedSurface1: Color? = null
+
+    composeTestRule.setContent {
+      CompositionLocalProvider(LocalSplitPaneSettingsEnabled provides true) {
+        CompositionLocalProvider(LocalContext provides pureBlackContext) {
+          SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+            pureBlackContainer = appSettingsContainerColor()
+            pureBlackScrolled = appSettingsScrolledContainerColor()
+            elevatedSurface1 = SignalTheme.colors.colorSurface1
+          }
+        }
+        CompositionLocalProvider(LocalContext provides app) {
+          SignalTheme(isDarkMode = true, incognitoKeyboardEnabled = false) {
+            regularDarkContainer = appSettingsContainerColor()
+            regularDarkScrolled = appSettingsScrolledContainerColor()
+          }
+        }
+      }
+    }
+    composeTestRule.waitForIdle()
+
+    assertThat(pureBlackContainer).isEqualTo(Color.Black)
+    assertThat(pureBlackScrolled).isEqualTo(Color.Black)
+    assertThat(elevatedSurface1).isNotEqualTo(Color.Black)
+    assertThat(regularDarkContainer).isEqualTo(elevatedSurface1)
+    assertThat(regularDarkScrolled).isEqualTo(elevatedSurface1)
+  }
+
   private fun setContent(
     state: AppSettingsState,
     selectedRoute: AppSettingsRoute? = null,
@@ -357,22 +479,28 @@ class AppSettingsScreenTest {
     profile: AppSettingsState.Profile = profile(),
     isPrimaryDevice: Boolean = true,
     userUnregistered: Boolean = false,
+    onDeviceBackupsEnabled: Boolean = false,
     showAppUpdates: Boolean = false,
     showPayments: Boolean = false,
     showInternalPreferences: Boolean = false,
+    maskPhoneNumber: Boolean = false,
     unreadPaymentsCount: Int = 0,
     backupFailureState: BackupFailureState = BackupFailureState.NONE,
+    isLastBackupSuccessful: Boolean = false,
     snackbar: AppSettingsState.Snackbar = AppSettingsState.Snackbar.None
   ): AppSettingsState {
     return AppSettingsState(
       profile = profile,
       isPrimaryDevice = isPrimaryDevice,
       userUnregistered = userUnregistered,
+      onDeviceBackupsEnabled = onDeviceBackupsEnabled,
       showAppUpdates = showAppUpdates,
       showPayments = showPayments,
       showInternalPreferences = showInternalPreferences,
+      maskPhoneNumber = maskPhoneNumber,
       unreadPaymentsCount = unreadPaymentsCount,
       backupFailureState = backupFailureState,
+      isLastBackupSuccessful = isLastBackupSuccessful,
       snackbar = snackbar
     )
   }

@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.help
 
+import android.content.ActivityNotFoundException
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
@@ -72,6 +73,7 @@ import org.signal.core.ui.compose.Snackbars
 import org.signal.core.ui.compose.horizontalGutters
 import org.signal.emoji.EmojiImage
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport
 import org.thoughtcrime.securesms.util.CommunicationActions
 import org.thoughtcrime.securesms.util.SupportEmailUtil
 import org.signal.appsettings.R as AppSettingsR
@@ -99,6 +101,26 @@ fun HelpScreenContent(
             sideEffect.subject,
             sideEffect.body
           )
+        }
+
+        is HelpScreenSideEffects.OpenEmailWithAttachment -> {
+          val intent = CollieDebugLogSupport.createEmailWithLogAttachmentIntent(
+            context = context,
+            to = SupportEmailUtil.getSupportEmailAddress(context),
+            subject = sideEffect.subject,
+            body = sideEffect.body,
+            attachmentUri = sideEffect.attachmentUri,
+            displayName = sideEffect.displayName
+          )
+          try {
+            context.startActivity(intent)
+          } catch (e: ActivityNotFoundException) {
+            snackbarHostState.showSnackbar(context.getString(R.string.CollieDebugLog__help_could_not_prepare_log))
+          } catch (e: SecurityException) {
+            snackbarHostState.showSnackbar(context.getString(R.string.CollieDebugLog__help_could_not_prepare_log))
+          } catch (e: IllegalArgumentException) {
+            snackbarHostState.showSnackbar(context.getString(R.string.CollieDebugLog__help_could_not_prepare_log))
+          }
         }
 
         is HelpScreenSideEffects.ShowSnackbar -> {
@@ -230,27 +252,42 @@ fun HelpScreenContent(
         }
 
         item {
-          Row(
+          Column(
             modifier = Modifier
               .fillMaxWidth()
-              .padding(bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+              .padding(bottom = 8.dp)
           ) {
-            Checkbox(
-              checked = state.includeDebugLog,
-              onCheckedChange = { onEvent(HelpScreenEvents.DebugLogsToggled(it)) }
-            )
-            Text(
-              text = stringResource(id = R.string.HelpFragment__include_debug_log),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            TextButton(onClick = { onEvent(HelpScreenEvents.WhatIsDebugLogClick) }) {
-              Text(
-                text = stringResource(id = R.string.HelpFragment__whats_this),
-                color = MaterialTheme.colorScheme.primary
-              )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Checkbox(
+                  checked = state.includeDebugLog,
+                  onCheckedChange = { onEvent(HelpScreenEvents.DebugLogsToggled(it)) }
+                )
+                Text(
+                  text = stringResource(id = R.string.HelpFragment__include_debug_log),
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+              TextButton(onClick = { onEvent(HelpScreenEvents.WhatIsDebugLogClick) }) {
+                Text(
+                  text = stringResource(id = R.string.CollieDebugLog__open_support),
+                  color = MaterialTheme.colorScheme.primary
+                )
+              }
             }
+            Text(
+              text = stringResource(id = R.string.CollieDebugLog__help_include_local_log_note),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(start = 12.dp, bottom = 4.dp)
+            )
           }
         }
       }

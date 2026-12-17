@@ -68,6 +68,7 @@ class IndividualSettingsViewModelTest {
 
   private val repository = mockk<ConversationSettingsRepository>(relaxUnitFun = true)
   private val recipientFlow = MutableStateFlow(individual())
+  private val allCallingDisabledFlow = MutableStateFlow(false)
 
   @Before
   fun setUp() {
@@ -77,11 +78,14 @@ class IndividualSettingsViewModelTest {
     every { repository.isStarredMessagesEnabled() } returns false
     every { repository.isInternalRecipientDetailsEnabled() } returns false
     every { repository.isStoriesFeatureEnabled() } returns false
+    every { repository.isAllCallingDisabled() } answers { allCallingDisabledFlow.value }
     every { repository.isBlockable(any()) } returns true
     every { repository.observeRecipient(RECIPIENT_ID) } returns recipientFlow
     every { repository.observeStoryViewState(RECIPIENT_ID) } returns flowOf(StoryViewState.NONE)
+    every { repository.observeAllCallingDisabled() } returns allCallingDisabledFlow
     every { repository.observeGroupsInCommon(RECIPIENT_ID) } returns flowOf(emptyList())
     every { repository.observeCalls(any<Flow<Long>>(), any()) } returns flowOf(emptyList())
+    every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns flowOf(0)
     coEvery { repository.getLinkedDevicesCount(any()) } returns null
     coEvery { repository.getThreadId(RECIPIENT_ID) } returns THREAD_ID
     coEvery { repository.hasGroups() } returns true
@@ -128,6 +132,43 @@ class IndividualSettingsViewModelTest {
     assertTrue(callBar.isSearchAvailable)
     assertFalse(callBar.isMessageAvailable)
     assertFalse(callBar.isAddToStoryAvailable)
+    assertTrue(callBar.isVideoEnabled)
+    assertTrue(callBar.isAudioEnabled)
+    assertFalse(callBar.isCallingDisabled)
+  }
+
+  @Test
+  fun `device calling disabled keeps call buttons visible but disables them and survives recipient updates`() = runTest(testDispatcher) {
+    allCallingDisabledFlow.value = true
+
+    val viewModel = createViewModel()
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isVideoAvailable)
+      assertTrue(isAudioAvailable)
+      assertFalse(isVideoEnabled)
+      assertFalse(isAudioEnabled)
+      assertTrue(isCallingDisabled)
+      assertTrue(isMuteAvailable)
+      assertTrue(isSearchAvailable)
+    }
+
+    recipientFlow.value = individual(isMuted = true)
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isMuted)
+      assertFalse(isVideoEnabled)
+      assertFalse(isAudioEnabled)
+      assertTrue(isCallingDisabled)
+    }
+
+    allCallingDisabledFlow.value = false
+
+    with(viewModel.state.value.callBar) {
+      assertTrue(isVideoEnabled)
+      assertTrue(isAudioEnabled)
+      assertFalse(isCallingDisabled)
+    }
   }
 
   @Test
@@ -833,6 +874,51 @@ class IndividualSettingsViewModelTest {
       ),
       actions
     )
+  }
+
+  @Test
+  fun `starred message count updates live for individual and note to self when enabled`() = runTest(testDispatcher) {
+    val countFlow = MutableStateFlow(1)
+    every { repository.isStarredMessagesEnabled() } returns true
+    every { repository.observeStarredMessageCount(any<Flow<Long>>()) } returns countFlow
+
+    val individualVm = createViewModel(kind = ConversationSettingsKind.INDIVIDUAL)
+    assertEquals(1, individualVm.state.value.starredMessagesCount)
+
+    countFlow.value = 4
+    assertEquals(4, individualVm.state.value.starredMessagesCount)
+
+    recipientFlow.value = individual(isSelf = true)
+    val noteToSelfVm = createViewModel(kind = ConversationSettingsKind.NOTE_TO_SELF)
+    assertEquals(4, noteToSelfVm.state.value.starredMessagesCount)
+  }
+
+  @Test
+  fun `release notes skips starred message count observation even when starred messages are enabled`() = runTest(testDispatcher) {
+    recipientFlow.value = individual(isReleaseNotes = true)
+    every { repository.isStarredMessagesEnabled() } returns true
+
+    val viewModel = createViewModel(kind = ConversationSettingsKind.RELEASE_NOTES)
+
+    assertEquals(0, viewModel.state.value.starredMessagesCount)
+    verify(exactly = 0) { repository.observeStarredMessageCount(any<Flow<Long>>()) }
+  }
+
+  @Test
+  fun `canConfigureCollieOverrides is false for blocked and release notes chats`() = runTest(testDispatcher) {
+    val openVm = createViewModel()
+    assertTrue(openVm.state.value.canConfigureCollieOverrides)
+
+    recipientFlow.value = individual(isBlocked = true)
+    assertFalse(openVm.state.value.canConfigureCollieOverrides)
+
+    recipientFlow.value = individual(isSelf = true)
+    val noteToSelfVm = createViewModel(kind = ConversationSettingsKind.NOTE_TO_SELF)
+    assertTrue(noteToSelfVm.state.value.canConfigureCollieOverrides)
+
+    recipientFlow.value = individual(isReleaseNotes = true)
+    val releaseNotesVm = createViewModel(kind = ConversationSettingsKind.RELEASE_NOTES)
+    assertFalse(releaseNotesVm.state.value.canConfigureCollieOverrides)
   }
 
   private companion object {

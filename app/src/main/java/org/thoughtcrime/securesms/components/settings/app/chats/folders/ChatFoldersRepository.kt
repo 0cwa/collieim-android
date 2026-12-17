@@ -1,6 +1,7 @@
 package org.thoughtcrime.securesms.components.settings.app.chats.folders
 
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.storage.StorageSyncHelper
 
@@ -26,7 +27,9 @@ object ChatFoldersRepository {
     )
 
     SignalDatabase.chatFolders.createFolder(updatedFolder)
-    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+    if (CollieFlags.smartChatTabs) {
+      saveLocalRules(updatedFolder)
+    }
     StorageSyncHelper.scheduleSyncForDataChange()
   }
 
@@ -39,7 +42,9 @@ object ChatFoldersRepository {
     )
 
     SignalDatabase.chatFolders.updateFolder(updatedFolder)
-    CollieChatFolderRulesStore.setGroupSizeRule(updatedFolder.chatFolderId, updatedFolder.collieRuleToStore())
+    if (CollieFlags.smartChatTabs) {
+      saveLocalRules(updatedFolder)
+    }
     scheduleSync(updatedFolder.id)
   }
 
@@ -66,8 +71,11 @@ object ChatFoldersRepository {
    * still sits first, so the person's own tabs lead.
    */
   fun saveCatchAll(config: CollieCatchAllConfig) {
+    if (!CollieFlags.smartChatTabs) return
     val overlay = CollieChatFolderRulesStore.overlay()
-    if (!overlay.hasUsedUncategorized && !overlay.catchAll.isUncategorized && config.isUncategorized) {
+    val shouldMoveAllChatsLast = !overlay.hasUsedUncategorized && !overlay.catchAll.isUncategorized && config.isUncategorized
+    CollieChatFolderRulesStore.setCatchAll(config)
+    if (shouldMoveAllChatsLast) {
       val folders = getCurrentFolders()
       val allChats = folders.firstOrNull { it.folderType == ChatFolderRecord.FolderType.ALL }
       if (allChats != null && folders.size > 1 && folders.first() == allChats) {
@@ -75,7 +83,14 @@ object ChatFoldersRepository {
         updatePositions(reordered)
       }
     }
-    CollieChatFolderRulesStore.setCatchAll(config)
+  }
+
+  private fun saveLocalRules(folder: ChatFolderRecord) {
+    if (CollieFlags.criteriaRuleBuilder) {
+      CollieChatFolderRulesStore.setFolderRules(folder.chatFolderId, folder.collieRuleToStore(), folder.criteria)
+    } else {
+      CollieChatFolderRulesStore.setGroupSizeRule(folder.chatFolderId, folder.collieRuleToStore())
+    }
   }
 
   /** The folder's rule as stored: a rule only applies while the folder includes groups. */

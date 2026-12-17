@@ -40,10 +40,11 @@ import android.view.inputmethod.InputMethodManager;
 import com.google.android.material.textfield.TextInputLayout;
 
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import androidx.core.view.WindowInsetsCompat;
 
 import org.signal.core.util.ServiceUtil;
 import org.signal.core.util.ThreadUtil;
@@ -51,8 +52,12 @@ import org.signal.core.util.logging.Log;
 import org.thoughtcrime.securesms.biometric.BiometricDialogFragment;
 import org.thoughtcrime.securesms.crypto.InvalidPassphraseException;
 import org.thoughtcrime.securesms.crypto.UnrecoverableKeyException;
+import org.thoughtcrime.securesms.crypto.DeviceLockedException;
+import org.thoughtcrime.securesms.crypto.PassphraseAttempt;
 import org.thoughtcrime.securesms.crypto.MasterSecret;
 import org.thoughtcrime.securesms.crypto.MasterSecretUtil;
+import org.thoughtcrime.securesms.crypto.PassphrasePersistenceUncertainException;
+import org.thoughtcrime.securesms.crypto.PassphraseStorageException;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
 import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity;
 import org.thoughtcrime.securesms.util.CommunicationActions;
@@ -63,6 +68,7 @@ import org.thoughtcrime.securesms.util.text.AfterTextChanged;
 import org.thoughtcrime.securesms.util.views.CircularProgressMaterialButton;
 
 import java.util.Arrays;
+import java.util.concurrent.CancellationException;
 
 import static com.google.android.material.textfield.TextInputLayout.END_ICON_NONE;
 import static com.google.android.material.textfield.TextInputLayout.END_ICON_PASSWORD_TOGGLE;
@@ -74,7 +80,8 @@ import static com.google.android.material.textfield.TextInputLayout.END_ICON_PAS
  */
 public class PassphrasePromptActivity extends PassphraseActivity {
 
-  private static final String TAG = PassphrasePromptActivity.class.getSimpleName();
+  private static final String TAG                    = PassphrasePromptActivity.class.getSimpleName();
+  private static final String STATE_RECOVERY_MESSAGE = "passphrase_recovery_message";
 
   private View                           passphraseAuthContainer;
   private View                           headerText;
@@ -82,8 +89,14 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   private EditText                       passphraseInput;
   private CircularProgressMaterialButton okButton;
   private View                           successView;
+  private View                           passphraseRecoveryContainer;
+  private TextView                       passphraseRecoveryMessage;
+  private View                           passphraseRecoveryRetryButton;
+  private View                           passphraseRecoveryDebugLogButton;
+  private View                           passphraseRecoveryContactSupportButton;
   private View                           promptActionBarContainer;
   private int                            promptContentBaseTopMargin;
+  private SetMasterSecretTask            activeUnlockTask;
 
   private final DynamicTheme dynamicTheme = new DynamicTheme();
 
@@ -98,12 +111,33 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     setContentView(R.layout.prompt_passphrase_activity);
 
     // BaseActivity makes the window edge-to-edge, so adjustResize no longer shrinks it and the unlock button and
-    // passphrase field would sit under the keyboard. The scroll view is padded clear of the system bars and the IME.
-    SystemWindowInsetsSetter.attach(findViewById(R.id.password_auth_root), this, SystemWindowInsetsSetter.SAFE_AREA_WITH_KEYBOARD);
+    // passphrase field would sit under the keyboard. The action bar clearance below handles the top edge; padding
+    // that edge as well would double-count the status bar when the content is already below the action bar.
+    SystemWindowInsetsSetter.attach(findViewById(R.id.password_auth_root), this,
+                                    WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.ime());
 
     initializeResources();
 
+    if (savedInstanceState != null) {
+      String savedRecoveryMessage = savedInstanceState.getString(STATE_RECOVERY_MESSAGE);
+      if (savedRecoveryMessage != null && !savedRecoveryMessage.isEmpty()) {
+        passphraseRecoveryContainer.setVisibility(View.VISIBLE);
+        passphraseRecoveryMessage.setText(savedRecoveryMessage);
+      }
+    }
+
     setExcludeFromRecents(true);
+  }
+
+  @Override
+  protected void onSaveInstanceState(@NonNull Bundle outState) {
+    super.onSaveInstanceState(outState);
+    if (passphraseRecoveryContainer != null && passphraseRecoveryContainer.getVisibility() == View.VISIBLE) {
+      CharSequence message = passphraseRecoveryMessage.getText();
+      if (message != null && message.length() > 0) {
+        outState.putString(STATE_RECOVERY_MESSAGE, message.toString());
+      }
+    }
   }
 
   @Override
@@ -141,6 +175,17 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   }
 
   @Override
+  protected void onDestroy() {
+    SetMasterSecretTask task = activeUnlockTask;
+    activeUnlockTask = null;
+    if (task != null) {
+      task.cancelAttempt();
+      task.destroyPendingMasterSecret();
+    }
+    super.onDestroy();
+  }
+
+  @Override
   public boolean onCreateOptionsMenu(Menu menu) {
     MenuInflater inflater = this.getMenuInflater();
     menu.clear();
@@ -166,21 +211,14 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   }
 
   private void handleLogSubmit() {
-    final Intent intent = new Intent(this, SubmitDebugLogActivity.class);
-    startActivity(chainIntents(intent, getIntent().getParcelableExtra("next_intent")));
-  }
-
-  private static Intent chainIntents(@NonNull Intent sourceIntent, @Nullable Intent nextIntent) {
-    if (nextIntent != null) {
-      sourceIntent.putExtra("next_intent", nextIntent);
-    }
-    return sourceIntent;
+    startActivity(new Intent(this, SubmitDebugLogActivity.class));
   }
 
   private void unlock() {
     passphraseLayout.setError(null);
     char[] passphrase = getEnteredPassphrase(passphraseInput);
     if (passphrase.length > 0) {
+      clearRecoveryState();
       setInputEnabled(false);
       if (ScreenLockController.getLockScreenAtStart()) {
         BiometricDialogFragment.authenticate(
@@ -237,7 +275,11 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   }
 
   private void handlePassphrase(char[] passphrase) {
+    if (activeUnlockTask != null) {
+      activeUnlockTask.cancelAttempt();
+    }
     SetMasterSecretTask task = new SetMasterSecretTask(passphrase);
+    activeUnlockTask = task;
     task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
   }
 
@@ -252,12 +294,17 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   }
 
   private void initializeResources() {
-    passphraseAuthContainer = findViewById(R.id.password_auth_container);
-    headerText              = findViewById(R.id.header_text);
-    passphraseLayout        = findViewById(R.id.passphrase_layout);
-    passphraseInput         = findViewById(R.id.passphrase_input);
-    okButton                = findViewById(R.id.ok_button);
-    successView             = findViewById(R.id.success);
+    passphraseAuthContainer                = findViewById(R.id.password_auth_container);
+    headerText                             = findViewById(R.id.header_text);
+    passphraseLayout                       = findViewById(R.id.passphrase_layout);
+    passphraseInput                        = findViewById(R.id.passphrase_input);
+    okButton                               = findViewById(R.id.ok_button);
+    successView                            = findViewById(R.id.success);
+    passphraseRecoveryContainer            = findViewById(R.id.passphrase_recovery_container);
+    passphraseRecoveryMessage              = findViewById(R.id.passphrase_recovery_message);
+    passphraseRecoveryRetryButton          = findViewById(R.id.passphrase_recovery_retry_button);
+    passphraseRecoveryDebugLogButton       = findViewById(R.id.passphrase_recovery_debug_log_button);
+    passphraseRecoveryContactSupportButton = findViewById(R.id.passphrase_recovery_contact_support_button);
 
     SpannableString hint = new SpannableString(getString(R.string.PassphrasePromptActivity_enter_passphrase));
     hint.setSpan(new RelativeSizeSpan(0.9f), 0, hint.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
@@ -268,6 +315,9 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     passphraseInput.addTextChangedListener(new AfterTextChanged(editable -> passphraseLayout.setError(null)));
 
     okButton.setOnClickListener(this::onOkClicked);
+    passphraseRecoveryRetryButton.setOnClickListener(v -> handleRecoveryRetry());
+    passphraseRecoveryDebugLogButton.setOnClickListener(v -> handleLogSubmit());
+    passphraseRecoveryContactSupportButton.setOnClickListener(v -> sendEmailToSupport());
 
     initializePromptActionBarClearance();
   }
@@ -312,7 +362,8 @@ public class PassphrasePromptActivity extends PassphraseActivity {
         contentFrame.getLocationOnScreen(contentFrameLocation);
 
         int actionBarBottom = actionBarLocation[1] + promptActionBarContainer.getHeight();
-        int actionBarOverlap = Math.max(0, actionBarBottom - contentFrameLocation[1]);
+        int contentTop = contentFrameLocation[1] + contentFrame.getPaddingTop();
+        int actionBarOverlap = Math.max(0, actionBarBottom - contentTop);
         int requiredTopMargin = promptContentBaseTopMargin + actionBarOverlap;
 
         ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) passphraseAuthContainer.getLayoutParams();
@@ -352,6 +403,9 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     passphraseLayout.setEnabled(enabled);
     passphraseLayout.setEndIconMode(enabled ? END_ICON_PASSWORD_TOGGLE : END_ICON_NONE);
     headerText.setEnabled(enabled);
+    passphraseRecoveryRetryButton.setEnabled(enabled);
+    passphraseRecoveryDebugLogButton.setEnabled(enabled);
+    passphraseRecoveryContactSupportButton.setEnabled(enabled);
   }
 
   private void showProgress(float x) {
@@ -369,14 +423,43 @@ public class PassphrasePromptActivity extends PassphraseActivity {
     }
   }
 
+  private void clearRecoveryState() {
+    passphraseRecoveryMessage.setText("");
+    passphraseRecoveryContainer.setVisibility(View.GONE);
+  }
+
+  private void handleRecoveryRetry() {
+    clearRecoveryState();
+    passphraseLayout.setError(null);
+    passphraseInput.setText("");
+    enableInputAndShowKeyboard();
+  }
+
+  private void showRecoveryFailure(@NonNull String message) {
+    showProgress(0f);
+    setInputEnabled(true);
+    passphraseLayout.setError(null);
+    passphraseRecoveryContainer.setVisibility(View.VISIBLE);
+    passphraseRecoveryMessage.setText(message);
+    if (passphraseInput.getWindowToken() != null) {
+      InputMethodManager imm = ServiceUtil.getInputMethodManager(this);
+      imm.hideSoftInputFromWindow(passphraseInput.getWindowToken(), 0);
+    }
+    passphraseInput.clearFocus();
+    passphraseRecoveryRetryButton.requestFocus();
+  }
+
   private void showInvalidPassphraseAndEnableInput() {
+    clearRecoveryState();
     // Editing the field removes the error, so clear it before showing the error.
     passphraseInput.setText("");
     enableInputAndShowKeyboard();
     passphraseLayout.setError(getString(R.string.PassphrasePromptActivity_invalid_passphrase_exclamation));
   }
 
-  private void onSuccessfulPassphrase(MasterSecret masterSecret) {
+  private void onSuccessfulPassphrase(SetMasterSecretTask task, MasterSecret masterSecret) {
+    clearRecoveryState();
+    task.setPendingMasterSecret(masterSecret);
     int shortAnimationDuration = getResources().getInteger(android.R.integer.config_shortAnimTime);
 
     successView.setAlpha(0f);
@@ -387,6 +470,15 @@ public class PassphrasePromptActivity extends PassphraseActivity {
       @Override
       public void onAnimationEnd(Animator animation) {
         ThreadUtil.postToMain(() -> {
+          if (!task.canPublishResult()) {
+            task.destroyPendingMasterSecret();
+            if (activeUnlockTask == task) {
+              activeUnlockTask = null;
+            }
+            return;
+          }
+          task.clearPendingMasterSecret();
+          activeUnlockTask = null;
           setMasterSecret(masterSecret);
           launchRoutedActivity();
         });
@@ -400,8 +492,11 @@ public class PassphrasePromptActivity extends PassphraseActivity {
   private class SetMasterSecretTask extends AsyncTask<Void, Float, MasterSecret> {
 
     private final char[] passphrase;
+    private final PassphraseAttempt attempt = new PassphraseAttempt();
 
     private CountDownTimer progressTimer;
+    private Exception failure;
+    private MasterSecret pendingMasterSecret;
 
     SetMasterSecretTask(char[] passphrase) {
       this.passphrase = passphrase;
@@ -418,29 +513,75 @@ public class PassphrasePromptActivity extends PassphraseActivity {
 
       MasterSecret masterSecret = null;
       try {
-        masterSecret = MasterSecretUtil.getMasterSecret(getApplicationContext(), passphrase);
-      } catch (InvalidPassphraseException | UnrecoverableKeyException e) {
+        masterSecret = MasterSecretUtil.getMasterSecret(getApplicationContext(), passphrase, attempt);
+      } catch (InvalidPassphraseException | UnrecoverableKeyException | DeviceLockedException |
+               PassphrasePersistenceUncertainException | PassphraseStorageException e) {
+        failure = e;
         Log.d(TAG, e);
+      } catch (CancellationException e) {
+        failure = e;
+      } finally {
+        Arrays.fill(passphrase, (char) 0);
+        progressTimer.cancel();
       }
-
-      Arrays.fill(passphrase, (char) 0);
-      progressTimer.cancel();
 
       return masterSecret;
     }
 
     @Override
     protected void onProgressUpdate(Float... values) {
-      showProgress(values[0]);
+      if (canPublishResult()) {
+        showProgress(values[0]);
+      }
     }
 
     @Override
     protected void onPostExecute(MasterSecret masterSecret) {
+      if (!canPublishResult()) {
+        if (masterSecret != null) {
+          masterSecret.destroy();
+        }
+        if (activeUnlockTask == this) {
+          activeUnlockTask = null;
+        }
+        return;
+      }
+
       if (masterSecret != null) {
-        onSuccessfulPassphrase(masterSecret);
+        onSuccessfulPassphrase(this, masterSecret);
       } else {
-        showProgress(0f);
-        showInvalidPassphraseAndEnableInput();
+        activeUnlockTask = null;
+        if (!(failure instanceof CancellationException)) {
+          if (failure != null) {
+            showPassphraseFailure(failure);
+          } else {
+            showProgress(0f);
+            showInvalidPassphraseAndEnableInput();
+          }
+        }
+      }
+    }
+
+    private boolean canPublishResult() {
+      return activeUnlockTask == this && !attempt.isCancelled() && !isFinishing() && !isDestroyed();
+    }
+
+    private void cancelAttempt() {
+      attempt.cancel();
+    }
+
+    private void setPendingMasterSecret(MasterSecret masterSecret) {
+      pendingMasterSecret = masterSecret;
+    }
+
+    private void clearPendingMasterSecret() {
+      pendingMasterSecret = null;
+    }
+
+    private void destroyPendingMasterSecret() {
+      if (pendingMasterSecret != null) {
+        pendingMasterSecret.destroy();
+        pendingMasterSecret = null;
       }
     }
 
@@ -459,5 +600,39 @@ public class PassphrasePromptActivity extends PassphraseActivity {
         }
       };
     }
+  }
+
+  private void showDeviceLockedAndEnableInput() {
+    clearRecoveryState();
+    passphraseInput.setText("");
+    enableInputAndShowKeyboard();
+    passphraseLayout.setError(getString(R.string.PassphrasePromptActivity_device_must_be_unlocked));
+  }
+
+  private void showKeyUnavailableAndEnableInput() {
+    showRecoveryFailure(getString(R.string.PassphrasePromptActivity_key_unavailable));
+  }
+
+  void showPassphraseFailure(Exception failure) {
+    if (failure instanceof DeviceLockedException) {
+      showDeviceLockedAndEnableInput();
+    } else if (failure instanceof UnrecoverableKeyException) {
+      showKeyUnavailableAndEnableInput();
+    } else if (failure instanceof PassphrasePersistenceUncertainException) {
+      showPersistenceUncertainAndEnableInput();
+    } else if (failure instanceof PassphraseStorageException) {
+      showPersistenceFailedAndEnableInput();
+    } else {
+      showProgress(0f);
+      showInvalidPassphraseAndEnableInput();
+    }
+  }
+
+  private void showPersistenceUncertainAndEnableInput() {
+    showRecoveryFailure(getString(R.string.PassphrasePromptActivity_persistence_uncertain));
+  }
+
+  private void showPersistenceFailedAndEnableInput() {
+    showRecoveryFailure(getString(R.string.PassphrasePromptActivity_persistence_failed));
   }
 }

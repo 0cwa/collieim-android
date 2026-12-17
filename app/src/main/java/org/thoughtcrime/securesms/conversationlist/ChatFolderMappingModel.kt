@@ -30,4 +30,16 @@ data class ChatFolderMappingModel(
       isSelected == newItem.isSelected &&
       catchAllName == newItem.catchAllName
   }
+
+  override fun getChangePayload(newItem: ChatFolderMappingModel): Any? {
+    return if (chatFolder == newItem.chatFolder && isSelected == newItem.isSelected && unreadCount != newItem.unreadCount) {
+      UNREAD_COUNT_CHANGED
+    } else {
+      null
+    }
+  }
+
+  companion object {
+    const val UNREAD_COUNT_CHANGED = "unread_count_changed"
+  }
 }

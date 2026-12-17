@@ -29,7 +29,9 @@ class ListDetailPaneLayout internal constructor(
   internal val shape: Shape,
   internal val hasDragHandle: Boolean,
   internal val minListContentWidth: Dp,
-  internal val minDetailContentWidth: Dp
+  internal val minDetailContentWidth: Dp,
+  internal val detailOnlyListWidth: Dp,
+  internal val listOnlyListWidth: Dp
 )
 
 /**
@@ -88,7 +90,7 @@ fun rememberListDetailPaneLayout(
     expansion.goTo(paneAnchor)
   }
 
-  return remember(expansion, metrics, isSplitPane, splitWidth, maxWidth, isResizable) {
+  return remember(expansion, metrics, isSplitPane, splitWidth, maxWidth, isResizable, anchorWidths) {
     ListDetailPaneLayout(
       expansion = expansion,
       partitionWidth = metrics.partitionWidth,
@@ -97,7 +99,9 @@ fun rememberListDetailPaneLayout(
       shape = metrics.shape,
       hasDragHandle = isSplitPane && isResizable,
       minListContentWidth = if (isSplitPane) metrics.listContentWidthAtSplit(splitWidth) else splitWidth,
-      minDetailContentWidth = if (isSplitPane) metrics.detailWidthAtSplit(maxWidth, splitWidth) else splitWidth
+      minDetailContentWidth = if (isSplitPane) metrics.detailWidthAtSplit(maxWidth, splitWidth) else splitWidth,
+      detailOnlyListWidth = anchorWidths.detailOnly,
+      listOnlyListWidth = anchorWidths.listOnly
     )
   }
 }

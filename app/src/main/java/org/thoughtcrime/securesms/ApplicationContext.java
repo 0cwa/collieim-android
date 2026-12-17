@@ -76,12 +76,14 @@ import org.thoughtcrime.securesms.crypto.InvalidPassphraseException;
 import org.thoughtcrime.securesms.crypto.MasterSecretUtil;
 import org.thoughtcrime.securesms.crypto.UnrecoverableKeyException;
 import org.thoughtcrime.securesms.database.LogDatabase;
+import org.thoughtcrime.securesms.database.CollieDeleteSanitizer;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.events.PushServiceEvent;
 import org.signal.core.util.eventbus.EventBus;
 import org.thoughtcrime.securesms.dependencies.AppRemoteConfigDependencies;
 import org.thoughtcrime.securesms.dependencies.ApplicationDependencyProvider;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.gcm.FcmFetchManager;
 import org.thoughtcrime.securesms.glide.SignalGlideComponents;
 import org.thoughtcrime.securesms.jobmanager.impl.SealedSenderConstraint;
@@ -92,6 +94,7 @@ import org.thoughtcrime.securesms.jobs.BuildExpirationConfirmationJob;
 import org.thoughtcrime.securesms.jobs.CallingAssetsDownloadJob;
 import org.thoughtcrime.securesms.jobs.CheckKeyTransparencyJob;
 import org.thoughtcrime.securesms.jobs.CheckServiceReachabilityJob;
+import org.thoughtcrime.securesms.jobs.DeleteThreadMessagesJob;
 import org.thoughtcrime.securesms.jobs.DownloadLatestEmojiDataJob;
 import org.thoughtcrime.securesms.jobs.EmojiSearchIndexDownloadJob;
 import org.thoughtcrime.securesms.jobs.FcmRefreshJob;
@@ -116,6 +119,7 @@ import org.thoughtcrime.securesms.keyvalue.SettingsValues.NotificationDeliveryMe
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
 import org.thoughtcrime.securesms.logging.CustomSignalProtocolLogger;
 import org.thoughtcrime.securesms.logging.PersistentLogger;
+import org.thoughtcrime.securesms.logsubmit.CollieDebugLogSupport;
 import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogActivity;
 import org.thoughtcrime.securesms.messageprocessingalarm.RoutineMessageFetchReceiver;
 import org.thoughtcrime.securesms.migrations.ApplicationMigrations;
@@ -172,6 +176,7 @@ import io.reactivex.rxjava3.exceptions.UndeliverableException;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import kotlin.Unit;
+import okhttp3.OkHttp;
 import rxdogtag2.RxDogTag;
 
 /**
@@ -211,7 +216,9 @@ public class ApplicationContext extends Application implements AppForegroundObse
     AppDependencies.installDependencyProviders();
 
     initializePassphraseLock();
-    UsbLockReceiver.register(this);
+    if (CollieFlags.INSTANCE.getUsbLock()) {
+      UsbLockReceiver.register(this);
+    }
     cleanCacheDir();
     EnrollmentExporter.deleteStale(this);
   }
@@ -255,6 +262,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
               .addBlocking("remote-config", RemoteConfig::init)
               .addBlocking("ring-rtc", this::initializeRingRtc)
               .addBlocking("glide", () -> SignalGlideModule.setRegisterGlideComponents(new SignalGlideComponents()))
+              .addNonBlocking(() -> OkHttp.INSTANCE.initialize(this))
               .addNonBlocking(() -> RegistrationUtil.maybeMarkRegistrationComplete())
               .addNonBlocking(() -> Glide.get(this))
               .addNonBlocking(this::cleanAvatarStorage)
@@ -276,13 +284,14 @@ public class ApplicationContext extends Application implements AppForegroundObse
               .addNonBlocking(() -> AppDependencies.getExpireStoriesManager().scheduleIfNecessary())
               .addNonBlocking(BackupRepository::maybeFixAnyDanglingUploadProgress)
               .addPostRender(() -> AppDependencies.getDeletedCallEventManager().scheduleIfNecessary())
-              .addPostRender(() -> RateLimitUtil.retryAllRateLimitedMessages(this))
+              .addPostRender(() -> RateLimitUtil.retryAllRateLimitedMessages())
               .addPostRender(this::initializeExpiringMessageManager)
               .addPostRender(this::initializeTrimThreadsByDateManager)
               .addPostRender(RefreshSvrCredentialsJob::enqueueIfNecessary)
               .addPostRender(() -> DownloadLatestEmojiDataJob.scheduleIfNecessary(this))
               .addPostRender(EmojiSearchIndexDownloadJob::scheduleIfNecessary)
               .addPostRender(MessageSendLogCleanupJob::enqueue)
+              .addPostRender(DeleteThreadMessagesJob::enqueuePending)
               .addPostRender(() -> ContactIndexRepository.deleteAbandonedIndex(this))
               .addPostRender(() -> JumboEmoji.updateCurrentVersion(this))
               .addPostRender(RetrieveRemoteAnnouncementsJob::enqueue)
@@ -314,6 +323,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
 
     if (!KeyCachingService.isLocked()) {
       onStartUnlock();
+      CollieDeleteSanitizer.resumeIfEnabled();
     }
   }
 
@@ -329,6 +339,8 @@ public class ApplicationContext extends Application implements AppForegroundObse
     FcmRefreshJob.enqueueUnsupportedCleanupIfNeeded();
 
     SignalExecutors.BOUNDED.execute(UnifiedPushReceiver::resumeControl); // MOLLY
+
+    SignalExecutors.BOUNDED.execute(AppDependencies::getSignalCallManager);
 
     SignalExecutors.BOUNDED.execute(() -> {
       SealedSenderConstraint.refreshAndRotateIfNeeded();
@@ -395,6 +407,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
     }
 
     SignalExecutors.BOUNDED.execute(() -> {
+      CollieDeleteSanitizer.resumeIfEnabled();
       UnifiedPushReceiver.applyPendingEndpoint(this);
       UnifiedPushReceiver.resumeScopedRegistration(this);
       UnifiedPushHealthAlarmListener.schedule(this);
@@ -420,6 +433,8 @@ public class ApplicationContext extends Application implements AppForegroundObse
       Log.d(TAG, "Replacing active notifications with may-have-messages notification");
       FcmFetchManager.postMayHaveMessagesNotification(this);
     }
+
+    SignalExecutors.BOUNDED.execute(() -> CollieDebugLogSupport.clearShareDirectory(this));
 
     ThreadUtil.runOnMainDelayed(() -> {
       AppDependencies.getJobManager().shutdown(TimeUnit.SECONDS.toMillis(10));
@@ -822,7 +837,7 @@ public class ApplicationContext extends Application implements AppForegroundObse
   private void ensureProfileUploaded() {
     if (SignalStore.account().isRegistered() && !SignalStore.registration().hasUploadedProfile() && !Recipient.self().getProfileName().isEmpty() && SignalStore.account().isPrimaryDevice()) {
       Log.w(TAG, "User has a profile, but has not uploaded one. Uploading now.");
-      AppDependencies.getJobManager().add(new ProfileUploadJob());
+      AppDependencies.getJobManager().add(ProfileUploadJob.create());
     }
   }
 

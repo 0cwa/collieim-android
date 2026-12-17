@@ -26,6 +26,7 @@ import org.thoughtcrime.securesms.database.model.ThreadWithRecipient;
 import org.thoughtcrime.securesms.database.model.UpdateDescription;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.recipients.Recipient;
+import org.thoughtcrime.securesms.recipients.RecipientGroupExtensions;
 import org.thoughtcrime.securesms.recipients.RecipientIds;
 import org.thoughtcrime.securesms.util.SignalTrace;
 
@@ -37,7 +38,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-abstract class ConversationListDataSource implements PagedDataSource<Long, Conversation> {
+public abstract class ConversationListDataSource implements PagedDataSource<Long, Conversation> {
 
   private static final String TAG = Log.tag(ConversationListDataSource.class);
 
@@ -60,8 +61,10 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
 
   @Override
   public int size() {
+    SignalTrace.beginSection("ConversationListDataSource#size");
     long startTime = System.currentTimeMillis();
     int  count     = getTotalCount();
+    SignalTrace.endSection();
 
     if (conversationFilter != ConversationFilter.OFF) {
       count += 1;
@@ -91,10 +94,11 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
           needsResolve.add(record.getRecipient().getId());
         } else if (MessageTypes.isGroupUpdate(record.getType())) {
           UpdateDescription description;
+          boolean           selfIsAdmin = RecipientGroupExtensions.isSelfGroupAdmin(record.getRecipient());
           if (record.getMessageExtras() != null) {
-            description = MessageRecord.getGv2ChangeDescription(AppDependencies.getApplication(), record.getMessageExtras(), null);
+            description = MessageRecord.getGv2ChangeDescription(AppDependencies.getApplication(), record.getMessageExtras(), () -> selfIsAdmin, null);
           } else {
-            description = MessageRecord.getGv2ChangeDescription(AppDependencies.getApplication(), record.getBody(), null);
+            description = MessageRecord.getGv2ChangeDescription(AppDependencies.getApplication(), record.getBody(), () -> selfIsAdmin, null);
           }
           needsResolve.addAll(description.getMentioned().stream().map(RecipientIds::from).collect(Collectors.toList()));
         }
@@ -191,7 +195,7 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
     protected int getTotalCount() {
       int unarchivedCount = threadTable.getUnarchivedConversationListCount(conversationFilter, chatFolder);
 
-      pinnedCount   = threadTable.getPinnedConversationListCount(conversationFilter, chatFolder);
+      pinnedCount   = CollieChatFolderSql.isPinnedFirstDisabled(chatFolder) ? 0 : threadTable.getPinnedConversationListCount(conversationFilter, chatFolder);
       archivedCount = threadTable.getArchivedConversationListCount(conversationFilter);
       unpinnedCount = unarchivedCount - pinnedCount;
       totalCount    = unarchivedCount;
@@ -233,27 +237,32 @@ abstract class ConversationListDataSource implements PagedDataSource<Long, Conve
         return organizedAndArchive;
       }
 
-      if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasPinnedHeader()) {
-        MatrixCursor pinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
-        pinnedHeaderCursor.addRow(ConversationReader.PINNED_HEADER);
-        cursors.add(pinnedHeaderCursor);
-        limit--;
+      if (CollieChatFolderSql.isPinnedFirstDisabled(chatFolder)) {
+        Cursor mainCursor = threadTable.getUnarchivedConversationList(conversationFilter, false, offset, limit, chatFolder);
+        cursors.add(mainCursor);
+      } else {
+        if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasPinnedHeader()) {
+          MatrixCursor pinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
+          pinnedHeaderCursor.addRow(ConversationReader.PINNED_HEADER);
+          cursors.add(pinnedHeaderCursor);
+          limit--;
+        }
+
+        Cursor pinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, true, offset, limit, chatFolder);
+        cursors.add(pinnedCursor);
+        limit -= pinnedCursor.getCount();
+
+        if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasUnpinnedHeader()) {
+          MatrixCursor unpinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
+          unpinnedHeaderCursor.addRow(ConversationReader.UNPINNED_HEADER);
+          cursors.add(unpinnedHeaderCursor);
+          limit--;
+        }
+
+        long   unpinnedOffset = Math.max(0, offset - pinnedCount - getHeaderOffset());
+        Cursor unpinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, false, unpinnedOffset, limit, chatFolder);
+        cursors.add(unpinnedCursor);
       }
-
-      Cursor pinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, true, offset, limit, chatFolder);
-      cursors.add(pinnedCursor);
-      limit -= pinnedCursor.getCount();
-
-      if (!RemoteConfig.getInlinePinnedChats() && offset == 0 && hasUnpinnedHeader()) {
-        MatrixCursor unpinnedHeaderCursor = new MatrixCursor(ConversationReader.HEADER_COLUMN);
-        unpinnedHeaderCursor.addRow(ConversationReader.UNPINNED_HEADER);
-        cursors.add(unpinnedHeaderCursor);
-        limit--;
-      }
-
-      long   unpinnedOffset = Math.max(0, offset - pinnedCount - getHeaderOffset());
-      Cursor unpinnedCursor = threadTable.getUnarchivedConversationList(conversationFilter, false, unpinnedOffset, limit, chatFolder);
-      cursors.add(unpinnedCursor);
 
       boolean shouldInsertConversationFilterFooter = offset + originalLimit >= totalCount && hasConversationFilterFooter();
       boolean shouldInsertArchivedFooter = offset + originalLimit >= totalCount - (shouldInsertConversationFilterFooter ? 1 : 0) && hasArchivedFooter();

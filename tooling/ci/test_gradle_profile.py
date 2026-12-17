@@ -18,7 +18,7 @@ TRUSTED_MAIN_APP_GATE = (
     "github.repository == '0cwa/collieim-android' && "
     "github.event_name == 'push' && "
     "github.ref == 'refs/heads/main' && "
-    "(matrix.shard == 'app-0' || matrix.shard == 'app-1')"
+    "startsWith(matrix.shard, 'app-')"
 )
 
 
@@ -43,14 +43,14 @@ class PrWorkflowGradleProfileTests(unittest.TestCase):
         matrix = re.search(r"(?m)^\s+shard: (\$\{\{.*\}\})$", self.workflow)
         self.assertIsNotNone(matrix)
         routing = matrix.group(1)
-        self.assertIn("fromJSON('[\"app-0\",\"app-1\",\"modules\"]')", routing)
+        self.assertIn("fromJSON('[\"app-0\",\"app-1\",\"app-2\",\"app-3\",\"modules\"]')", routing)
         self.assertIn("github.event_name == 'pull_request'", routing)
         self.assertIn("github.event.pull_request.head.repo.full_name == '0cwa/collieim-android'", routing)
         self.assertIn("!github.event.pull_request.draft", routing)
         self.assertIn("github.event.action != 'edited' || github.event.changes.base.ref.from", routing)
-        self.assertIn("fromJSON('[\"app-0\",\"app-1\"]')", routing)
-        self.assertIn("cache-read-only: ${{ matrix.shard == 'app-1' || github.ref != 'refs/heads/main' }}", self.workflow)
-        self.assertIn("cache-cleanup: ${{ matrix.shard == 'app-1' && 'on-success' || 'always' }}", self.workflow)
+        self.assertIn("fromJSON('[\"app-0\",\"app-1\",\"app-2\",\"app-3\"]')", routing)
+        self.assertIn("cache-read-only: ${{ matrix.shard != 'app-0' && matrix.shard != 'modules' || github.ref != 'refs/heads/main' }}", self.workflow)
+        self.assertIn("cache-cleanup: ${{ (matrix.shard == 'app-0' || matrix.shard == 'modules') && 'always' || 'on-success' }}", self.workflow)
         self.assertIn(f"PROFILE_GRADLE: ${{{{ {TRUSTED_MAIN_APP_GATE} && 'true' || 'false' }}}}", self.workflow)
         self.assertEqual(self.workflow.count(f"if: ${{{{ !cancelled() && {TRUSTED_MAIN_APP_GATE} }}}}"), 2)
         self.assertIn("name: gradle-profile-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}", self.workflow)
@@ -62,6 +62,8 @@ class PrWorkflowGradleProfileTests(unittest.TestCase):
         script = extract_step_script(self.workflow, "Run unit test shard")
         with TemporaryDirectory() as directory:
             root = Path(directory)
+            fake_home = root / "home"
+            fake_home.mkdir()
             runner_temp = root / "runner-temp"
             runner_temp.mkdir()
             args_log = root / "args.txt"
@@ -72,7 +74,13 @@ class PrWorkflowGradleProfileTests(unittest.TestCase):
             )
             gradlew.chmod(gradlew.stat().st_mode | stat.S_IXUSR)
 
-            def run_shard(shard: str, profile: str, fake_exit: int = 0) -> subprocess.CompletedProcess[str]:
+            def run_shard(
+                shard: str,
+                profile: str,
+                fake_exit: int = 0,
+                event: str = "push",
+                ref: str = "refs/heads/main",
+            ) -> subprocess.CompletedProcess[str]:
                 timing = runner_temp / "gradle-profile-timing.json"
                 if timing.exists():
                     timing.unlink()
@@ -83,6 +91,9 @@ class PrWorkflowGradleProfileTests(unittest.TestCase):
                     capture_output=True,
                     env={
                         **os.environ,
+                        "HOME": str(fake_home),
+                        "GITHUB_EVENT_NAME": event,
+                        "GITHUB_REF": ref,
                         "SHARD": shard,
                         "PROFILE_GRADLE": profile,
                         "RUNNER_TEMP": str(runner_temp),
@@ -91,24 +102,50 @@ class PrWorkflowGradleProfileTests(unittest.TestCase):
                     },
                 )
 
+            build_cache = fake_home / ".gradle/caches/build-cache-1"
+            build_cache.mkdir(parents=True)
             ok = run_shard("app-0", "true", fake_exit=0)
             self.assertEqual(ok.returncode, 0)
-            self.assertIn("--profile", args_log.read_text(encoding="utf-8"))
+            self.assertFalse(build_cache.exists())
+            args = args_log.read_text(encoding="utf-8")
+            self.assertIn("--profile", args)
+            self.assertIn("--build-cache", args)
+            self.assertIn("--parallel", args)
+            self.assertIn("--max-workers=2", args)
+            self.assertIn("-PcollieAppTestShards=4", args)
+            self.assertIn("-PcollieAppTestForks=2", args)
+            self.assertIn("-PcollieAppTestMaxHeap=1536m", args)
             self.assertEqual(json.loads((runner_temp / "gradle-profile-timing.json").read_text())["exit_code"], 0)
 
-            failed = run_shard("app-1", "true", fake_exit=1)
+            failed = run_shard("app-3", "true", fake_exit=1)
             self.assertEqual(failed.returncode, 1)
-            self.assertIn("-PcollieAppTestShard=1", args_log.read_text(encoding="utf-8"))
+            args = args_log.read_text(encoding="utf-8")
+            self.assertIn("-PcollieAppTestShard=3", args)
+            self.assertIn("-PcollieAppTestShards=4", args)
+            self.assertIn("--parallel", args)
+            self.assertNotIn("--build-cache", args)
             self.assertEqual(json.loads((runner_temp / "gradle-profile-timing.json").read_text())["exit_code"], 1)
 
-            non_main = run_shard("app-0", "false", fake_exit=0)
-            self.assertEqual(non_main.returncode, 0)
-            self.assertNotIn("--profile", args_log.read_text(encoding="utf-8"))
+            build_cache.mkdir(parents=True, exist_ok=True)
+            pr_run = run_shard("app-0", "false", fake_exit=0, event="pull_request", ref="refs/pull/1/merge")
+            self.assertEqual(pr_run.returncode, 0)
+            self.assertTrue(build_cache.exists())
+            args = args_log.read_text(encoding="utf-8")
+            self.assertNotIn("--profile", args)
+            self.assertIn("--build-cache", args)
+            self.assertIn("--parallel", args)
+            self.assertIn("--max-workers=2", args)
             self.assertFalse((runner_temp / "gradle-profile-timing.json").exists())
 
+            build_cache.mkdir(parents=True, exist_ok=True)
             modules = run_shard("modules", "true", fake_exit=0)
             self.assertEqual(modules.returncode, 0)
-            self.assertNotIn("--profile", args_log.read_text(encoding="utf-8"))
+            self.assertFalse(build_cache.exists())
+            args = args_log.read_text(encoding="utf-8")
+            self.assertNotIn("--profile", args)
+            self.assertIn("--parallel", args)
+            self.assertIn("--max-workers=2", args)
+            self.assertIn("--build-cache", args)
 
     def test_collect_diagnostics_copies_native_profile_and_compact_context(self):
         script = extract_step_script(self.workflow, "Collect Gradle profile diagnostics")

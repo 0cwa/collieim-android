@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="website_url" translatable="false">https://collie.im</string>
-    <string name="install_url" translatable="false">https://molly.im/install</string>
+    <string name="install_url" translatable="false">https://collie.im/#get</string>
     <string name="app_icon_label_zen">Zen</string>
     <string name="app_icon_label_moon">Moon</string>
     <string name="app_icon_label_music">Music</string>

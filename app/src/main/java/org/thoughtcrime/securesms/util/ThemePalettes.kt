@@ -73,7 +73,7 @@ object ThemePalettes {
   @JvmStatic
   fun isSelectable(id: String): Boolean {
     return id == COLLIE || id == SYSTEM || id in GeneratedPaletteOverlays.IDS ||
-      (DynamicTheme.isDynamicColorsAvailable() && CustomThemeColor.fromSelection(id) != null)
+      (CollieFlags.customAppearanceColor && DynamicTheme.isDynamicColorsAvailable() && CustomThemeColor.fromSelection(id) != null)
   }
 
   /** The built-in palette for a resolved choice, or null for System and Collie. */

@@ -9,7 +9,12 @@ import java.util.concurrent.TimeUnit
 
 /** How long messages are kept before they are automatically deleted. */
 sealed class KeepMessagesDuration(val duration: Long) {
+  /** Identifies this duration among presets and custom day counts. Never -1, which means "not recorded". */
+  abstract val trimId: Int
+
   class Preset internal constructor(val id: Int, duration: Long, val name: String) : KeepMessagesDuration(duration) {
+    override val trimId: Int = id
+
     override fun toString(): String = name
   }
 
@@ -17,6 +22,8 @@ sealed class KeepMessagesDuration(val duration: Long) {
     init {
       require(days > 0) { "Retention days must be positive." }
     }
+
+    override val trimId: Int = -1 - days
   }
 
   companion object {

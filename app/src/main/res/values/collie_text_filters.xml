@@ -3,6 +3,12 @@
     <string name="TextFiltersDialog__title">Text filters</string>
     <string name="TextFiltersDialog__description">Enter one word or phrase per line. Matching messages collapse in the open conversation until you reveal them. Their text can still appear in search, notifications, chat previews, and replies that quote them.</string>
     <string name="TextFiltersDialog__rules">Words and phrases</string>
-    <string name="ConversationTextFilters__reveal">Message hidden by a text filter. Reveal</string>
+    <string name="ChatTextFiltersRow__description">Add filters for this chat on this device.</string>
+    <string name="ChatTextFiltersRow__off">Off</string>
+    <plurals name="ChatTextFiltersRow__active_count">
+        <item quantity="one">%d filter</item>
+        <item quantity="other">%d filters</item>
+    </plurals>
+    <string name="ConversationTextFilters__reveal">Show filtered message</string>
     <string name="ConversationTextFilters__hide_again">Hide again</string>
 </resources>

@@ -67,6 +67,7 @@ import org.signal.core.util.eventbus.EventBus
 import org.signal.core.util.logging.Log
 import org.signal.core.util.logging.logW
 import org.signal.core.util.money.FiatMoney
+import org.signal.core.util.readToList
 import org.signal.core.util.requireBoolean
 import org.signal.core.util.requireIntOrNull
 import org.signal.core.util.requireNonNullString
@@ -124,6 +125,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.SignedPreKeyTable
 import org.thoughtcrime.securesms.database.StickerTables
 import org.thoughtcrime.securesms.database.ThreadTable
+import org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations
 import org.thoughtcrime.securesms.database.model.InAppPaymentSubscriberRecord
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobmanager.impl.DataRestoreConstraint
@@ -152,7 +154,6 @@ import org.thoughtcrime.securesms.keyvalue.BackupValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import im.molly.unifiedpush.lifecycle.UnifiedPushAccountTransition
 import org.thoughtcrime.securesms.keyvalue.protos.ArchiveUploadProgressState
-import org.thoughtcrime.securesms.logsubmit.SubmitDebugLogRepository
 import org.thoughtcrime.securesms.net.SignalNetwork
 import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.NotificationIds
@@ -175,7 +176,6 @@ import java.io.OutputStream
 import java.time.ZonedDateTime
 import java.util.Currency
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.withLock
@@ -297,9 +297,24 @@ object BackupRepository {
   fun resetInitializedStateAndAuthCredentials() {
     SignalStore.backup.messageBackupInitialized = false
     SignalStore.backup.mediaBackupInitialized = false
+    clearAuthCredentials()
+    SignalStore.backup.cachedMediaCdnPath = null
+  }
+
+  fun clearAuthCredentials() {
     SignalStore.backup.messageCredentials.clearAll()
     SignalStore.backup.mediaCredentials.clearAll()
-    SignalStore.backup.cachedMediaCdnPath = null
+  }
+
+  fun downgradeExpiredPaidTier() {
+    if (SignalStore.backup.backupTier == MessageBackupTier.PAID) {
+      Log.w(TAG, "Local device thought it was on PAID tier. Downgrading to FREE tier.", true)
+      SignalStore.backup.backupTier = MessageBackupTier.FREE
+      SignalStore.backup.backupExpiredAndDowngraded = true
+      scheduleSyncForAccountChange()
+    }
+
+    SignalStore.uiHints.markHasEverEnabledRemoteBackups()
   }
 
   private suspend fun haltAllJobs(): Long {
@@ -1363,6 +1378,7 @@ object BackupRepository {
         add(KyberPreKeyTable.TABLE_NAME)
         add(OneTimePreKeyTable.TABLE_NAME)
         add(SignedPreKeyTable.TABLE_NAME)
+        add(CollieDatabaseMigrations.META_TABLE_NAME)
 
         // Preserve the session established with the primary during linking
         if (backupMode.isLinkAndSync) {
@@ -1625,10 +1641,19 @@ object BackupRepository {
         }
     }
 
+    val hiddenStickerJobs = SignalDatabase.stickers.getAllHiddenStickerPacks().use { cursor ->
+      cursor.readToList {
+        StickerPackDownloadJob.forReference(
+          it.requireNonNullString(StickerTables.Pack.PACK_ID),
+          it.requireNonNullString(StickerTables.Pack.PACK_KEY)
+        )
+      }
+    }
+
     val favoriteStickerJobs = SignalDatabase.stickers.getFavoritesFromUninstalledPacks().use { cursor ->
       StickerTables.StickerRecordReader(cursor).map { StickerPackDownloadJob.forFavoriteSticker(it.packId, it.packKey, it.stickerId) }
     }
-    AppDependencies.jobManager.addAll(installedStickerJobs + favoriteStickerJobs)
+    AppDependencies.jobManager.addAll(installedStickerJobs + hiddenStickerJobs + favoriteStickerJobs)
 
     stopwatch.split("sticker-jobs")
 
@@ -2185,35 +2210,8 @@ object BackupRepository {
   }
 
   private fun buildDebugInfo(): ByteString {
-    if (!RemoteConfig.internalUser) {
-      return ByteString.EMPTY
-    }
-
-    var debuglogUrl: String? = null
-
-    if (SignalStore.internal.includeDebuglogInBackup) {
-      Log.i(TAG, "User has debuglog inclusion enabled. Generating a debuglog.")
-      val latch = CountDownLatch(1)
-      SubmitDebugLogRepository().buildAndSubmitLog { url ->
-        debuglogUrl = url.getOrNull()
-        latch.countDown()
-      }
-
-      try {
-        val success = latch.await(10, TimeUnit.SECONDS)
-        if (!success) {
-          Log.w(TAG, "Timed out waiting for debuglog!")
-        }
-      } catch (e: Exception) {
-        Log.w(TAG, "Hit an error while generating the debuglog!")
-      }
-    }
-
-    return BackupDebugInfo(
-      debuglogUrl = debuglogUrl ?: "",
-      attachmentDetails = SignalDatabase.attachments.debugAttachmentStatsForBackupProto(),
-      usingPaidTier = SignalStore.backup.backupTier == MessageBackupTier.PAID
-    ).encodeByteString()
+    // Collie removes remote debug log upload; never upload or embed remote debug log URLs in backups.
+    return ByteString.EMPTY
   }
 
   /**

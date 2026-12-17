@@ -46,6 +46,15 @@ class MessageRequestViewModel(
       .observeOn(AndroidSchedulers.mainThread())
   }
 
+  fun onRefreshGroupAdmission(): Single<Result<Unit, GroupChangeFailureReason>> {
+    return recipientId
+      .flatMap { recipientId ->
+        messageRequestRepository.refreshGroupAdmission(recipientId)
+      }
+      .subscribeOn(Schedulers.io())
+      .observeOn(AndroidSchedulers.mainThread())
+  }
+
   private fun enqueueAcceptedAvatars(recipientId: RecipientId) {
     val recipient = Recipient.resolved(recipientId)
     if (GroupAdmission.isHeld(recipient)) {

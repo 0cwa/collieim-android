@@ -16,6 +16,7 @@ data class AppearanceSettingsState(
   val dynamicColors: Boolean = false,
   val isDynamicColorsAvailable: Boolean = false,
   val userThemingEnabled: Boolean = false,
+  val customColorEnabled: Boolean = false,
   /** Collie: [UserPalettes.COLLIE_ID], [UserPalettes.SYSTEM_ID] or a built-in palette ID. */
   val palette: String = UserPalettes.COLLIE_ID,
   /** Collie: the color choices on this device, in display order. System is listed only where it is supported. */

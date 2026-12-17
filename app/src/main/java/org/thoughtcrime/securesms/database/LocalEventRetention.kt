@@ -5,6 +5,7 @@
 
 package org.thoughtcrime.securesms.database
 
+import org.thoughtcrime.securesms.flags.CollieFlags
 import java.util.concurrent.TimeUnit
 
 /** Calculates the local lifetime of display notices without changing their message payload. */
@@ -18,6 +19,7 @@ internal object LocalEventRetention {
     groupTimerMillis: Long? = null,
     mixedGroupUpdate: Boolean = false
   ): Long {
+    if (!CollieFlags.eventRetention) return 0L
     val timerNotice = MessageTypes.isExpirationTimerUpdate(type) || groupTimerMillis != null
     if (timerNotice && (!expireTimerNotices || mixedGroupUpdate)) return 0
     val timerMillis = groupTimerMillis ?: announcedTimerMillis

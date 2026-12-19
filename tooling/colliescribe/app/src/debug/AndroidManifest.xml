@@ -1,5 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <application>
-    <service android:name=".ipc.HangingWorker" android:exported="false" android:isolatedProcess="true" android:process=":scribe_hang_test" />
-  </application>
-</manifest>

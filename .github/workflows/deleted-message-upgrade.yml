@@ -41,6 +41,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
         with:
           cache-read-only: true
+      - name: Restore the published Beta's retired v3 Maven repository
+        run: |
+          set -euo pipefail
+          test "$(git -C published-beta rev-parse HEAD)" = "$BASELINE_SHA"
+          # The live repository now serves v4. Keep the baseline on its original binaries.
+          archive="$RUNNER_TEMP/native-v3.tar"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/0cwa/collie-release-engineering/releases/download/collie-pages-native-v3-2f3ef2b/collie-pages-input.tar
+          echo "867915ff00c851aa5070c01857f462af1e084537f14f4c743f9cd4c90da0cbcd  $archive" | sha256sum --check
+          tar -xJf "$archive" -C "$RUNNER_TEMP" --wildcards 'native/native-inputs/v3/maven/*'
+          rm "$archive"
+          jq -r '.files[] | "\(.sha256)  \(.path)"' published-beta/build-inputs/native-artifacts.json |
+            (cd "$RUNNER_TEMP/native/native-inputs/v3/maven" && sha256sum --check --strict)
+          cat > "$RUNNER_TEMP/baseline.gradle" <<'GRADLE'
+          settingsEvaluated { settings ->
+            settings.dependencyResolutionManagement.repositories.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository) { repo ->
+              if (repo.url.toString() == 'https://repo.collie.im/native-inputs/v3/maven/') {
+                repo.url = new File(System.getenv('RUNNER_TEMP'), 'native/native-inputs/v3/maven').toURI()
+              }
+            }
+          }
+          GRADLE
       - name: Build both Beta variants with the same disposable debug signer
         run: |
           set -euo pipefail
@@ -55,9 +77,9 @@ jobs:
           sha256sum "$overlay" "published-beta/$overlay" > build/deleted-message-upgrade/test-source-sha256.txt
           build_beta() {
             cp tooling/gradle.properties.docker "$HOME/.gradle/gradle.properties"
-            ./gradlew --no-daemon --console=plain -PcollieBetaInstrumentation=true :app:assembleProdWebsiteBeta :app:assembleProdWebsiteBetaAndroidTest
+            ./gradlew --no-daemon --console=plain "$@" -PcollieBetaInstrumentation=true :app:assembleProdWebsiteBeta :app:assembleProdWebsiteBetaAndroidTest
           }
-          (cd published-beta && build_beta)
+          (cd published-beta && build_beta --init-script "$RUNNER_TEMP/baseline.gradle")
           cp published-beta/app/build/outputs/apk/prodWebsite/beta/app-prod-website-beta.apk build/deleted-message-upgrade/baseline.apk
           cp published-beta/app/build/outputs/apk/androidTest/prodWebsite/beta/app-prod-website-beta-androidTest.apk build/deleted-message-upgrade/baseline-test.apk
           # Reclaim the baseline build space before building the candidate.

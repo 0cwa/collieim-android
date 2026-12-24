@@ -326,8 +326,8 @@ class GitFixture(unittest.TestCase):
                    result(7, "u3", new=1, overall="?")]
         table = backtest.outcome_table(results, "abc")
         self.assertEqual(table["lineages"], {"signal": {"upgrades": 2, "grades": {
-            "S": {"measured": 1, "more_work": 0, "unknown": 0},
-            "B": {"measured": 4, "more_work": 2, "unknown": 1}}}})
+            "S": {"measured": 1, "more_work": 0, "unknown": 0, "measured_upgrades": 1},
+            "B": {"measured": 4, "more_work": 2, "unknown": 1, "measured_upgrades": 2}}}})
         rows = [{**r, "added": [], "shared_regions_changed": [], "shared_regions_unknown": []} for r in results]
         summary = backtest.summarize(rows)
         self.assertEqual((summary["ungraded"], summary["by_lineage_grade"]["B"]["pairs"]), (1, 5))
@@ -369,6 +369,7 @@ class GitFixture(unittest.TestCase):
         self.assertEqual(result["lineages"]["signal"]["grade"], "S")
         self.assertNotIn("molly", result["lineages"])
         self.assertIn("~A", "\n".join(grade.render(result)))
+        self.assertIn("Calibrated grade confidence: unavailable", "\n".join(grade.render(result)))
 
     def test_recovered_release_must_be_reachable_and_unambiguous(self):
         import rebase_baselines as baselines
@@ -385,19 +386,27 @@ class GitFixture(unittest.TestCase):
     def test_comment_reports_the_track_record_only_when_it_applies(self):
         self.write("A.kt", "one\nhook\ntwo\nthree\n")
         result = grade.analyze(fp, self.base, self.commit("hook"))
-        table = {"rubric": grade.RUBRIC, "lineages": {
-            "signal": {"upgrades": 5, "grades": {"A+": {"measured": 40, "more_work": 3, "unknown": 1}}},
-            "molly": {"upgrades": 1, "grades": {"A+": {"measured": 2, "more_work": 0, "unknown": 0}}}}}
+        table = {"rubric": grade.RUBRIC, "history": self.base, "lineages": {
+            "signal": {"upgrades": 5, "grades": {"A+": {"measured": 40, "more_work": 3, "unknown": 1, "measured_upgrades": 3}}},
+            "molly": {"upgrades": 1, "grades": {"A+": {"measured": 2, "more_work": 0, "unknown": 0, "measured_upgrades": 1}}}}}
         path = self.repo / "outcomes.json"
         with patch.object(grade, "OUTCOMES_PATH", path):
             path.write_text(json.dumps(table))
             text = "\n".join(grade.render(result, lambda x: x))
-            self.assertIn("3 of 40 earlier PRs graded A+ added conflict work at the next upgrade (5 upgrades checked)", text)
+            self.assertIn("3 of 40 earlier PRs graded A+ added conflict work at the next upgrade (7.5% observed across 3 upgrades; not a forecast); 1 unmeasured", text)
             self.assertIn("Molly track record: too few earlier PRs graded A+ to compare (2)", text)
             self.assertIn("- Signal v1: **A+** · Molly v1: **A+**.", text)
             self.assertIn("- A.kt (**A+**): 1 edit, ", text)
             self.assertNotIn("Suggestion", text)
             self.assertNotIn("track record", "\n".join(grade.render({**result, "evidence_status": "partial"})))
+            # The table must only contain history already reachable at the PR origin.
+            path.write_text(json.dumps({**table, "history": result["head"]}))
+            self.assertNotIn("track record", "\n".join(grade.render(result)))
+            # An empirical percentage based on a single upgrade isn't a forecast.
+            table["lineages"]["molly"]["grades"]["A+"] = {
+                "measured": 20, "more_work": 0, "unknown": 0, "measured_upgrades": 1}
+            path.write_text(json.dumps(table))
+            self.assertIn("only one upgrade, so future risk remains uncertain", "\n".join(grade.render(result)))
             path.write_text(json.dumps({**table, "rubric": "older"}))
             self.assertNotIn("track record", "\n".join(grade.render(result)))
             for broken in ("broken", json.dumps(table).replace("40", "1e309")):

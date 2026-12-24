@@ -305,14 +305,17 @@ def outcome_table(results, history):
             continue
         lineage = lineages.setdefault(result["lineage"], {"upgrades": set(), "grades": {}})
         lineage["upgrades"].add(result["upgrade"])
-        row = lineage["grades"].setdefault(result["lineage_grade"], {"measured": 0, "more_work": 0, "unknown": 0})
+        row = lineage["grades"].setdefault(result["lineage_grade"], {"measured": 0, "more_work": 0, "unknown": 0, "measured_upgrades": set()})
         more = more_conflict_work(result["magnitude"])
         row["unknown" if more is None else "measured"] += 1
         row["more_work"] += bool(more)
+        if more is not None:
+            row["measured_upgrades"].add(result["upgrade"])
     order = (*grade.GRADES, "?")
     return {"rubric": grade.RUBRIC, "history": history,
             "lineages": {kind: {"upgrades": len(row["upgrades"]),
-                                "grades": {g: row["grades"][g] for g in order if g in row["grades"]}}
+                                "grades": {g: {**row["grades"][g], "measured_upgrades": len(row["grades"][g]["measured_upgrades"])}
+                                           for g in order if g in row["grades"]}}
                          for kind, row in sorted(lineages.items(), reverse=True)}}
 
 

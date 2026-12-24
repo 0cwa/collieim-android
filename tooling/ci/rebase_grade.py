@@ -349,14 +349,31 @@ def track_record(report):
         table = json.loads(OUTCOMES_PATH.read_text(encoding="utf-8"))
         if report["evidence_status"] != "full" or table["rubric"] != report["rubric"]:
             return []
+        # Historical aggregates may otherwise leak future upgrades into a
+        # replay of an old PR, or be applied to an unrelated history.
+        import fork_footprint as fp
+        cutoff = table["history"]
+        if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", cutoff):
+            return []
+        if fp.git("merge-base", cutoff, report["origin"]).decode().strip() != cutoff:
+            return []
         lines = []
         for kind, lineage in report["lineages"].items():
             record = table["lineages"][kind]
-            row = record["grades"].get(lineage["grade"], {"measured": 0, "more_work": 0})
-            measured, more = int(row["measured"]), int(row["more_work"])
+            row = record["grades"].get(lineage["grade"],
+                                       {"measured": 0, "more_work": 0, "unknown": 0, "measured_upgrades": 0})
+            measured, more, unknown, windows = (row[k] for k in ("measured", "more_work", "unknown", "measured_upgrades"))
+            if (any(type(n) is not int or n < 0 for n in (measured, more, unknown, windows))
+                    or more > measured or windows > measured or bool(measured) != bool(windows)):
+                return []
             text = (f"{more} of {measured} earlier PRs graded {lineage['grade']} added conflict work at the next upgrade "
-                    f"({plural(int(record['upgrades']), 'upgrade')} checked)" if measured >= MIN_TRACK_RECORD
+                    f"({100 * more / measured:.1f}% observed across {plural(windows, 'upgrade')}; not a forecast)"
+                    if measured >= MIN_TRACK_RECORD
                     else f"too few earlier PRs graded {lineage['grade']} to compare ({measured})")
+            if unknown:
+                text += f"; {unknown} unmeasured"
+            if measured >= MIN_TRACK_RECORD and windows == 1:
+                text += "; only one upgrade, so future risk remains uncertain"
             lines.append(f"- {kind.capitalize()} track record: {text}.")
         return lines
     except Exception as error:
@@ -426,6 +443,8 @@ def render(report, inline_code=None):
                  if None not in (d["before_text_lines"], d["after_text_lines"]) else "") + "."
               for kind, d in report["debt"].items() if d["before"] or d["after"]]
     lines.append(f"- Confidence: {report['confidence']}" + "".join(f"; {note}" for note in report["confidence_notes"]) + ".")
+    if estimated:
+        lines.append("- Calibrated grade confidence: unavailable; reachable snapshots and missing lineages do not have validated probability estimates.")
     lines += ["", "This compares text only. A clean merge can still break behavior, and no grade replaces a required check.", ""]
     if inline_code is not None and report["drivers"]:
         lines += ["Files that cost the most:", "", *driver_lines(report, inline_code), ""]

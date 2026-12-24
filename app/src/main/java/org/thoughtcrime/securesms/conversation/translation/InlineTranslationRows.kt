@@ -617,7 +617,8 @@ internal class InlineTranslationRows(
         translatedParts.add(part)
       }
 
-      val translated = translatedParts.joinToString(" ")
+      val allUnchanged = chunks.indices.all { TranslationHints.unchanged(chunks[it], translatedParts[it]) }
+      val translated = if (allUnchanged) message.body else translatedParts.joinToString(" ")
       val revalidated = if (remote != null) {
         requestLock.withLock {
           sessions[route.mode] === remote && remote.isCurrent() && remote.revalidate(route)

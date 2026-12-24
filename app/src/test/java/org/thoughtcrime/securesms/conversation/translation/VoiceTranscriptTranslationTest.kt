@@ -264,6 +264,41 @@ class VoiceTranscriptTranslationTest {
   }
 
   @Test
+  fun unchangedMultiChunkCjkTranscriptStaysHidden() {
+    val direction = TranslationDirection("ja", "en")
+    val rowView = View(appContext)
+    val output = RecordingRowView()
+    val source = voiceSource(messageId = 26L)
+    val cjk = "あ".repeat(4_001) // No whitespace -> splits into 4,000 + 1 chunks
+    val seenChunks = mutableListOf<String>()
+
+    val rows = InlineTranslationRows(
+      recycler = recycler,
+      owner = lifecycleOwner,
+      recipientId = RecipientId.from(5L),
+      threadId = 7L,
+      foregroundHost = { true },
+      translateRunner = { _, msg, _, _ ->
+        seenChunks += msg.body
+        msg.body
+      },
+      isCurrentInDb = { true },
+      isRowOnScreen = { true },
+      readDirection = { direction },
+      hasWindowFocus = { true },
+      isEnabled = { true },
+      ioDispatcher = testDispatcher
+    )
+
+    lifecycleOwner.moveTo(Lifecycle.State.RESUMED)
+    rows.bindTranscript(rowView, output, source, RecipientId.from(5L), isOutgoing = false, transcript = cjk)
+    rows.onPreDraw()
+
+    assertEquals(2, seenChunks.size)
+    assertEquals(InlineTranslationUiState.Hidden, output.state)
+  }
+
+  @Test
   fun manualTranslateAndEvictionOnInvalidateOrLockWorkCleanly() {
     var direction: TranslationDirection? = null
     val rowView = View(appContext)

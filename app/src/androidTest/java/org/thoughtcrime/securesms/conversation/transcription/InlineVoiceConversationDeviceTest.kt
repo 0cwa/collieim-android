@@ -1,6 +1,7 @@
 /* Copyright 2026 Collie contributors. SPDX-License-Identifier: AGPL-3.0-only */
 package org.thoughtcrime.securesms.conversation.transcription
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -402,15 +403,25 @@ class InlineVoiceConversationDeviceTest {
         // Expand long voice note: original + translation expand together.
         val expandChevron = By.desc(harness.context.getString(R.string.CollieVoiceTranscription__expand))
         val collapseChevron = By.desc(harness.context.getString(R.string.CollieVoiceTranscription__collapse))
+        val longTranslated = By.textContains("bakery to grab bread")
         assertTrue("Expand chevron missing", device.wait(Until.hasObject(expandChevron), 10_000))
+        val collapsedHeight = requireNotNull(device.wait(Until.findObject(longTranslated), 10_000)).visibleBounds.height()
         device.findObject(expandChevron).click()
         assertTrue("Collapse chevron missing after expand", device.wait(Until.hasObject(collapseChevron), 10_000))
+        val expandedHeight = requireNotNull(device.wait(Until.findObject(longTranslated), 10_000)).visibleBounds.height()
+        assertTrue("Expected expanded translation height ($expandedHeight) > collapsed ($collapsedHeight)", expandedHeight > collapsedHeight)
         if (captureProof) captureConversationScreenshot(scenario, "08b-translated-expanded.png")
         device.findObject(collapseChevron).click()
         assertTrue("Expand chevron missing after collapse", device.wait(Until.hasObject(expandChevron), 10_000))
+        val recollapsedHeight = requireNotNull(device.wait(Until.findObject(longTranslated), 10_000)).visibleBounds.height()
+        assertTrue("Expected recollapsed translation height ($recollapsedHeight) < expanded ($expandedHeight)", recollapsedHeight < expandedHeight)
 
         // Long-press globe on short translated voice note -> Copy translation.
         val hideDesc = By.desc(harness.context.getString(R.string.InlineTranslation__hide))
+        scenario.onActivity { activity ->
+          val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+          clipboard.setPrimaryClip(ClipData.newPlainText("sentinel", "sentinel-${System.nanoTime()}"))
+        }
         device.findObjects(hideDesc).first().longClick()
         val copyMenuItem = By.text(harness.context.getString(R.string.conversation_selection__menu_copy))
         assertTrue("Globe menu Copy item missing", device.wait(Until.hasObject(copyMenuItem), 10_000))

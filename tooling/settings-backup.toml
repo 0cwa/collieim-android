@@ -533,6 +533,22 @@ v2_backup = false
 device_export = false
 reason = "One distributor registration per install, shared by any accounts through connector instances; endpoints cannot move to another phone"
 
+[settings."barkup"]
+layer = "barkup-remote-backup"
+storage = "no_backup_files"
+owner = "account"
+v2_backup = false
+device_export = false
+reason = "Scheduled uploads and receipts belong to the local account and its current computer pairing"
+
+[settings."barkup-manual"]
+layer = "barkup-remote-backup"
+storage = "no_backup_files"
+owner = "account"
+v2_backup = false
+device_export = false
+reason = "Manual upload staging and receipts must stay with the account and job that prepared them"
+
 [settings."barkup-restore"]
 layer = "barkup-remote-backup"
 storage = "no_backup_files"

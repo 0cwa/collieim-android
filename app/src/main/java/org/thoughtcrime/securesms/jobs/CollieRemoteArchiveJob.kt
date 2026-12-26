@@ -12,6 +12,7 @@ import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import org.signal.core.util.concurrent.SignalExecutors
 import org.signal.core.util.logging.Log
+import org.thoughtcrime.securesms.account.BarkupDirectory
 import org.thoughtcrime.securesms.backup.v2.barkup.BarkupArchive
 import org.thoughtcrime.securesms.backup.v2.barkup.BarkupClient
 import org.thoughtcrime.securesms.backup.v2.barkup.BarkupHttpException
@@ -27,7 +28,6 @@ import org.thoughtcrime.securesms.jobmanager.impl.NetworkConstraint
 import org.thoughtcrime.securesms.keyvalue.CollieBarkupValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.service.KeyCachingService
-import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
@@ -332,8 +332,8 @@ class CollieRemoteArchiveJob private constructor(
     }
 
     private fun archive(manual: Boolean): BarkupArchive {
-      val path = if (manual) "barkup-manual" else "barkup"
-      return BarkupArchive(File(AppDependencies.application.noBackupFilesDir, path))
+      val directory = if (manual) BarkupDirectory.MANUAL else BarkupDirectory.SCHEDULED
+      return BarkupArchive(directory.forOwner(AppDependencies.application))
     }
 
   }

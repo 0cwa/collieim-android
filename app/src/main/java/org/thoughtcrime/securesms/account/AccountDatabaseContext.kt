@@ -19,6 +19,10 @@ internal class AccountDatabaseContext(base: Context, private val data: File) : A
 
   override fun getApplicationContext(): Context = this
 
+  // Restore cleanup must be able to unlink a damaged root. The repository checks it before use.
+  fun barkupDirectory(directory: BarkupDirectory): File =
+    if (directory == BarkupDirectory.RESTORE) File(data, directory.folder) else child(directory.folder)
+
   override fun getDatabasePath(name: String): File {
     require(name == SignalDatabase.DATABASE_NAME || name == KeyValueDatabase.DATABASE_NAME || name == JobDatabase.DATABASE_NAME)
     return child(name)
@@ -37,6 +41,18 @@ internal class AccountDatabaseContext(base: Context, private val data: File) : A
 
   private fun child(name: String): File = File(data, name).also {
     check(!Files.isSymbolicLink(it.toPath())) { "Unexpected link in account storage" }
+  }
+}
+
+/** Catalog data already lives under noBackupFilesDir, in the account's incarnation directory. */
+internal enum class BarkupDirectory(val folder: String) {
+  RESTORE("barkup-restore"),
+  SCHEDULED("barkup"),
+  MANUAL("barkup-manual");
+
+  fun forOwner(owner: Context): File {
+    val application = owner.applicationContext
+    return if (application is AccountDatabaseContext) application.barkupDirectory(this) else File(application.noBackupFilesDir, folder)
   }
 }
 

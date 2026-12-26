@@ -88,7 +88,7 @@ internal data class BarkupStagedSnapshot(
   val mediaFiles: Map<String, File>
 ) {
   private fun requireOwner(context: Context, target: File) {
-    val root = BarkupDirectory.RESTORE.forOwner(context).canonicalFile.toPath()
+    val root = checkedRestoreRoot(BarkupDirectory.RESTORE.forOwner(context))
     if (!target.canonicalFile.toPath().startsWith(root)) throw IOException("Snapshot belongs to another account")
   }
 
@@ -413,6 +413,9 @@ internal class BarkupRestoreRepository(
   ): BarkupStagedSnapshot {
     val activeCheck = guardedCheckActive(checkActive)
     activeCheck()
+    if (context != null && BarkupDirectory.RESTORE.forOwner(context) != stagingRoot) {
+      throw IOException("Restore context belongs to another account")
+    }
     if (messageBackupKey != null) {
       requireNotNull(context) { "Context is required to verify snapshot decryption" }
     }
@@ -937,13 +940,7 @@ internal class BarkupRestoreRepository(
     return lock.withLock(block)
   }
 
-  private fun canonicalRootPath(): Path {
-    val rootPath = stagingRoot.toPath()
-    if (Files.isSymbolicLink(rootPath)) {
-      throw IOException("Barkup staging root must not be a symbolic link")
-    }
-    return stagingRoot.canonicalFile.toPath()
-  }
+  private fun canonicalRootPath(): Path = checkedRestoreRoot(stagingRoot)
 
   private fun requireContainedInStaging(target: File, allowRootItself: Boolean = false): File {
     val canonicalRoot = canonicalRootPath()
@@ -1057,40 +1054,48 @@ internal class BarkupRestoreRepository(
       runCatching { Files.deleteIfExists(temp.toPath()) }
     }
   }
+}
 
-  private fun deleteTreeNoFollow(root: File) {
-    val start = root.toPath()
-    if (Files.isSymbolicLink(start)) {
-      Files.deleteIfExists(start)
-      return
-    }
-    if (!Files.exists(start, LinkOption.NOFOLLOW_LINKS)) {
-      return
-    }
-    Files.walkFileTree(
-      start,
-      object : SimpleFileVisitor<Path>() {
-        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+private fun checkedRestoreRoot(stagingRoot: File): Path {
+  val rootPath = stagingRoot.toPath()
+  if (Files.isSymbolicLink(rootPath)) {
+    throw IOException("Barkup staging root must not be a symbolic link")
+  }
+  return stagingRoot.canonicalFile.toPath()
+}
+
+internal fun deleteTreeNoFollow(root: File) {
+  val start = root.toPath()
+  if (Files.isSymbolicLink(start)) {
+    Files.deleteIfExists(start)
+    return
+  }
+  if (!Files.exists(start, LinkOption.NOFOLLOW_LINKS)) {
+    return
+  }
+  Files.walkFileTree(
+    start,
+    object : SimpleFileVisitor<Path>() {
+      override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+        Files.deleteIfExists(file)
+        return FileVisitResult.CONTINUE
+      }
+
+      override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+        if (Files.isSymbolicLink(file)) {
           Files.deleteIfExists(file)
           return FileVisitResult.CONTINUE
         }
-
-        override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-          if (Files.isSymbolicLink(file)) {
-            Files.deleteIfExists(file)
-            return FileVisitResult.CONTINUE
-          }
-          throw exc
-        }
-
-        override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-          if (exc != null) throw exc
-          Files.deleteIfExists(dir)
-          return FileVisitResult.CONTINUE
-        }
+        throw exc
       }
-    )
-  }
+
+      override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+        if (exc != null) throw exc
+        Files.deleteIfExists(dir)
+        return FileVisitResult.CONTINUE
+      }
+    }
+  )
 }
 
 internal class BarkupRestoreDisabledException : IOException("Barkup remote restore is not enabled")

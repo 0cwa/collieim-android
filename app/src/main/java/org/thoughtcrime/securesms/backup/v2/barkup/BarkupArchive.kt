@@ -25,6 +25,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.file.Files
 import java.time.Clock
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -43,40 +44,51 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
   private val preparing = File(root, "preparing")
   private val completed = File(root, "completed")
 
+  private fun rejectLink(file: File) {
+    if (Files.isSymbolicLink(file.toPath())) throw IOException("Unexpected link in Barkup archive")
+  }
+
+  private fun checkedMember(directory: File, name: String): File {
+    rejectLink(root)
+    rejectLink(directory)
+    return File(directory, name).also { rejectLink(it) }
+  }
+
   /**
    * The manual queue advances only after successful jobs leave persistent storage. Retain
    * the last receipt through that boundary, even after deleting its larger staged files.
    */
   fun completedAt(scope: String): Long? {
-    val receipt = File(completed, "receipt")
+    val receipt = checkedMember(completed, "receipt")
     if (!receipt.isFile) return null
     val record = AtomicFile(receipt).readFully().toString(Charsets.US_ASCII)
     return record.substringAfter(' ', "").toLongOrNull().takeIf { record.substringBefore(' ') == scope }
   }
 
   fun markCompleted(scope: String, enrollmentId: String, completedAt: Long) {
-    atomicText(File(completed, "owner"), enrollmentId)
-    atomicText(File(completed, "receipt"), "$scope $completedAt")
+    atomicText(checkedMember(completed, "owner"), enrollmentId)
+    atomicText(checkedMember(completed, "receipt"), "$scope $completedAt")
   }
 
   fun clearStaging() {
+    rejectLink(root)
     for (directory in listOf(preparing, pending)) {
-      if (!directory.deleteRecursively()) throw IOException("Unable to remove staged Barkup files")
+      deleteTreeNoFollow(directory)
     }
   }
 
   fun hasPending(scope: String): Boolean {
-    return File(pending, "scope").takeIf(File::isFile)?.readText() == scope
+    return checkedMember(pending, "scope").takeIf(File::isFile)?.readText() == scope
   }
 
   fun clear() {
-    if (!root.deleteRecursively()) throw IOException("Unable to remove the Barkup archive")
+    deleteTreeNoFollow(root)
   }
 
   fun discardEnrollment(enrollmentId: String) {
     for (directory in listOf(preparing, pending, completed)) {
-      val owner = File(directory, "owner").takeIf(File::isFile)?.readText()
-      if (owner == enrollmentId && !directory.deleteRecursively()) throw IOException("Unable to discard the Barkup archive")
+      val owner = checkedMember(directory, "owner").takeIf(File::isFile)?.readText()
+      if (owner == enrollmentId) deleteTreeNoFollow(directory)
     }
   }
 
@@ -150,7 +162,7 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
       durableWrite(File(preparing, "scope")) { it.write(scope.toByteArray(Charsets.US_ASCII)) }
       if (!preparing.renameTo(pending)) throw IOException("Unable to commit the Barkup archive")
     } finally {
-      preparing.deleteRecursively()
+      deleteTreeNoFollow(preparing)
     }
   }
 
@@ -175,7 +187,7 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
       val serverMedia = client.mediaInventory()
       val manifest = File(pending, SnapshotFileSystem.FILES_NAME)
       val plan = File(pending, "plan")
-      val owner = File(pending, "owner").readText(Charsets.US_ASCII)
+      val owner = checkedMember(pending, "owner").readText(Charsets.US_ASCII)
       val progress = BarkupMediaCounter(owner)
       // Staged files belong to this increment, even after a retry finds them on the server.
       plan.forEachLine(Charsets.US_ASCII) { line ->
@@ -243,7 +255,7 @@ internal class BarkupArchive(private val root: File, private val clock: Clock = 
         val next = TIMESTAMP.format(clock.instant())
         if (next > timestamp) {
           atomicText(File(pending, "timestamp"), next)
-          attempt.deleteRecursively()
+          deleteTreeNoFollow(attempt)
         }
       }
       throw error

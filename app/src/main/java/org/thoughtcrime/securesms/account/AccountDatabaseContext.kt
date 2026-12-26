@@ -19,7 +19,9 @@ internal class AccountDatabaseContext(base: Context, private val data: File) : A
 
   override fun getApplicationContext(): Context = this
 
-  fun barkupDirectory(directory: BarkupDirectory): File = child(directory.folder)
+  // Restore cleanup must be able to unlink a damaged root. The repository checks it before use.
+  fun barkupDirectory(directory: BarkupDirectory): File =
+    if (directory == BarkupDirectory.RESTORE) File(data, directory.folder) else child(directory.folder)
 
   override fun getDatabasePath(name: String): File {
     require(name == SignalDatabase.DATABASE_NAME || name == KeyValueDatabase.DATABASE_NAME || name == JobDatabase.DATABASE_NAME)

@@ -1003,10 +1003,56 @@ class BarkupRestoreAndPruneTest {
   }
 
   @Test
+  fun `reopening a linked restore root permits only unlinking it`() {
+    val root = temp.newFolder()
+    val other = temp.newFolder()
+    val sentinel = File(other, "keep").apply { writeText("other") }
+    val link = File(root, "barkup-restore")
+    Files.createSymbolicLink(link.toPath(), other.toPath())
+    val repo = BarkupRestoreRepository(owner(root), httpFactory = { error("unexpected network") }, isEnabled = { true })
+    MockBarkupServer(tls) { error("unexpected request") }.use { server ->
+      assertThrows(IOException::class.java) { repo.fetchSnapshot(BarkupRestoreSession(server.api, "same-session")) }
+    }
+    repo.clearStaging()
+    assertFalse(Files.exists(link.toPath(), LinkOption.NOFOLLOW_LINKS))
+    assertEquals("other", sentinel.readText())
+  }
+
+  @Test
+  fun `discarding an enrollment cannot follow linked upload directories or markers`() {
+    val root = temp.newFolder()
+    val archive = BarkupArchive(root)
+    val other = temp.newFolder()
+    val marker = File(other, "owner").apply { writeText("same") }
+    for (name in listOf("pending", "completed", "preparing")) {
+      val directory = File(root, name)
+      Files.createSymbolicLink(directory.toPath(), other.toPath())
+      assertThrows(IOException::class.java) { archive.discardEnrollment("same") }
+      assertEquals("same", marker.readText())
+      Files.delete(directory.toPath())
+      assertTrue(directory.mkdir())
+      val localMarker = File(directory, "owner")
+      Files.createSymbolicLink(localMarker.toPath(), marker.toPath())
+      assertThrows(IOException::class.java) { archive.discardEnrollment("same") }
+      Files.delete(localMarker.toPath())
+      localMarker.writeText("same")
+      Files.createSymbolicLink(File(directory, "media").toPath(), other.toPath())
+      archive.discardEnrollment("same")
+      assertFalse(directory.exists())
+      assertEquals("same", marker.readText())
+    }
+  }
+
+  @Test
   fun `Barkup resumes matching snapshots only for the same account incarnation`() {
     val rootA = temp.newFolder()
     val rootB = temp.newFolder()
-    fun repository(root: File) = BarkupRestoreRepository(owner(root), httpFactory = tls::httpClient, isEnabled = { true })
+    fun repository(root: File) = BarkupRestoreRepository(
+      owner(root),
+      httpFactory = tls::httpClient,
+      isEnabled = { true },
+      activeEnrollmentProvider = { error("Catalog account used legacy pairing") }
+    )
 
     val fixture = createSnapshotFixture()
     val ts = "2026-11-27-12-34-56"
@@ -1035,6 +1081,12 @@ class BarkupRestoreAndPruneTest {
       assertThrows(IOException::class.java) { b.canDecryptSnapshot(owner(rootB), stagedA, fixture.key) }
       assertThrows(IOException::class.java) { b.streamSnapshotMedia(session, stagedA.filesManifest) { ByteArrayOutputStream() } }
 
+      val beforeMismatch = server.requestCount
+      assertThrows(IOException::class.java) {
+        repository(rootA).fetchSnapshot(session, "2026-11-28-12-34-56", context = owner(rootB), messageBackupKey = fixture.key)
+      }
+      assertEquals(beforeMismatch, server.requestCount)
+      assertArrayEquals(fixture.mainBytes, stagedA.mainFile.readBytes())
       val reopenedA = repository(rootA)
       assertEquals(stagedA.mainFile, reopenedA.fetchSnapshot(session, ts, downloadMedia = false).mainFile)
       assertEquals(2, mainRequests.get())

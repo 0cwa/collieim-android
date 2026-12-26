@@ -459,14 +459,17 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
       donation.open = true;
       const addressLabel = document.querySelector('#donation-address-label');
       addressLabel.focus({ preventScroll: true });
-      addressLabel.scrollIntoView({ block: 'center' });
+      addressLabel.scrollIntoView({ block: 'center', behavior: 'instant' });
     } else if (location.hash === '#donate-title') {
-      document.querySelector('#donate-title')?.focus();
+      const title = document.querySelector('#donate-title');
+      title?.focus({ preventScroll: true });
+      title?.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
   };
   if (donation && location.hash !== '#donation-address-label') donation.open = false;
-  document.addEventListener('DOMContentLoaded', revealDonation);
-  window.addEventListener('hashchange', revealDonation);
+  // Let the browser finish its initial fragment scroll before positioning focus.
+  window.addEventListener('load', () => setTimeout(revealDonation, 100));
+  window.addEventListener('hashchange', () => setTimeout(revealDonation, 100));
 
   // Copy the donation address from the address itself or its button.
   const status = document.querySelector('.copy-status');

@@ -319,13 +319,13 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
     <div class="community-donations" aria-labelledby="donate-title">
       <svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg>
       <div class="community-copy">
-        <h3 id="donate-title">Donate</h3>
+        <h3 id="donate-title" tabindex="-1">Donate</h3>
         <div class="donation-actions">
           <a href="https://github.com/sponsors/0cwa">Donate on GitHub <span class="nowrap">Sponsors →</span></a>
           <a href="https://liberapay.com/Collie/">Donate on Liberapay →</a>
         </div>
         <!-- donation:start -->
-        <details class="crypto-donate">
+        <details class="crypto-donate" open>
           <summary><span>Donate with <span class="nowrap">{{DONATION_NAME}} ({{DONATION_TICKER}})</span></span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="crypto-panel">
             <a class="qr-thumb" href="{{DONATION_QR}}" data-qr-open aria-label="Enlarge the {{DONATION_NAME}} QR code">
@@ -452,6 +452,22 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
   matchMedia('(min-width: 1081px)').addEventListener('change', close);
 })();
 (() => {
+  // Keep the address visible without JavaScript and reveal it for direct links.
+  const donation = document.querySelector('.crypto-donate');
+  const revealDonation = () => {
+    if (location.hash === '#donation-address-label' && donation) {
+      donation.open = true;
+      const summary = donation.querySelector('summary');
+      summary.focus({ preventScroll: true });
+      document.querySelector('#donation-address-label').scrollIntoView({ block: 'center' });
+    } else if (location.hash === '#donate-title') {
+      document.querySelector('#donate-title')?.focus();
+    }
+  };
+  if (donation && location.hash !== '#donation-address-label') donation.open = false;
+  window.addEventListener('load', revealDonation);
+  window.addEventListener('hashchange', revealDonation);
+
   // Copy the donation address from the address itself or its button.
   const status = document.querySelector('.copy-status');
   let reset;

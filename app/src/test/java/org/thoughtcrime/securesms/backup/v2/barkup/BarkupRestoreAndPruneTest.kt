@@ -6,6 +6,7 @@ package org.thoughtcrime.securesms.backup.v2.barkup
 
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import com.sun.net.httpserver.Headers
 import com.sun.net.httpserver.HttpContext
@@ -63,6 +64,8 @@ import org.signal.core.util.CryptoUtil
 import org.signal.core.util.Result
 import org.signal.core.util.Util
 import org.signal.libsignal.zkgroup.profiles.ProfileKey
+import org.thoughtcrime.securesms.account.AccountDatabaseContext
+import org.thoughtcrime.securesms.account.BarkupDirectory
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
 import org.thoughtcrime.securesms.backup.v2.ImportResult
 import org.thoughtcrime.securesms.backup.v2.local.LocalArchiver
@@ -126,6 +129,9 @@ import kotlin.concurrent.thread
 class BarkupRestoreAndPruneTest {
   @get:Rule val temp = TemporaryFolder()
   @get:Rule val dependencies = MockAppDependenciesRule()
+
+  private val legacy get() = ApplicationProvider.getApplicationContext<Context>()
+  private val staging get() = File(legacy.noBackupFilesDir, "barkup-restore")
 
   private var originalNetworkEnabled = false
   private var originalSocksProxy: SocksProxy? = null
@@ -589,10 +595,10 @@ class BarkupRestoreAndPruneTest {
 
       // 4 bounded chunks in streamSnapshotMedia
       seenRanges.clear()
-      val manifest = temp.newFile("chunked-manifest")
+      val manifest = File(staging.apply { mkdirs() }, "chunked-manifest")
       ArchivedFilesWriter(manifest.outputStream()).use { it.write(FilesFrame(mediaName = mediaName)) }
       val repo = BarkupRestoreRepository(
-        stagingRoot = File(temp.newFolder(), "restore"),
+        owner = legacy,
         httpFactory = tls::httpClient,
         isEnabled = { true },
         downloadChunkBytes = 16_384L
@@ -781,8 +787,7 @@ class BarkupRestoreAndPruneTest {
     MockBarkupServer(tls) { exchange ->
       MockResponse(200, "[]".toByteArray()).writeTo(exchange)
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore")
-      val repo = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient)
+      val repo = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient)
       val session = BarkupRestoreSession(server.api, "tok-disabled")
       val offerJson = """{"collie_barkup_pairing":1,"url":"${server.api}","token":"restore-offer","expires_at":"2099-01-01T00:00:00Z"}"""
 
@@ -889,8 +894,7 @@ class BarkupRestoreAndPruneTest {
         }
       }
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore-auth")
-      val repo = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient, isEnabled = { true })
+      val repo = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
       val session = BarkupRestoreSession(server.api, "tok-auth")
       val wrongKey = MessageBackupKey(Util.getSecretBytes(32))
 
@@ -959,8 +963,7 @@ class BarkupRestoreAndPruneTest {
         else -> MockResponse(404, ByteArray(0)).writeTo(exchange)
       }
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore-files-order")
-      val repo = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient, isEnabled = { true })
+      val repo = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
       val session = BarkupRestoreSession(server.api, "tok-files")
 
       assertIoError("Invalid Barkup manifest frame") {
@@ -977,6 +980,80 @@ class BarkupRestoreAndPruneTest {
       assertTrue(filesDone.isFile)
       assertTrue(filesPath.isFile)
       assertEquals(listOf(fixture.photoName, fixture.stickerName), staged.referencedMedia)
+    }
+  }
+
+  private fun owner(root: File) = ContextWrapper(AccountDatabaseContext(legacy, root))
+
+  @Test
+  fun `Barkup keeps legacy paths and isolates identical upload receipts by owner`() {
+    val rootA = temp.newFolder()
+    val rootB = temp.newFolder()
+    assertEquals(staging, BarkupDirectory.RESTORE.forOwner(legacy))
+    assertEquals(File(legacy.noBackupFilesDir, "barkup"), BarkupDirectory.SCHEDULED.forOwner(legacy))
+    assertEquals(File(legacy.noBackupFilesDir, "barkup-manual"), BarkupDirectory.MANUAL.forOwner(legacy))
+    for (directory in listOf(BarkupDirectory.SCHEDULED, BarkupDirectory.MANUAL)) {
+      fun archive(root: File) = BarkupArchive(directory.forOwner(owner(root)))
+      archive(rootA).markCompleted("scope", "enrollment", 10L)
+      assertNull(archive(rootB).completedAt("scope"))
+      archive(rootB).markCompleted("scope", "enrollment", 20L)
+      archive(rootA).discardEnrollment("enrollment")
+      assertEquals(20L, archive(rootB).completedAt("scope"))
+    }
+  }
+
+  @Test
+  fun `Barkup resumes matching snapshots only for the same account incarnation`() {
+    val rootA = temp.newFolder()
+    val rootB = temp.newFolder()
+    fun repository(root: File) = BarkupRestoreRepository(owner(root), httpFactory = tls::httpClient, isEnabled = { true })
+
+    val fixture = createSnapshotFixture()
+    val ts = "2026-11-27-12-34-56"
+    val mainRequests = AtomicInteger()
+    MockBarkupServer(tls) { exchange ->
+      when (exchange.requestURI.rawPath) {
+        "/v1/snapshots/$ts/metadata" -> serveRangePayload(exchange, fixture.metadataBytes)
+        "/v1/snapshots/$ts/main" -> {
+          mainRequests.incrementAndGet()
+          serveRangePayload(exchange, fixture.mainBytes)
+        }
+        "/v1/snapshots/$ts/files" -> serveRangePayload(exchange, fixture.filesManifestBytes)
+        else -> MockResponse(404, ByteArray(0)).writeTo(exchange)
+      }
+    }.use { server ->
+      val session = BarkupRestoreSession(server.api, "same-session")
+      val stagedA = repository(rootA).fetchSnapshot(session, ts, downloadMedia = false)
+      val b = repository(rootB)
+      val stagedB = b.fetchSnapshot(session, ts, downloadMedia = false)
+      assertEquals(2, mainRequests.get())
+      assertEquals(File(rootA, "barkup-restore/active"), stagedA.archiveRoot)
+      assertEquals(File(rootB, "barkup-restore/active"), stagedB.archiveRoot)
+      assertThrows(IOException::class.java) { stagedA.openSnapshotFileSystem(owner(rootB)) }
+      assertThrows(IOException::class.java) { stagedA.openArchiveFileSystem(owner(rootB)) }
+      assertThrows(IOException::class.java) { b.fetchSnapshotMedia(session, stagedA) }
+      assertThrows(IOException::class.java) { b.canDecryptSnapshot(owner(rootB), stagedA, fixture.key) }
+      assertThrows(IOException::class.java) { b.streamSnapshotMedia(session, stagedA.filesManifest) { ByteArrayOutputStream() } }
+
+      val reopenedA = repository(rootA)
+      assertEquals(stagedA.mainFile, reopenedA.fetchSnapshot(session, ts, downloadMedia = false).mainFile)
+      assertEquals(2, mainRequests.get())
+      assertNull(reopenedA.activeSession())
+      assertThrows(IllegalStateException::class.java) {
+        runBlocking {
+          reopenedA.importSnapshot(legacy, session, dummySelfData(), fixture.key, ts, runImport = { it() })
+        }
+      }
+      val legacyRepo = BarkupRestoreRepository(legacy, httpFactory = tls::httpClient, isEnabled = { true })
+      assertThrows(IllegalStateException::class.java) {
+        runBlocking {
+          legacyRepo.importSnapshot(owner(rootA), session, dummySelfData(), fixture.key, ts, runImport = { it() })
+        }
+      }
+      assertFalse(staging.exists())
+      reopenedA.clearStaging()
+      assertFalse(stagedA.mainFile.exists())
+      assertArrayEquals(fixture.mainBytes, stagedB.mainFile.readBytes())
     }
   }
 
@@ -999,8 +1076,7 @@ class BarkupRestoreAndPruneTest {
         else -> MockResponse(404, ByteArray(0)).writeTo(exchange)
       }
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore-session")
-      val repo = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient, isEnabled = { true })
+      val repo = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
       val tokenA = "secret-session-token-AAA"
       val tokenB = "secret-session-token-BBB"
       val sessionA = BarkupRestoreSession(server.api, tokenA)
@@ -1052,8 +1128,7 @@ class BarkupRestoreAndPruneTest {
       val outsideDir = temp.newFolder("outside")
       val outsideSentinel = File(outsideDir, "precious.txt").apply { writeText("do-not-delete") }
 
-      val staging = File(temp.newFolder(), "restore-symlink")
-      val repo = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient, isEnabled = { true })
+      val repo = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
       val session = BarkupRestoreSession(server.api, "tok-sym")
 
       val staged = repo.fetchSnapshot(session, timestamp = ts, downloadMedia = false)
@@ -1129,8 +1204,7 @@ class BarkupRestoreAndPruneTest {
         else -> MockResponse(404, ByteArray(0)).writeTo(exchange)
       }
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore-import")
-      val repo = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient, isEnabled = { true })
+      val repo = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
       val session = BarkupRestoreSession(server.api, "tok-import")
 
       mockkObject(LocalArchiver)
@@ -1287,9 +1361,8 @@ class BarkupRestoreAndPruneTest {
         else -> MockResponse(404, ByteArray(0)).writeTo(exchange)
       }
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore-space")
       val repo = BarkupRestoreRepository(
-        stagingRoot = staging,
+        owner = legacy,
         httpFactory = tls::httpClient,
         isEnabled = { true },
         minFreeSpaceBytes = 10_000L,
@@ -1311,7 +1384,7 @@ class BarkupRestoreAndPruneTest {
       release.await(15, TimeUnit.SECONDS)
       runCatching { MockResponse(200, "[]".toByteArray()).writeTo(exchange) }
     }.use { server ->
-      val repo = BarkupRestoreRepository(stagingRoot = temp.newFolder(), httpFactory = tls::httpClient, isEnabled = { true })
+      val repo = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
       val session = BarkupRestoreSession(server.api, "tok-probe")
       try {
         runBlocking {
@@ -1350,7 +1423,7 @@ class BarkupRestoreAndPruneTest {
       }
     }.use { server ->
       val repo = BarkupRestoreRepository(
-        stagingRoot = File(temp.newFolder(), "restore-redeem"),
+        owner = legacy,
         httpFactory = tls::httpClient,
         isEnabled = { true }
       )
@@ -1396,9 +1469,8 @@ class BarkupRestoreAndPruneTest {
         else -> MockResponse(404, ByteArray(0)).writeTo(exchange)
       }
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore-lock")
-      val repo1 = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient, isEnabled = { true })
-      val repo2 = BarkupRestoreRepository(stagingRoot = staging, httpFactory = tls::httpClient, isEnabled = { true })
+      val repo1 = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
+      val repo2 = BarkupRestoreRepository(owner = legacy, httpFactory = tls::httpClient, isEnabled = { true })
       val session = BarkupRestoreSession(server.api, "tok-lock")
       val executor = Executors.newFixedThreadPool(2)
       try {
@@ -1490,9 +1562,8 @@ class BarkupRestoreAndPruneTest {
         else -> MockResponse(404, ByteArray(0)).writeTo(exchange)
       }
     }.use { server ->
-      val staging = File(temp.newFolder(), "restore")
       val repo = BarkupRestoreRepository(
-        stagingRoot = staging,
+        owner = legacy,
         httpFactory = tls::httpClient,
         isEnabled = { true },
         activeEnrollmentProvider = {
@@ -1615,7 +1686,7 @@ class BarkupRestoreAndPruneTest {
       MockResponse(200, "[]".toByteArray()).writeTo(exchange)
     }.use { server ->
       val repo = BarkupRestoreRepository(
-        stagingRoot = File(temp.newFolder(), "restore"),
+        owner = legacy,
         httpFactory = tls::httpClient,
         isEnabled = { true }
       )

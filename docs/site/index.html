@@ -467,9 +467,28 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
     }
   };
   if (donation && location.hash !== '#donation-address-label') donation.open = false;
-  // Let the browser finish its initial fragment scroll before positioning focus.
-  window.addEventListener('load', () => setTimeout(revealDonation, 100));
-  window.addEventListener('hashchange', () => setTimeout(revealDonation, 100));
+  // Let the browser finish its fragment scroll, unless the visitor has moved on.
+  const initialHash = location.hash;
+  let navigation = 0;
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin']) {
+    document.addEventListener(type, event => {
+      if (type !== 'focusin' || event.target.id !== location.hash.slice(1)) navigation++;
+    }, { capture: true, passive: true });
+  }
+  const scheduleReveal = () => {
+    if (location.hash === '#donation-address-label' && donation) donation.open = true;
+    const currentNavigation = navigation;
+    setTimeout(() => {
+      if (navigation === currentNavigation) revealDonation();
+    }, 100);
+  };
+  window.addEventListener('load', () => {
+    if (navigation === 0 && location.hash === initialHash) scheduleReveal();
+  });
+  window.addEventListener('hashchange', () => {
+    navigation++;
+    scheduleReveal();
+  });
 
   // Copy the donation address from the address itself or its button.
   const status = document.querySelector('.copy-status');

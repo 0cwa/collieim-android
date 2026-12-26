@@ -424,6 +424,12 @@ class DonationTest(unittest.TestCase):
         page = (out / 'index.html').read_text()
         self.assertNotIn('{{', page)
         self.assertNotIn('donation:start', page)
+        # The public fragments and provider choices also work without scripts.
+        self.assertIn('<h3 id="donate-title" tabindex="-1">', page)
+        self.assertIn('<details class="crypto-donate" open>', page)
+        self.assertIn('id="donation-address-label"', page)
+        self.assertIn('href="https://github.com/sponsors/0cwa"', page)
+        self.assertIn('href="https://liberapay.com/Collie/"', page)
         self.assertIn(f'data-copy-text="{TEST_ADDRESS}"', page)
         self.assertIn(f'href="monero:{TEST_ADDRESS}"', page)
         self.assertIn(f'<span class="address-edge">{TEST_ADDRESS[:6]}</span>', page)

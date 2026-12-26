@@ -71,15 +71,16 @@ sealed class NotificationBuilder(protected val context: Context) {
   abstract fun setTicker(ticker: CharSequence?)
   abstract fun addTurnOffJoinedNotificationsAction(pendingIntent: PendingIntent?)
   abstract fun setAutoCancel(autoCancel: Boolean)
+  abstract fun setLocalOnly(localOnly: Boolean)
   abstract fun setLocusIdActual(locusId: String)
   abstract fun build(): Notification
 
   protected abstract fun addPersonActual(recipient: Recipient)
   protected abstract fun setShortcutIdActual(shortcutId: String)
   protected abstract fun setWhen(timestamp: Long)
-  protected abstract fun addActions(replyMethod: ReplyMethod, conversation: NotificationConversation)
-  protected abstract fun addMarkAsReadActionActual(conversation: NotificationConversation)
-  protected abstract fun addMarkAsReadActionActual(state: NotificationState)
+  protected abstract fun addActions(replyMethod: ReplyMethod, conversation: NotificationConversation, allowReply: Boolean = true, markReadToken: String? = null, replyToken: String? = null)
+  protected abstract fun addMarkAsReadActionActual(conversation: NotificationConversation, markReadToken: String? = null)
+  protected abstract fun addMarkAsReadActionActual(state: NotificationState, markReadToken: String? = null)
   protected abstract fun addMessagesActual(conversation: NotificationConversation, includeShortcut: Boolean)
   protected abstract fun addMessagesActual(state: NotificationState)
 
@@ -117,29 +118,47 @@ sealed class NotificationBuilder(protected val context: Context) {
     }
   }
 
-  fun addReplyActions(conversation: NotificationConversation) {
+  fun addReplyActions(
+    conversation: NotificationConversation,
+    allowReply: Boolean = true,
+    allowMarkAsRead: Boolean = true,
+    markReadToken: String? = null,
+    replyToken: String? = null
+  ) {
+    if (!allowMarkAsRead && !allowReply) {
+      return
+    }
     if (privacy.isDisplayMessage && isNotLocked && !conversation.recipient.isPushV1Group && RecipientUtil.isMessageRequestAccepted(conversation.recipient)) {
       if (conversation.recipient.isPushV2Group) {
         val group: Optional<GroupRecord> = SignalDatabase.groups.getGroup(conversation.recipient.requireGroupId())
         if (group.isPresent && group.get().isAnnouncementGroup && !group.get().isAdmin(Recipient.self())) {
-          addMarkAsReadAction(conversation)
+          if (allowMarkAsRead) {
+            addMarkAsReadAction(conversation, markReadToken)
+          }
           return
         }
       }
 
-      addActions(ReplyMethod.forRecipient(conversation.recipient), conversation)
+      if (!allowReply) {
+        if (allowMarkAsRead) {
+          addMarkAsReadAction(conversation, markReadToken)
+        }
+        return
+      }
+
+      addActions(ReplyMethod.forRecipient(conversation.recipient), conversation, allowReply = allowReply, markReadToken = markReadToken, replyToken = replyToken)
     }
   }
 
-  fun addMarkAsReadAction(conversation: NotificationConversation) {
+  fun addMarkAsReadAction(conversation: NotificationConversation, markReadToken: String? = null) {
     if (privacy.isDisplayMessage && isNotLocked) {
-      addMarkAsReadActionActual(conversation)
+      addMarkAsReadActionActual(conversation, markReadToken)
     }
   }
 
-  fun addMarkAsReadAction(state: NotificationState) {
+  fun addMarkAsReadAction(state: NotificationState, markReadToken: String? = null) {
     if (privacy.isDisplayMessage && isNotLocked) {
-      addMarkAsReadActionActual(state)
+      addMarkAsReadActionActual(state, markReadToken)
     }
   }
 
@@ -206,18 +225,24 @@ sealed class NotificationBuilder(protected val context: Context) {
 
     val builder: NotificationCompat.Builder = NotificationCompat.Builder(context, NotificationChannels.getInstance().messagesChannel)
 
-    override fun addActions(replyMethod: ReplyMethod, conversation: NotificationConversation) {
+    override fun addActions(
+      replyMethod: ReplyMethod,
+      conversation: NotificationConversation,
+      allowReply: Boolean,
+      markReadToken: String?,
+      replyToken: String?
+    ) {
       val extender: NotificationCompat.WearableExtender = NotificationCompat.WearableExtender()
 
-      val markAsReadAction: NotificationCompat.Action? = buildMarkAsReadAction(conversation)
+      val markAsReadAction: NotificationCompat.Action? = buildMarkAsReadAction(conversation, markReadToken)
       if (markAsReadAction != null) {
         builder.addAction(markAsReadAction)
         extender.addAction(markAsReadAction)
       }
 
-      if (conversation.mostRecentNotification.canReply(context)) {
+      if (allowReply && conversation.mostRecentNotification.canReply(context)) {
         val quickReply: PendingIntent? = conversation.getQuickReplyIntent(context)
-        val remoteReply: PendingIntent? = conversation.getRemoteReplyIntent(context, replyMethod)
+        val remoteReply: PendingIntent? = conversation.getRemoteReplyIntent(context, replyMethod, replyToken)
 
         val actionName: String = context.getString(R.string.MessageNotifier_reply)
         val label: String = context.getString(replyMethod.toLongDescription())
@@ -247,15 +272,15 @@ sealed class NotificationBuilder(protected val context: Context) {
       builder.extend(extender)
     }
 
-    override fun addMarkAsReadActionActual(conversation: NotificationConversation) {
-      val markAsReadAction: NotificationCompat.Action = buildMarkAsReadAction(conversation) ?: return
+    override fun addMarkAsReadActionActual(conversation: NotificationConversation, markReadToken: String?) {
+      val markAsReadAction: NotificationCompat.Action = buildMarkAsReadAction(conversation, markReadToken) ?: return
 
       builder.addAction(markAsReadAction)
       builder.extend(NotificationCompat.WearableExtender().addAction(markAsReadAction))
     }
 
-    private fun buildMarkAsReadAction(conversation: NotificationConversation): NotificationCompat.Action? {
-      val markAsRead: PendingIntent = conversation.getMarkAsReadIntent(context) ?: return null
+    private fun buildMarkAsReadAction(conversation: NotificationConversation, markReadToken: String?): NotificationCompat.Action? {
+      val markAsRead: PendingIntent = conversation.getMarkAsReadIntent(context, markReadToken) ?: return null
 
       return NotificationCompat.Action.Builder(CoreUiR.drawable.symbol_check_24, context.getString(R.string.MessageNotifier_mark_read), markAsRead)
         .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
@@ -263,8 +288,8 @@ sealed class NotificationBuilder(protected val context: Context) {
         .build()
     }
 
-    override fun addMarkAsReadActionActual(state: NotificationState) {
-      val markAsRead: PendingIntent? = state.getMarkAsReadIntent(context)
+    override fun addMarkAsReadActionActual(state: NotificationState, markReadToken: String?) {
+      val markAsRead: PendingIntent? = state.getMarkAsReadIntent(context, markReadToken)
 
       if (markAsRead != null) {
         val markAllAsReadAction = NotificationCompat.Action(CoreUiR.drawable.symbol_check_24, context.getString(R.string.MessageNotifier_mark_all_as_read), markAsRead)
@@ -498,6 +523,10 @@ sealed class NotificationBuilder(protected val context: Context) {
 
     override fun setAutoCancel(autoCancel: Boolean) {
       builder.setAutoCancel(autoCancel)
+    }
+
+    override fun setLocalOnly(localOnly: Boolean) {
+      builder.setLocalOnly(localOnly)
     }
 
     override fun build(): Notification {

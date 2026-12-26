@@ -8,6 +8,7 @@ import org.thoughtcrime.securesms.notifications.DeleteNotificationReceiver
 import org.thoughtcrime.securesms.notifications.MarkReadReceiver
 import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.NotificationIds
+import org.thoughtcrime.securesms.notifications.connected.ConnectedDeviceNotificationBridge
 import org.thoughtcrime.securesms.recipients.Recipient
 
 /**
@@ -77,10 +78,15 @@ data class NotificationState(
     return NotificationPendingIntentHelper.getBroadcast(context, 0, intent, PendingIntentFlags.updateCurrent())
   }
 
-  fun getMarkAsReadIntent(context: Context): PendingIntent? {
+  fun getMarkAsReadIntent(context: Context, actionToken: String? = null): PendingIntent? {
     val intent = Intent(context, MarkReadReceiver::class.java).setAction(MarkReadReceiver.CLEAR_ACTION)
       .putParcelableArrayListExtra(MarkReadReceiver.THREADS_EXTRA, ArrayList(conversations.map { it.thread }))
       .putExtra(MarkReadReceiver.NOTIFICATION_ID_EXTRA, NotificationIds.MESSAGE_SUMMARY)
+      .apply {
+        if (actionToken != null) {
+          putExtra(ConnectedDeviceNotificationBridge.EXTRA_ACTION_TOKEN, actionToken)
+        }
+      }
       .makeUniqueToPreventMerging()
 
     return NotificationPendingIntentHelper.getBroadcast(context, 0, intent, PendingIntentFlags.updateCurrent())

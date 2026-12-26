@@ -11,17 +11,27 @@ import java.util.stream.Collectors;
 import org.signal.core.models.recipients.RecipientId;
 import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.core.util.logging.Log;
+import org.thoughtcrime.securesms.ScreenLockController;
 import org.thoughtcrime.securesms.database.CallTable;
 import org.thoughtcrime.securesms.database.MessageTable.ExpirationInfo;
 import org.thoughtcrime.securesms.database.MessageTable.MarkedMessageInfo;
 import org.thoughtcrime.securesms.database.MessageTable.SyncMessageId;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.jobs.CallLogEventSendJob;
 import org.thoughtcrime.securesms.jobs.MultiDeviceReadUpdateJob;
 import org.thoughtcrime.securesms.jobs.SendReadReceiptJob;
+import org.thoughtcrime.securesms.keyvalue.AndroidAutoValues;
+import org.thoughtcrime.securesms.notifications.connected.ActionExecutionDecision;
+import org.thoughtcrime.securesms.notifications.connected.ConnectedDeviceNotificationBridge;
+import org.thoughtcrime.securesms.notifications.connected.ConversationExposureDecision;
+import org.thoughtcrime.securesms.notifications.connected.NotificationActionGuard;
+import org.thoughtcrime.securesms.notifications.connected.NotificationActionKind;
 import org.thoughtcrime.securesms.notifications.v2.ConversationId;
+import org.thoughtcrime.securesms.recipients.Recipient;
 import org.thoughtcrime.securesms.service.ExportedBroadcastReceiver;
+import org.thoughtcrime.securesms.service.KeyCachingService;
 
 import java.util.ArrayList;
 import java.util.LinkedList;
@@ -42,32 +52,97 @@ public class MarkReadReceiver extends ExportedBroadcastReceiver {
       return;
 
     final ArrayList<ConversationId> threads = intent.getParcelableArrayListExtra(THREADS_EXTRA);
+    final String actionToken = intent.getStringExtra(ConnectedDeviceNotificationBridge.EXTRA_ACTION_TOKEN);
+
+    if (CollieFlags.INSTANCE.getAndroidAuto() &&
+        (NotificationActionGuard.isAccountRevoked() || ScreenLockController.getLockScreenAtStart())) {
+      Log.w(TAG, "Rejecting mark-as-read action because account is revoked or screen-locked.");
+      return;
+    }
 
     if (threads != null) {
       MessageNotifier notifier = AppDependencies.getMessageNotifier();
-      for (ConversationId thread : threads) {
-        notifier.removeStickyThread(thread);
-      }
-
       int notificationId = intent.getIntExtra(NOTIFICATION_ID_EXTRA, -1);
 
       PendingResult finisher = goAsync();
       SignalExecutors.BOUNDED.execute(() -> {
-        NotificationCancellationHelper.cancel(context, notificationId);
+        try {
+          if (CollieFlags.INSTANCE.getAndroidAuto()) {
+            NotificationActionGuard.ActionGrant grant = NotificationActionGuard.peekGrant(actionToken);
+            if (grant == null) {
+              Log.w(TAG, "Rejected stale or unknown mark-as-read action token.");
+              AppDependencies.getMessageNotifier().updateNotification(context);
+              return;
+            }
 
-        List<MarkedMessageInfo> messageIdsCollection = new LinkedList<>();
+            List<MarkedMessageInfo> messageIdsCollection = new LinkedList<>();
+            List<ConversationId> processedThreads = new ArrayList<>();
+            long policyRevision = AndroidAutoValues.getPolicyRevision();
 
-        for (ConversationId thread : threads) {
-          Log.i(TAG, "Marking as read: " + thread);
-          List<MarkedMessageInfo> messageIds = SignalDatabase.threads().setRead(thread);
-          messageIdsCollection.addAll(messageIds);
+            for (ConversationId thread : threads) {
+              Recipient recipient = SignalDatabase.threads().getRecipientForThreadId(thread.getThreadId());
+              if (recipient == null) continue;
+
+              List<Long> offeredIds = grant.getThreadIdsToMessageIds().get(thread.getThreadId());
+              if (offeredIds == null || offeredIds.isEmpty()) continue;
+
+              ConversationExposureDecision currentDecision = ConnectedDeviceNotificationBridge.evaluateThreadForAction(
+                  context, thread.getThreadId(), recipient, offeredIds);
+
+              ActionExecutionDecision guardDecision = NotificationActionGuard.validateAndConsume(
+                  actionToken,
+                  NotificationActionKind.MARK_READ,
+                  thread.getThreadId(),
+                  KeyCachingService.isLocked(),
+                  ScreenLockController.getLockScreenAtStart(),
+                  currentDecision,
+                  policyRevision);
+
+              if (guardDecision instanceof ActionExecutionDecision.Allow) {
+                notifier.removeStickyThread(thread);
+                List<Long> allowedIds = ((ActionExecutionDecision.Allow) guardDecision).getAllowedMessageIds();
+                Log.i(TAG, "Marking bounded subset as read for thread " + thread.getThreadId() + " (" + allowedIds.size() + " messages)");
+                List<MarkedMessageInfo> messageIds = thread.getGroupStoryId() == null
+                    ? SignalDatabase.threads().setReadByMessageIds(thread.getThreadId(), allowedIds)
+                    : SignalDatabase.threads().setRead(thread);
+                messageIdsCollection.addAll(messageIds);
+                processedThreads.add(thread);
+              } else {
+                Log.w(TAG, "Rejected mark-as-read for thread " + thread.getThreadId() + ": " + ((ActionExecutionDecision.Reject) guardDecision).getReason());
+              }
+            }
+
+            NotificationActionGuard.consumeGrant(actionToken);
+            if (!processedThreads.isEmpty()) {
+              NotificationCancellationHelper.cancel(context, notificationId);
+              process(messageIdsCollection);
+              processCallEvents(processedThreads, System.currentTimeMillis());
+            }
+            AppDependencies.getMessageNotifier().updateNotification(context);
+            return;
+          }
+
+          for (ConversationId thread : threads) {
+            notifier.removeStickyThread(thread);
+          }
+
+          NotificationCancellationHelper.cancel(context, notificationId);
+
+          List<MarkedMessageInfo> messageIdsCollection = new LinkedList<>();
+
+          for (ConversationId thread : threads) {
+            Log.i(TAG, "Marking as read: " + thread);
+            List<MarkedMessageInfo> messageIds = SignalDatabase.threads().setRead(thread);
+            messageIdsCollection.addAll(messageIds);
+          }
+
+          process(messageIdsCollection);
+          processCallEvents(threads, System.currentTimeMillis());
+
+          AppDependencies.getMessageNotifier().updateNotification(context);
+        } finally {
+          finisher.finish();
         }
-
-        process(messageIdsCollection);
-        processCallEvents(threads, System.currentTimeMillis());
-
-        AppDependencies.getMessageNotifier().updateNotification(context);
-        finisher.finish();
       });
     }
   }

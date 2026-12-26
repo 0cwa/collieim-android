@@ -208,4 +208,8 @@ object CollieFlags {
   /** Gates per-chat device-local shorter disappearing message timers in TrailBlazer Beta. */
   val localDisappearingMessages: Boolean
     get() = BuildConfig.TRAILBLAZER_BETA
+
+  /** Gates Android Auto and connected-device notification privacy controls and enforcement in TrailBlazer Beta. */
+  val androidAuto: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
 }

@@ -27,16 +27,24 @@ import androidx.core.app.RemoteInput;
 import org.signal.core.models.recipients.RecipientId;
 import org.signal.core.util.concurrent.SignalExecutors;
 import org.signal.core.util.logging.Log;
+import org.thoughtcrime.securesms.ScreenLockController;
 import org.thoughtcrime.securesms.database.MessageTable.MarkedMessageInfo;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.model.ParentStoryId;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.mms.OutgoingMessage;
 import org.thoughtcrime.securesms.mms.SlideDeck;
+import org.thoughtcrime.securesms.notifications.connected.ActionExecutionDecision;
+import org.thoughtcrime.securesms.notifications.connected.ConnectedDeviceNotificationBridge;
+import org.thoughtcrime.securesms.notifications.connected.ConversationExposureDecision;
+import org.thoughtcrime.securesms.notifications.connected.NotificationActionGuard;
+import org.thoughtcrime.securesms.notifications.connected.NotificationActionKind;
 import org.thoughtcrime.securesms.notifications.v2.ConversationId;
 import org.thoughtcrime.securesms.notifications.v2.DefaultMessageNotifier;
 import org.thoughtcrime.securesms.recipients.Recipient;
 import org.thoughtcrime.securesms.service.ExportedBroadcastReceiver;
+import org.thoughtcrime.securesms.service.KeyCachingService;
 import org.thoughtcrime.securesms.sms.MessageSender;
 import org.thoughtcrime.securesms.util.MessageUtil;
 
@@ -68,9 +76,16 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
     final ReplyMethod  replyMethod  = (ReplyMethod) intent.getSerializableExtra(REPLY_METHOD);
     final CharSequence responseText = remoteInput.getCharSequence(DefaultMessageNotifier.EXTRA_REMOTE_REPLY);
     final long         groupStoryId = intent.getLongExtra(GROUP_STORY_ID_EXTRA, Long.MIN_VALUE);
+    final String       actionToken  = intent.getStringExtra(ConnectedDeviceNotificationBridge.EXTRA_ACTION_TOKEN);
 
     if (recipientId == null) throw new AssertionError("No recipientId specified");
     if (replyMethod == null) throw new AssertionError("No reply method specified");
+
+    if (CollieFlags.INSTANCE.getAndroidAuto() &&
+        (NotificationActionGuard.isAccountRevoked() || ScreenLockController.getLockScreenAtStart())) {
+      Log.w(TAG, "Rejecting notification reply because account is revoked or screen-locked.");
+      return;
+    }
 
     if (responseText != null) {
       PendingResult finisher = goAsync();
@@ -79,7 +94,42 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
         try {
           long threadId;
 
-          Recipient               recipient     = Recipient.resolved(recipientId);
+          Recipient recipient = Recipient.resolved(recipientId);
+          List<Long> boundedReadIds = null;
+
+          if (CollieFlags.INSTANCE.getAndroidAuto()) {
+            Long existingThreadId = SignalDatabase.threads().getThreadIdFor(recipientId);
+            if (existingThreadId == null) {
+              Log.w(TAG, "Rejecting notification reply for unknown thread.");
+              return;
+            }
+
+            NotificationActionGuard.ActionGrant grant = NotificationActionGuard.peekGrant(actionToken);
+            List<Long> offeredIds = grant != null && grant.getThreadIdsToMessageIds().containsKey(existingThreadId)
+                                    ? grant.getThreadIdsToMessageIds().get(existingThreadId)
+                                    : java.util.Collections.emptyList();
+
+            ConversationExposureDecision currentDecision = ConnectedDeviceNotificationBridge.evaluateThreadForAction(
+                context, existingThreadId, recipient, offeredIds);
+
+            ActionExecutionDecision guardDecision = NotificationActionGuard.validateAndConsume(
+                actionToken,
+                NotificationActionKind.REPLY,
+                existingThreadId,
+                KeyCachingService.isLocked(),
+                ScreenLockController.getLockScreenAtStart(),
+                currentDecision,
+                org.thoughtcrime.securesms.keyvalue.AndroidAutoValues.getPolicyRevision());
+
+            if (guardDecision instanceof ActionExecutionDecision.Reject) {
+              ActionExecutionDecision.Reject reject = (ActionExecutionDecision.Reject) guardDecision;
+              Log.w(TAG, "Rejected stale or disallowed notification reply: " + reject.getReason());
+              AppDependencies.getMessageNotifier().updateNotification(context);
+              return;
+            }
+            boundedReadIds = ((ActionExecutionDecision.Allow) guardDecision).getAllowedMessageIds();
+          }
+
           String                  body          = responseText.toString();
           ParentStoryId           parentStoryId = groupStoryId != Long.MIN_VALUE ? ParentStoryId.deserialize(groupStoryId) : null;
           MessageUtil.SplitResult splitMessage  = MessageUtil.getSplitMessage(context, body);
@@ -109,7 +159,9 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
                          .addStickyThread(new ConversationId(threadId, groupStoryId != Long.MIN_VALUE ? groupStoryId : null),
                                                   intent.getLongExtra(EARLIEST_TIMESTAMP, System.currentTimeMillis()));
 
-          List<MarkedMessageInfo> messageIds = SignalDatabase.threads().setRead(threadId);
+          List<MarkedMessageInfo> messageIds = boundedReadIds != null
+                                               ? SignalDatabase.threads().setReadByMessageIds(threadId, boundedReadIds)
+                                               : SignalDatabase.threads().setRead(threadId);
 
           AppDependencies.getMessageNotifier().updateNotification(context);
           MarkReadReceiver.process(messageIds);

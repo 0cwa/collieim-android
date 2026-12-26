@@ -3015,6 +3015,37 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     return setMessagesRead(query, args.toTypedArray(), index = INDEX_THREAD_DATE_RECEIVED_UNREAD, releaseChannelId = releaseChannelId)
   }
 
+  /**
+   * Marks only the specified [messageIds] in [threadId] as read so later arrivals and excluded
+   * messages in the same conversation remain unread with their expiration timers untouched.
+   */
+  fun setMessagesReadByIds(threadId: Long, messageIds: Collection<Long>): List<MarkedMessageInfo> {
+    if (messageIds.isEmpty()) {
+      return emptyList()
+    }
+
+    val releaseChannelId = SignalStore.releaseChannel.releaseChannelRecipientId
+    val results = mutableListOf<MarkedMessageInfo>()
+
+    SqlUtil.buildCollectionQuery(ID, messageIds).forEach { idQuery ->
+      val query = """
+        $THREAD_ID = ? AND
+        (${idQuery.where}) AND
+        $STORY_TYPE = 0 AND
+        $PARENT_STORY_ID <= 0 AND
+        (
+          $ORIGINAL_MESSAGE_ID IS NULL OR
+          $LATEST_REVISION_ID IS NULL
+        ) AND
+        ($READ = 0 OR $REACTIONS_UNREAD = 1 OR $VOTES_UNREAD = 1)
+      """.trimIndent()
+      val args = arrayOf(threadId.toString()) + idQuery.whereArgs
+      results += setMessagesRead(query, args, releaseChannelId = releaseChannelId)
+    }
+
+    return results
+  }
+
   fun setGroupStoryMessagesReadSince(threadId: Long, groupStoryId: Long, sinceTimestamp: Long): List<MarkedMessageInfo> {
     var query = """
       $THREAD_ID = ? AND 

@@ -668,6 +668,38 @@
   color: var(--ink);
 }
 
+.editorial-prose ol {
+  padding-inline-start: 1.5em;
+  list-style: decimal;
+}
+
+.editorial-prose li {
+  font-size: 1.0625rem;
+  line-height: 1.68;
+  color: var(--ink);
+}
+
+.editorial-prose li + li {
+  margin-block-start: 12px;
+}
+
+/* Keep product names intact when ordinary word wrapping is available. */
+:root:not(:lang(en)) .editorial-prose :is(p, li) {
+  hyphens: manual;
+  overflow-wrap: anywhere;
+}
+
+/* English fallback prose should read left to right on right-to-left pages. */
+.editorial-prose :is(p, li):has(> span[lang="en"][dir="ltr"]:only-child),
+.editorial-split h2:has(> span[lang="en"][dir="ltr"]:only-child) {
+  direction: ltr;
+  text-align: left;
+}
+
+.editorial-prose li:has(> span[lang="en"][dir="ltr"]:only-child) {
+  list-style-position: inside;
+}
+
 .editorial-prose p.muted {
   color: var(--ink-2);
   font-weight: 400;

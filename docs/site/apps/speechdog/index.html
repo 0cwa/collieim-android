@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SpeechDog — Collie</title>
-<meta name="description" content="SpeechDog is an upcoming offline Android companion app that transcribes voice messages for Collie IM on your phone.">
+<meta name="description" content="SpeechDog transcribes speech offline on Android and works with Collie IM TrailBlazer Beta.">
 <meta name="theme-color" content="#24130D">
 <link rel="canonical" href="https://collie.im/apps/speechdog/">
 <link rel="icon" href="../../assets/collie-icon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collie.im/apps/speechdog/">
 <meta property="og:title" content="SpeechDog — Collie">
-<meta property="og:description" content="An upcoming offline Android speech-to-text companion for Collie IM voice messages.">
+<meta property="og:description" content="Offline speech-to-text on Android, including Collie IM TrailBlazer Beta voice messages.">
 <meta property="og:image" content="https://collie.im/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="../../assets/fonts/manrope.ttf" as="font" type="font/ttf" crossorigin>
@@ -61,14 +61,14 @@
         <div class="app-mark app-mark-glyph" aria-hidden="true"><svg class="ico"><use href="#i-wave"/></svg></div>
         <div class="title-row">
           <h1 id="page-title">SpeechDog</h1>
-          <span class="status-badge status-coming">Coming</span>
+
         </div>
       </div>
-      <p class="lede">An upcoming offline speech-to-text companion on Android that turns Collie IM voice messages into text directly on your phone.</p>
+      <p class="lede">Offline speech-to-text on Android, including voice messages in Collie IM TrailBlazer Beta.</p>
       <ul class="facts" aria-label="At a glance">
-        <li>Android companion for Collie IM</li>
+        <li>Android 9 or newer, 64-bit ARM or x86_64</li>
         <li>Offline on your device</li>
-        <li>Not yet released</li>
+        <li>Voice notes in TrailBlazer Beta</li>
       </ul>
     </div>
   </section>
@@ -79,36 +79,33 @@
     <h2 id="what-title">Read voice messages without leaving your phone</h2>
     <div class="editorial-prose">
       <p>SpeechDog is for Collie IM users who want to read incoming voice messages when listening is not convenient, without uploading audio to a cloud transcription service.</p>
-      <p class="muted">SpeechDog is designed strictly as an isolated background companion for Collie IM voice messages. It verifies the calling Collie IM app before accepting audio and runs transcription in an isolated worker process using verified local speech models.</p>
-      <p class="muted">SpeechDog is based on the open-source app <a href="https://github.com/notune/android_transcribe_app">Offline Voice Input</a> by notune.</p>
+      <p class="muted">SpeechDog also provides voice input, a voice keyboard, file transcription and live subtitles on Android 10 or newer. It is based on <a href="https://github.com/notune/android_transcribe_app">Offline Voice Input</a>.</p>
     </div>
   </section>
 
-  <section class="limits-band shell" aria-labelledby="status-title">
-    <div class="limits-panel">
-      <h2 id="status-title">Current status</h2>
-      <p class="limits-intro">SpeechDog is still an unreleased prototype and is not ready for everyday use.</p>
-      <dl class="limits-list">
-        <div class="limit-item">
-          <dt>Security testing is still in progress</dt>
-          <dd>Cancellation, lock handling, callback checks, and package-replacement checks still need more testing against attacks before a public release.</dd>
-        </div>
-        <div class="limit-item">
-          <dt>No public download yet</dt>
-          <dd>SpeechDog does not have a public download or public repository yet. Follow the Collie forum or Matrix room for release news.</dd>
-        </div>
-      </dl>
+  <section class="editorial-split shell" aria-labelledby="setup-title">
+    <h2 id="setup-title">Set up and try SpeechDog</h2>
+    <div class="editorial-prose">
+      <ol>
+        <li>Install SpeechDog on an Android 9 or newer device. Collie IM voice-note transcription requires TrailBlazer Beta; Stable does not offer it.</li>
+        <li>Open SpeechDog and follow its first-run instructions to download a speech model in your browser and import the file. The APK does not contain a model. After import, recognition runs offline.</li>
+        <li>In a TrailBlazer Beta chat, choose <strong>Transcribe</strong> on a voice note. Read the transcript alongside the audio. Cancel a transcription with <strong>Cancel</strong>.</li>
+      </ol>
+      <p>Optionally, to dictate a reply, enable SpeechDog's voice keyboard using its in-app help and allow microphone access when prompted. Switch to that keyboard, record, and review and edit the draft before pressing Send.</p>
+      <p>To stop dictating, switch back to your usual keyboard and revoke microphone access in Android app settings if you no longer need it. Voice notes are transcribed when you choose Transcribe.</p>
+      <p>If a model is missing, open SpeechDog and import one. If transcription fails, retry and check that SpeechDog and TrailBlazer Beta are compatible and up to date. If Collie reports an unrecognized signing key, verify the installed app before deciding whether to trust it.</p>
     </div>
   </section>
 
-  <section class="get-wrap shell" aria-labelledby="availability-title">
-    <div class="coming-panel">
-      <h2 id="availability-title">Follow development</h2>
-      <p>SpeechDog will be listed here with download links once testing is complete and a public release is published. In the meantime, you can follow planned features and updates in the Collie community.</p>
-      <div class="actions">
-        <a class="button primary" href="../../#community">Join the community <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        <a class="button quiet" href="../">Back to all Collie apps</a>
-      </div>
+  <section id="get-speechdog" class="get-wrap shell" aria-labelledby="get-title">
+    <div class="get">
+      <div class="get-head"><h2 id="get-title">Get SpeechDog</h2><p>Choose an installation route for your phone.</p></div>
+      <ol class="ways">
+        <li><div><h3>F-Droid repository</h3><p>Install and update SpeechDog from Collie's F-Droid repository.</p></div><a class="button primary" href="https://repo.collie.im/">Open repo.collie.im</a></li>
+        <li><div><h3>Obtainium</h3><p>Use the Obtainium badge in the SpeechDog README to track GitHub releases.</p></div><a class="button quiet" href="https://github.com/0cwa/SpeechDog#download--verification">Open Obtainium setup</a></li>
+        <li><div><h3>Direct APK download</h3><p>Download the APK and SHA256SUMS from GitHub Releases.</p></div><a class="button quiet" href="https://github.com/0cwa/SpeechDog/releases/latest">Download APK</a></li>
+      </ol>
+      <p class="download-note">Package ID: <code>im.collie.speechdog</code>. Compare the signing certificate with the fingerprint in the <a href="https://github.com/0cwa/SpeechDog#download--verification">SpeechDog verification instructions</a>.</p>
     </div>
   </section>
 

@@ -87,7 +87,6 @@ sealed class NotificationItem(val threadRecipient: Recipient, protected val reco
       isDisappearingMessage = record.expiresIn > 0,
       hasDisappearingExpiry = record.expireStarted > 0,
       isViewOnce = record.isViewOnce,
-      hasVoiceTranscript = false,
       isEphemeralEvent = record.isExpirationTimerUpdate,
       hasQuotedSensitiveContent = hasQuotedSensitive,
       canReply = canReply(context)

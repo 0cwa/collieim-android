@@ -668,13 +668,13 @@ v2_backup = false
 device_export = false
 reason = "Device-local sensitive content exclusion for connected-device notifications"
 
-[settings."collie.android_auto.exclude_voice_transcripts"]
+[settings."collie.android_auto.account_disclosure_consent_account"]
 layer = "android-auto"
 storage = "signal_store"
-owner = "installation"
+owner = "account"
 v2_backup = false
 device_export = false
-reason = "Device-local sensitive content exclusion for connected-device notifications"
+reason = "Account identity bound to device-local Android Auto disclosure consent; invalidated automatically on account change"
 
 [settings."collie.android_auto.account_disclosure_consent"]
 layer = "android-auto"

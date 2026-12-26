@@ -62,7 +62,6 @@ data class AndroidAutoSettingsState(
   val excludeViewOnce: Boolean = true,
   val excludeArchived: Boolean = true,
   val excludeMessageRequests: Boolean = true,
-  val excludeVoiceTranscripts: Boolean = true,
   val alwaysWithholdExcluded: Boolean = false,
   val suppressWatchBridgingForExcluded: Boolean = true,
   val showCallSettingsButton: Boolean = true
@@ -81,7 +80,6 @@ object AndroidAutoSettingsTestTags {
   const val EXCLUDE_VIEW_ONCE = "collie-android-auto-exclude-view-once"
   const val EXCLUDE_ARCHIVED = "collie-android-auto-exclude-archived"
   const val EXCLUDE_REQUESTS = "collie-android-auto-exclude-requests"
-  const val EXCLUDE_TRANSCRIPTS = "collie-android-auto-exclude-transcripts"
   const val ALWAYS_WITHHOLD = "collie-android-auto-always-withhold"
   const val SUPPRESS_WATCH = "collie-android-auto-suppress-watch"
   const val CALLS_BUTTON = "collie-android-auto-calls-button"
@@ -96,7 +94,6 @@ fun AndroidAutoSettingsScreen(
   onExcludeViewOnceChanged: (Boolean) -> Unit,
   onExcludeArchivedChanged: (Boolean) -> Unit,
   onExcludeMessageRequestsChanged: (Boolean) -> Unit,
-  onExcludeVoiceTranscriptsChanged: (Boolean) -> Unit,
   onAlwaysWithholdChanged: (Boolean) -> Unit,
   onSuppressWatchBridgingChanged: (Boolean) -> Unit,
   onOpenVoiceActivityControls: () -> Unit,
@@ -292,16 +289,6 @@ fun AndroidAutoSettingsScreen(
         )
       }
 
-      item {
-        Rows.ToggleRow(
-          checked = state.excludeVoiceTranscripts,
-          text = stringResource(R.string.AndroidAutoSettings__exclude_voice_transcripts),
-          label = stringResource(R.string.AndroidAutoSettings__exclude_voice_transcripts_summary),
-          onCheckChanged = onExcludeVoiceTranscriptsChanged,
-          modifier = Modifier.testTag(AndroidAutoSettingsTestTags.EXCLUDE_TRANSCRIPTS)
-        )
-      }
-
       item { Dividers.Default() }
 
       item {
@@ -390,7 +377,6 @@ private fun AndroidAutoSettingsScreenPreview() {
     onExcludeViewOnceChanged = {},
     onExcludeArchivedChanged = {},
     onExcludeMessageRequestsChanged = {},
-    onExcludeVoiceTranscriptsChanged = {},
     onAlwaysWithholdChanged = {},
     onSuppressWatchBridgingChanged = {},
     onOpenVoiceActivityControls = {},

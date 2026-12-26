@@ -165,7 +165,8 @@ object NotificationFactory {
     val threadsThatNewlyAlerted: MutableSet<ConversationId> = mutableSetOf()
 
     state.getNonVisibleConversation(visibleThread).forEach { conversation ->
-      if (notificationConfigurationChanged || conversation.hasNewNotifications() || alertOverrides.contains(conversation.thread) || !conversation.hasSameContent(previousState.getConversation(conversation.thread))) {
+      val needsGrantRefresh = CollieFlags.androidAuto && !NotificationActionGuard.hasLiveGrantFor(conversation.thread)
+      if (notificationConfigurationChanged || needsGrantRefresh || conversation.hasNewNotifications() || alertOverrides.contains(conversation.thread) || !conversation.hasSameContent(previousState.getConversation(conversation.thread))) {
         if (conversation.getAlertItem() != null) {
           threadsThatNewlyAlerted += conversation.thread
         }
@@ -236,10 +237,12 @@ object NotificationFactory {
 
     if (decision != null) {
       if (decision.suppressCompletely) {
+        NotificationActionGuard.retireForConversation(conversation.thread)
         NotificationManagerCompat.from(context).cancel(notificationId)
         return
       }
-      if (decision.policyApplied && decision.visibility != VisibleFields.NAME_AND_MESSAGE) {
+      if (decision.policyApplied && !decision.visibility.showsMessage) {
+        NotificationActionGuard.retireForConversation(conversation.thread)
         val reduced = ConnectedDeviceNotificationBridge.buildReducedConversationNotification(
           context = context,
           conversation = conversation,
@@ -255,6 +258,7 @@ object NotificationFactory {
       val allowedIds = decision.eligibleItemIds.toSet()
       val filteredItems = conversation.notificationItems.filter { it.id in allowedIds }
       if (filteredItems.isEmpty()) {
+        NotificationActionGuard.retireForConversation(conversation.thread)
         val reduced = ConnectedDeviceNotificationBridge.buildReducedConversationNotification(
           context = context,
           conversation = conversation,
@@ -270,20 +274,22 @@ object NotificationFactory {
     }
 
     val markReadToken = if (decision != null && decision.allowMarkAsRead) {
-      NotificationActionGuard.issueSingleThreadGrant(
+      NotificationActionGuard.issueSingleConversationGrant(
         kind = NotificationActionKind.MARK_READ,
-        threadId = effectiveConversation.thread.threadId,
-        eligibleMessageIds = decision.eligibleItemIds
+        conversationId = effectiveConversation.thread,
+        eligibleMessageIds = decision.eligibleItemIds,
+        clearReactionsAndVotes = decision.hasOfferedReactions
       )
     } else {
       null
     }
 
     val replyToken = if (decision != null && decision.allowReply) {
-      NotificationActionGuard.issueSingleThreadGrant(
+      NotificationActionGuard.issueSingleConversationGrant(
         kind = NotificationActionKind.REPLY,
-        threadId = effectiveConversation.thread.threadId,
-        eligibleMessageIds = decision.eligibleItemIds
+        conversationId = effectiveConversation.thread,
+        eligibleMessageIds = decision.eligibleItemIds,
+        clearReactionsAndVotes = decision.hasOfferedReactions
       )
     } else {
       null
@@ -357,10 +363,12 @@ object NotificationFactory {
     if (summaryDecision != null) {
       val (summary, _) = summaryDecision
       if (summary.suppressCompletely) {
+        NotificationActionGuard.retireSummary()
         NotificationManagerCompat.from(context).cancel(NotificationIds.MESSAGE_SUMMARY)
         return
       }
-      if (summary.policyApplied && summary.visibility != VisibleFields.NAME_AND_MESSAGE) {
+      if (summary.policyApplied && !summary.visibility.showsMessage) {
+        NotificationActionGuard.retireSummary()
         val reduced = ConnectedDeviceNotificationBridge.buildReducedSummaryNotification(
           context = context,
           state = state,
@@ -372,10 +380,23 @@ object NotificationFactory {
       }
     }
 
-    val effectiveState = if (summaryDecision != null && summaryDecision.first.excludedThreadIds.isNotEmpty()) {
-      val allowedThreads = summaryDecision.first.eligibleThreadIds.toSet()
-      val filteredConvs = state.conversations.filter { it.thread.threadId in allowedThreads }
+    val effectiveState = if (summaryDecision != null && (summaryDecision.first.excludedThreadIds.isNotEmpty() || summaryDecision.first.hasAnyExcludedItems)) {
+      val decisionsByThread = summaryDecision.second.associateBy { it.threadId }
+      val filteredConvs = state.conversations.mapNotNull { conv ->
+        val d = decisionsByThread[conv.thread.threadId] ?: return@mapNotNull conv
+        if (d.suppressCompletely || !d.visibility.showsMessage) {
+          return@mapNotNull null
+        }
+        if (d.hasExclusions) {
+          val allowedIds = d.eligibleItemIds.toSet()
+          val keptItems = conv.notificationItems.filter { it.id in allowedIds }
+          if (keptItems.isEmpty()) null else conv.copy(notificationItems = keptItems)
+        } else {
+          conv
+        }
+      }
       if (filteredConvs.isEmpty()) {
+        NotificationActionGuard.retireSummary()
         val reduced = ConnectedDeviceNotificationBridge.buildReducedSummaryNotification(
           context = context,
           state = state,
@@ -391,12 +412,16 @@ object NotificationFactory {
     }
 
     val summaryMarkReadToken = if (summaryDecision != null && summaryDecision.first.allowMarkAllAsRead) {
-      val threadToIds = summaryDecision.second
+      val convByThreadId = effectiveState.conversations.associateBy { it.thread.threadId }
+      val convToIds = summaryDecision.second
         .filter { it.allowMarkAsRead && it.eligibleItemIds.isNotEmpty() }
-        .associate { it.threadId to it.eligibleItemIds }
-      NotificationActionGuard.issueMultiThreadGrant(
+        .mapNotNull { d -> convByThreadId[d.threadId]?.thread?.let { cid -> cid to d.eligibleItemIds } }
+        .toMap()
+      val clearReactions = summaryDecision.second.any { it.allowMarkAsRead && it.hasOfferedReactions }
+      NotificationActionGuard.issueSummaryGrant(
         kind = NotificationActionKind.MARK_READ,
-        threadIdsToMessageIds = threadToIds
+        conversationsToMessageIds = convToIds,
+        clearReactionsAndVotes = clearReactions
       )
     } else {
       null
@@ -613,6 +638,25 @@ object NotificationFactory {
         )
       )
     )
+
+    if (CollieFlags.androidAuto) {
+      val decision = ConnectedDeviceNotificationBridge.evaluateConversation(context, conversation)
+      if (decision.suppressCompletely) {
+        NotificationActionGuard.retireForConversation(conversation.thread)
+        return
+      }
+      if (decision.policyApplied && !decision.visibility.showsMessage) {
+        NotificationActionGuard.retireForConversation(conversation.thread)
+        val reduced = ConnectedDeviceNotificationBridge.buildReducedConversationNotification(
+          context = context,
+          conversation = conversation,
+          decision = decision,
+          shouldAlert = false
+        )
+        NotificationManagerCompat.from(context).safelyNotify(recipient, conversation.notificationId, reduced)
+        return
+      }
+    }
 
     builder.apply {
       setSmallIcon(R.drawable.ic_notification)

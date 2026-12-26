@@ -5,121 +5,227 @@
 
 package org.thoughtcrime.securesms.notifications.connected
 
+import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import org.thoughtcrime.securesms.keyvalue.AndroidAutoValues
+import org.thoughtcrime.securesms.notifications.v2.ConversationId
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * In-memory registry of active notification action tokens for reply and mark-as-read actions.
  *
- * Tokens are bound to the thread, the exact eligible message IDs offered when the notification
- * was posted, and the policy revision at post time. Because the registry is purely in-memory,
- * process death, lock/wipe, revocation, or policy tightening automatically invalidates stale
- * PendingIntents delivered later by a watch or car head unit.
+ * Tokens are bound to the full [ConversationId] (thread + optional groupStoryId), the exact
+ * eligible message IDs offered when the notification was posted, the active account identity,
+ * whether reactions/votes were part of the offer, and a monotonic expiry deadline.
+ *
+ * Because the registry is purely in-memory, process death, lock/wipe, revocation, account change,
+ * replacement, or policy tightening automatically invalidates stale PendingIntents delivered later
+ * by a watch or car head unit.
  */
 object NotificationActionGuard {
 
   private const val MAX_TRACKED_TOKENS = 256
+  internal val DEFAULT_GRANT_TTL_MS = TimeUnit.HOURS.toMillis(12)
+
+  private data class GrantSlot(
+    val kind: NotificationActionKind,
+    val conversationId: ConversationId? // null = summary slot
+  )
 
   data class ActionGrant(
     val token: String,
     val kind: NotificationActionKind,
-    val threadIdsToMessageIds: Map<Long, List<Long>>,
+    val conversationsToMessageIds: Map<ConversationId, List<Long>>,
     val policyRevision: Long,
-    val createdAtMs: Long,
+    val accountIdentity: String,
+    val clearReactionsAndVotes: Boolean,
+    val createdElapsedRealtimeMs: Long,
+    val expiresElapsedRealtimeMs: Long,
     val consumed: AtomicBoolean = AtomicBoolean(false),
-    val consumedThreads: MutableSet<Long> = ConcurrentHashMap.newKeySet()
-  )
+    val consumedConversations: MutableSet<ConversationId> = ConcurrentHashMap.newKeySet()
+  ) {
+    fun isExpired(nowElapsedMs: Long): Boolean = nowElapsedMs > expiresElapsedRealtimeMs
+  }
 
   private val grants = ConcurrentHashMap<String, ActionGrant>()
+  private val activeSlotTokens = ConcurrentHashMap<GrantSlot, String>()
   private val accountRevoked = AtomicBoolean(false)
+
+  @Volatile
+  private var elapsedClock: () -> Long = {
+    try {
+      SystemClock.elapsedRealtime()
+    } catch (_: Throwable) {
+      System.nanoTime() / 1_000_000L
+    }
+  }
 
   @JvmStatic
   fun isAccountRevoked(): Boolean = accountRevoked.get()
 
   /**
    * Local revocation seam: stops publication and invalidates all outstanding action tokens
-   * immediately. Used by tests and future account-lifecycle hooks.
+   * immediately. Wired into remote-recovery / account wipe hooks and tests.
    */
   @JvmStatic
   fun markAccountRevoked() {
     accountRevoked.set(true)
     grants.clear()
+    activeSlotTokens.clear()
     AndroidAutoValues.bumpPolicyRevision()
   }
 
   /**
-   * Invalidates all outstanding action tokens (e.g. when policy tightens or the app locks).
+   * Invalidates all outstanding action tokens (e.g. when policy tightens, projection activates,
+   * or the app locks).
    */
   @JvmStatic
   fun invalidateAll() {
     grants.clear()
+    activeSlotTokens.clear()
   }
 
   @JvmStatic
-  fun issueSingleThreadGrant(
+  fun retireForConversation(conversationId: ConversationId) {
+    for (kind in NotificationActionKind.entries) {
+      val slot = GrantSlot(kind, conversationId)
+      val oldToken = activeSlotTokens.remove(slot)
+      if (oldToken != null) {
+        grants.remove(oldToken)?.consumed?.set(true)
+      }
+    }
+  }
+
+  @JvmStatic
+  fun retireSummary() {
+    val slot = GrantSlot(NotificationActionKind.MARK_READ, null)
+    val oldToken = activeSlotTokens.remove(slot)
+    if (oldToken != null) {
+      grants.remove(oldToken)?.consumed?.set(true)
+    }
+  }
+
+  @JvmStatic
+  fun hasLiveGrantFor(
+    conversationId: ConversationId,
+    nowElapsedMs: Long = elapsedClock()
+  ): Boolean {
+    val replyToken = activeSlotTokens[GrantSlot(NotificationActionKind.REPLY, conversationId)]
+    val readToken = activeSlotTokens[GrantSlot(NotificationActionKind.MARK_READ, conversationId)]
+    val replyLive = replyToken == null || isTokenLive(replyToken, nowElapsedMs)
+    val readLive = readToken == null || isTokenLive(readToken, nowElapsedMs)
+    return (replyToken != null || readToken != null) && replyLive && readLive
+  }
+
+  @JvmStatic
+  fun issueSingleConversationGrant(
     kind: NotificationActionKind,
-    threadId: Long,
+    conversationId: ConversationId,
     eligibleMessageIds: List<Long>,
+    clearReactionsAndVotes: Boolean = false,
     policyRevision: Long = AndroidAutoValues.policyRevision,
-    nowMs: Long = System.currentTimeMillis()
+    accountIdentity: String? = AndroidAutoValues.currentAccountIdentity(),
+    nowElapsedMs: Long = elapsedClock()
   ): String? {
-    if (accountRevoked.get() || eligibleMessageIds.isEmpty()) {
+    if (accountRevoked.get() || eligibleMessageIds.isEmpty() || accountIdentity.isNullOrBlank()) {
       return null
     }
-    return issueMultiThreadGrant(
+    return issueGrantInternal(
+      slot = GrantSlot(kind, conversationId),
       kind = kind,
-      threadIdsToMessageIds = mapOf(threadId to eligibleMessageIds.distinct()),
+      conversationsToMessageIds = mapOf(conversationId to eligibleMessageIds.distinct()),
+      clearReactionsAndVotes = clearReactionsAndVotes,
       policyRevision = policyRevision,
-      nowMs = nowMs
+      accountIdentity = accountIdentity,
+      nowElapsedMs = nowElapsedMs
     )
   }
 
   @JvmStatic
-  fun issueMultiThreadGrant(
+  fun issueSummaryGrant(
     kind: NotificationActionKind,
-    threadIdsToMessageIds: Map<Long, List<Long>>,
+    conversationsToMessageIds: Map<ConversationId, List<Long>>,
+    clearReactionsAndVotes: Boolean = false,
     policyRevision: Long = AndroidAutoValues.policyRevision,
-    nowMs: Long = System.currentTimeMillis()
+    accountIdentity: String? = AndroidAutoValues.currentAccountIdentity(),
+    nowElapsedMs: Long = elapsedClock()
   ): String? {
-    if (accountRevoked.get()) {
+    if (accountRevoked.get() || accountIdentity.isNullOrBlank()) {
       return null
     }
-    val nonEmpty = threadIdsToMessageIds.filterValues { it.isNotEmpty() }
+    val nonEmpty = conversationsToMessageIds.filterValues { it.isNotEmpty() }
     if (nonEmpty.isEmpty()) {
       return null
     }
+    return issueGrantInternal(
+      slot = GrantSlot(kind, null),
+      kind = kind,
+      conversationsToMessageIds = nonEmpty,
+      clearReactionsAndVotes = clearReactionsAndVotes,
+      policyRevision = policyRevision,
+      accountIdentity = accountIdentity,
+      nowElapsedMs = nowElapsedMs
+    )
+  }
 
-    evictOldestIfNeeded()
+  private fun issueGrantInternal(
+    slot: GrantSlot,
+    kind: NotificationActionKind,
+    conversationsToMessageIds: Map<ConversationId, List<Long>>,
+    clearReactionsAndVotes: Boolean,
+    policyRevision: Long,
+    accountIdentity: String,
+    nowElapsedMs: Long
+  ): String {
+    // Retire any previous grant for this exact notification slot so replaced posts cannot stay live.
+    activeSlotTokens.remove(slot)?.let { oldToken ->
+      grants.remove(oldToken)?.consumed?.set(true)
+    }
+
+    evictExpiredAndOldestIfNeeded(nowElapsedMs)
     val token = UUID.randomUUID().toString()
     grants[token] = ActionGrant(
       token = token,
       kind = kind,
-      threadIdsToMessageIds = nonEmpty,
+      conversationsToMessageIds = conversationsToMessageIds,
       policyRevision = policyRevision,
-      createdAtMs = nowMs
+      accountIdentity = accountIdentity,
+      clearReactionsAndVotes = clearReactionsAndVotes,
+      createdElapsedRealtimeMs = nowElapsedMs,
+      expiresElapsedRealtimeMs = nowElapsedMs + DEFAULT_GRANT_TTL_MS
     )
+    activeSlotTokens[slot] = token
     return token
   }
 
+  /**
+   * Non-consuming preflight check (e.g. before preparing an OutgoingMessage).
+   * Always follow up with [validateAndConsume] right at the write boundary.
+   */
   @JvmStatic
-  fun validateAndConsume(
+  @JvmOverloads
+  fun validateWithoutConsuming(
     token: String?,
     kind: NotificationActionKind,
-    threadId: Long,
+    conversationId: ConversationId,
     passphraseLocked: Boolean,
     screenLocked: Boolean,
     currentDecision: ConversationExposureDecision,
-    currentPolicyRevision: Long = AndroidAutoValues.policyRevision
+    currentPolicyRevision: Long = AndroidAutoValues.policyRevision,
+    currentAccountIdentity: String? = AndroidAutoValues.currentAccountIdentity(),
+    nowElapsedMs: Long = elapsedClock()
   ): ActionExecutionDecision {
     val grant = token?.let { grants[it] }
-    val tokenKnown = grant != null && grant.kind == kind && grant.threadIdsToMessageIds.containsKey(threadId)
-    val offeredIds = if (tokenKnown) grant!!.threadIdsToMessageIds[threadId].orEmpty() else emptyList()
-    val alreadyConsumed = grant?.consumed?.get() == true
+    val tokenKnown = grant != null && grant.kind == kind && grant.conversationsToMessageIds.containsKey(conversationId)
+    val offeredIds = if (tokenKnown) grant!!.conversationsToMessageIds[conversationId].orEmpty() else emptyList()
+    val alreadyConsumed = grant?.consumed?.get() == true || (grant != null && grant.consumedConversations.contains(conversationId))
+    val accountMatches = grant != null && !currentAccountIdentity.isNullOrBlank() && grant.accountIdentity == currentAccountIdentity
+    val tokenExpired = grant != null && grant.isExpired(nowElapsedMs)
 
-    val decision = ConnectedDeviceNotificationPolicy.evaluateActionExecution(
+    return ConnectedDeviceNotificationPolicy.evaluateActionExecution(
       kind = kind,
       passphraseLocked = passphraseLocked,
       screenLocked = screenLocked,
@@ -129,22 +235,53 @@ object NotificationActionGuard {
       actionPolicyRevision = grant?.policyRevision ?: -1L,
       currentPolicyRevision = currentPolicyRevision,
       currentDecision = currentDecision,
-      offeredMessageIds = offeredIds
+      offeredMessageIds = offeredIds,
+      accountIdentityMatches = if (tokenKnown) accountMatches else true,
+      tokenExpired = tokenExpired
+    )
+  }
+
+  @JvmStatic
+  @JvmOverloads
+  fun validateAndConsume(
+    token: String?,
+    kind: NotificationActionKind,
+    conversationId: ConversationId,
+    passphraseLocked: Boolean,
+    screenLocked: Boolean,
+    currentDecision: ConversationExposureDecision,
+    currentPolicyRevision: Long = AndroidAutoValues.policyRevision,
+    currentAccountIdentity: String? = AndroidAutoValues.currentAccountIdentity(),
+    nowElapsedMs: Long = elapsedClock()
+  ): ActionExecutionDecision {
+    val grant = token?.let { grants[it] }
+    val decision = validateWithoutConsuming(
+      token = token,
+      kind = kind,
+      conversationId = conversationId,
+      passphraseLocked = passphraseLocked,
+      screenLocked = screenLocked,
+      currentDecision = currentDecision,
+      currentPolicyRevision = currentPolicyRevision,
+      currentAccountIdentity = currentAccountIdentity,
+      nowElapsedMs = nowElapsedMs
     )
 
     if (decision is ActionExecutionDecision.Allow && grant != null) {
-      if (grant.threadIdsToMessageIds.size <= 1) {
+      if (grant.conversationsToMessageIds.size <= 1) {
         if (!grant.consumed.compareAndSet(false, true)) {
           return ActionExecutionDecision.Reject(ActionRejectionReason.DUPLICATE_ACTION)
         }
         grants.remove(grant.token)
+        activeSlotTokens.remove(GrantSlot(kind, conversationId), grant.token)
       } else {
-        if (!grant.consumedThreads.add(threadId)) {
+        if (!grant.consumedConversations.add(conversationId)) {
           return ActionExecutionDecision.Reject(ActionRejectionReason.DUPLICATE_ACTION)
         }
-        if (grant.consumedThreads.size >= grant.threadIdsToMessageIds.size) {
+        if (grant.consumedConversations.size >= grant.conversationsToMessageIds.size) {
           grant.consumed.set(true)
           grants.remove(grant.token)
+          activeSlotTokens.remove(GrantSlot(kind, null), grant.token)
         }
       }
     }
@@ -156,6 +293,7 @@ object NotificationActionGuard {
   fun consumeGrant(token: String?) {
     val grant = token?.let { grants.remove(it) } ?: return
     grant.consumed.set(true)
+    activeSlotTokens.entries.removeIf { it.value == token }
   }
 
   @JvmStatic
@@ -163,14 +301,33 @@ object NotificationActionGuard {
 
   @VisibleForTesting
   @JvmStatic
-  fun resetForTesting() {
+  fun resetForTesting(clock: (() -> Long)? = null) {
     accountRevoked.set(false)
     grants.clear()
+    activeSlotTokens.clear()
+    elapsedClock = clock ?: {
+      try {
+        SystemClock.elapsedRealtime()
+      } catch (_: Throwable) {
+        System.nanoTime() / 1_000_000L
+      }
+    }
   }
 
-  private fun evictOldestIfNeeded() {
+  private fun isTokenLive(token: String, nowElapsedMs: Long): Boolean {
+    val grant = grants[token] ?: return false
+    return !grant.consumed.get() && !grant.isExpired(nowElapsedMs)
+  }
+
+  private fun evictExpiredAndOldestIfNeeded(nowElapsedMs: Long) {
+    val expired = grants.values.filter { it.isExpired(nowElapsedMs) }.map { it.token }
+    for (token in expired) {
+      grants.remove(token)
+      activeSlotTokens.entries.removeIf { it.value == token }
+    }
     if (grants.size < MAX_TRACKED_TOKENS) return
-    val oldest = grants.values.minByOrNull { it.createdAtMs } ?: return
+    val oldest = grants.values.minByOrNull { it.createdElapsedRealtimeMs } ?: return
     grants.remove(oldest.token)
+    activeSlotTokens.entries.removeIf { it.value == oldest.token }
   }
 }

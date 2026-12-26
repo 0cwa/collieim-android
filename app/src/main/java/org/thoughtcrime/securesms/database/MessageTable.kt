@@ -3018,14 +3018,25 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   /**
    * Marks only the specified [messageIds] in [threadId] as read so later arrivals and excluded
    * messages in the same conversation remain unread with their expiration timers untouched.
+   * When [clearReactionsAndVotes] is false, unread reactions and poll votes on those rows are left
+   * untouched so reactions/votes arriving after the notification was posted are never cleared.
    */
-  fun setMessagesReadByIds(threadId: Long, messageIds: Collection<Long>): List<MarkedMessageInfo> {
+  fun setMessagesReadByIds(
+    threadId: Long,
+    messageIds: Collection<Long>,
+    clearReactionsAndVotes: Boolean = false
+  ): List<MarkedMessageInfo> {
     if (messageIds.isEmpty()) {
       return emptyList()
     }
 
     val releaseChannelId = SignalStore.releaseChannel.releaseChannelRecipientId
     val results = mutableListOf<MarkedMessageInfo>()
+    val unreadClause = if (clearReactionsAndVotes) {
+      "($READ = 0 OR $REACTIONS_UNREAD = 1 OR $VOTES_UNREAD = 1)"
+    } else {
+      "$READ = 0"
+    }
 
     SqlUtil.buildCollectionQuery(ID, messageIds).forEach { idQuery ->
       val query = """
@@ -3037,13 +3048,84 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
           $ORIGINAL_MESSAGE_ID IS NULL OR
           $LATEST_REVISION_ID IS NULL
         ) AND
-        ($READ = 0 OR $REACTIONS_UNREAD = 1 OR $VOTES_UNREAD = 1)
+        $unreadClause
       """.trimIndent()
       val args = arrayOf(threadId.toString()) + idQuery.whereArgs
-      results += setMessagesRead(query, args, releaseChannelId = releaseChannelId)
+      results += if (clearReactionsAndVotes) {
+        setMessagesRead(query, args, releaseChannelId = releaseChannelId)
+      } else {
+        setMessagesReadWithoutClearingReactions(query, args, releaseChannelId = releaseChannelId)
+      }
     }
 
     return results
+  }
+
+  /**
+   * Returns true if [threadId] contains any unread disappearing or view-once message received at
+   * or before [maxDateReceived] whose ID is outside [allowedMessageIds]. Used to prevent
+   * linked-device read sync from widening across an older excluded message and starting its timer.
+   */
+  fun hasUnreadExcludedMessageThrough(
+    threadId: Long,
+    maxDateReceived: Long,
+    allowedMessageIds: Collection<Long>
+  ): Boolean {
+    val allowedSet = allowedMessageIds.toSet()
+    val query = """
+      $THREAD_ID = ? AND
+      $STORY_TYPE = 0 AND
+      $PARENT_STORY_ID <= 0 AND
+      $READ = 0 AND
+      $DATE_RECEIVED <= ? AND
+      ($EXPIRES_IN > 0 OR $EXPIRE_STARTED > 0 OR $VIEW_ONCE = 1)
+    """.trimIndent()
+    readableDatabase.select(ID)
+      .from(TABLE_NAME)
+      .where(query, threadId, maxDateReceived)
+      .run()
+      .use { cursor ->
+        while (cursor.moveToNext()) {
+          if (cursor.requireLong(ID) !in allowedSet) {
+            return true
+          }
+        }
+      }
+    return false
+  }
+
+  private fun setMessagesReadWithoutClearingReactions(
+    where: String,
+    arguments: Array<String>,
+    index: String = INDEX_THREAD_STORY_SCHEDULED_DATE_LATEST_REVISION_ID,
+    releaseChannelId: RecipientId? = SignalStore.releaseChannel.releaseChannelRecipientId
+  ): List<MarkedMessageInfo> {
+    return writableDatabase.rawQuery(
+      """
+          UPDATE $TABLE_NAME INDEXED BY $index
+          SET $READ = 1, $NOTIFIED = 1
+          WHERE $where
+          RETURNING $ID, $FROM_RECIPIENT_ID, $DATE_SENT, $DATE_RECEIVED, $TYPE, $EXPIRES_IN, $EXPIRE_STARTED, $THREAD_ID, $STORY_TYPE
+        """,
+      arguments
+    ).readToList { cursor ->
+      val threadId = cursor.requireLong(THREAD_ID)
+      val recipientId = RecipientId.from(cursor.requireLong(FROM_RECIPIENT_ID))
+      val dateSent = cursor.requireLong(DATE_SENT)
+      val dateReceived = cursor.requireLong(DATE_RECEIVED)
+      val messageId = cursor.requireLong(ID)
+      val expiresIn = cursor.requireLong(EXPIRES_IN)
+      val expireStarted = cursor.requireLong(EXPIRE_STARTED)
+      val syncMessageId = SyncMessageId(recipientId, dateSent)
+      val expirationInfo = ExpirationInfo(messageId, expiresIn, expireStarted, true)
+      val storyType = fromCode(CursorUtil.requireInt(cursor, STORY_TYPE))
+
+      if (recipientId != releaseChannelId) {
+        MarkedMessageInfo(threadId, syncMessageId, MessageId(messageId), expirationInfo, storyType, dateReceived)
+      } else {
+        null
+      }
+    }.filterNotNull()
   }
 
   fun setGroupStoryMessagesReadSince(threadId: Long, groupStoryId: Long, sinceTimestamp: Long): List<MarkedMessageInfo> {

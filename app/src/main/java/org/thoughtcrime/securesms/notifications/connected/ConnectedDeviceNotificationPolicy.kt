@@ -27,10 +27,10 @@ enum class ConnectedDeviceExposureMode(val storageKey: String) {
  *
  * - [DISCONNECTED]: Host is present and explicitly reports no active projection.
  * - [CONNECTED]: Host is present and reports active projection.
- * - [UNAVAILABLE]: Host is absent (e.g. pure FOSS device without Android Auto); ordinary
+ * - [UNAVAILABLE]: Host is confirmed absent (e.g. pure FOSS device without Android Auto); ordinary
  *   notifications are left alone.
- * - [INDETERMINATE]: Host is present (or could not be ruled out) but the query failed, returned
- *   an unexpected value, or failed provider verification. Fail closed: apply connected restrictions.
+ * - [INDETERMINATE]: Host is present (or resolution failed/timed out/failed verification).
+ *   Fail closed: apply connected restrictions.
  */
 enum class ProjectionState {
   DISCONNECTED,
@@ -49,16 +49,25 @@ enum class ProjectionState {
 enum class GlobalNotificationPrivacy {
   ALL,
   CONTACT_ONLY,
+  MESSAGE_ONLY,
   NOTHING
 }
 
-enum class VisibleFields {
-  NONE,
-  SENDER_ONLY,
-  NAME_AND_MESSAGE;
+enum class VisibleFields(val showsSender: Boolean, val showsMessage: Boolean) {
+  NONE(showsSender = false, showsMessage = false),
+  SENDER_ONLY(showsSender = true, showsMessage = false),
+  MESSAGE_ONLY(showsSender = false, showsMessage = true),
+  NAME_AND_MESSAGE(showsSender = true, showsMessage = true);
 
-  fun minOf(other: VisibleFields): VisibleFields {
-    return if (this.ordinal <= other.ordinal) this else other
+  fun intersect(other: VisibleFields): VisibleFields {
+    val sender = this.showsSender && other.showsSender
+    val message = this.showsMessage && other.showsMessage
+    return when {
+      sender && message -> NAME_AND_MESSAGE
+      sender -> SENDER_ONLY
+      message -> MESSAGE_ONLY
+      else -> NONE
+    }
   }
 }
 
@@ -71,7 +80,6 @@ data class ConnectedDevicePolicySettings(
   val excludeViewOnce: Boolean = true,
   val excludeArchived: Boolean = true,
   val excludeMessageRequests: Boolean = true,
-  val excludeVoiceTranscripts: Boolean = true,
   val accountDisclosureConsent: Boolean = false
 )
 
@@ -84,6 +92,7 @@ data class ConversationPolicyContext(
   val isGroup: Boolean = false,
   val isPushV1Group: Boolean = false,
   val isAnnouncementNonAdmin: Boolean = false,
+  val isGroupStory: Boolean = false,
   val chatDisappearingTimerSeconds: Int = 0
 )
 
@@ -94,7 +103,6 @@ data class MessagePolicyContext(
   val isDisappearingMessage: Boolean = false,
   val hasDisappearingExpiry: Boolean = false,
   val isViewOnce: Boolean = false,
-  val hasVoiceTranscript: Boolean = false,
   val isEphemeralEvent: Boolean = false,
   val hasQuotedSensitiveContent: Boolean = false,
   val canReply: Boolean = true
@@ -108,6 +116,8 @@ data class ConversationExposureDecision(
   val allowReply: Boolean,
   val eligibleItemIds: List<Long>,
   val excludedItemIds: Set<Long>,
+  val hasOfferedReactions: Boolean,
+  val hasExcludedAtOrBeforeEligible: Boolean,
   val suppressCompletely: Boolean,
   val policyApplied: Boolean
 ) {
@@ -122,6 +132,7 @@ data class SummaryExposureDecision(
   val eligibleThreadIds: List<Long>,
   val excludedThreadIds: Set<Long>,
   val eligibleMessageCount: Int,
+  val hasAnyExcludedItems: Boolean,
   val suppressCompletely: Boolean,
   val policyApplied: Boolean
 )
@@ -168,7 +179,7 @@ object ConnectedDeviceNotificationPolicy {
     if (!flagEnabled) {
       val globalVis = globalPrivacy.toVisibleFields()
       val unlocked = !passphraseLocked
-      val canAct = unlocked && globalVis == VisibleFields.NAME_AND_MESSAGE &&
+      val canAct = unlocked && globalVis.showsMessage &&
         !conversation.isPushV1Group &&
         !conversation.isMessageRequestUnaccepted &&
         !conversation.isBlocked
@@ -181,6 +192,8 @@ object ConnectedDeviceNotificationPolicy {
         allowReply = canReply,
         eligibleItemIds = items.map { it.id },
         excludedItemIds = emptySet(),
+        hasOfferedReactions = items.any { it.isReaction },
+        hasExcludedAtOrBeforeEligible = false,
         suppressCompletely = false,
         policyApplied = false
       )
@@ -195,6 +208,8 @@ object ConnectedDeviceNotificationPolicy {
         allowReply = false,
         eligibleItemIds = emptyList(),
         excludedItemIds = items.map { it.id }.toSet(),
+        hasOfferedReactions = false,
+        hasExcludedAtOrBeforeEligible = items.isNotEmpty(),
         suppressCompletely = true,
         policyApplied = true
       )
@@ -211,7 +226,7 @@ object ConnectedDeviceNotificationPolicy {
 
     val globalCap = globalPrivacy.toVisibleFields()
 
-    // Base visibility from global privacy and connected mode.
+    // Intersect global privacy with connected mode (so MESSAGE_ONLY + SENDER_ONLY => NONE).
     var visibility = globalCap
     if (connectedRestrictionActive) {
       val modeCap = when {
@@ -220,15 +235,15 @@ object ConnectedDeviceNotificationPolicy {
         settings.connectedMode == ConnectedDeviceExposureMode.SENDER_ONLY -> VisibleFields.SENDER_ONLY
         else -> VisibleFields.NAME_AND_MESSAGE
       }
-      visibility = visibility.minOf(modeCap)
+      visibility = visibility.intersect(modeCap)
     }
 
     // Locks always tighten exposure: passphrase lock hides details and actions;
     // biometric screen lock prevents message preview/actions while connected.
     if (passphraseLocked) {
-      visibility = visibility.minOf(if (connectedRestrictionActive) VisibleFields.NONE else globalCap)
+      visibility = visibility.intersect(if (connectedRestrictionActive) VisibleFields.NONE else globalCap)
     } else if (screenLocked && connectedRestrictionActive) {
-      visibility = visibility.minOf(VisibleFields.NONE)
+      visibility = visibility.intersect(VisibleFields.NONE)
     }
 
     // If all items are excluded and withholding is active, drop to generic NONE.
@@ -237,15 +252,26 @@ object ConnectedDeviceNotificationPolicy {
     }
 
     val exposedItems = if (withholdExcludedNow) eligibleItems else items
+    val maxExposedTimestamp = exposedItems.maxOfOrNull { it.timestamp }
+    val hasExcludedAtOrBeforeEligible = hasAnyExcluded &&
+      maxExposedTimestamp != null &&
+      items.any { it.id in excludedIds && it.timestamp <= maxExposedTimestamp }
+
     val canMutate = !passphraseLocked &&
       !screenLocked &&
-      visibility == VisibleFields.NAME_AND_MESSAGE &&
+      visibility.showsMessage &&
       !conversation.isBlocked &&
       !conversation.isMessageRequestUnaccepted &&
       !conversation.isPushV1Group &&
       exposedItems.isNotEmpty()
 
-    val allowMarkAsRead = canMutate
+    // Omit Mark as Read for group stories (cannot be bounded safely by message ID) and when
+    // an older/same-timestamp excluded message exists in the thread (linked-device read sync
+    // would widen through the newer timestamp and start the older excluded message's timer).
+    val allowMarkAsRead = canMutate &&
+      !conversation.isGroupStory &&
+      !(withholdExcludedNow && hasExcludedAtOrBeforeEligible)
+
     val allowReply = canMutate &&
       !conversation.isAnnouncementNonAdmin &&
       exposedItems.lastOrNull()?.canReply == true &&
@@ -261,8 +287,10 @@ object ConnectedDeviceNotificationPolicy {
       localOnly = localOnly,
       allowMarkAsRead = allowMarkAsRead,
       allowReply = allowReply,
-      eligibleItemIds = if (allowMarkAsRead || visibility == VisibleFields.NAME_AND_MESSAGE) exposedItems.map { it.id } else emptyList(),
+      eligibleItemIds = if (allowMarkAsRead || allowReply || visibility.showsMessage) exposedItems.map { it.id } else emptyList(),
       excludedItemIds = excludedIds,
+      hasOfferedReactions = exposedItems.any { it.isReaction },
+      hasExcludedAtOrBeforeEligible = hasExcludedAtOrBeforeEligible,
       suppressCompletely = false,
       policyApplied = policyApplied
     )
@@ -280,6 +308,7 @@ object ConnectedDeviceNotificationPolicy {
         eligibleThreadIds = emptyList(),
         excludedThreadIds = emptySet(),
         eligibleMessageCount = 0,
+        hasAnyExcludedItems = false,
         suppressCompletely = true,
         policyApplied = flagEnabled
       )
@@ -293,20 +322,22 @@ object ConnectedDeviceNotificationPolicy {
         eligibleThreadIds = emptyList(),
         excludedThreadIds = decisions.map { it.threadId }.toSet(),
         eligibleMessageCount = 0,
+        hasAnyExcludedItems = true,
         suppressCompletely = true,
         policyApplied = flagEnabled
       )
     }
 
     val active = decisions.filterNot { it.suppressCompletely }
-    val minVisibility = active.fold(VisibleFields.NAME_AND_MESSAGE) { acc, d -> acc.minOf(d.visibility) }
-    val allLocalOnly = active.all { it.localOnly }
+    val minVisibility = active.fold(VisibleFields.NAME_AND_MESSAGE) { acc, d -> acc.intersect(d.visibility) }
+    // Suppress watch bridging on the summary whenever ANY child notification represents excluded
+    // local-only content, so the summary cannot leak excluded chat metadata to paired watches.
+    val anyLocalOnly = active.any { it.localOnly }
+    val hasAnyExcludedItems = active.any { it.hasExclusions }
     val eligibleForRead = active.filter { it.allowMarkAsRead && it.eligibleItemIds.isNotEmpty() }
     val excludedThreads = active.filterNot { it.allowMarkAsRead && it.eligibleItemIds.isNotEmpty() }.map { it.threadId }.toSet()
 
-    // Never allow summary "Mark all as read" to touch an excluded thread; only offer it when
-    // at least one thread is eligible and we can pass the bounded eligible thread list.
-    val allowMarkAllAsRead = eligibleForRead.isNotEmpty() && minVisibility == VisibleFields.NAME_AND_MESSAGE
+    val allowMarkAllAsRead = eligibleForRead.isNotEmpty() && minVisibility.showsMessage
     val eligibleMessageCount = if (minVisibility == VisibleFields.NONE) {
       active.size
     } else {
@@ -315,11 +346,12 @@ object ConnectedDeviceNotificationPolicy {
 
     return SummaryExposureDecision(
       visibility = minVisibility,
-      localOnly = allLocalOnly,
+      localOnly = anyLocalOnly,
       allowMarkAllAsRead = allowMarkAllAsRead,
       eligibleThreadIds = eligibleForRead.map { it.threadId },
       excludedThreadIds = excludedThreads,
       eligibleMessageCount = eligibleMessageCount,
+      hasAnyExcludedItems = hasAnyExcludedItems,
       suppressCompletely = false,
       policyApplied = flagEnabled && active.any { it.policyApplied }
     )
@@ -335,9 +367,11 @@ object ConnectedDeviceNotificationPolicy {
     actionPolicyRevision: Long,
     currentPolicyRevision: Long,
     currentDecision: ConversationExposureDecision,
-    offeredMessageIds: List<Long>
+    offeredMessageIds: List<Long>,
+    accountIdentityMatches: Boolean = true,
+    tokenExpired: Boolean = false
   ): ActionExecutionDecision {
-    if (accountRevoked) {
+    if (accountRevoked || !accountIdentityMatches) {
       return ActionExecutionDecision.Reject(ActionRejectionReason.ACCOUNT_REVOKED)
     }
     if (passphraseLocked) {
@@ -346,7 +380,7 @@ object ConnectedDeviceNotificationPolicy {
     if (screenLocked) {
       return ActionExecutionDecision.Reject(ActionRejectionReason.SCREEN_LOCKED)
     }
-    if (!tokenKnown) {
+    if (!tokenKnown || tokenExpired) {
       return ActionExecutionDecision.Reject(ActionRejectionReason.TOKEN_UNKNOWN_OR_EXPIRED)
     }
     if (alreadyConsumed) {
@@ -395,7 +429,6 @@ object ConnectedDeviceNotificationPolicy {
     for (item in items) {
       val isExcluded = (settings.excludeDisappearing && (item.isDisappearingMessage || item.hasDisappearingExpiry)) ||
         (settings.excludeViewOnce && item.isViewOnce) ||
-        (settings.excludeVoiceTranscripts && item.hasVoiceTranscript) ||
         item.isEphemeralEvent ||
         ((settings.excludeDisappearing || settings.excludeViewOnce) && item.hasQuotedSensitiveContent)
       if (isExcluded) {
@@ -409,6 +442,7 @@ object ConnectedDeviceNotificationPolicy {
     return when (this) {
       GlobalNotificationPrivacy.ALL -> VisibleFields.NAME_AND_MESSAGE
       GlobalNotificationPrivacy.CONTACT_ONLY -> VisibleFields.SENDER_ONLY
+      GlobalNotificationPrivacy.MESSAGE_ONLY -> VisibleFields.MESSAGE_ONLY
       GlobalNotificationPrivacy.NOTHING -> VisibleFields.NONE
     }
   }

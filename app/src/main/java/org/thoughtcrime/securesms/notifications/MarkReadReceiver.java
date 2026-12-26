@@ -75,37 +75,53 @@ public class MarkReadReceiver extends ExportedBroadcastReceiver {
               return;
             }
 
-            List<MarkedMessageInfo> messageIdsCollection = new LinkedList<>();
+            List<MarkedMessageInfo> syncSafeMessages = new LinkedList<>();
+            List<MarkedMessageInfo> localOnlyReadMessages = new LinkedList<>();
             List<ConversationId> processedThreads = new ArrayList<>();
-            long policyRevision = AndroidAutoValues.getPolicyRevision();
 
             for (ConversationId thread : threads) {
+              if (thread.getGroupStoryId() != null) {
+                Log.w(TAG, "Skipping mark-as-read for group story conversation; bounded story read is unsupported.");
+                continue;
+              }
+
               Recipient recipient = SignalDatabase.threads().getRecipientForThreadId(thread.getThreadId());
               if (recipient == null) continue;
 
-              List<Long> offeredIds = grant.getThreadIdsToMessageIds().get(thread.getThreadId());
+              List<Long> offeredIds = grant.getConversationsToMessageIds().get(thread);
               if (offeredIds == null || offeredIds.isEmpty()) continue;
 
               ConversationExposureDecision currentDecision = ConnectedDeviceNotificationBridge.evaluateThreadForAction(
-                  context, thread.getThreadId(), recipient, offeredIds);
+                  context, thread, recipient, offeredIds);
 
+              // Re-read lock state, account identity, and policy revision right at each write boundary.
               ActionExecutionDecision guardDecision = NotificationActionGuard.validateAndConsume(
                   actionToken,
                   NotificationActionKind.MARK_READ,
-                  thread.getThreadId(),
+                  thread,
                   KeyCachingService.isLocked(),
                   ScreenLockController.getLockScreenAtStart(),
                   currentDecision,
-                  policyRevision);
+                  AndroidAutoValues.getPolicyRevision(),
+                  AndroidAutoValues.currentAccountIdentity());
 
               if (guardDecision instanceof ActionExecutionDecision.Allow) {
-                notifier.removeStickyThread(thread);
                 List<Long> allowedIds = ((ActionExecutionDecision.Allow) guardDecision).getAllowedMessageIds();
+                notifier.removeStickyThread(thread);
                 Log.i(TAG, "Marking bounded subset as read for thread " + thread.getThreadId() + " (" + allowedIds.size() + " messages)");
-                List<MarkedMessageInfo> messageIds = thread.getGroupStoryId() == null
-                    ? SignalDatabase.threads().setReadByMessageIds(thread.getThreadId(), allowedIds)
-                    : SignalDatabase.threads().setRead(thread);
-                messageIdsCollection.addAll(messageIds);
+                List<MarkedMessageInfo> messageIds = SignalDatabase.threads().setReadByMessageIds(
+                    thread.getThreadId(),
+                    allowedIds,
+                    grant.getClearReactionsAndVotes());
+                long maxReceived = messageIds.stream().mapToLong(MarkedMessageInfo::getDateReceived).max().orElse(-1L);
+                boolean hasOlderExcluded = maxReceived >= 0L &&
+                    SignalDatabase.messages().hasUnreadExcludedMessageThrough(thread.getThreadId(), maxReceived, allowedIds);
+                if (hasOlderExcluded) {
+                  Log.i(TAG, "Skipping linked-device read sync for thread " + thread.getThreadId() + " to avoid widening across older excluded messages.");
+                  localOnlyReadMessages.addAll(messageIds);
+                } else {
+                  syncSafeMessages.addAll(messageIds);
+                }
                 processedThreads.add(thread);
               } else {
                 Log.w(TAG, "Rejected mark-as-read for thread " + thread.getThreadId() + ": " + ((ActionExecutionDecision.Reject) guardDecision).getReason());
@@ -115,7 +131,8 @@ public class MarkReadReceiver extends ExportedBroadcastReceiver {
             NotificationActionGuard.consumeGrant(actionToken);
             if (!processedThreads.isEmpty()) {
               NotificationCancellationHelper.cancel(context, notificationId);
-              process(messageIdsCollection);
+              process(syncSafeMessages, true);
+              process(localOnlyReadMessages, false);
               processCallEvents(processedThreads, System.currentTimeMillis());
             }
             AppDependencies.getMessageNotifier().updateNotification(context);
@@ -148,6 +165,10 @@ public class MarkReadReceiver extends ExportedBroadcastReceiver {
   }
 
   public static void process(@NonNull List<MarkedMessageInfo> markedReadMessages) {
+    process(markedReadMessages, true);
+  }
+
+  public static void process(@NonNull List<MarkedMessageInfo> markedReadMessages, boolean enqueueLinkedDeviceSync) {
     if (markedReadMessages.isEmpty()) return;
 
     List<SyncMessageId>  syncMessageIds = markedReadMessages.stream()
@@ -160,7 +181,9 @@ public class MarkReadReceiver extends ExportedBroadcastReceiver {
 
     scheduleDeletion(expirationInfo);
 
-    MultiDeviceReadUpdateJob.enqueue(syncMessageIds);
+    if (enqueueLinkedDeviceSync) {
+      MultiDeviceReadUpdateJob.enqueue(syncMessageIds);
+    }
 
     Map<Long, List<MarkedMessageInfo>> threadToInfo = markedReadMessages.stream()
                                                                         .collect(Collectors.groupingBy(MarkedMessageInfo::getThreadId));

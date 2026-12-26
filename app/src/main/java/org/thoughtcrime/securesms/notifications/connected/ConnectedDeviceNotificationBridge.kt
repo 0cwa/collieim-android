@@ -22,6 +22,7 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyvalue.AndroidAutoValues
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.notifications.NotificationChannels
+import org.thoughtcrime.securesms.notifications.v2.ConversationId
 import org.thoughtcrime.securesms.notifications.v2.DefaultMessageNotifier
 import org.thoughtcrime.securesms.notifications.v2.NotificationConversation
 import org.thoughtcrime.securesms.notifications.v2.NotificationPendingIntentHelper
@@ -72,27 +73,10 @@ object ConnectedDeviceNotificationBridge {
     projectionState: ProjectionState = CarProjectionDetector.queryState(context)
   ): ConversationExposureDecision {
     val recipient = conversation.recipient
-    val isArchived = SignalDatabase.threads.isArchived(recipient.id)
-    val isMessageRequestUnaccepted = !RecipientUtil.isMessageRequestAccepted(conversation.thread.threadId)
-    val isAnnouncementNonAdmin = if (recipient.isPushV2Group) {
-      val group = SignalDatabase.groups.getGroup(recipient.requireGroupId())
-      group.isPresent && group.get().isAnnouncementGroup && !group.get().isAdmin(Recipient.self())
-    } else {
-      false
-    }
-
-    val convContext = ConversationPolicyContext(
-      threadId = conversation.thread.threadId,
-      isArchived = isArchived,
-      isMessageRequestUnaccepted = isMessageRequestUnaccepted,
-      isBlocked = recipient.isBlocked,
-      isMuted = recipient.isMuted,
-      isGroup = recipient.isGroup,
-      isPushV1Group = recipient.isPushV1Group,
-      isAnnouncementNonAdmin = isAnnouncementNonAdmin,
-      chatDisappearingTimerSeconds = recipient.expiresInSeconds
+    val convContext = buildConversationContext(
+      conversationId = conversation.thread,
+      recipient = recipient
     )
-
     val itemContexts = conversation.notificationItems.map { it.toPolicyContext(context) }
 
     return ConnectedDeviceNotificationPolicy.evaluateConversation(
@@ -112,29 +96,13 @@ object ConnectedDeviceNotificationBridge {
   @JvmStatic
   fun evaluateThreadForAction(
     context: Context,
-    threadId: Long,
+    conversationId: ConversationId,
     recipient: Recipient,
     messageIds: List<Long>
   ): ConversationExposureDecision {
-    val isArchived = SignalDatabase.threads.isArchived(recipient.id)
-    val isMessageRequestUnaccepted = !RecipientUtil.isMessageRequestAccepted(threadId)
-    val isAnnouncementNonAdmin = if (recipient.isPushV2Group) {
-      val group = SignalDatabase.groups.getGroup(recipient.requireGroupId())
-      group.isPresent && group.get().isAnnouncementGroup && !group.get().isAdmin(Recipient.self())
-    } else {
-      false
-    }
-
-    val convContext = ConversationPolicyContext(
-      threadId = threadId,
-      isArchived = isArchived,
-      isMessageRequestUnaccepted = isMessageRequestUnaccepted,
-      isBlocked = recipient.isBlocked,
-      isMuted = recipient.isMuted,
-      isGroup = recipient.isGroup,
-      isPushV1Group = recipient.isPushV1Group,
-      isAnnouncementNonAdmin = isAnnouncementNonAdmin,
-      chatDisappearingTimerSeconds = recipient.expiresInSeconds
+    val convContext = buildConversationContext(
+      conversationId = conversationId,
+      recipient = recipient
     )
 
     val items = messageIds.mapNotNull { id ->
@@ -142,12 +110,11 @@ object ConnectedDeviceNotificationBridge {
         val record = SignalDatabase.messages.getMessageRecord(id)
         MessagePolicyContext(
           id = record.id,
-          timestamp = record.timestamp,
+          timestamp = record.dateReceived,
           isReaction = false,
           isDisappearingMessage = record.expiresIn > 0,
           hasDisappearingExpiry = record.expireStarted > 0,
           isViewOnce = record.isViewOnce,
-          hasVoiceTranscript = false,
           isEphemeralEvent = record.isExpirationTimerUpdate,
           hasQuotedSensitiveContent = false,
           canReply = true
@@ -170,10 +137,45 @@ object ConnectedDeviceNotificationBridge {
     )
   }
 
+  @WorkerThread
+  @JvmStatic
+  fun evaluateUnreadReminder(
+    context: Context,
+    threadId: Long,
+    recipient: Recipient
+  ): ConversationExposureDecision {
+    val convContext = buildConversationContext(
+      conversationId = ConversationId.forConversation(threadId),
+      recipient = recipient
+    )
+    // Synthetic placeholder item representing unread messages in this thread so conversation-level
+    // exclusions (archived, disappearing timer, message request, blocked) and connected-mode caps apply.
+    val placeholder = listOf(
+      MessagePolicyContext(
+        id = -threadId,
+        timestamp = System.currentTimeMillis(),
+        isDisappearingMessage = recipient.expiresInSeconds > 0,
+        canReply = false
+      )
+    )
+    return ConnectedDeviceNotificationPolicy.evaluateConversation(
+      flagEnabled = CollieFlags.androidAuto,
+      projectionState = CarProjectionDetector.queryState(context),
+      passphraseLocked = KeyCachingService.isLocked(),
+      screenLocked = ScreenLockController.lockScreenAtStart,
+      globalPrivacy = SignalStore.settings.messageNotificationsPrivacy.toGlobalPrivacy(),
+      settings = if (CollieFlags.androidAuto) SignalStore.androidAuto.snapshot() else ConnectedDevicePolicySettings(),
+      accountRevoked = NotificationActionGuard.isAccountRevoked(),
+      conversation = convContext,
+      items = placeholder
+    )
+  }
+
   /**
    * Clean-room builder for reduced conversation notifications (`NONE` or `SENDER_ONLY`).
    * Starts from an empty [NotificationCompat.Builder] so no MessagingStyle, People, shortcutId,
    * locusId, bubble metadata, avatar, ticker preview, or reply/wearable actions can leak.
+   * Preserves the conversation's channel so muted per-chat channels never alert via the default channel.
    */
   @JvmStatic
   fun buildReducedConversationNotification(
@@ -182,11 +184,8 @@ object ConnectedDeviceNotificationBridge {
     decision: ConversationExposureDecision,
     shouldAlert: Boolean
   ): Notification {
-    val channelId = if (decision.visibility == VisibleFields.NONE) {
-      NotificationChannels.getInstance().messagesChannel
-    } else {
-      conversation.getChannelId()
-    }
+    val channelId = conversation.getChannelId()
+    val effectiveShouldAlert = shouldAlert && !conversation.recipient.isMuted
 
     val title: CharSequence = when (decision.visibility) {
       VisibleFields.SENDER_ONLY -> conversation.getContentTitle(context)
@@ -212,8 +211,8 @@ object ConnectedDeviceNotificationBridge {
       .setDeleteIntent(conversation.getDeleteIntent(context))
       .setSortKey(conversation.sortKey.toString())
       .setWhen(conversation.getWhen())
-      .setOnlyAlertOnce(!shouldAlert)
-      .setSilent(!shouldAlert)
+      .setOnlyAlertOnce(!effectiveShouldAlert)
+      .setSilent(!effectiveShouldAlert)
       .setLocalOnly(decision.localOnly)
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPriority(SignalStore.settings.messageNotificationPriority)
@@ -281,6 +280,33 @@ object ConnectedDeviceNotificationBridge {
     return false
   }
 
+  private fun buildConversationContext(
+    conversationId: ConversationId,
+    recipient: Recipient
+  ): ConversationPolicyContext {
+    val isArchived = SignalDatabase.threads.isArchived(recipient.id)
+    val isMessageRequestUnaccepted = !RecipientUtil.isMessageRequestAccepted(conversationId.threadId)
+    val isAnnouncementNonAdmin = if (recipient.isPushV2Group) {
+      val group = SignalDatabase.groups.getGroup(recipient.requireGroupId())
+      group.isPresent && group.get().isAnnouncementGroup && !group.get().isAdmin(Recipient.self())
+    } else {
+      false
+    }
+
+    return ConversationPolicyContext(
+      threadId = conversationId.threadId,
+      isArchived = isArchived,
+      isMessageRequestUnaccepted = isMessageRequestUnaccepted,
+      isBlocked = recipient.isBlocked,
+      isMuted = recipient.isMuted,
+      isGroup = recipient.isGroup,
+      isPushV1Group = recipient.isPushV1Group,
+      isAnnouncementNonAdmin = isAnnouncementNonAdmin,
+      isGroupStory = conversationId.groupStoryId != null,
+      chatDisappearingTimerSeconds = recipient.expiresInSeconds
+    )
+  }
+
   private fun applyLights(builder: NotificationCompat.Builder) {
     if (Build.VERSION.SDK_INT >= 26) return
     val ledColor: String = SignalStore.settings.messageLedColor
@@ -298,7 +324,8 @@ object ConnectedDeviceNotificationBridge {
 
   private fun NotificationPrivacyPreference.toGlobalPrivacy(): GlobalNotificationPrivacy {
     return when {
-      isDisplayMessage -> GlobalNotificationPrivacy.ALL
+      isDisplayContact && isDisplayMessage -> GlobalNotificationPrivacy.ALL
+      isDisplayMessageOnly -> GlobalNotificationPrivacy.MESSAGE_ONLY
       isDisplayContact -> GlobalNotificationPrivacy.CONTACT_ONLY
       else -> GlobalNotificationPrivacy.NOTHING
     }

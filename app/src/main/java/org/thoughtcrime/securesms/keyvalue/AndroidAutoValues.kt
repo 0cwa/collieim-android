@@ -27,8 +27,8 @@ class AndroidAutoValues(store: KeyValueStore) : SignalStoreValues(store) {
     internal const val EXCLUDE_VIEW_ONCE = "collie.android_auto.exclude_view_once"
     internal const val EXCLUDE_ARCHIVED = "collie.android_auto.exclude_archived"
     internal const val EXCLUDE_MESSAGE_REQUESTS = "collie.android_auto.exclude_message_requests"
-    internal const val EXCLUDE_VOICE_TRANSCRIPTS = "collie.android_auto.exclude_voice_transcripts"
     internal const val ACCOUNT_DISCLOSURE_CONSENT = "collie.android_auto.account_disclosure_consent"
+    internal const val ACCOUNT_DISCLOSURE_CONSENT_ACCOUNT = "collie.android_auto.account_disclosure_consent_account"
 
     private val policyRevisionCounter = AtomicLong(1L)
 
@@ -38,6 +38,12 @@ class AndroidAutoValues(store: KeyValueStore) : SignalStoreValues(store) {
 
     @JvmStatic
     fun bumpPolicyRevision(): Long = policyRevisionCounter.incrementAndGet()
+
+    @JvmStatic
+    fun currentAccountIdentity(): String? {
+      if (!SignalStore.isInitialized) return null
+      return SignalStore.account.aci?.toString()
+    }
   }
 
   override fun onFirstEverAppLaunch() = Unit
@@ -100,21 +106,39 @@ class AndroidAutoValues(store: KeyValueStore) : SignalStoreValues(store) {
       bumpPolicyRevision()
     }
 
-  var excludeVoiceTranscripts: Boolean
-    get() = getBoolean(EXCLUDE_VOICE_TRANSCRIPTS, true)
-    set(value) {
-      putBoolean(EXCLUDE_VOICE_TRANSCRIPTS, value)
-      bumpPolicyRevision()
-    }
-
+  /**
+   * Account-bound disclosure consent: only valid when the stored consent was granted for the
+   * currently active account identity so an in-place account change automatically requires fresh
+   * consent before exposing names or message text.
+   */
   var accountDisclosureConsent: Boolean
-    get() = getBoolean(ACCOUNT_DISCLOSURE_CONSENT, false)
+    get() = hasAccountDisclosureConsentFor(currentAccountIdentity())
     set(value) {
-      putBoolean(ACCOUNT_DISCLOSURE_CONSENT, value)
-      bumpPolicyRevision()
+      setAccountDisclosureConsent(value, currentAccountIdentity())
     }
 
-  fun snapshot(): ConnectedDevicePolicySettings {
+  fun hasAccountDisclosureConsentFor(accountIdentity: String?): Boolean {
+    if (accountIdentity.isNullOrBlank()) return false
+    return getBoolean(ACCOUNT_DISCLOSURE_CONSENT, false) &&
+      getString(ACCOUNT_DISCLOSURE_CONSENT_ACCOUNT, null) == accountIdentity
+  }
+
+  fun setAccountDisclosureConsent(consented: Boolean, accountIdentity: String?) {
+    if (consented && !accountIdentity.isNullOrBlank()) {
+      putBoolean(ACCOUNT_DISCLOSURE_CONSENT, true)
+      putString(ACCOUNT_DISCLOSURE_CONSENT_ACCOUNT, accountIdentity)
+    } else {
+      putBoolean(ACCOUNT_DISCLOSURE_CONSENT, false)
+      putString(ACCOUNT_DISCLOSURE_CONSENT_ACCOUNT, "")
+    }
+    bumpPolicyRevision()
+  }
+
+  fun clearAccountDisclosureConsent() {
+    setAccountDisclosureConsent(false, null)
+  }
+
+  fun snapshot(accountIdentity: String? = currentAccountIdentity()): ConnectedDevicePolicySettings {
     return ConnectedDevicePolicySettings(
       connectedMode = connectedMode,
       allowVoiceReplies = allowVoiceReplies,
@@ -124,8 +148,7 @@ class AndroidAutoValues(store: KeyValueStore) : SignalStoreValues(store) {
       excludeViewOnce = excludeViewOnce,
       excludeArchived = excludeArchived,
       excludeMessageRequests = excludeMessageRequests,
-      excludeVoiceTranscripts = excludeVoiceTranscripts,
-      accountDisclosureConsent = accountDisclosureConsent
+      accountDisclosureConsent = hasAccountDisclosureConsentFor(accountIdentity)
     )
   }
 }

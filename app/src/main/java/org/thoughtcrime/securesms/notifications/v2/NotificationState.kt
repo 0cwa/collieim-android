@@ -75,7 +75,12 @@ data class NotificationState(
       .putParcelableArrayListExtra(DeleteNotificationReceiver.EXTRA_THREADS, ArrayList(conversations.map { it.thread }))
       .makeUniqueToPreventMerging()
 
-    return NotificationPendingIntentHelper.getBroadcast(context, 0, intent, PendingIntentFlags.updateCurrent())
+    return NotificationPendingIntentHelper.getBroadcast(
+      context,
+      0,
+      intent,
+      PendingIntentFlags.immutable() or PendingIntent.FLAG_UPDATE_CURRENT
+    )
   }
 
   fun getMarkAsReadIntent(context: Context, actionToken: String? = null): PendingIntent? {
@@ -89,7 +94,12 @@ data class NotificationState(
       }
       .makeUniqueToPreventMerging()
 
-    return NotificationPendingIntentHelper.getBroadcast(context, 0, intent, PendingIntentFlags.updateCurrent())
+    return NotificationPendingIntentHelper.getBroadcast(
+      context,
+      0,
+      intent,
+      PendingIntentFlags.immutable() or PendingIntent.FLAG_UPDATE_CURRENT
+    )
   }
 
   fun getThreadsWithMostRecentNotificationFromSelf(): Set<ConversationId> {

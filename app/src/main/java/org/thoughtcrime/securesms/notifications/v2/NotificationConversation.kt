@@ -204,7 +204,12 @@ data class NotificationConversation(
       }
       .makeUniqueToPreventMerging()
 
-    return NotificationPendingIntentHelper.getBroadcast(context, (thread.threadId * 2).toInt(), intent, PendingIntentFlags.updateCurrent())
+    return NotificationPendingIntentHelper.getBroadcast(
+      context,
+      (thread.threadId * 2).toInt(),
+      intent,
+      PendingIntentFlags.immutable() or PendingIntent.FLAG_UPDATE_CURRENT
+    )
   }
 
   fun getQuickReplyIntent(context: Context): PendingIntent? {

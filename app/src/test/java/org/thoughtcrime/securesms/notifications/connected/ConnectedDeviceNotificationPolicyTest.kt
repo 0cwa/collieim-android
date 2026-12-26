@@ -14,8 +14,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.thoughtcrime.securesms.keyvalue.AndroidAutoValues
+import org.thoughtcrime.securesms.notifications.v2.ConversationId
 
 class ConnectedDeviceNotificationPolicyTest {
+
+  private val testAccount = "aci-test-account-1"
 
   @Before
   fun setUp() {
@@ -33,6 +36,7 @@ class ConnectedDeviceNotificationPolicyTest {
     isMessageRequestUnaccepted: Boolean = false,
     isBlocked: Boolean = false,
     isAnnouncementNonAdmin: Boolean = false,
+    isGroupStory: Boolean = false,
     chatDisappearingTimerSeconds: Int = 0
   ) = ConversationPolicyContext(
     threadId = threadId,
@@ -40,6 +44,7 @@ class ConnectedDeviceNotificationPolicyTest {
     isMessageRequestUnaccepted = isMessageRequestUnaccepted,
     isBlocked = isBlocked,
     isAnnouncementNonAdmin = isAnnouncementNonAdmin,
+    isGroupStory = isGroupStory,
     chatDisappearingTimerSeconds = chatDisappearingTimerSeconds
   )
 
@@ -48,7 +53,6 @@ class ConnectedDeviceNotificationPolicyTest {
     isDisappearingMessage: Boolean = false,
     hasDisappearingExpiry: Boolean = false,
     isViewOnce: Boolean = false,
-    hasVoiceTranscript: Boolean = false,
     isEphemeralEvent: Boolean = false,
     hasQuotedSensitiveContent: Boolean = false,
     isReaction: Boolean = false,
@@ -60,7 +64,6 @@ class ConnectedDeviceNotificationPolicyTest {
     isDisappearingMessage = isDisappearingMessage,
     hasDisappearingExpiry = hasDisappearingExpiry,
     isViewOnce = isViewOnce,
-    hasVoiceTranscript = hasVoiceTranscript,
     isEphemeralEvent = isEphemeralEvent,
     hasQuotedSensitiveContent = hasQuotedSensitiveContent,
     canReply = canReply
@@ -247,7 +250,6 @@ class ConnectedDeviceNotificationPolicyTest {
         msg(1L),
         msg(2L, isDisappearingMessage = true),
         msg(3L, isViewOnce = true),
-        msg(4L, hasVoiceTranscript = true),
         msg(5L, isEphemeralEvent = true),
         msg(6L, hasQuotedSensitiveContent = true),
         msg(7L)
@@ -256,9 +258,10 @@ class ConnectedDeviceNotificationPolicyTest {
 
     assertEquals(VisibleFields.NAME_AND_MESSAGE, decision.visibility)
     assertEquals(listOf(1L, 7L), decision.eligibleItemIds)
-    assertEquals(setOf(2L, 3L, 4L, 5L, 6L), decision.excludedItemIds)
+    assertEquals(setOf(2L, 3L, 5L, 6L), decision.excludedItemIds)
     assertTrue(decision.localOnly)
-    assertTrue(decision.allowMarkAsRead)
+    // Excluded items exist older than msg(7L), so direct Mark as Read is omitted to prevent linked-device read sync widening.
+    assertFalse(decision.allowMarkAsRead)
     assertTrue(decision.allowReply)
   }
 
@@ -335,11 +338,13 @@ class ConnectedDeviceNotificationPolicyTest {
     )
 
     val rev = AndroidAutoValues.policyRevision
-    val replyToken = NotificationActionGuard.issueSingleThreadGrant(
+    val conv42 = ConversationId.forConversation(42L)
+    val replyToken = NotificationActionGuard.issueSingleConversationGrant(
       kind = NotificationActionKind.REPLY,
-      threadId = 42L,
+      conversationId = conv42,
       eligibleMessageIds = listOf(1L, 2L),
-      policyRevision = rev
+      policyRevision = rev,
+      accountIdentity = testAccount
     )
     assertNotNull(replyToken)
 
@@ -347,11 +352,12 @@ class ConnectedDeviceNotificationPolicyTest {
     val first = NotificationActionGuard.validateAndConsume(
       token = replyToken,
       kind = NotificationActionKind.REPLY,
-      threadId = 42L,
+      conversationId = conv42,
       passphraseLocked = false,
       screenLocked = false,
       currentDecision = decision.copy(eligibleItemIds = listOf(1L, 2L, 3L)),
-      currentPolicyRevision = rev
+      currentPolicyRevision = rev,
+      currentAccountIdentity = testAccount
     )
     assertEquals(ActionExecutionDecision.Allow(listOf(1L, 2L)), first)
 
@@ -359,20 +365,22 @@ class ConnectedDeviceNotificationPolicyTest {
     val duplicate = NotificationActionGuard.validateAndConsume(
       token = replyToken,
       kind = NotificationActionKind.REPLY,
-      threadId = 42L,
+      conversationId = conv42,
       passphraseLocked = false,
       screenLocked = false,
       currentDecision = decision,
-      currentPolicyRevision = rev
+      currentPolicyRevision = rev,
+      currentAccountIdentity = testAccount
     )
     assertEquals(ActionExecutionDecision.Reject(ActionRejectionReason.TOKEN_UNKNOWN_OR_EXPIRED), duplicate)
 
     // Simulated revocation immediately invalidates outstanding grants and blocks new grants.
-    val readToken = NotificationActionGuard.issueSingleThreadGrant(
+    val readToken = NotificationActionGuard.issueSingleConversationGrant(
       kind = NotificationActionKind.MARK_READ,
-      threadId = 42L,
+      conversationId = conv42,
       eligibleMessageIds = listOf(1L),
-      policyRevision = rev
+      policyRevision = rev,
+      accountIdentity = testAccount
     )
     assertNotNull(readToken)
 
@@ -381,18 +389,20 @@ class ConnectedDeviceNotificationPolicyTest {
     val afterRevoke = NotificationActionGuard.validateAndConsume(
       token = readToken,
       kind = NotificationActionKind.MARK_READ,
-      threadId = 42L,
+      conversationId = conv42,
       passphraseLocked = false,
       screenLocked = false,
       currentDecision = decision,
-      currentPolicyRevision = AndroidAutoValues.policyRevision
+      currentPolicyRevision = AndroidAutoValues.policyRevision,
+      currentAccountIdentity = testAccount
     )
     assertEquals(ActionExecutionDecision.Reject(ActionRejectionReason.ACCOUNT_REVOKED), afterRevoke)
     assertNull(
-      NotificationActionGuard.issueSingleThreadGrant(
+      NotificationActionGuard.issueSingleConversationGrant(
         kind = NotificationActionKind.REPLY,
-        threadId = 42L,
-        eligibleMessageIds = listOf(1L)
+        conversationId = conv42,
+        eligibleMessageIds = listOf(1L),
+        accountIdentity = testAccount
       )
     )
   }
@@ -400,10 +410,13 @@ class ConnectedDeviceNotificationPolicyTest {
   @Test
   fun multiThreadSummaryMarkReadAllowsEachOfferedThreadOnce() {
     val rev = AndroidAutoValues.policyRevision
-    val token = NotificationActionGuard.issueMultiThreadGrant(
+    val conv1 = ConversationId.forConversation(1L)
+    val conv2 = ConversationId.forConversation(2L)
+    val token = NotificationActionGuard.issueSummaryGrant(
       kind = NotificationActionKind.MARK_READ,
-      threadIdsToMessageIds = mapOf(1L to listOf(10L), 2L to listOf(20L, 21L)),
-      policyRevision = rev
+      conversationsToMessageIds = mapOf(conv1 to listOf(10L), conv2 to listOf(20L, 21L)),
+      policyRevision = rev,
+      accountIdentity = testAccount
     )
     assertNotNull(token)
 
@@ -432,18 +445,155 @@ class ConnectedDeviceNotificationPolicyTest {
 
     assertEquals(
       ActionExecutionDecision.Allow(listOf(10L)),
-      NotificationActionGuard.validateAndConsume(token, NotificationActionKind.MARK_READ, 1L, false, false, decision1, rev)
+      NotificationActionGuard.validateAndConsume(token, NotificationActionKind.MARK_READ, conv1, false, false, decision1, rev, testAccount)
     )
     assertEquals(
       ActionExecutionDecision.Reject(ActionRejectionReason.DUPLICATE_ACTION),
-      NotificationActionGuard.validateAndConsume(token, NotificationActionKind.MARK_READ, 1L, false, false, decision1, rev)
+      NotificationActionGuard.validateAndConsume(token, NotificationActionKind.MARK_READ, conv1, false, false, decision1, rev, testAccount)
     )
     assertEquals(
       ActionExecutionDecision.Allow(listOf(20L, 21L)),
-      NotificationActionGuard.validateAndConsume(token, NotificationActionKind.MARK_READ, 2L, false, false, decision2, rev)
+      NotificationActionGuard.validateAndConsume(token, NotificationActionKind.MARK_READ, conv2, false, false, decision2, rev, testAccount)
     )
     // Grant is removed once all threads are consumed.
     assertNull(NotificationActionGuard.peekGrant(token))
+  }
+
+  @Test
+  fun messageOnlyGlobalPrivacyIntersectsCleanlyWithConnectedModes() {
+    val senderOnlyConnected = ConnectedDeviceNotificationPolicy.evaluateConversation(
+      flagEnabled = true,
+      projectionState = ProjectionState.CONNECTED,
+      passphraseLocked = false,
+      screenLocked = false,
+      globalPrivacy = GlobalNotificationPrivacy.MESSAGE_ONLY,
+      settings = consentedFullSettings().copy(connectedMode = ConnectedDeviceExposureMode.SENDER_ONLY),
+      accountRevoked = false,
+      conversation = baseConversation(),
+      items = listOf(msg(1L))
+    )
+    assertEquals(VisibleFields.NONE, senderOnlyConnected.visibility)
+
+    val fullConnected = ConnectedDeviceNotificationPolicy.evaluateConversation(
+      flagEnabled = true,
+      projectionState = ProjectionState.CONNECTED,
+      passphraseLocked = false,
+      screenLocked = false,
+      globalPrivacy = GlobalNotificationPrivacy.MESSAGE_ONLY,
+      settings = consentedFullSettings(),
+      accountRevoked = false,
+      conversation = baseConversation(),
+      items = listOf(msg(1L))
+    )
+    assertEquals(VisibleFields.MESSAGE_ONLY, fullConnected.visibility)
+    assertTrue(fullConnected.allowMarkAsRead)
+  }
+
+  @Test
+  fun olderExcludedMessageOmitsMarkAsReadAndMarksSummaryLocalOnly() {
+    val mixedThread = ConnectedDeviceNotificationPolicy.evaluateConversation(
+      flagEnabled = true,
+      projectionState = ProjectionState.CONNECTED,
+      passphraseLocked = false,
+      screenLocked = false,
+      globalPrivacy = GlobalNotificationPrivacy.ALL,
+      settings = consentedFullSettings(),
+      accountRevoked = false,
+      conversation = baseConversation(threadId = 1L),
+      items = listOf(msg(1L, isDisappearingMessage = true), msg(2L))
+    )
+    assertTrue(mixedThread.hasExcludedAtOrBeforeEligible)
+    assertFalse(mixedThread.allowMarkAsRead)
+    assertTrue(mixedThread.localOnly)
+
+    val normalThread = ConnectedDeviceNotificationPolicy.evaluateConversation(
+      flagEnabled = true,
+      projectionState = ProjectionState.CONNECTED,
+      passphraseLocked = false,
+      screenLocked = false,
+      globalPrivacy = GlobalNotificationPrivacy.ALL,
+      settings = consentedFullSettings(),
+      accountRevoked = false,
+      conversation = baseConversation(threadId = 2L),
+      items = listOf(msg(3L))
+    )
+    val summary = ConnectedDeviceNotificationPolicy.evaluateSummary(true, listOf(mixedThread, normalThread))
+    assertTrue(summary.localOnly)
+    assertTrue(summary.hasAnyExcludedItems)
+  }
+
+  @Test
+  fun groupStoryOmitsMarkAsRead() {
+    val decision = ConnectedDeviceNotificationPolicy.evaluateConversation(
+      flagEnabled = true,
+      projectionState = ProjectionState.CONNECTED,
+      passphraseLocked = false,
+      screenLocked = false,
+      globalPrivacy = GlobalNotificationPrivacy.ALL,
+      settings = consentedFullSettings(),
+      accountRevoked = false,
+      conversation = baseConversation(threadId = 7L, isGroupStory = true),
+      items = listOf(msg(10L))
+    )
+    assertFalse(decision.allowMarkAsRead)
+  }
+
+  @Test
+  fun actionGuardEnforcesAccountBindingSlotReplacementAndMonotonicExpiry() {
+    var now = 10_000L
+    NotificationActionGuard.resetForTesting { now }
+    val conv = ConversationId.forConversation(9L)
+    val rev = AndroidAutoValues.policyRevision
+    val decision = ConnectedDeviceNotificationPolicy.evaluateConversation(
+      flagEnabled = true,
+      projectionState = ProjectionState.CONNECTED,
+      passphraseLocked = false,
+      screenLocked = false,
+      globalPrivacy = GlobalNotificationPrivacy.ALL,
+      settings = consentedFullSettings(),
+      accountRevoked = false,
+      conversation = baseConversation(threadId = 9L),
+      items = listOf(msg(1L))
+    )
+
+    val firstToken = NotificationActionGuard.issueSingleConversationGrant(
+      kind = NotificationActionKind.REPLY,
+      conversationId = conv,
+      eligibleMessageIds = listOf(1L),
+      policyRevision = rev,
+      accountIdentity = testAccount,
+      nowElapsedMs = now
+    )
+    val secondToken = NotificationActionGuard.issueSingleConversationGrant(
+      kind = NotificationActionKind.REPLY,
+      conversationId = conv,
+      eligibleMessageIds = listOf(1L),
+      policyRevision = rev,
+      accountIdentity = testAccount,
+      nowElapsedMs = now
+    )
+    assertNotNull(firstToken)
+    assertNotNull(secondToken)
+
+    // Replaced slot grant is retired immediately.
+    assertEquals(
+      ActionExecutionDecision.Reject(ActionRejectionReason.TOKEN_UNKNOWN_OR_EXPIRED),
+      NotificationActionGuard.validateWithoutConsuming(firstToken, NotificationActionKind.REPLY, conv, false, false, decision, rev, testAccount, now)
+    )
+
+    // Different account identity is rejected.
+    assertEquals(
+      ActionExecutionDecision.Reject(ActionRejectionReason.ACCOUNT_REVOKED),
+      NotificationActionGuard.validateWithoutConsuming(secondToken, NotificationActionKind.REPLY, conv, false, false, decision, rev, "aci-different", now)
+    )
+
+    // Advancing monotonic clock past TTL expires the grant.
+    now += NotificationActionGuard.DEFAULT_GRANT_TTL_MS + 1L
+    assertFalse(NotificationActionGuard.hasLiveGrantFor(conv, now))
+    assertEquals(
+      ActionExecutionDecision.Reject(ActionRejectionReason.TOKEN_UNKNOWN_OR_EXPIRED),
+      NotificationActionGuard.validateAndConsume(secondToken, NotificationActionKind.REPLY, conv, false, false, decision, rev, testAccount, now)
+    )
   }
 
   @Test

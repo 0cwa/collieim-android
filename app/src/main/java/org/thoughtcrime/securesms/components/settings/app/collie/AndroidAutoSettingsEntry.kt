@@ -49,7 +49,6 @@ fun AndroidAutoSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) ->
       excludeViewOnce = store.excludeViewOnce,
       excludeArchived = store.excludeArchived,
       excludeMessageRequests = store.excludeMessageRequests,
-      excludeVoiceTranscripts = store.excludeVoiceTranscripts,
       alwaysWithholdExcluded = store.alwaysWithholdExcluded,
       suppressWatchBridgingForExcluded = store.suppressWatchBridgingForExcluded,
       showCallSettingsButton = CollieFlags.callSafety
@@ -110,11 +109,6 @@ fun AndroidAutoSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) ->
       SignalStore.androidAuto.excludeMessageRequests = excluded
       state = buildState(connectionStatus)
       refreshNotificationsAndShortcuts(refreshShortcuts = true)
-    },
-    onExcludeVoiceTranscriptsChanged = { excluded ->
-      SignalStore.androidAuto.excludeVoiceTranscripts = excluded
-      state = buildState(connectionStatus)
-      refreshNotificationsAndShortcuts()
     },
     onAlwaysWithholdChanged = { always ->
       SignalStore.androidAuto.alwaysWithholdExcluded = always

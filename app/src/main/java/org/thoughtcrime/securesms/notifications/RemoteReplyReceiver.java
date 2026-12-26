@@ -33,6 +33,7 @@ import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.model.ParentStoryId;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
 import org.thoughtcrime.securesms.flags.CollieFlags;
+import org.thoughtcrime.securesms.keyvalue.AndroidAutoValues;
 import org.thoughtcrime.securesms.mms.OutgoingMessage;
 import org.thoughtcrime.securesms.mms.SlideDeck;
 import org.thoughtcrime.securesms.notifications.connected.ActionExecutionDecision;
@@ -48,6 +49,7 @@ import org.thoughtcrime.securesms.service.KeyCachingService;
 import org.thoughtcrime.securesms.sms.MessageSender;
 import org.thoughtcrime.securesms.util.MessageUtil;
 
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -95,7 +97,9 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
           long threadId;
 
           Recipient recipient = Recipient.resolved(recipientId);
-          List<Long> boundedReadIds = null;
+          ConversationId targetConversationId = null;
+          List<Long> offeredIds = Collections.emptyList();
+          boolean clearReactionsAndVotes = false;
 
           if (CollieFlags.INSTANCE.getAndroidAuto()) {
             Long existingThreadId = SignalDatabase.threads().getThreadIdFor(recipientId);
@@ -103,31 +107,33 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
               Log.w(TAG, "Rejecting notification reply for unknown thread.");
               return;
             }
+            targetConversationId = new ConversationId(existingThreadId, groupStoryId != Long.MIN_VALUE ? groupStoryId : null);
 
             NotificationActionGuard.ActionGrant grant = NotificationActionGuard.peekGrant(actionToken);
-            List<Long> offeredIds = grant != null && grant.getThreadIdsToMessageIds().containsKey(existingThreadId)
-                                    ? grant.getThreadIdsToMessageIds().get(existingThreadId)
-                                    : java.util.Collections.emptyList();
+            if (grant != null && grant.getConversationsToMessageIds().containsKey(targetConversationId)) {
+              offeredIds = grant.getConversationsToMessageIds().get(targetConversationId);
+              clearReactionsAndVotes = grant.getClearReactionsAndVotes();
+            }
 
-            ConversationExposureDecision currentDecision = ConnectedDeviceNotificationBridge.evaluateThreadForAction(
-                context, existingThreadId, recipient, offeredIds);
+            ConversationExposureDecision preflightDecision = ConnectedDeviceNotificationBridge.evaluateThreadForAction(
+                context, targetConversationId, recipient, offeredIds);
 
-            ActionExecutionDecision guardDecision = NotificationActionGuard.validateAndConsume(
+            ActionExecutionDecision preflightGuard = NotificationActionGuard.validateWithoutConsuming(
                 actionToken,
                 NotificationActionKind.REPLY,
-                existingThreadId,
+                targetConversationId,
                 KeyCachingService.isLocked(),
                 ScreenLockController.getLockScreenAtStart(),
-                currentDecision,
-                org.thoughtcrime.securesms.keyvalue.AndroidAutoValues.getPolicyRevision());
+                preflightDecision,
+                AndroidAutoValues.getPolicyRevision(),
+                AndroidAutoValues.currentAccountIdentity());
 
-            if (guardDecision instanceof ActionExecutionDecision.Reject) {
-              ActionExecutionDecision.Reject reject = (ActionExecutionDecision.Reject) guardDecision;
-              Log.w(TAG, "Rejected stale or disallowed notification reply: " + reject.getReason());
+            if (preflightGuard instanceof ActionExecutionDecision.Reject) {
+              ActionExecutionDecision.Reject reject = (ActionExecutionDecision.Reject) preflightGuard;
+              Log.w(TAG, "Rejected stale or disallowed notification reply (preflight): " + reject.getReason());
               AppDependencies.getMessageNotifier().updateNotification(context);
               return;
             }
-            boundedReadIds = ((ActionExecutionDecision.Allow) guardDecision).getAllowedMessageIds();
           }
 
           String                  body          = responseText.toString();
@@ -138,6 +144,31 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
           if (splitMessage.getTextSlide().isPresent()) {
             slideDeck = new SlideDeck();
             slideDeck.addSlide(splitMessage.getTextSlide().get());
+          }
+
+          List<Long> boundedReadIds = null;
+          if (CollieFlags.INSTANCE.getAndroidAuto() && targetConversationId != null) {
+            // Re-validate lock state, account identity, revocation, and policy revision right at the write boundary.
+            ConversationExposureDecision writeBoundaryDecision = ConnectedDeviceNotificationBridge.evaluateThreadForAction(
+                context, targetConversationId, recipient, offeredIds);
+
+            ActionExecutionDecision writeBoundaryGuard = NotificationActionGuard.validateAndConsume(
+                actionToken,
+                NotificationActionKind.REPLY,
+                targetConversationId,
+                KeyCachingService.isLocked(),
+                ScreenLockController.getLockScreenAtStart(),
+                writeBoundaryDecision,
+                AndroidAutoValues.getPolicyRevision(),
+                AndroidAutoValues.currentAccountIdentity());
+
+            if (writeBoundaryGuard instanceof ActionExecutionDecision.Reject) {
+              ActionExecutionDecision.Reject reject = (ActionExecutionDecision.Reject) writeBoundaryGuard;
+              Log.w(TAG, "Rejected notification reply at write boundary: " + reject.getReason());
+              AppDependencies.getMessageNotifier().updateNotification(context);
+              return;
+            }
+            boundedReadIds = ((ActionExecutionDecision.Allow) writeBoundaryGuard).getAllowedMessageIds();
           }
 
           switch (replyMethod) {
@@ -159,12 +190,25 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
                          .addStickyThread(new ConversationId(threadId, groupStoryId != Long.MIN_VALUE ? groupStoryId : null),
                                                   intent.getLongExtra(EARLIEST_TIMESTAMP, System.currentTimeMillis()));
 
-          List<MarkedMessageInfo> messageIds = boundedReadIds != null
-                                               ? SignalDatabase.threads().setReadByMessageIds(threadId, boundedReadIds)
-                                               : SignalDatabase.threads().setRead(threadId);
-
-          AppDependencies.getMessageNotifier().updateNotification(context);
-          MarkReadReceiver.process(messageIds);
+          if (CollieFlags.INSTANCE.getAndroidAuto()) {
+            if (groupStoryId == Long.MIN_VALUE && boundedReadIds != null && !boundedReadIds.isEmpty()) {
+              List<MarkedMessageInfo> messageIds = SignalDatabase.threads().setReadByMessageIds(
+                  threadId,
+                  boundedReadIds,
+                  clearReactionsAndVotes);
+              long maxReceived = messageIds.stream().mapToLong(MarkedMessageInfo::getDateReceived).max().orElse(-1L);
+              boolean hasOlderExcluded = maxReceived >= 0L &&
+                  SignalDatabase.messages().hasUnreadExcludedMessageThrough(threadId, maxReceived, boundedReadIds);
+              AppDependencies.getMessageNotifier().updateNotification(context);
+              MarkReadReceiver.process(messageIds, !hasOlderExcluded);
+            } else {
+              AppDependencies.getMessageNotifier().updateNotification(context);
+            }
+          } else {
+            List<MarkedMessageInfo> messageIds = SignalDatabase.threads().setRead(threadId);
+            AppDependencies.getMessageNotifier().updateNotification(context);
+            MarkReadReceiver.process(messageIds);
+          }
 
           Log.i(TAG, "Enqueued a reply for thread " + threadId + ".");
         } finally {

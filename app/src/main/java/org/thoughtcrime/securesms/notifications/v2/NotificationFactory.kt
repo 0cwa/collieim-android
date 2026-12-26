@@ -278,9 +278,12 @@ object NotificationFactory {
         kind = NotificationActionKind.MARK_READ,
         conversationId = effectiveConversation.thread,
         eligibleMessageIds = decision.eligibleItemIds,
-        clearReactionsAndVotes = decision.hasOfferedReactions
+        clearReactionsAndVotes = false
       )
     } else {
+      if (decision != null) {
+        NotificationActionGuard.retireForConversation(effectiveConversation.thread, NotificationActionKind.MARK_READ)
+      }
       null
     }
 
@@ -289,9 +292,12 @@ object NotificationFactory {
         kind = NotificationActionKind.REPLY,
         conversationId = effectiveConversation.thread,
         eligibleMessageIds = decision.eligibleItemIds,
-        clearReactionsAndVotes = decision.hasOfferedReactions
+        clearReactionsAndVotes = false
       )
     } else {
+      if (decision != null) {
+        NotificationActionGuard.retireForConversation(effectiveConversation.thread, NotificationActionKind.REPLY)
+      }
       null
     }
 
@@ -353,9 +359,9 @@ object NotificationFactory {
     val hasNewAlerts: Boolean = state.conversations.any { it.getAlertItem() != null }
 
     val summaryDecision = if (CollieFlags.androidAuto) {
-      val convDecisions = state.conversations.map { ConnectedDeviceNotificationBridge.evaluateConversation(context, it) }
-      val summary = ConnectedDeviceNotificationPolicy.evaluateSummary(flagEnabled = true, decisions = convDecisions)
-      Pair(summary, convDecisions)
+      val pairedDecisions = state.conversations.map { it to ConnectedDeviceNotificationBridge.evaluateConversation(context, it) }
+      val summary = ConnectedDeviceNotificationPolicy.evaluateSummary(flagEnabled = true, decisions = pairedDecisions.map { it.second })
+      Pair(summary, pairedDecisions)
     } else {
       null
     }
@@ -381,9 +387,9 @@ object NotificationFactory {
     }
 
     val effectiveState = if (summaryDecision != null && (summaryDecision.first.excludedThreadIds.isNotEmpty() || summaryDecision.first.hasAnyExcludedItems)) {
-      val decisionsByThread = summaryDecision.second.associateBy { it.threadId }
+      val decisionsByConversation = summaryDecision.second.associate { (conv, dec) -> conv.thread to dec }
       val filteredConvs = state.conversations.mapNotNull { conv ->
-        val d = decisionsByThread[conv.thread.threadId] ?: return@mapNotNull conv
+        val d = decisionsByConversation[conv.thread] ?: return@mapNotNull conv
         if (d.suppressCompletely || !d.visibility.showsMessage) {
           return@mapNotNull null
         }
@@ -412,18 +418,19 @@ object NotificationFactory {
     }
 
     val summaryMarkReadToken = if (summaryDecision != null && summaryDecision.first.allowMarkAllAsRead) {
-      val convByThreadId = effectiveState.conversations.associateBy { it.thread.threadId }
+      val allowedConvs = effectiveState.conversations.map { it.thread }.toSet()
       val convToIds = summaryDecision.second
-        .filter { it.allowMarkAsRead && it.eligibleItemIds.isNotEmpty() }
-        .mapNotNull { d -> convByThreadId[d.threadId]?.thread?.let { cid -> cid to d.eligibleItemIds } }
-        .toMap()
-      val clearReactions = summaryDecision.second.any { it.allowMarkAsRead && it.hasOfferedReactions }
+        .filter { (conv, d) -> conv.thread in allowedConvs && d.allowMarkAsRead && d.eligibleItemIds.isNotEmpty() }
+        .associate { (conv, d) -> conv.thread to d.eligibleItemIds }
       NotificationActionGuard.issueSummaryGrant(
         kind = NotificationActionKind.MARK_READ,
         conversationsToMessageIds = convToIds,
-        clearReactionsAndVotes = clearReactions
+        clearReactionsAndVotes = false
       )
     } else {
+      if (summaryDecision != null) {
+        NotificationActionGuard.retireSummary()
+      }
       null
     }
 
@@ -639,18 +646,23 @@ object NotificationFactory {
       )
     )
 
-    if (CollieFlags.androidAuto) {
-      val decision = ConnectedDeviceNotificationBridge.evaluateConversation(context, conversation)
-      if (decision.suppressCompletely) {
+    val bubbleDecision = if (CollieFlags.androidAuto) {
+      ConnectedDeviceNotificationBridge.evaluateConversation(context, conversation)
+    } else {
+      null
+    }
+
+    if (bubbleDecision != null) {
+      if (bubbleDecision.suppressCompletely) {
         NotificationActionGuard.retireForConversation(conversation.thread)
         return
       }
-      if (decision.policyApplied && !decision.visibility.showsMessage) {
+      if (bubbleDecision.policyApplied && !bubbleDecision.visibility.showsMessage) {
         NotificationActionGuard.retireForConversation(conversation.thread)
         val reduced = ConnectedDeviceNotificationBridge.buildReducedConversationNotification(
           context = context,
           conversation = conversation,
-          decision = decision,
+          decision = bubbleDecision,
           shouldAlert = false
         )
         NotificationManagerCompat.from(context).safelyNotify(recipient, conversation.notificationId, reduced)
@@ -669,6 +681,7 @@ object NotificationFactory {
       addPerson(conversation.recipient)
       setShortcutId(ConversationUtil.getShortcutId(conversation.recipient))
       setLocusId(ConversationUtil.getShortcutId(conversation.recipient))
+      setLocalOnly(bubbleDecision?.localOnly ?: false)
       addMessages(conversation)
       setBubbleMetadata(conversation, BubbleUtil.BubbleState.SHOWN)
     }

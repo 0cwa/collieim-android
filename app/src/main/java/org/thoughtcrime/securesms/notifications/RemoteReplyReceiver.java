@@ -147,8 +147,12 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
           }
 
           List<Long> boundedReadIds = null;
+          long writeBoundaryRevision = -1L;
+          String writeBoundaryAccount = null;
           if (CollieFlags.INSTANCE.getAndroidAuto() && targetConversationId != null) {
             // Re-validate lock state, account identity, revocation, and policy revision right at the write boundary.
+            writeBoundaryRevision = AndroidAutoValues.getPolicyRevision();
+            writeBoundaryAccount = AndroidAutoValues.currentAccountIdentity();
             ConversationExposureDecision writeBoundaryDecision = ConnectedDeviceNotificationBridge.evaluateThreadForAction(
                 context, targetConversationId, recipient, offeredIds);
 
@@ -159,8 +163,8 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
                 KeyCachingService.isLocked(),
                 ScreenLockController.getLockScreenAtStart(),
                 writeBoundaryDecision,
-                AndroidAutoValues.getPolicyRevision(),
-                AndroidAutoValues.currentAccountIdentity());
+                writeBoundaryRevision,
+                writeBoundaryAccount);
 
             if (writeBoundaryGuard instanceof ActionExecutionDecision.Reject) {
               ActionExecutionDecision.Reject reject = (ActionExecutionDecision.Reject) writeBoundaryGuard;
@@ -191,17 +195,27 @@ public class RemoteReplyReceiver extends ExportedBroadcastReceiver {
                                                   intent.getLongExtra(EARLIEST_TIMESTAMP, System.currentTimeMillis()));
 
           if (CollieFlags.INSTANCE.getAndroidAuto()) {
-            if (groupStoryId == Long.MIN_VALUE && boundedReadIds != null && !boundedReadIds.isEmpty()) {
+            boolean postSendStateValid = !KeyCachingService.isLocked() &&
+                !ScreenLockController.getLockScreenAtStart() &&
+                !NotificationActionGuard.isAccountRevoked() &&
+                writeBoundaryAccount != null &&
+                writeBoundaryAccount.equals(AndroidAutoValues.currentAccountIdentity()) &&
+                AndroidAutoValues.getPolicyRevision() == writeBoundaryRevision;
+
+            if (postSendStateValid && groupStoryId == Long.MIN_VALUE && boundedReadIds != null && !boundedReadIds.isEmpty()) {
               List<MarkedMessageInfo> messageIds = SignalDatabase.threads().setReadByMessageIds(
                   threadId,
                   boundedReadIds,
-                  clearReactionsAndVotes);
+                  false);
               long maxReceived = messageIds.stream().mapToLong(MarkedMessageInfo::getDateReceived).max().orElse(-1L);
               boolean hasOlderExcluded = maxReceived >= 0L &&
                   SignalDatabase.messages().hasUnreadExcludedMessageThrough(threadId, maxReceived, boundedReadIds);
               AppDependencies.getMessageNotifier().updateNotification(context);
               MarkReadReceiver.process(messageIds, !hasOlderExcluded);
             } else {
+              if (!postSendStateValid) {
+                Log.w(TAG, "Skipping post-send read update because lock, account, or policy changed during send.");
+              }
               AppDependencies.getMessageNotifier().updateNotification(context);
             }
           } else {

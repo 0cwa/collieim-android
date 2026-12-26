@@ -91,11 +91,16 @@ object NotificationActionGuard {
   @JvmStatic
   fun retireForConversation(conversationId: ConversationId) {
     for (kind in NotificationActionKind.entries) {
-      val slot = GrantSlot(kind, conversationId)
-      val oldToken = activeSlotTokens.remove(slot)
-      if (oldToken != null) {
-        grants.remove(oldToken)?.consumed?.set(true)
-      }
+      retireForConversation(conversationId, kind)
+    }
+  }
+
+  @JvmStatic
+  fun retireForConversation(conversationId: ConversationId, kind: NotificationActionKind) {
+    val slot = GrantSlot(kind, conversationId)
+    val oldToken = activeSlotTokens.remove(slot)
+    if (oldToken != null) {
+      grants.remove(oldToken)?.consumed?.set(true)
     }
   }
 

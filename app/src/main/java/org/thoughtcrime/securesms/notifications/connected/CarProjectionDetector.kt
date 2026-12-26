@@ -53,9 +53,10 @@ object CarProjectionDetector {
   internal const val GEARHEAD_PACKAGE = "com.google.android.projection.gearhead"
   internal const val ACTION_CAR_CONNECTION_UPDATED = "androidx.car.app.connection.action.CAR_CONNECTION_UPDATED"
 
-  /** Known lowercase SHA-256 signing certificate digest for official Android Auto (Gearhead). */
+  /** Known lowercase SHA-256 signing certificate digests for official Android Auto (Gearhead). */
   private val PINNED_GEARHEAD_SIGNER_SHA256 = setOf(
-    "fdb00c43dbde8b51cb312aa81d3b5fa17713adbb9c7887496b34597a8b01963a"
+    "fdb00c43dbde8b51cb312aa81d3b5fa17713adb94b28f598d77f8eb89daceedf",
+    "1ca8dcc0bed3cbd872d2cb791200c0292ca9975768a82d676b8b424fb65b5295"
   )
 
   private const val QUERY_DEADLINE_MS = 1_500L

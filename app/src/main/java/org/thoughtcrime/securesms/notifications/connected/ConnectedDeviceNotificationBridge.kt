@@ -148,13 +148,20 @@ object ConnectedDeviceNotificationBridge {
       conversationId = ConversationId.forConversation(threadId),
       recipient = recipient
     )
+    val hasUnreadSensitive = SignalDatabase.messages.hasUnreadExcludedMessageThrough(
+      threadId = threadId,
+      maxDateReceived = Long.MAX_VALUE,
+      allowedMessageIds = emptyList()
+    )
     // Synthetic placeholder item representing unread messages in this thread so conversation-level
-    // exclusions (archived, disappearing timer, message request, blocked) and connected-mode caps apply.
+    // and message-level exclusions (disappearing, view-once, archived, message request, blocked)
+    // and connected-mode caps apply accurately to unread reminders.
     val placeholder = listOf(
       MessagePolicyContext(
         id = -threadId,
         timestamp = System.currentTimeMillis(),
-        isDisappearingMessage = recipient.expiresInSeconds > 0,
+        isDisappearingMessage = recipient.expiresInSeconds > 0 || hasUnreadSensitive,
+        isViewOnce = hasUnreadSensitive,
         canReply = false
       )
     )

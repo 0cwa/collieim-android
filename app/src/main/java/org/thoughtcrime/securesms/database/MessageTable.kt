@@ -3032,11 +3032,6 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
 
     val releaseChannelId = SignalStore.releaseChannel.releaseChannelRecipientId
     val results = mutableListOf<MarkedMessageInfo>()
-    val unreadClause = if (clearReactionsAndVotes) {
-      "($READ = 0 OR $REACTIONS_UNREAD = 1 OR $VOTES_UNREAD = 1)"
-    } else {
-      "$READ = 0"
-    }
 
     SqlUtil.buildCollectionQuery(ID, messageIds).forEach { idQuery ->
       val query = """
@@ -3048,14 +3043,12 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
           $ORIGINAL_MESSAGE_ID IS NULL OR
           $LATEST_REVISION_ID IS NULL
         ) AND
-        $unreadClause
+        $READ = 0
       """.trimIndent()
       val args = arrayOf(threadId.toString()) + idQuery.whereArgs
-      results += if (clearReactionsAndVotes) {
-        setMessagesRead(query, args, releaseChannelId = releaseChannelId)
-      } else {
-        setMessagesReadWithoutClearingReactions(query, args, releaseChannelId = releaseChannelId)
-      }
+      // Never clear REACTIONS_UNREAD / VOTES_UNREAD on offered rows so post-offer reactions and
+      // poll votes are preserved unread until explicitly viewed.
+      results += setMessagesReadWithoutClearingReactions(query, args, releaseChannelId = releaseChannelId)
     }
 
     return results

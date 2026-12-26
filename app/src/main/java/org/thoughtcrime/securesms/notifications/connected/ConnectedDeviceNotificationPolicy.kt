@@ -272,7 +272,11 @@ object ConnectedDeviceNotificationPolicy {
       !conversation.isGroupStory &&
       !(withholdExcludedNow && hasExcludedAtOrBeforeEligible)
 
+    // Also omit quick/voice reply when withholding is active and the thread has any excluded
+    // messages: sending a reply emits a sent-message sync transcript that marks the entire
+    // conversation read on linked Android devices, which would start timers on excluded messages.
     val allowReply = canMutate &&
+      !(withholdExcludedNow && hasAnyExcluded) &&
       !conversation.isAnnouncementNonAdmin &&
       exposedItems.lastOrNull()?.canReply == true &&
       (!connectedRestrictionActive || settings.allowVoiceReplies)

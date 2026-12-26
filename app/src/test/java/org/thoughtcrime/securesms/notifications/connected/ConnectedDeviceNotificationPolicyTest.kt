@@ -260,9 +260,10 @@ class ConnectedDeviceNotificationPolicyTest {
     assertEquals(listOf(1L, 7L), decision.eligibleItemIds)
     assertEquals(setOf(2L, 3L, 5L, 6L), decision.excludedItemIds)
     assertTrue(decision.localOnly)
-    // Excluded items exist older than msg(7L), so direct Mark as Read is omitted to prevent linked-device read sync widening.
+    // Excluded items exist in this thread while withholding is active, so both Mark as Read and
+    // Reply are omitted to prevent linked-device read sync / sent-message transcript widening.
     assertFalse(decision.allowMarkAsRead)
-    assertTrue(decision.allowReply)
+    assertFalse(decision.allowReply)
   }
 
   @Test

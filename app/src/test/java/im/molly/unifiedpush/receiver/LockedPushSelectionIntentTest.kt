@@ -7,6 +7,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.signal.core.util.crypto.KeyStoreHelper
 import org.signal.core.util.logging.Log
+import org.thoughtcrime.securesms.account.AccountDatabaseContext
 import org.thoughtcrime.securesms.testutil.SystemOutLogger
 
 @RunWith(RobolectricTestRunner::class)
@@ -36,6 +38,24 @@ class LockedPushSelectionIntentTest {
   }
 
   @After fun cleanup() = unmockkStatic(KeyStoreHelper::class)
+
+  @Test fun `catalog contexts cannot seal or write legacy locked push state`() {
+    val confirmation = LockedPushState.PairingConfirmation(
+      "session", "default", "org.example.selected", "vapid", null, 123L,
+      "host", "import", "key", 1L, "scope"
+    )
+    for (owner in listOf("a", "b")) {
+      val account = AccountDatabaseContext(context, context.filesDir.resolve(owner))
+      assertFalse(LockedPushState.trySavePending(account, tombstone))
+      assertFalse(LockedPushState.trySaveSelection(account, tombstone, "first", confirmation.distributor))
+      assertFalse(LockedPushState.savePairingConfirmation(account, confirmation))
+    }
+
+    verify(exactly = 0) { KeyStoreHelper.seal(any()) }
+    assertFalse(LockedPushState.hasPending(context))
+    assertNull(LockedPushState.pendingRegistration(context))
+    assertFalse(LockedPushState.hasLocalPairingState(context))
+  }
 
   @Test fun `older worker cannot clear a newer registration intent`() {
     assertTrue(LockedPushState.trySaveSelection(context, tombstone, "first", "org.example.selected"))

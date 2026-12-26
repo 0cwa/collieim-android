@@ -26,6 +26,7 @@ import org.thoughtcrime.securesms.groups.GroupId;
 import org.thoughtcrime.securesms.jobs.ConversationShortcutUpdateJob;
 import org.signal.storage.keyvalue.PlainTextKeyValueStore;
 import org.thoughtcrime.securesms.notifications.NotificationChannels;
+import org.thoughtcrime.securesms.notifications.connected.ConnectedDeviceNotificationBridge;
 import org.signal.core.ui.permissions.Permissions;
 import org.thoughtcrime.securesms.recipients.Recipient;
 
@@ -96,6 +97,11 @@ public final class ConversationUtil {
   @WorkerThread
   public static void ensureShortcutForRecipientSync(@NonNull Context context, @NonNull Recipient recipient) {
     if (PlainTextKeyValueStore.getPassphraseLockEnabled()) {
+      return;
+    }
+
+    if (ConnectedDeviceNotificationBridge.shouldExcludeShortcut(recipient)) {
+      removeLongLivedShortcuts(context, Collections.singletonList(recipient.getId()));
       return;
     }
 
@@ -189,17 +195,24 @@ public final class ConversationUtil {
 
     int maxShortcuts = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context);
 
-    if (rankedRecipients.size() > maxShortcuts) {
-      Log.w(TAG, "Too many recipients provided! Provided: " + rankedRecipients.size() + ", Max: " + maxShortcuts);
-      rankedRecipients = rankedRecipients.subList(0, maxShortcuts);
+    List<Recipient> eligibleRecipients = new ArrayList<>(rankedRecipients.size());
+    for (Recipient recipient : rankedRecipients) {
+      if (!ConnectedDeviceNotificationBridge.shouldExcludeShortcut(recipient)) {
+        eligibleRecipients.add(recipient);
+      }
     }
 
-    List<ShortcutInfoCompat> shortcuts = new ArrayList<>(rankedRecipients.size());
+    if (eligibleRecipients.size() > maxShortcuts) {
+      Log.w(TAG, "Too many recipients provided! Provided: " + eligibleRecipients.size() + ", Max: " + maxShortcuts);
+      eligibleRecipients = eligibleRecipients.subList(0, maxShortcuts);
+    }
+
+    List<ShortcutInfoCompat> shortcuts = new ArrayList<>(eligibleRecipients.size());
 
     ComponentName activityName = new AppIconUtility(context).currentAppIconComponentName();
 
-    for (int i = 0; i < rankedRecipients.size(); i++) {
-      ShortcutInfoCompat info = buildShortcutInfo(context, activityName, rankedRecipients.get(i), i, Direction.NONE);
+    for (int i = 0; i < eligibleRecipients.size(); i++) {
+      ShortcutInfoCompat info = buildShortcutInfo(context, activityName, eligibleRecipients.get(i), i, Direction.NONE);
       shortcuts.add(info);
     }
 

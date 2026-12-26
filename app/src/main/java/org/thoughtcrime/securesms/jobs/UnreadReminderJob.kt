@@ -103,7 +103,18 @@ class UnreadReminderJob(private val threadId: Long, private val lastReminderTime
       return Result.success()
     }
 
-    val hideAuthors = !SignalStore.settings.messageNotificationsPrivacy.isDisplayContact
+    val connectedDecision = if (org.thoughtcrime.securesms.flags.CollieFlags.androidAuto) {
+      org.thoughtcrime.securesms.notifications.connected.ConnectedDeviceNotificationBridge.evaluateUnreadReminder(context, threadId, recipient)
+    } else {
+      null
+    }
+    if (connectedDecision?.suppressCompletely == true) {
+      ServiceUtil.getNotificationManager(context).cancel(NotificationIds.getNotificationIdForUnreadReminder(threadId))
+      return Result.success()
+    }
+
+    val hideAuthors = !SignalStore.settings.messageNotificationsPrivacy.isDisplayContact ||
+      (connectedDecision != null && connectedDecision.policyApplied && !connectedDecision.visibility.showsSender)
 
     // Get the unread counts/authors
     val (messages, unreadAuthorIds) = getUnreadForReminder(ReminderType.MESSAGES, isEligible = true)
@@ -137,6 +148,7 @@ class UnreadReminderJob(private val threadId: Long, private val lastReminderTime
         .setLargeIcon(avatar.toLargeBitmap(context))
         .setContentText(summary)
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setLocalOnly(connectedDecision?.localOnly == true)
         .setContentIntent(PendingIntent.getActivity(context, 0, contentIntent, PendingIntentFlags.updateCurrent()))
         .setAutoCancel(true)
       org.thoughtcrime.securesms.notifications.v2.NotificationMessageOnlyPrivacy.applyUnreadReminderRecipientMetadata(context, builder, recipient, summary, hideAuthors)

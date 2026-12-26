@@ -109,6 +109,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     showAppUpdates = CollieFlags.appUpdatesInCollieSettings && AppSettingsRepository.showAppUpdates(),
     showGroupPrivacy = CollieFlags.groupAdmission,
     showCalls = CollieFlags.callSafety,
+    showAndroidAuto = CollieFlags.androidAuto,
     showHardening = CollieFlags.hardeningSettings,
     showUsbLock = CollieFlags.usbLock,
     showRemoteRecovery = CollieFlags.remoteRecovery,
@@ -143,6 +144,7 @@ fun CollieSettingsEntry(parentEventEmitter: (AppSettingsNavigationEvent) -> Unit
     },
     onGroupPrivacyClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.GroupPrivacy) },
     onCallsClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieCalls) },
+    onAndroidAutoClicked = { parentEventEmitter.navigateTo(AppSettingsRoute.CollieRoute.AndroidAuto) },
     recoveryPinGuardEnabled = recoveryPinGuardEnabled,
     onRecoveryPinGuardChanged = { desired ->
       RecoveryPinGuard.verify(context) {

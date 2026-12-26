@@ -25,6 +25,8 @@ import org.thoughtcrime.securesms.notifications.MessageNotifier.ReminderReceiver
 import org.thoughtcrime.securesms.notifications.NotificationCancellationHelper
 import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.NotificationIds
+import org.thoughtcrime.securesms.notifications.connected.ConnectedDeviceNotificationBridge
+import org.thoughtcrime.securesms.notifications.connected.NotificationActionGuard
 import org.thoughtcrime.securesms.notifications.profiles.NotificationProfile
 import org.thoughtcrime.securesms.notifications.profiles.NotificationProfiles
 import org.thoughtcrime.securesms.preferences.widgets.NotificationPrivacyPreference
@@ -61,6 +63,8 @@ class DefaultMessageNotifier(context: Application) : MessageNotifier {
   @Volatile private var previousScreenLockState: Boolean = ScreenLockController.lockScreenAtStart
 
   @Volatile private var previousPrivacyPreference: NotificationPrivacyPreference = SignalStore.settings.messageNotificationsPrivacy
+
+  @Volatile private var previousConnectedConfig: ConnectedDeviceNotificationBridge.ConfigurationSnapshot? = null
 
   @Volatile private var previousState: NotificationState = NotificationState.EMPTY
 
@@ -163,14 +167,22 @@ class DefaultMessageNotifier(context: Application) : MessageNotifier {
     val currentLockStatus: Boolean = KeyCachingService.isLocked()
     val currentPrivacyPreference: NotificationPrivacyPreference = SignalStore.settings.messageNotificationsPrivacy
     val currentScreenLockState: Boolean = ScreenLockController.lockScreenAtStart
+    val currentConnectedConfig = ConnectedDeviceNotificationBridge.currentConfigurationSnapshot(context)
     val notificationConfigurationChanged: Boolean = (
       currentLockStatus != previousLockedStatus ||
         currentPrivacyPreference != previousPrivacyPreference ||
-        currentScreenLockState != previousScreenLockState
+        currentScreenLockState != previousScreenLockState ||
+        (previousConnectedConfig != null && currentConnectedConfig != previousConnectedConfig)
       )
+    if (currentLockStatus || currentScreenLockState || currentConnectedConfig.accountRevoked ||
+      (previousConnectedConfig != null && currentConnectedConfig != previousConnectedConfig)
+    ) {
+      NotificationActionGuard.invalidateAll()
+    }
     previousLockedStatus = currentLockStatus
     previousPrivacyPreference = currentPrivacyPreference
     previousScreenLockState = currentScreenLockState
+    previousConnectedConfig = currentConnectedConfig
 
     if (notificationConfigurationChanged) {
       stickyThreads.clear()

@@ -23,6 +23,7 @@ import org.thoughtcrime.securesms.notifications.NotificationChannels
 import org.thoughtcrime.securesms.notifications.NotificationIds
 import org.thoughtcrime.securesms.notifications.RemoteReplyReceiver
 import org.thoughtcrime.securesms.notifications.ReplyMethod
+import org.thoughtcrime.securesms.notifications.connected.ConnectedDeviceNotificationBridge
 import org.thoughtcrime.securesms.preferences.widgets.NotificationPrivacyPreference
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.service.KeyCachingService
@@ -191,14 +192,24 @@ data class NotificationConversation(
     return NotificationPendingIntentHelper.getBroadcast(context, 0, intent, PendingIntentFlags.updateCurrent())
   }
 
-  fun getMarkAsReadIntent(context: Context): PendingIntent? {
+  fun getMarkAsReadIntent(context: Context, actionToken: String? = null): PendingIntent? {
     val intent = Intent(context, MarkReadReceiver::class.java)
       .setAction(MarkReadReceiver.CLEAR_ACTION)
       .putParcelableArrayListExtra(MarkReadReceiver.THREADS_EXTRA, arrayListOf(mostRecentNotification.thread))
       .putExtra(MarkReadReceiver.NOTIFICATION_ID_EXTRA, notificationId)
+      .apply {
+        if (actionToken != null) {
+          putExtra(ConnectedDeviceNotificationBridge.EXTRA_ACTION_TOKEN, actionToken)
+        }
+      }
       .makeUniqueToPreventMerging()
 
-    return NotificationPendingIntentHelper.getBroadcast(context, (thread.threadId * 2).toInt(), intent, PendingIntentFlags.updateCurrent())
+    return NotificationPendingIntentHelper.getBroadcast(
+      context,
+      (thread.threadId * 2).toInt(),
+      intent,
+      PendingIntentFlags.immutable() or PendingIntent.FLAG_UPDATE_CURRENT
+    )
   }
 
   fun getQuickReplyIntent(context: Context): PendingIntent? {
@@ -209,13 +220,18 @@ data class NotificationConversation(
     return NotificationPendingIntentHelper.getActivity(context, (thread.threadId * 2).toInt() + 1, intent, PendingIntentFlags.updateCurrent())
   }
 
-  fun getRemoteReplyIntent(context: Context, replyMethod: ReplyMethod): PendingIntent? {
+  fun getRemoteReplyIntent(context: Context, replyMethod: ReplyMethod, actionToken: String? = null): PendingIntent? {
     val intent = Intent(context, RemoteReplyReceiver::class.java)
       .setAction(RemoteReplyReceiver.REPLY_ACTION)
       .putExtra(RemoteReplyReceiver.RECIPIENT_EXTRA, recipient.id)
       .putExtra(RemoteReplyReceiver.REPLY_METHOD, replyMethod)
       .putExtra(RemoteReplyReceiver.EARLIEST_TIMESTAMP, notificationItems.first().timestamp)
       .putExtra(RemoteReplyReceiver.GROUP_STORY_ID_EXTRA, notificationItems.first().thread.groupStoryId ?: Long.MIN_VALUE)
+      .apply {
+        if (actionToken != null) {
+          putExtra(ConnectedDeviceNotificationBridge.EXTRA_ACTION_TOKEN, actionToken)
+        }
+      }
       .makeUniqueToPreventMerging()
 
     return NotificationPendingIntentHelper.getBroadcast(context, (thread.threadId * 2).toInt() + 1, intent, PendingIntentFlags.updateCurrent())

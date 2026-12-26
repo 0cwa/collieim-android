@@ -333,7 +333,7 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
               <span class="qr-zoom"><svg class="ico" aria-hidden="true"><use href="#i-expand"/></svg>Enlarge</span>
             </a>
             <div class="crypto-address">
-              <p class="crypto-label" id="donation-address-label">{{DONATION_NAME}} address</p>
+              <p class="crypto-label" id="donation-address-label" tabindex="-1">{{DONATION_NAME}} address</p>
               <div class="address-row">
                 <code class="address" data-copy-text="{{DONATION_ADDRESS}}" title="Click to copy">{{DONATION_ADDRESS_HTML}}</code>
                 <button class="copy-button" type="button" data-copy-text="{{DONATION_ADDRESS}}" data-copied="Copied" aria-describedby="donation-address-label" hidden>
@@ -457,15 +457,15 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
   const revealDonation = () => {
     if (location.hash === '#donation-address-label' && donation) {
       donation.open = true;
-      const summary = donation.querySelector('summary');
-      summary.focus({ preventScroll: true });
-      document.querySelector('#donation-address-label').scrollIntoView({ block: 'center' });
+      const addressLabel = document.querySelector('#donation-address-label');
+      addressLabel.focus({ preventScroll: true });
+      addressLabel.scrollIntoView({ block: 'center' });
     } else if (location.hash === '#donate-title') {
       document.querySelector('#donate-title')?.focus();
     }
   };
   if (donation && location.hash !== '#donation-address-label') donation.open = false;
-  window.addEventListener('load', revealDonation);
+  document.addEventListener('DOMContentLoaded', revealDonation);
   window.addEventListener('hashchange', revealDonation);
 
   // Copy the donation address from the address itself or its button.

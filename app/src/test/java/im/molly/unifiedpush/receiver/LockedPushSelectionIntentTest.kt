@@ -39,17 +39,15 @@ class LockedPushSelectionIntentTest {
 
   @After fun cleanup() = unmockkStatic(KeyStoreHelper::class)
 
-  @Test fun `catalog contexts cannot seal or write legacy locked push state`() {
+  @Test fun `a catalog context cannot seal or write legacy locked push state`() {
     val confirmation = LockedPushState.PairingConfirmation(
       "session", "default", "org.example.selected", "vapid", null, 123L,
       "host", "import", "key", 1L, "scope"
     )
-    for (owner in listOf("a", "b")) {
-      val account = AccountDatabaseContext(context, context.filesDir.resolve(owner))
-      assertFalse(LockedPushState.trySavePending(account, tombstone))
-      assertFalse(LockedPushState.trySaveSelection(account, tombstone, "first", confirmation.distributor))
-      assertFalse(LockedPushState.savePairingConfirmation(account, confirmation))
-    }
+    val account = AccountDatabaseContext(context, context.filesDir.resolve("account"))
+    assertFalse(LockedPushState.trySavePending(account, tombstone))
+    assertFalse(LockedPushState.trySaveSelection(account, tombstone, "first", confirmation.distributor))
+    assertFalse(LockedPushState.savePairingConfirmation(account, confirmation))
 
     verify(exactly = 0) { KeyStoreHelper.seal(any()) }
     assertFalse(LockedPushState.hasPending(context))

@@ -33,6 +33,10 @@ BUILDER_TEXT = ("Priority", "No upcoming features are listed right now. Share an
 # Names stay the same in every language.
 NAMES = {"Collie", "Collie IM", "Collie Desktop", "Collie Pack", "Collieglot", "SpeechDog", "CollieSocket", "Collie Whistle",
          "Collie Barkup", "Collie Fetch", "Collie Howl", "Obtainium", "AGPL-3.0", "GPL-3.0"}
+# These pages contain the companion setup guides, where untranslated prose
+# must be identified as English even on right-to-left pages.
+GUIDE_PAGES = {PurePosixPath("apps/index.html"), PurePosixPath("apps/collieglot/index.html"),
+               PurePosixPath("apps/pack/index.html"), PurePosixPath("apps/speechdog/index.html")}
 
 TOKEN = re.compile(r"<!--.*?-->|<(script|style|svg)\b.*?</\1>|<[^>]+>|[^<]+", re.S)
 INLINE = {"a", "strong", "em", "code", "span", "b", "i", "small", "kbd"}
@@ -79,13 +83,52 @@ def elements(run: list) -> list[list]:
     return pieces
 
 
-def translate_run(run: list, t) -> str:
+def mixed_language_labels(key: str, value: str) -> dict[str, str] | None:
+    """Find English prose with only the inline labels translated."""
+    pair = re.compile(r"<(\d+)>([^<>]*)</\1>")
+    source_labels = dict(pair.findall(key))
+    labels = dict(pair.findall(value))
+    if (value == key or not source_labels or not re.search(r'[A-Za-z]', pair.sub('', key))
+            or source_labels.keys() != labels.keys()
+            or pair.sub("", key) != pair.sub("", value)
+            or MARK.findall(key) != MARK.findall(value)):
+        return None
+    # Only handle flat, numbered pairs; leave other markup to the normal path.
+    if MARK.search(pair.sub("", value)) or MARK.search(pair.sub("", key)):
+        return None
+    return source_labels
+
+
+def mixed_language_run(key: str, value: str, originals: dict[str, str], language: str) -> str | None:
+    """Mark English prose when only the inline app labels have been translated."""
+    source_labels = mixed_language_labels(key, value)
+    if source_labels is None:
+        return None
+    pair = re.compile(r"<(\d+)>([^<>]*)</\1>")
+    out, position = ['<span lang="en" dir="ltr">'], 0
+    for match in pair.finditer(value):
+        before = value[position:match.start()]
+        out.append(html.escape(before, quote=False))
+        number, label = match.groups()
+        out.append(originals[f'<{number}>'])
+        escaped = html.escape(label, quote=False)
+        direction = 'rtl' if language in RTL else 'ltr'
+        out.append(escaped if label == source_labels[number] else
+                   f'<bdi lang="{html.escape(language, quote=True)}" dir="{direction}">{escaped}</bdi>')
+        out.append(originals[f'</{number}>'])
+        position = match.end()
+    out.append(html.escape(value[position:], quote=False))
+    out.append('</span>')
+    return ''.join(out)
+
+
+def translate_run(run: list, t, language: str | None = None, missing=None) -> str:
     pieces = elements(run)
     blank = [len(p) == 1 and (p[0][0] == "void" or not p[0][1].strip()) for p in pieces]
     if all(blank):
         return "".join(text for _, text in run)
     if not any(p[0][0] == "text" and p[0][1].strip() for p in pieces):
-        return "".join(p[0][1] if len(p) == 1 else p[0][1] + translate_run(p[1:-1], t) + p[-1][1] for p in pieces)
+        return "".join(p[0][1] if len(p) == 1 else p[0][1] + translate_run(p[1:-1], t, language, missing) + p[-1][1] for p in pieces)
     first, last = blank.index(False), len(blank) - blank[::-1].index(False)
     head, tail = ("".join(text for p in part for _, text in p) for part in (pieces[:first], pieces[last:]))
     key, originals, stack = "", {}, []
@@ -107,17 +150,24 @@ def translate_run(run: list, t) -> str:
     key = " ".join(key.split())
     if key in NAMES or not re.search(r"[^\W\d_]", MARK.sub("", key)):
         return "".join(text for _, text in run)
-    parts = re.split(r"(</?\d+/?>)", t(key))
-    return head + lead + "".join(originals[p] if p in originals else html.escape(p, quote=False) for p in parts) + trail + tail
+    translated = t(key)
+    mixed = mixed_language_run(key, translated, originals, language) if language else None
+    if mixed is not None:
+        return head + lead + mixed + trail + tail
+    parts = re.split(r"(</?\d+/?>)", translated)
+    result = "".join(originals[p] if p in originals else html.escape(p, quote=False) for p in parts)
+    if language and missing and missing(key):
+        result = f'<span lang="en" dir="ltr">{result}</span>'
+    return head + lead + result + trail + tail
 
 
-def translate(source: str, t) -> str:
+def translate(source: str, t, language: str | None = None, missing=None) -> str:
     """Return the page with every piece of text passed through t."""
     out, run = [], []
     attribute = lambda value: html.escape(t(html.unescape(value)), quote=True)
     for kind, text in [*tokens(source), ("block", "")]:
         if kind == "block":
-            out += [translate_run(run, t), text]
+            out += [translate_run(run, t, language, missing), text]
             run = []
         else:
             run.append((kind, text))
@@ -182,7 +232,8 @@ def language_links(page: PurePosixPath, languages: list[str], current: str, titl
 def localize(source: str, page: PurePosixPath, language: str, languages: list[str], pages: set[str], strings: dict[str, str]) -> str:
     """One page in one language, with its links, language list and search engine hints."""
     t = lambda key: strings.get(key) or key
-    text = source if language == "en" else translate(source, t)
+    missing = (lambda key: not strings.get(key)) if page in GUIDE_PAGES else None
+    text = source if language == "en" else translate(source, t, language, missing)
     if language != "en":
         def link(match):
             target = re.split("[?#]", match[2], maxsplit=1)[0]
@@ -225,7 +276,9 @@ def main() -> int:
         for problem in problems(strings, expected):
             failed = True
             print(f"{code}: {problem}", file=sys.stderr)
-        print(f"{code}: {sum(bool(strings.get(key)) for key in expected)}/{len(expected)}")
+        present = sum(bool(strings.get(key)) for key in expected)
+        partial = sum(mixed_language_labels(key, strings.get(key) or "") is not None for key in expected)
+        print(f"{code}: {present - partial}/{len(expected)} complete; {partial} with English prose")
     return int(failed)
 
 

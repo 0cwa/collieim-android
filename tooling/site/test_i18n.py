@@ -45,6 +45,34 @@ class TranslationTest(unittest.TestCase):
         self.assertIn('alt="Ein &quot;Hund&quot;"', page)
         self.assertIn(">Collie IM</a>", page)
 
+    def test_partially_localized_inline_labels_keep_language_metadata(self):
+        value = "Read <1>the guide</1> & <2>ausprobieren</2>."
+        self.assertIsNotNone(i18n.mixed_language_labels(KEY, value))
+        self.assertIsNone(i18n.mixed_language_labels(KEY, KEY))
+        self.assertIsNone(i18n.mixed_language_labels(KEY, "Lies <1>die Anleitung</1> & <2>probier es</2>."))
+        self.assertIsNone(i18n.mixed_language_labels('<1>Plans</1> · <2>Ideas</2>', '<1>Pläne</1> · <2>Ideen</2>'))
+        page = self.localize("de", {KEY: value})
+        self.assertIn(
+            '<span lang="en" dir="ltr">Read <a class="x" href="../features/#top">'
+            'the guide</a> &amp; <strong><bdi lang="de" dir="ltr">ausprobieren</bdi>'
+            '</strong>.</span>', page)
+
+    def test_partially_localized_rtl_labels_are_isolated(self):
+        page = self.localize("ar", {KEY: "Read <1>the guide</1> & <2>جرّب</2>."})
+        self.assertIn('<html lang="ar" dir="rtl">', page)
+        self.assertIn('<span lang="en" dir="ltr">Read ', page)
+        self.assertIn('<strong><bdi lang="ar" dir="rtl">جرّب</bdi></strong>', page)
+
+    def test_untranslated_guide_prose_is_english_in_ltr_and_rtl_locales(self):
+        for language in ("fr", "ar"):
+            with self.subTest(language=language):
+                page = self.localize(language, {})
+                self.assertIn('<span lang="en" dir="ltr">Read <a class="x"', page)
+                self.assertIn('<strong>try it</strong>.</span>', page)
+        other = i18n.localize(PAGE, PurePosixPath("features/index.html"), "ar", ["en", "ar"],
+                              {"", "apps/", "features/"}, {})
+        self.assertNotIn('<span lang="en" dir="ltr">Read ', other)
+
     def test_translated_page_has_its_own_address_and_shared_assets(self):
         page = self.localize("ar", {})
         self.assertIn('<html lang="ar" dir="rtl">', page)

@@ -525,6 +525,14 @@ v2_backup = false
 device_export = false
 reason = "Bound to one account's backup folder: chosen automatic export categories, the last restore summary, and the companion file's URI and backup ID"
 
+[settings."unifiedpush-connector"]
+layer = "unifiedpush"
+storage = "database"
+owner = "installation"
+v2_backup = false
+device_export = false
+reason = "Connector instances belong to this phone's distributor registration and must be registered again on another phone"
+
 [settings."unifiedpush.connector"]
 layer = "unifiedpush"
 storage = "shared_prefs"

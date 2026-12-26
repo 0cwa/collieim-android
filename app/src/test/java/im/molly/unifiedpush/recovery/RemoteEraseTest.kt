@@ -60,6 +60,7 @@ class RemoteEraseTest {
     var account: String? = ACCOUNT
     var passphrase = true
     var eraseWorks = true
+    var savePairingWorks = true
     var whileLocking = {}
     val actions = mutableListOf<String>()
     override var pairing: RemoteErasePairing? = null
@@ -67,13 +68,18 @@ class RemoteEraseTest {
     override fun now() = time
     override fun isUnlocked() = unlocked
     override fun accountId() = account
+    override fun savePairing(value: RemoteErasePairing?): Boolean {
+      if (!savePairingWorks) return false
+      pairing = value
+      return true
+    }
     override fun isPassphraseReady(context: Context) = passphrase
     override fun register(context: Context): Boolean = true.also { actions += "register" }
     override fun unregister(context: Context) { actions += "unregister" }
     override fun sendOffer() { actions += "offer" }
     override fun lockApp(context: Context) { actions += "lock"; whileLocking() }
     override fun eraseApp(context: Context): Boolean = eraseWorks.also { actions += "erase" }
-    override fun removeOldVersion(context: Context) { actions += "remove-v1" }
+    override fun removeOldVersion(context: Context): Boolean = true.also { actions += "remove-v1" }
   }
 
   private object TestSealer : RemoteEraseRecord.Sealer {
@@ -88,12 +94,19 @@ class RemoteEraseTest {
     mockkObject(CollieFlags)
     every { CollieFlags.remoteRecovery } returns true
     RemoteEraseRecord.file(context).delete()
+    RemoteEraseReceipt.clear(context)
+    RemoteErase.resetStateForTest()
+    InstallationRecovery.resetForTest(context)
     RemoteErase.host = phone
     RemoteErase.sealer = TestSealer
   }
 
   @After
-  fun tearDown() = unmockkObject(CollieFlags)
+  fun tearDown() {
+    unmockkObject(CollieFlags)
+    InstallationRecovery.resetForTest(context)
+    RemoteErase.resetStateForTest()
+  }
 
   // Shared vectors: the bytes must equal what CollieSocket and Collie Pack produce.
 
@@ -190,6 +203,38 @@ class RemoteEraseTest {
   }
 
   @Test
+  fun `unreadable admission refuses v2 lock and retry without consuming either`() {
+    pairWith(lock = true, erase = true)
+    val revision = java.io.File(context.noBackupFilesDir, InstallationRecovery.REVISION_FILE_NAME)
+    val paired = revision.readBytes()
+    val lock = command(RemoteRecoveryProtocol.Action.LOCK)
+    phone.actions.clear()
+    revision.writeText("{")
+    assertEquals("not_saved", RemoteErase.onCommand(context, lock))
+    assertTrue(phone.actions.isEmpty())
+    revision.writeBytes(paired)
+    assertEquals("locked", RemoteErase.onCommand(context, lock))
+    val record = checkNotNull(RemoteEraseRecord.read(context, TestSealer))
+    val digest = InstallationRecovery.admission.transact(context, InstallationRecovery.Operation.INSPECT) {
+      it.currentRevision(InstallationRecovery.Source.V2)?.recordDigestHex
+    }
+    assertEquals(RemoteEraseRecord.contentHashHex(record), digest)
+
+    phone.eraseWorks = false
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE)))
+    val pending = revision.readBytes()
+    phone.actions.clear()
+    revision.writeText("{")
+    assertEquals(RemoteErase.RetryResult.Unresolved("recovery_unavailable"), RemoteErase.retryPendingErase(context))
+    assertTrue(phone.actions.isEmpty())
+    assertFalse(InstallationRecovery.isEraseInFlight())
+    revision.writeBytes(pending)
+    phone.eraseWorks = true
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+  @Test
   fun `same command acts once even after a restart`() {
     pairWith(lock = true)
     val body = command(RemoteRecoveryProtocol.Action.LOCK)
@@ -264,18 +309,36 @@ class RemoteEraseTest {
     phone.actions.clear()
 
     phone.time += RemoteEraseProtocol.FRESH_SECONDS - 60
-    RemoteErase.retryPendingErase(context)
+    assertEquals(RemoteErase.RetryResult.EraseFailed, RemoteErase.retryPendingErase(context))
     assertEquals(listOf("erase", "lock"), phone.actions)
 
     phone.actions.clear()
     phone.time += 120
-    RemoteErase.retryPendingErase(context)
+    assertEquals(RemoteErase.RetryResult.ExpiredCleared, RemoteErase.retryPendingErase(context))
     assertEquals(emptyList<String>(), phone.actions)
     assertNull(RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+    assertFalse(RemoteEraseReceipt.exists(context))
 
     // The owner did not cancel, so the computer sends the same erase again.
     phone.eraseWorks = true
     assertEquals("erased", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+  }
+
+  @Test
+  fun `a verified expired erase permits fresh commands without restarting`() {
+    pairWith(lock = true, erase = true)
+    phone.eraseWorks = false
+    val first = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, first, untilCancelled = true)))
+    phone.time += RemoteEraseProtocol.FRESH_SECONDS + 1
+    phone.actions.clear()
+
+    assertEquals("locked", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.LOCK)))
+    assertEquals(first, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+    val next = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, next)))
+    assertEquals(next, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+    assertEquals(listOf("lock", "erase", "lock"), phone.actions)
   }
 
   @Test
@@ -287,6 +350,178 @@ class RemoteEraseTest {
     RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE))
     phone.eraseWorks = true
     assertEquals("erased", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, first, untilCancelled = true)))
+  }
+
+  private fun interruptPublication(afterCommit: Boolean, block: () -> Unit) {
+    val original = InstallationRecovery.admission
+    var reached = false
+    InstallationRecovery.setAdmissionForTest(
+      object : InstallationRecovery.InstallationAdmission {
+        override fun <T> transact(
+          context: Context,
+          operation: InstallationRecovery.Operation,
+          block: (InstallationRecovery.Transaction) -> T,
+        ): T = original.transact(context, operation) { inner ->
+          block(
+            object : InstallationRecovery.Transaction by inner {
+              override fun publishRecovery(revision: InstallationRecovery.ProtectedRevision): Boolean {
+                reached = true
+                if (afterCommit) assertTrue(inner.publishRecovery(revision))
+                return false
+              }
+            },
+          )
+        }
+      },
+    )
+    try {
+      block()
+      assertTrue(reached)
+    } finally {
+      InstallationRecovery.setAdmissionForTest(original)
+      RemoteErase.resetStateForTest()
+    }
+  }
+
+  @Test
+  fun `first unpublished command on pre-revision pairing recovers only after storage is readable`() {
+    pairWith(erase = true)
+    val revision = java.io.File(context.noBackupFilesDir, InstallationRecovery.REVISION_FILE_NAME)
+    assertTrue(revision.delete())
+    val body = command(RemoteRecoveryProtocol.Action.ERASE)
+    phone.actions.clear()
+    interruptPublication(afterCommit = false) {
+      assertEquals("not_saved", RemoteErase.onCommand(context, body))
+    }
+    revision.writeText("{")
+    assertEquals(RemoteErase.RetryResult.Unresolved("recovery_unavailable"), RemoteErase.retryPendingErase(context))
+    assertTrue(RemoteEraseRecord.stagingFile(context).exists())
+    assertTrue(RemoteEraseReceipt.stagingFile(context).exists())
+    assertTrue(revision.delete())
+    assertEquals(RemoteErase.RetryResult.NoPending, RemoteErase.retryPendingErase(context))
+    assertFalse(RemoteEraseRecord.stagingFile(context).exists())
+    assertFalse(RemoteEraseReceipt.exists(context))
+    assertTrue(phone.actions.isEmpty())
+    assertEquals("erased", RemoteErase.onCommand(context, body))
+  }
+
+  @Test
+  fun `expiry before publication retains the accepted record and receipt for restart`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id)))
+    val saved = RemoteEraseRecord.read(context, TestSealer)!!
+    phone.time = saved.pendingEraseUntil + 1
+    phone.actions.clear()
+    interruptPublication(afterCommit = false) {
+      assertEquals(RemoteErase.RetryResult.PersistenceFailed, RemoteErase.retryPendingErase(context))
+    }
+    assertEquals(id, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+    assertTrue(RemoteEraseReceipt.exists(context))
+    assertEquals(RemoteErase.RetryResult.ExpiredCleared, RemoteErase.retryPendingErase(context))
+    assertFalse(RemoteEraseReceipt.exists(context))
+    assertTrue(phone.actions.isEmpty())
+  }
+
+  @Test
+  fun `published expiry resumes promotion and cleanup at either crash boundary`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    for (promote in listOf(false, true)) {
+      assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE)))
+      phone.time = RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseUntil + 1
+      phone.actions.clear()
+      interruptPublication(afterCommit = true) {
+        assertEquals(RemoteErase.RetryResult.PersistenceFailed, RemoteErase.retryPendingErase(context))
+      }
+      if (promote) assertTrue(RemoteEraseRecord.promoteStaged(context))
+      assertTrue(RemoteEraseReceipt.exists(context))
+      assertEquals(RemoteErase.RetryResult.NoPending, RemoteErase.retryPendingErase(context))
+      assertNull(RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+      assertFalse(RemoteEraseReceipt.exists(context))
+      assertTrue(phone.actions.isEmpty())
+    }
+    phone.eraseWorks = true
+    assertEquals("erased", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE)))
+  }
+
+  @Test
+  fun `pre-receipt pending work accepts only fresh matching delivery and its new deadline`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    val record = RemoteEraseRecord.read(context, TestSealer)!!
+    val longDeadline = phone.time + 100_000
+    val legacy = record.copy(
+      pendingEraseId = id,
+      pendingEraseUntil = longDeadline,
+      handled = listOf(RemoteEraseRecord.Handled(id, longDeadline + 60)),
+    )
+    assertTrue(RemoteEraseRecord.write(context, legacy, TestSealer))
+    InstallationRecovery.resetForTest(context)
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Unresolved("revision_not_pending"), RemoteErase.retryPendingErase(context))
+    RemoteErase.resetStateForTest()
+    assertEquals("reconciliation_required", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE)))
+    assertTrue(phone.actions.isEmpty())
+    interruptPublication(afterCommit = false) {
+      assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    }
+    assertTrue(RemoteEraseReceipt.stagingFile(context).exists())
+    assertEquals(id, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+    assertEquals(longDeadline, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseUntil)
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    assertFalse(RemoteEraseReceipt.stagingFile(context).exists())
+    assertEquals(phone.time + RemoteEraseProtocol.FRESH_SECONDS, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseUntil)
+    assertTrue(RemoteEraseReceipt.exists(context))
+  }
+
+  @Test
+  fun `a different command cannot replace damaged pending evidence before startup retry`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id)))
+    val receipt = (RemoteEraseReceipt.readResult(context, TestSealer) as RemoteEraseReceipt.ReadResult.Loaded).receipt
+    val record = RemoteEraseRecord.file(context).readBytes()
+    phone.actions.clear()
+    val file = RemoteEraseReceipt.file(context)
+    for (malformed in listOf(false, true)) {
+      if (malformed) {
+        file.writeText("damaged")
+      } else {
+        assertTrue(RemoteEraseReceipt.write(context, receipt.copy(protectedRevision = "another"), TestSealer))
+      }
+      val evidence = file.readBytes()
+      RemoteErase.resetStateForTest()
+      assertEquals("reconciliation_required", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE)))
+      assertTrue(record.contentEquals(RemoteEraseRecord.file(context).readBytes()))
+      assertTrue(evidence.contentEquals(file.readBytes()))
+      assertTrue(phone.actions.isEmpty())
+    }
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id)))
+  }
+
+  @Test
+  fun `interrupted authenticated removal denies automatic repair until the owner retries`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE)))
+    phone.actions.clear()
+    val before = RemoteEraseRecord.file(context).readBytes()
+    interruptPublication(afterCommit = false) { assertFalse(RemoteErase.remove(context)) }
+    assertTrue(before.contentEquals(RemoteEraseRecord.file(context).readBytes()))
+    assertTrue(RemoteEraseReceipt.exists(context))
+    interruptPublication(afterCommit = true) { assertFalse(RemoteErase.remove(context)) }
+    assertTrue(InstallationRecovery.requiresLocalRepair(context))
+    RemoteErase.onUnlocked(context)
+    assertEquals(RemoteErase.RetryResult.Unresolved("recovery_unavailable"), RemoteErase.retryPendingErase(context))
+    assertTrue(phone.actions.isEmpty())
+    assertTrue(RemoteErase.remove(context))
+    assertFalse(InstallationRecovery.requiresLocalRepair(context))
+    assertFalse(RemoteEraseReceipt.exists(context))
+    assertEquals(RemoteErase.RetryResult.NoPending, RemoteErase.retryPendingErase(context))
   }
 
   @Test
@@ -469,6 +704,872 @@ class RemoteEraseTest {
     assertFalse(pairing.toString().contains(pairing.pairingSecret))
     assertNotEquals(pairing.pairingSecret, pairing.withPermissions(lock = true, erase = true).pairingSecret)
     assertArrayEquals(pairing.digest(RemoteRecoveryProtocol.Action.LOCK), pairing.digest(RemoteRecoveryProtocol.Action.LOCK))
+  }
+
+  @Test
+  fun `seal failure on initial and repeated erase fails closed without erasing or locking`() {
+    pairWith(erase = true)
+    phone.eraseWorks = true
+    val failSeal = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun seal(plaintext: ByteArray): ByteArray = throw java.io.IOException("seal failed")
+    }
+    RemoteErase.sealer = failSeal
+    phone.actions.clear()
+
+    val id = UUID.randomUUID().toString()
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    assertEquals(emptyList<String>(), phone.actions)
+    assertTrue(RemoteErase.needsReconciliation)
+
+    // Reconcile on unlock, seed a real pending erase, then inject seal failure on the repeated erase delivery.
+    RemoteErase.sealer = TestSealer
+    RemoteErase.onUnlocked(context)
+    assertFalse(RemoteErase.needsReconciliation)
+    phone.eraseWorks = false
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    phone.actions.clear()
+    phone.eraseWorks = true
+    RemoteErase.sealer = failSeal
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    assertEquals(emptyList<String>(), phone.actions)
+  }
+
+  @Test
+  fun `failed permission publication suppresses offers, offerToSend, and late endpoint callbacks`() {
+    assertEquals(RemoteErase.PairResult.PAIRED, RemoteErase.pair(context, ownerKey))
+    endpoint(ENDPOINT)
+    phone.actions.clear()
+
+    val failSeal = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun seal(plaintext: ByteArray): ByteArray = throw java.io.IOException("seal failed")
+    }
+    RemoteErase.sealer = failSeal
+    assertFalse(RemoteErase.setAllowed(context, lock = false, erase = true))
+    assertEquals(emptyList<String>(), phone.actions)
+    assertNull(RemoteErase.offerToSend(context))
+
+    endpoint("$ENDPOINT-late")
+    assertEquals(emptyList<String>(), phone.actions)
+    assertNull(RemoteErase.reconciledPairingForCopy(context))
+  }
+
+  @Test
+  fun `failed unused-record write, repair, and forget fail closed without stale publication`() {
+    val failSeal = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun seal(plaintext: ByteArray): ByteArray = throw java.io.IOException("seal failed")
+    }
+
+    // Unused-record write failure flags needsReconciliation.
+    RemoteErase.sealer = failSeal
+    RemoteErase.onUnlocked(context)
+    assertTrue(RemoteErase.needsReconciliation)
+
+    // Recover and pair, then corrupt record and fail repair during onUnlocked.
+    RemoteErase.sealer = TestSealer
+    RemoteErase.onUnlocked(context)
+    assertFalse(RemoteErase.needsReconciliation)
+    pairWith(erase = true)
+    confirm(phone.pairing!!)
+    RemoteEraseRecord.file(context).writeBytes(byteArrayOf(1, 2, 3))
+    phone.actions.clear()
+    RemoteErase.sealer = failSeal
+    RemoteErase.onUnlocked(context)
+    assertTrue(RemoteErase.needsReconciliation)
+    assertEquals(emptyList<String>(), phone.actions)
+
+    // Account change fails closed when encrypted pairing save fails during forget.
+    RemoteErase.sealer = TestSealer
+    RemoteErase.onUnlocked(context)
+    assertFalse(RemoteErase.needsReconciliation)
+    phone.savePairingWorks = false
+    assertFalse(InstallationRecovery.onAccountChanging(context, null, UUID.randomUUID().toString()))
+    assertTrue(RemoteErase.needsReconciliation)
+    assertNotNull(phone.pairing)
+  }
+
+  @Test
+  fun `retry rejects missing receipt, missing replay membership, changed commitment, clock rollback, and failed cleanup`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    assertTrue(RemoteEraseReceipt.exists(context))
+    phone.actions.clear()
+
+    // 1. Missing receipt (legacy pending record without verification receipt) -> Unresolved.
+    assertTrue(RemoteEraseReceipt.clear(context))
+    val missingReceipt = RemoteErase.retryPendingErase(context)
+    assertTrue(missingReceipt is RemoteErase.RetryResult.Unresolved)
+    assertEquals(emptyList<String>(), phone.actions)
+
+    // Re-accept to restore receipt, then remove replay membership from record.
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    phone.actions.clear()
+    val savedRec = RemoteEraseRecord.read(context, TestSealer)!!
+    assertTrue(RemoteEraseRecord.write(context, savedRec.copy(handled = emptyList()), TestSealer))
+    val missingReplay = RemoteErase.retryPendingErase(context)
+    assertTrue(missingReplay is RemoteErase.RetryResult.Unresolved)
+    assertEquals(emptyList<String>(), phone.actions)
+
+    // Restore valid record, then change commitment digest -> Unresolved.
+    assertTrue(RemoteEraseRecord.write(context, savedRec.copy(eraseDigest = RemoteEraseRecord.randomDigest()), TestSealer))
+    val mismatch = RemoteErase.retryPendingErase(context)
+    assertTrue(mismatch is RemoteErase.RetryResult.Unresolved)
+    assertEquals(emptyList<String>(), phone.actions)
+
+    // Restore valid record, then change active protected revision -> Unresolved.
+    assertTrue(RemoteEraseRecord.write(context, savedRec, TestSealer))
+    InstallationRecovery.setAdmissionForTest(
+      object : InstallationRecovery.InstallationAdmission {
+        override fun <T> transact(
+          context: Context,
+          operation: InstallationRecovery.Operation,
+          block: (InstallationRecovery.Transaction) -> T,
+        ): T = block(
+          object : InstallationRecovery.Transaction {
+            override val membershipRevision: Long = 1L
+            override val revisionsReadable: Boolean = true
+            override val legacyPairingAllowed: Boolean = true
+            override fun currentRevision(source: InstallationRecovery.Source): InstallationRecovery.ProtectedRevision =
+              InstallationRecovery.ProtectedRevision(source, "v2:different-revision", InstallationRecovery.RecoveryStatus.PENDING, pendingRef = id)
+            override fun authorizesCommand(source: InstallationRecovery.Source, expected: InstallationRecovery.ProtectedRevision?) = true
+            override fun publishRecovery(revision: InstallationRecovery.ProtectedRevision): Boolean = true
+          },
+        )
+      },
+    )
+    assertEquals(RemoteErase.RetryResult.Unresolved("revision_mismatch"), RemoteErase.retryPendingErase(context))
+    assertEquals(emptyList<String>(), phone.actions)
+    // Simulate restart back to durable SingleInstallationAdmission (reloads persisted revision from disk).
+    InstallationRecovery.setAdmissionForTest(null)
+    // Re-accept to clear needsReconciliation before clock/expiry checks.
+    RemoteErase.resetStateForTest()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    phone.actions.clear()
+
+    // Restore valid record, then roll back clock -> Unresolved (must not clear as expired).
+    assertTrue(RemoteEraseRecord.write(context, savedRec, TestSealer))
+    phone.time = savedRec.clockHighWater - RemoteRecoveryProtocol.CLOCK_TOLERANCE_SECONDS - 10
+    val rollback = RemoteErase.retryPendingErase(context)
+    assertEquals(RemoteErase.RetryResult.Unresolved("clock_rollback"), rollback)
+    assertEquals(id, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+
+    // Expire deadline, then fail cleanup write -> PersistenceFailed.
+    phone.time = savedRec.pendingEraseUntil + 10
+    val failSeal = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun seal(plaintext: ByteArray): ByteArray = throw java.io.IOException("disk full")
+    }
+    RemoteErase.sealer = failSeal
+    assertEquals(RemoteErase.RetryResult.PersistenceFailed, RemoteErase.retryPendingErase(context))
+    assertTrue(RemoteErase.needsReconciliation)
+  }
+
+  @Test
+  fun `replay saturation of all 32 entries fails closed and preserves pending membership`() {
+    pairWith(lock = true, erase = true)
+    phone.eraseWorks = false
+    // Fill the replay list through the normal publication path so the pending receipt
+    // and revision still authenticate the complete record.
+    repeat(RemoteEraseRecord.MAX_HANDLED - 1) {
+      assertEquals("locked", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.LOCK)))
+    }
+    val pendingId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, pendingId, untilCancelled = true)))
+    assertEquals(RemoteEraseRecord.MAX_HANDLED, RemoteEraseRecord.read(context, TestSealer)!!.handled.size)
+
+    // All 32 entries are live: new lock command must fail closed without evicting pendingId.
+    assertEquals("replay_capacity", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.LOCK)))
+    val after = RemoteEraseRecord.read(context, TestSealer)!!
+    assertTrue(after.handled.any { it.commandId == pendingId })
+
+    // Repeating the pending erase itself refreshes retention without failing capacity.
+    phone.eraseWorks = true
+    assertEquals("erased", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, pendingId, untilCancelled = true)))
+  }
+
+  @Test
+  fun `record plaintext stays 865 bytes and rejects malformed unused slots, negative timestamps, and duplicates`() {
+    val encoded = RemoteEraseRecord.unused().encode()
+    assertEquals(865, RemoteEraseRecord.SIZE)
+    assertEquals(865, encoded.size)
+    assertEquals(RemoteEraseRecord.ReadResult.Loaded::class.java, RemoteEraseRecord.readResult(context, TestSealer).let {
+      RemoteEraseRecord.write(context, RemoteEraseRecord.unused(), TestSealer)
+      RemoteEraseRecord.readResult(context, TestSealer)
+    }::class.java)
+
+    // Negative highWater -> rejected as Unreadable.
+    val badHighWater = encoded.copyOf()
+    java.nio.ByteBuffer.wrap(badHighWater, 1 + 64, 8).putLong(-1L)
+    RemoteEraseRecord.file(context).writeBytes(TestSealer.seal(badHighWater))
+    assertEquals(RemoteEraseRecord.ReadResult.Unreadable, RemoteEraseRecord.readResult(context, TestSealer))
+
+    // Malformed unused slot (zero UUID with non-zero timestamp) -> rejected as Unreadable.
+    val badUnused = encoded.copyOf()
+    java.nio.ByteBuffer.wrap(badUnused, 1 + 64 + 8 + 24 + 16, 8).putLong(12345L)
+    RemoteEraseRecord.file(context).writeBytes(TestSealer.seal(badUnused))
+    assertEquals(RemoteEraseRecord.ReadResult.Unreadable, RemoteEraseRecord.readResult(context, TestSealer))
+
+    // Duplicate replay IDs -> rejected as Unreadable.
+    val dupId = UUID.randomUUID().toString()
+    val dupRec = RemoteEraseRecord.unused().copy(
+      handled = listOf(RemoteEraseRecord.Handled(dupId, 100L), RemoteEraseRecord.Handled(dupId, 200L)),
+    )
+    RemoteEraseRecord.file(context).writeBytes(TestSealer.seal(dupRec.encode()))
+    assertEquals(RemoteEraseRecord.ReadResult.Unreadable, RemoteEraseRecord.readResult(context, TestSealer))
+  }
+
+  @Test
+  fun `v2 startup retry survives process restart and unrelated v1 writes without reaccepting`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Unrelated v1 write updates V1 revision only, leaving V2 revision intact.
+    val v1Sealer = object : RemoteRecoveryStore.Sealer {
+      override fun seal(plaintext: ByteArray): String = "v1:" + Base64.getEncoder().encodeToString(plaintext)
+      override fun unseal(serialized: String): ByteArray = Base64.getDecoder().decode(serialized.removePrefix("v1:"))
+    }
+    assertTrue(RemoteRecoveryStore.pairControllerKey(context, ownerKey, "Laptop", sealer = v1Sealer) is RemoteRecoveryStore.MutationResult.Updated)
+
+    // Simulate process restart: fresh SingleInstallationAdmission with empty RAM, disk files intact.
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.actions.clear()
+    phone.eraseWorks = true
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+  @Test
+  fun `failed replacement record write preserves previously committed v2 receipt and pending authority`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val firstId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, firstId, untilCancelled = true)))
+
+    // Block replacing collie-aux-state on the second erase command while receipt staging succeeds.
+    val secondId = UUID.randomUUID().toString()
+    var sealCalls = 0
+    val failOnRecordWrite = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun seal(plaintext: ByteArray): ByteArray {
+        sealCalls++
+        // First seal call stages the replacement receipt; second seal call writes collie-aux-state.
+        if (sealCalls == 2) throw java.io.IOException("record write failed")
+        return TestSealer.seal(plaintext)
+      }
+    }
+    RemoteErase.sealer = failOnRecordWrite
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, secondId, untilCancelled = true)))
+
+    // Previous committed receipt and pending record for firstId must still be valid and retryable.
+    RemoteErase.sealer = TestSealer
+    assertFalse(RemoteEraseReceipt.stagingFile(context).exists())
+    assertEquals(firstId, RemoteEraseRecord.read(context, TestSealer)!!.pendingEraseId)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+
+  @Test
+  fun `permission changes and fresh commands fence properly around pending erase and reconciliation`() {
+    pairWith(lock = true, erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Permission changes and passphrase disable must be fenced while pending erase exists.
+    assertFalse(RemoteErase.setAllowed(context, lock = false))
+    assertFalse(RemoteErase.onPassphraseDisabled(context))
+
+    // Reconcile-authority-only never enqueues offers or registers push (safe before AppDependencies init).
+    phone.actions.clear()
+    RemoteErase.reconcileAuthorityOnly(context)
+    assertEquals(emptyList<String>(), phone.actions)
+
+    // When needsReconciliation is true, fresh command handling fails closed and isOfferStillCurrent is false.
+    RemoteErase.sealer = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun seal(plaintext: ByteArray): ByteArray = throw java.io.IOException("disk full")
+    }
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    assertTrue(RemoteErase.needsReconciliation)
+    RemoteErase.sealer = TestSealer
+    assertEquals("reconciliation_required", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.LOCK)))
+    assertFalse(RemoteErase.isOfferStillCurrent(context, phone.pairing!!))
+  }
+
+  @Test
+  fun `erase releases recovery monitors before invoking platform clear and claims single-flight lock`() {
+    pairWith(erase = true)
+    var heldLifecycleMonitor = true
+    var executionClaimed = false
+    RemoteErase.host = object : RemoteErase.Host by phone {
+      override fun eraseApp(context: Context): Boolean {
+        heldLifecycleMonitor = Thread.holdsLock(UnifiedPushLifecycle.monitor)
+        executionClaimed = InstallationRecovery.isEraseInFlight()
+        return true
+      }
+    }
+    assertEquals("erased", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE)))
+    assertFalse("UnifiedPushLifecycle.monitor must not be held during OS clear", heldLifecycleMonitor)
+    assertTrue("Installation-wide execution claim must be held during OS clear", executionClaimed)
+    assertFalse("Execution claim must be released after OS clear returns", InstallationRecovery.isEraseInFlight())
+  }
+
+  @Test
+  fun `failed revision publication does not authorize v2 startup retry after restart`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    // Reject revision publication while record and receipt writes succeed.
+    val originalAdmission = InstallationRecovery.admission
+    InstallationRecovery.setAdmissionForTest(
+      object : InstallationRecovery.InstallationAdmission {
+        override fun <T> transact(
+          context: Context,
+          operation: InstallationRecovery.Operation,
+          block: (InstallationRecovery.Transaction) -> T,
+        ): T = originalAdmission.transact(context, operation) { inner ->
+          block(
+            object : InstallationRecovery.Transaction by inner {
+              override fun publishRecovery(revision: InstallationRecovery.ProtectedRevision): Boolean = false
+            },
+          )
+        }
+      },
+    )
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Simulate process restart with real durable admission: rollback restored non-pending state so retry does nothing.
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.NoPending, RemoteErase.retryPendingErase(context))
+    assertEquals(emptyList<String>(), phone.actions)
+
+    // Also simulate a crash after writing the pending record before revision publication (no rollback):
+    // the old PAIRED revision must still refuse to authorize startup retry.
+    val loaded = (RemoteEraseRecord.readResult(context, TestSealer) as RemoteEraseRecord.ReadResult.Loaded).record
+    val until = phone.time + 3600
+    assertTrue(
+      RemoteEraseRecord.write(
+        context,
+        loaded.copy(
+          pendingEraseId = id,
+          pendingEraseUntil = until,
+          handled = listOf(RemoteEraseRecord.Handled(id, until + 600)),
+        ),
+        TestSealer,
+      ),
+    )
+    assertEquals(RemoteErase.RetryResult.Unresolved("revision_not_pending"), RemoteErase.retryPendingErase(context))
+    assertEquals(emptyList<String>(), phone.actions)
+  }
+
+  @Test
+  fun `crashed extended-deadline staging preserves original valid committed v2 receipt`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Advance time so a repeated erase stages an extended usableUntil, then fail writing collie-aux-state.
+    phone.time += 600
+    var sealCount = 0
+    RemoteErase.sealer = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun seal(plaintext: ByteArray): ByteArray {
+        sealCount++
+        if (sealCount == 2) throw java.io.IOException("simulated crash after staging extended receipt")
+        return TestSealer.seal(plaintext)
+      }
+    }
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Also simulate a crash leaving the extended staging file still on disk before discard.
+    RemoteErase.sealer = TestSealer
+    val committedReceipt = (RemoteEraseReceipt.readResult(context, TestSealer, id) as RemoteEraseReceipt.ReadResult.Loaded).receipt
+    assertTrue(RemoteEraseReceipt.stage(context, committedReceipt.copy(usableUntil = committedReceipt.usableUntil + 600), TestSealer))
+
+    // Restart retry must NOT promote the mismatched extended staging receipt; it must keep and use the original valid one.
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+
+  @Test
+  fun `same-deadline staged receipt with unpublished revision does not overwrite valid committed receipt`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    val committedReceipt = (RemoteEraseReceipt.readResult(context, TestSealer, id) as RemoteEraseReceipt.ReadResult.Loaded).receipt
+    // Simulate a crash after staging a repeated same-deadline receipt with a fresh unpublished revision UUID.
+    assertTrue(
+      RemoteEraseReceipt.stage(
+        context,
+        committedReceipt.copy(protectedRevision = "v2:pending:$id:${committedReceipt.usableUntil}:unpublished"),
+        TestSealer,
+      ),
+    )
+
+    // Restart retry must reject/discard the unpublished staging receipt and keep the original committed one valid.
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+
+    // Also verify failed publishRecovery during a repeated erase AFTER extending the deadline
+    // preserves the previous record and committed receipt together so startup retry still succeeds.
+    phone.eraseWorks = false
+    phone.time += 600
+    val originalAdmission = InstallationRecovery.admission
+    InstallationRecovery.setAdmissionForTest(
+      object : InstallationRecovery.InstallationAdmission {
+        override fun <T> transact(
+          context: Context,
+          operation: InstallationRecovery.Operation,
+          block: (InstallationRecovery.Transaction) -> T,
+        ): T = originalAdmission.transact(context, operation) { inner ->
+          block(
+            object : InstallationRecovery.Transaction by inner {
+              override fun publishRecovery(revision: InstallationRecovery.ProtectedRevision): Boolean = false
+            },
+          )
+        }
+      },
+    )
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    InstallationRecovery.setAdmissionForTest(null)
+    val recordAfterFailure = (RemoteEraseRecord.readResult(context, TestSealer) as RemoteEraseRecord.ReadResult.Loaded).record
+    assertEquals(committedReceipt.usableUntil, recordAfterFailure.pendingEraseUntil)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+
+  @Test
+  fun `repeated erase promotes previously published staged receipt before reusing staging`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Simulate a previous promotion failure: move the committed receipt back to staging so staging holds the only valid copy.
+    val committedFile = RemoteEraseReceipt.file(context)
+    val stagingFile = RemoteEraseReceipt.stagingFile(context)
+    assertTrue(committedFile.renameTo(stagingFile))
+    assertFalse(committedFile.exists())
+    assertTrue(stagingFile.exists())
+
+    // Repeated erase fails publishRecovery: original published staged receipt must be promoted first and survive rollback.
+    phone.time += 600
+    val originalAdmission = InstallationRecovery.admission
+    InstallationRecovery.setAdmissionForTest(
+      object : InstallationRecovery.InstallationAdmission {
+        override fun <T> transact(
+          context: Context,
+          operation: InstallationRecovery.Operation,
+          block: (InstallationRecovery.Transaction) -> T,
+        ): T = originalAdmission.transact(context, operation) { inner ->
+          block(
+            object : InstallationRecovery.Transaction by inner {
+              override fun publishRecovery(revision: InstallationRecovery.ProtectedRevision): Boolean = false
+            },
+          )
+        }
+      },
+    )
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    InstallationRecovery.setAdmissionForTest(null)
+    assertTrue(committedFile.exists())
+
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+    assertFalse(stagingFile.exists())
+  }
+
+
+  @Test
+  fun `transient unseal failure on published staged receipt refuses reuse and preserves receipt for retry`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Move committed receipt back to staging so staging holds the only valid copy.
+    val committedFile = RemoteEraseReceipt.file(context)
+    val stagingFile = RemoteEraseReceipt.stagingFile(context)
+    assertTrue(committedFile.renameTo(stagingFile))
+    assertFalse(committedFile.exists())
+    assertTrue(stagingFile.exists())
+
+    // Fail only the second unseal call (first reads RemoteEraseRecord, second reads staged receipt).
+    var unsealCount = 0
+    RemoteErase.sealer = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun unseal(ciphertext: ByteArray): ByteArray {
+        unsealCount++
+        if (unsealCount == 2) throw java.io.IOException("transient keystore unseal failure")
+        return TestSealer.unseal(ciphertext)
+      }
+    }
+    phone.time += 600
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    assertTrue(stagingFile.exists())
+
+    // Restore working sealer: staged receipt is intact and startup retry promotes and executes it.
+    RemoteErase.sealer = TestSealer
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+  @Test
+  fun `transient unseal failure during retry preserves both old committed and published staged receipts`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val firstId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, firstId, untilCancelled = true)))
+    val oldCommittedBytes = RemoteEraseReceipt.file(context).readBytes()
+
+    // Publish a replacement erase, then simulate a crash right after publish before promoteStaged:
+    // staging holds the active replacement receipt while committed still holds the older receipt.
+    phone.time += 600
+    val secondId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, secondId, untilCancelled = true)))
+    val committedFile = RemoteEraseReceipt.file(context)
+    val stagingFile = RemoteEraseReceipt.stagingFile(context)
+    assertTrue(committedFile.renameTo(stagingFile))
+    committedFile.writeBytes(oldCommittedBytes)
+    assertTrue(committedFile.exists())
+    assertTrue(stagingFile.exists())
+
+    // Fail the second unseal call (first reads RemoteEraseRecord, second reads staged receipt).
+    var unsealCount = 0
+    RemoteErase.sealer = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun unseal(ciphertext: ByteArray): ByteArray {
+        unsealCount++
+        if (unsealCount == 2) throw java.io.IOException("transient keystore unseal failure")
+        return TestSealer.unseal(ciphertext)
+      }
+    }
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Unresolved("receipt_unreadable"), RemoteErase.retryPendingErase(context))
+    assertEquals(emptyList<String>(), phone.actions)
+    assertTrue(committedFile.exists())
+    assertTrue(stagingFile.exists())
+
+    // Restore working sealer: retry promotes the preserved active staged receipt and executes the erase.
+    RemoteErase.sealer = TestSealer
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+  @Test
+  fun `crash between staging extended erase and revision publication preserves original retry`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    val originalRecord = (RemoteEraseRecord.readResult(context, TestSealer) as RemoteEraseRecord.ReadResult.Loaded).record
+    val originalReceipt = (RemoteEraseReceipt.readResult(context, TestSealer, id) as RemoteEraseReceipt.ReadResult.Loaded).receipt
+
+    // Simulate process death after staging BOTH extended record and extended receipt, BEFORE publishRecovery runs:
+    // committed files and published revision still hold original t1, while staging files hold t2.
+    val extendedUntil = originalRecord.pendingEraseUntil + 600
+    assertTrue(RemoteEraseRecord.stage(context, originalRecord.copy(pendingEraseUntil = extendedUntil), TestSealer))
+    assertTrue(
+      RemoteEraseReceipt.stage(
+        context,
+        originalReceipt.copy(usableUntil = extendedUntil, protectedRevision = "v2:pending:$id:$extendedUntil:unpublished"),
+        TestSealer,
+      ),
+    )
+
+    // Restart retry must discard the unpublished staged files and execute the original committed erase before t1.
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+    assertFalse(RemoteEraseRecord.stagingFile(context).exists())
+    assertFalse(RemoteEraseReceipt.stagingFile(context).exists())
+  }
+
+  @Test
+  fun `crash after publication before promoting staged record and receipt promotes both on startup retry`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val firstId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, firstId, untilCancelled = true)))
+    val oldRecordBytes = RemoteEraseRecord.file(context).readBytes()
+    val oldReceiptBytes = RemoteEraseReceipt.file(context).readBytes()
+
+    // Publish a replacement erase, then simulate a crash right after publishRecovery before EITHER staging file promoted.
+    phone.time += 600
+    val secondId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, secondId, untilCancelled = true)))
+    assertTrue(RemoteEraseRecord.file(context).renameTo(RemoteEraseRecord.stagingFile(context)))
+    RemoteEraseRecord.file(context).writeBytes(oldRecordBytes)
+    assertTrue(RemoteEraseReceipt.file(context).renameTo(RemoteEraseReceipt.stagingFile(context)))
+    RemoteEraseReceipt.file(context).writeBytes(oldReceiptBytes)
+
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+    assertFalse(RemoteEraseRecord.stagingFile(context).exists())
+    assertFalse(RemoteEraseReceipt.stagingFile(context).exists())
+    val promoted = (RemoteEraseRecord.readResult(context, TestSealer) as RemoteEraseRecord.ReadResult.Loaded).record
+    assertEquals(secondId, promoted.pendingEraseId)
+  }
+
+  @Test
+  fun `crash after staging first erase before publication recovers pairing on unlock`() {
+    pairWith(erase = true)
+    val pairedRecord = (RemoteEraseRecord.readResult(context, TestSealer) as RemoteEraseRecord.ReadResult.Loaded).record
+    val cmdId = UUID.randomUUID().toString()
+    val until = phone.time + 3600
+
+    // Simulate process death right after staging first erase's record and receipt, before publishRecovery.
+    val stagedRecord = pairedRecord.copy(
+      pendingEraseId = cmdId,
+      pendingEraseUntil = until,
+      handled = listOf(RemoteEraseRecord.Handled(cmdId, until + 600)),
+    )
+    assertTrue(RemoteEraseRecord.stage(context, stagedRecord, TestSealer))
+    val stagedReceipt = RemoteEraseReceipt(
+      version = RemoteEraseReceipt.VERSION,
+      commitmentHex = RemoteEraseReceipt.encodeHex(stagedRecord.digest(RemoteRecoveryProtocol.Action.ERASE)),
+      product = RemoteRecoveryProtocol.expectedProduct(),
+      installationId = phone.pairing!!.installationId,
+      enrollmentGeneration = phone.pairing!!.generation,
+      commandId = cmdId,
+      action = RemoteRecoveryProtocol.Action.ERASE,
+      deliveryMode = RemoteRecoveryProtocol.DeliveryMode.UNTIL_RECONNECT,
+      controllerPublicKey = ownerKey,
+      commandFrame = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(96) { 0x42 }),
+      usableUntil = until,
+      protectedRevision = "v2:pending:$cmdId:$until:unpublished",
+    )
+    assertTrue(RemoteEraseReceipt.stage(context, stagedReceipt, TestSealer))
+
+    // Unlock reconciliation discards the uncommitted staging files and restores normal pairing operation.
+    RemoteErase.onUnlocked(context)
+    assertFalse(RemoteErase.needsReconciliation)
+    assertFalse(RemoteEraseRecord.stagingFile(context).exists())
+    assertFalse(RemoteEraseReceipt.stagingFile(context).exists())
+    assertNotNull(RemoteErase.offerToSend(context))
+  }
+
+  @Test
+  fun `successful retry validation clears reconciliation flag so replacement erase can proceed`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val firstId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, firstId, untilCancelled = true)))
+
+    // Transient unreadable receipt sets needsReconciliation = true.
+    var unsealCount = 0
+    RemoteErase.sealer = object : RemoteEraseRecord.Sealer by TestSealer {
+      override fun unseal(ciphertext: ByteArray): ByteArray {
+        unsealCount++
+        if (unsealCount == 2) throw java.io.IOException("transient keystore failure")
+        return TestSealer.unseal(ciphertext)
+      }
+    }
+    assertEquals(RemoteErase.RetryResult.Unresolved("receipt_unreadable"), RemoteErase.retryPendingErase(context))
+    assertTrue(RemoteErase.needsReconciliation)
+
+    // Subsequent retry validates cleanly (even though Android still refuses the erase) and clears needsReconciliation.
+    RemoteErase.sealer = TestSealer
+    assertEquals(RemoteErase.RetryResult.EraseFailed, RemoteErase.retryPendingErase(context))
+    assertFalse(RemoteErase.needsReconciliation)
+
+    // A replacement authenticated erase must now be accepted instead of failing with reconciliation_required.
+    phone.time += 600
+    phone.eraseWorks = true
+    phone.actions.clear()
+    val secondId = UUID.randomUUID().toString()
+    assertEquals("erased", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, secondId, untilCancelled = true)))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+  @Test
+  fun `endpoint update with both permissions disabled keeps offer deliverable`() {
+    pairWith(erase = true)
+    RemoteErase.onOfferSent(RemoteErase.offerToSend(context)!!)
+    assertTrue(RemoteErase.setAllowed(context, erase = false))
+    phone.actions.clear()
+
+    val newEndpoint = "https://push.example/new-endpoint"
+    endpoint(newEndpoint)
+    assertFalse(RemoteErase.needsReconciliation)
+    assertTrue(phone.actions.contains("offer"))
+    val offer = RemoteErase.offerToSend(context)
+    assertNotNull(offer)
+    assertEquals(newEndpoint, offer!!.endpoint)
+    assertTrue(RemoteErase.isOfferStillCurrent(context, offer))
+  }
+
+  @Test
+  fun `uncertain revision publication that committed on disk preserves staging and succeeds on retry`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val firstId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, firstId, untilCancelled = true)))
+
+    // Replacement erase: revision publication writes to disk (commits) but reports false (e.g. verification read error).
+    phone.time += 600
+    val secondId = UUID.randomUUID().toString()
+    val originalAdmission = InstallationRecovery.admission
+    InstallationRecovery.setAdmissionForTest(
+      object : InstallationRecovery.InstallationAdmission {
+        override fun <T> transact(
+          context: Context,
+          operation: InstallationRecovery.Operation,
+          block: (InstallationRecovery.Transaction) -> T,
+        ): T = originalAdmission.transact(context, operation) { inner ->
+          block(
+            object : InstallationRecovery.Transaction by inner {
+              override fun publishRecovery(revision: InstallationRecovery.ProtectedRevision): Boolean {
+                assertTrue(inner.publishRecovery(revision))
+                return false
+              }
+            },
+          )
+        }
+      },
+    )
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, secondId, untilCancelled = true)))
+    // Staging files must remain preserved until reconciliation against the readable revision.
+    assertTrue(RemoteEraseRecord.stagingFile(context).exists())
+    assertTrue(RemoteEraseReceipt.stagingFile(context).exists())
+
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+    assertFalse(RemoteEraseRecord.stagingFile(context).exists())
+    assertFalse(RemoteEraseReceipt.stagingFile(context).exists())
+    val promoted = (RemoteEraseRecord.readResult(context, TestSealer) as RemoteEraseRecord.ReadResult.Loaded).record
+    assertEquals(secondId, promoted.pendingEraseId)
+  }
+
+  @Test
+  fun `transient unreadable revision refuses staged receipt reuse and preserves receipt for recovery`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val id = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+
+    // Simulate crash between record promotion and receipt promotion: only staged receipt exists.
+    val committedReceipt = RemoteEraseReceipt.file(context)
+    val stagedReceipt = RemoteEraseReceipt.stagingFile(context)
+    assertTrue(committedReceipt.renameTo(stagedReceipt))
+    assertFalse(committedReceipt.exists())
+    assertTrue(stagedReceipt.exists())
+
+    // Simulate transient unreadable revision state (currentRevision returns null, publishRecovery returns false).
+    val revFile = java.io.File(context.noBackupFilesDir, InstallationRecovery.REVISION_FILE_NAME)
+    val savedRevBytes = revFile.readBytes()
+    revFile.writeBytes("{transient-corrupt".toByteArray())
+
+    phone.time += 600
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, id, untilCancelled = true)))
+    assertTrue(stagedReceipt.exists())
+
+    // Restore readable revision state: preserved staged receipt promotes and executes cleanly on retry.
+    revFile.writeBytes(savedRevBytes)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+  }
+
+  @Test
+  fun `legacy pending revision without recordDigestHex recovers after failed replacement publication`() {
+    pairWith(erase = true)
+    phone.eraseWorks = false
+    val firstId = UUID.randomUUID().toString()
+    assertEquals("erase_failed", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, firstId, untilCancelled = true)))
+
+    // Rewrite the stored revision to a legacy format with record_digest_hex = null.
+    val committedReceipt = (RemoteEraseReceipt.readResult(context, TestSealer, firstId) as RemoteEraseReceipt.ReadResult.Loaded).receipt
+    assertTrue(
+      InstallationRecovery.admission.transact(context, InstallationRecovery.Operation.RECONCILE) { tx ->
+        tx.publishRecovery(
+          InstallationRecovery.ProtectedRevision(
+            source = InstallationRecovery.Source.V2,
+            id = committedReceipt.protectedRevision!!,
+            status = InstallationRecovery.RecoveryStatus.PENDING,
+            pendingRef = firstId,
+            recordDigestHex = null,
+          ),
+        )
+      },
+    )
+
+    // Replacement erase stages both files and fails publication without committing.
+    phone.time += 600
+    val secondId = UUID.randomUUID().toString()
+    val originalAdmission = InstallationRecovery.admission
+    InstallationRecovery.setAdmissionForTest(
+      object : InstallationRecovery.InstallationAdmission {
+        override fun <T> transact(
+          context: Context,
+          operation: InstallationRecovery.Operation,
+          block: (InstallationRecovery.Transaction) -> T,
+        ): T = originalAdmission.transact(context, operation) { inner ->
+          block(
+            object : InstallationRecovery.Transaction by inner {
+              override fun publishRecovery(revision: InstallationRecovery.ProtectedRevision): Boolean = false
+            },
+          )
+        }
+      },
+    )
+    assertEquals("not_saved", RemoteErase.onCommand(context, command(RemoteRecoveryProtocol.Action.ERASE, secondId, untilCancelled = true)))
+    assertTrue(RemoteEraseRecord.stagingFile(context).exists())
+
+    // Restart retry must discard the uncommitted replacement staging and execute the original legacy erase.
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.eraseWorks = true
+    phone.actions.clear()
+    assertEquals(RemoteErase.RetryResult.Erased, RemoteErase.retryPendingErase(context))
+    assertEquals(listOf("erase"), phone.actions)
+    assertFalse(RemoteEraseRecord.stagingFile(context).exists())
+    assertFalse(RemoteEraseReceipt.stagingFile(context).exists())
+  }
+
+  @Test
+  fun `revoking v2 erase invalidates locked-phone record before encrypted pairing save`() {
+    pairWith(erase = true)
+    val oldErase = command(RemoteRecoveryProtocol.Action.ERASE)
+    // Fail the encrypted DB pairing save when disabling erase: the locked-phone record must ALREADY be invalidated.
+    phone.savePairingWorks = false
+    assertFalse(RemoteErase.setAllowed(context, erase = false))
+    assertTrue(RemoteErase.needsReconciliation)
+
+    // Simulate restart before unlock reconciliation: old erase commitment must already be rejected on disk.
+    RemoteErase.resetStateForTest()
+    InstallationRecovery.setAdmissionForTest(null)
+    phone.unlocked = false
+    assertEquals("installation_mismatch", RemoteErase.onCommand(context, oldErase))
   }
 
   private fun pairWith(lock: Boolean = false, erase: Boolean = false) {

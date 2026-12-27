@@ -419,13 +419,23 @@ class DonationTest(unittest.TestCase):
         self.assertEqual('<p>a</p>\n<p>b</p>', page)
         self.assertFalse((out / build.DONATION_QR).exists())
 
+    def test_real_page_without_an_address_keeps_other_providers_and_omits_crypto(self):
+        out = self.build_with(self.monero(''))
+        page = (out / 'index.html').read_text()
+        self.assertNotIn('{{', page)
+        self.assertNotIn('<details class="crypto-donate"', page)
+        self.assertNotIn('id="donation-address-label"', page)
+        self.assertIn('href="https://github.com/sponsors/0cwa"', page)
+        self.assertIn('href="https://liberapay.com/Collie/"', page)
+        self.assertFalse((out / build.DONATION_QR).exists())
+
     def test_real_page_shows_address_uri_and_a_matching_qr_code(self):
         out = self.build_with(self.monero())
         page = (out / 'index.html').read_text()
         self.assertNotIn('{{', page)
         self.assertNotIn('donation:start', page)
         # The public fragments and provider choices also work without scripts.
-        self.assertIn('<h3 id="donate-title" tabindex="-1">', page)
+        self.assertIn('<h2 id="donate-title" tabindex="-1">', page)
         self.assertIn('<details class="crypto-donate" open>', page)
         self.assertIn('id="donation-address-label"', page)
         self.assertIn('href="https://github.com/sponsors/0cwa"', page)

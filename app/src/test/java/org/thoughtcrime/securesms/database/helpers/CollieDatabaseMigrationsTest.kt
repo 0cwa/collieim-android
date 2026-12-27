@@ -35,6 +35,7 @@ import org.signal.core.util.requireLong
 import org.signal.core.util.requireString
 import org.signal.storage.database.DatabaseSecret
 import org.thoughtcrime.securesms.database.CollieDeleteSanitizer
+import org.thoughtcrime.securesms.database.IncomingFollowUpTable
 import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.SQLiteDatabase
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -92,7 +93,7 @@ class CollieDatabaseMigrationsTest {
   @Test
   fun signalDatabaseVersionStaysAlignedWithUpstream342() {
     assertThat(SignalDatabaseMigrations.DATABASE_VERSION).isEqualTo(342)
-    assertThat(CollieDatabaseMigrations.DATABASE_VERSION).isEqualTo(6)
+    assertThat(CollieDatabaseMigrations.DATABASE_VERSION).isEqualTo(7)
   }
 
   @Test
@@ -114,6 +115,27 @@ class CollieDatabaseMigrationsTest {
       MessageTable.INDEX_THREAD_SHARED_LINK_DATE,
       MessageTable.INDEX_LOCAL_MESSAGE_EXPIRY
     )
+    assertThat(SqlUtil.tableExists(db, IncomingFollowUpTable.DELIVERY)).isTrue()
+    assertThat(SqlUtil.tableExists(db, IncomingFollowUpTable.WORK)).isTrue()
+    assertThat(SqlUtil.tableExists(db, IncomingFollowUpTable.EARLY)).isTrue()
+  }
+
+  @Test
+  fun collieVersionSixUpgradesToAddIncomingFollowUpTablesWithoutChangingSignalVersion() {
+    val db = freshDatabaseRule.writeableDatabase
+    db.version = SignalDatabaseMigrations.DATABASE_VERSION
+    db.execSQL("DROP TABLE ${IncomingFollowUpTable.DELIVERY}")
+    db.execSQL("DROP TABLE ${IncomingFollowUpTable.WORK}")
+    db.execSQL("DROP TABLE ${IncomingFollowUpTable.EARLY}")
+    db.execSQL("UPDATE ${CollieDatabaseMigrations.META_TABLE_NAME} SET schema_version = 6")
+
+    createSignalDatabaseHelper().ensureCollieSchemaOnOpen(db)
+
+    assertThat(db.version).isEqualTo(SignalDatabaseMigrations.DATABASE_VERSION)
+    assertThat(CollieDatabaseMigrations.getAppliedVersion(db)).isEqualTo(CollieDatabaseMigrations.DATABASE_VERSION)
+    assertThat(SqlUtil.tableExists(db, IncomingFollowUpTable.DELIVERY)).isTrue()
+    assertThat(SqlUtil.tableExists(db, IncomingFollowUpTable.WORK)).isTrue()
+    assertThat(SqlUtil.tableExists(db, IncomingFollowUpTable.EARLY)).isTrue()
   }
 
   @Test

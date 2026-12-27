@@ -38,6 +38,7 @@ import org.thoughtcrime.securesms.database.MentionTable;
 import org.thoughtcrime.securesms.database.MessageTable;
 import org.thoughtcrime.securesms.database.ThreadTable;
 import org.thoughtcrime.securesms.database.OneTimePreKeyTable;
+import org.thoughtcrime.securesms.database.IncomingFollowUpTable;
 import org.thoughtcrime.securesms.database.PendingRetryReceiptTable;
 import org.thoughtcrime.securesms.database.PollTables;
 import org.thoughtcrime.securesms.database.ReactionTable;
@@ -103,6 +104,9 @@ public class FullBackupExporter extends FullBackupBase {
       SenderKeyTable.TABLE_NAME,
       SenderKeySharedTable.TABLE_NAME,
       PendingRetryReceiptTable.TABLE_NAME,
+      IncomingFollowUpTable.DELIVERY,
+      IncomingFollowUpTable.WORK,
+      IncomingFollowUpTable.EARLY,
       AvatarPickerDatabase.TABLE_NAME,
       RemappedRecordTables.Recipients.TABLE_NAME,
       RemappedRecordTables.Threads.TABLE_NAME,
@@ -385,6 +389,11 @@ public class FullBackupExporter extends FullBackupBase {
     }
 
     outputOrder.add(current);
+  }
+
+  @VisibleForTesting
+  public static boolean isTableContentBlocklisted(@NonNull String table) {
+    return TABLE_CONTENT_BLOCKLIST.contains(table);
   }
 
   @VisibleForTesting

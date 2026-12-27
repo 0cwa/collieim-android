@@ -35,6 +35,16 @@ class PendingRetryReceiptCache @VisibleForTesting constructor(
     }
   }
 
+  /** The worker's current transaction owns this row. Invalidate the cache only after commit. */
+  internal fun insertForCommit(author: RecipientId, authorDevice: Int, sentTimestamp: Long, receivedTimestamp: Long, threadId: Long): Long? {
+    if (!RemoteConfig.retryReceipts) return null
+    check(SignalDatabase.inTransaction)
+    val id = database.insert(author, authorDevice, sentTimestamp, receivedTimestamp, threadId).id
+    check(id > 0)
+    SignalDatabase.runPostSuccessfulTransaction("incoming-retry-cache") { clear() }
+    return id
+  }
+
   fun get(author: RecipientId, sentTimestamp: Long): PendingRetryReceiptModel? {
     if (!RemoteConfig.retryReceipts) return null
     ensurePopulated()
@@ -64,8 +74,6 @@ class PendingRetryReceiptCache @VisibleForTesting constructor(
   }
 
   fun clear() {
-    if (!RemoteConfig.retryReceipts) return
-
     synchronized(pendingRetries) {
       pendingRetries.clear()
       populated = false

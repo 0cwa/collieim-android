@@ -6,7 +6,6 @@ import org.thoughtcrime.securesms.database.model.ServiceMessageId
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.messages.MessageContentProcessor
-import org.thoughtcrime.securesms.util.EarlyMessageCacheEntry
 
 /**
  * A job that should be enqueued whenever we process a message that we think has arrived "early" (see [org.thoughtcrime.securesms.util.EarlyMessageCache]).
@@ -40,14 +39,15 @@ class PushProcessEarlyMessagesJob private constructor(parameters: Parameters) : 
       Log.i(TAG, "There are ${earlyIds.size} items in the early message cache with matches.")
 
       for (id: ServiceMessageId in earlyIds) {
-        val earlyEntries: List<EarlyMessageCacheEntry>? = AppDependencies.earlyMessageCache.retrieve(id.sender, id.sentTimestamp)
-
-        if (earlyEntries != null) {
+        var found = false
+        AppDependencies.earlyMessageCache.consume(id.sender, id.sentTimestamp) { earlyEntries ->
+          found = true
           for (entry in earlyEntries) {
             Log.i(TAG, "[${id.sentTimestamp}] Processing early V2 content for $id")
             MessageContentProcessor.create(context).process(entry.envelope, entry.content, entry.metadata, entry.serverDeliveredTimestamp, processingEarlyContent = true)
           }
-        } else {
+        }
+        if (!found) {
           Log.w(TAG, "[${id.sentTimestamp}] Saw $id in the cache, but when we went to retrieve it, it was already gone.")
         }
       }

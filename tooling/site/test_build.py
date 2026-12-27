@@ -424,6 +424,7 @@ class DonationTest(unittest.TestCase):
         page = (out / 'index.html').read_text()
         self.assertNotIn('{{', page)
         self.assertNotIn('<details class="crypto-donate"', page)
+        self.assertNotIn('href="#donation-address-label" data-donation-open', page)
         self.assertNotIn('id="donation-address-label"', page)
         self.assertIn('href="https://github.com/sponsors/0cwa"', page)
         self.assertIn('href="https://liberapay.com/Collie/"', page)

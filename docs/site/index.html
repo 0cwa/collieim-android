@@ -494,8 +494,8 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
     if (location.hash === '#donation-address-label' && donation) {
       donation.open = true;
       const addressLabel = document.querySelector('#donation-address-label');
-      addressLabel.focus({ preventScroll: true });
-      addressLabel.scrollIntoView({ block: 'center', behavior: 'instant' });
+      addressLabel?.focus({ preventScroll: true });
+      addressLabel?.scrollIntoView({ block: 'center', behavior: 'instant' });
     } else if (location.hash === '#donate-title') {
       const title = document.querySelector('#donate-title');
       title?.focus({ preventScroll: true });

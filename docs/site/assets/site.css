@@ -292,10 +292,10 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 .donate-grid{position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;margin-block-start:clamp(24px,3.5vw,34px)}
 .donate-card{background:rgba(255,248,240,.045);border:1px solid rgba(183,197,151,.18);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:12px;min-width:0;transition:border-color .2s,background-color .2s}
 .donate-card:hover{border-color:rgba(183,197,151,.34);background:rgba(255,248,240,.065)}
-.donate-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.donate-card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .donate-ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(242,152,43,.14);color:var(--gold-2);flex:none}
 .donate-ico .ico{width:20px;height:20px}
-.donate-pill{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font:600 .74rem/1.4 Manrope,sans-serif;letter-spacing:.02em;background:rgba(183,197,151,.14);border:1px solid rgba(183,197,151,.28);color:var(--lichen);white-space:nowrap}
+.donate-pill{display:inline-flex;align-items:center;max-width:100%;padding:3px 10px;border-radius:999px;font:600 .74rem/1.4 Manrope,sans-serif;letter-spacing:.02em;background:rgba(183,197,151,.14);border:1px solid rgba(183,197,151,.28);color:var(--lichen);text-align:center}
 .donate-pill.is-direct{background:rgba(242,152,43,.16);border-color:rgba(242,152,43,.38);color:var(--gold-2)}
 .donate-card h3{font:300 1.3rem/1.25 Sora,sans-serif;color:var(--mist);margin-block-start:2px}
 .donate-card p{color:var(--lichen);font-size:.95rem;line-height:1.58;font-weight:400}
@@ -326,9 +326,9 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 .qr-dialog .address{background:var(--card);border-color:var(--card-line);color:var(--ink)}
 .address-edge{color:var(--gold-2);font-weight:700}
 .qr-dialog .address-edge{color:var(--icon)}
+.crypto-donate .nowrap{white-space:nowrap}
 .crypto-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block-start:16px}
 .crypto-actions .button{min-height:44px;padding:10px 20px;font-size:.9375rem}
-.copy-button{border:0;cursor:pointer}
 .copy-button.is-copied{background:var(--forest);color:var(--mist);box-shadow:none}
 .copy-button .ico{width:17px;height:17px}
 .copy-button[hidden]{display:none}
@@ -349,7 +349,7 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 :is(#donate-title,#donation-address-label)[tabindex="-1"]:focus,
 :is(#donate-title,#donation-address-label)[tabindex="-1"]:focus-visible{outline:none}
 #donate-title,#donation-address-label{scroll-margin-top:var(--header-clearance,calc(3.5rem + 16px))}
-@media (forced-colors:active){.donate-slab,.donate-card,.crypto-donate,.crypto-donate .address,.qr-dialog .address,.copy-button{border:1px solid CanvasText}}
+@media (forced-colors:active){.donate-slab,.donate-card,.crypto-donate,.crypto-donate .address,.qr-dialog,.qr-dialog .address{border:1px solid CanvasText}}
 
 /* ---------- footer ---------- */
 .foot{background:var(--bark);color:var(--mist);padding-block:36px 44px}
@@ -374,7 +374,7 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 :root:not(:lang(en)) :is(h1,h2,h3,h4,dt,p,a){overflow-wrap:anywhere;hyphens:auto}
 :root:not(:lang(en)) :is(.button,.site-header a,.languages a){overflow-wrap:normal;hyphens:manual}
 .top .nav-get{white-space:nowrap}
-@media (max-width:480px){:root:not(:lang(en)) .community-donations .nowrap{white-space:normal}}
+@media (max-width:480px){:root:not(:lang(en)) .crypto-donate .nowrap{white-space:normal}}
 [dir=rtl] .community::before{transform:scaleX(-1)}
 [dir=rtl] .hero-wrap{background-image:url(art/landscape-hero-rtl.svg)}
 @media (max-width:960px){[dir=rtl] .hero-wrap{background-image:url(art/landscape-hero-mobile-rtl.svg)}}
@@ -416,7 +416,7 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
   .links{grid-template-columns:1fr}
   .links{gap:0}
   .community{padding-bottom:40px}
-  .donate-head,.crypto-panel{grid-template-columns:minmax(0,1fr)}
+  .donate-head,.donate-grid,.crypto-panel{grid-template-columns:minmax(0,1fr)}
   .crypto-donate .qr-thumb{justify-self:start}
 }
 @media (max-width:760px){

@@ -1,0 +1,21 @@
+/* Polish for the Features catalog hero ribbon (docs/site/features/). */
+
+.features-page .page-hero-wrap {
+  background-image: url(art/landscape-hero.svg);
+  background-position: center bottom;
+  background-size: 100% auto;
+  background-repeat: no-repeat;
+  --hero-bottom-clearance: clamp(84px, 11vw, 132px);
+}
+
+[dir="rtl"] .features-page .page-hero-wrap {
+  background-image: url(art/landscape-hero-rtl.svg);
+}
+
+@media (max-width: 960px) {
+  .features-page .page-hero-wrap,
+  [dir="rtl"] .features-page .page-hero-wrap {
+    background-image: none;
+    --hero-bottom-clearance: 48px;
+  }
+}

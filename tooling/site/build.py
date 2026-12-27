@@ -277,6 +277,10 @@ def build(out: Path, tag: str, repo: str, roadmap: list[dict] | None = None, don
             json.dumps(json.loads(Path(__file__).with_name("obtainium.json").read_text(encoding="utf-8")), separators=(",", ":")),
             safe="",
         ),
+        "OBTAINIUM_TRAILBLAZER_URL": "obtainium://app/" + quote(
+            json.dumps(json.loads(Path(__file__).with_name("obtainium-trailblazer.json").read_text(encoding="utf-8")), separators=(",", ":")),
+            safe="",
+        ),
     }
     if donation:
         png, modules = qr_png(donation["uri"])

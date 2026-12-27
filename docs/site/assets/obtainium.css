@@ -1,0 +1,220 @@
+/* Styles for the Collie Obtainium handoff page (docs/site/obtainium/).
+ * Reuses palette tokens, typography, header, buttons, and footer from site.css.
+ */
+
+.obtainium-hero-wrap {
+  --hero-bottom-clearance: 64px;
+  background-position: center bottom;
+  background-size: 100% auto;
+}
+
+.obtainium-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 64px);
+  padding-block-start: clamp(24px, 4vw, 48px);
+  position: relative;
+  z-index: 1;
+}
+
+.obtainium-hero h1 {
+  font: 250 clamp(2.15rem, 4.4vw, 3.35rem)/1.08 Sora, system-ui, sans-serif;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+  color: var(--mist);
+}
+
+.obtainium-hero .lede {
+  margin-block-start: 20px;
+  max-width: 40rem;
+  font-size: clamp(1.05rem, 1.35vw, 1.18rem);
+  color: var(--lichen);
+}
+
+.obtainium-hero .facts {
+  margin-block-start: 24px;
+}
+
+.obtainium-emblem {
+  position: relative;
+  width: min(100%, 260px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  display: grid;
+  place-items: center;
+}
+
+.obtainium-emblem .ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.obtainium-emblem img {
+  position: relative;
+  z-index: 1;
+  width: 58%;
+  height: 58%;
+}
+
+.obtainium-main {
+  background-image: none;
+  padding-block: clamp(28px, 4.5vw, 52px) clamp(56px, 7vw, 92px);
+}
+
+.obtainium-main::before {
+  display: none;
+}
+
+.obtainium-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.obtainium-card {
+  background: var(--card);
+  border: 1px solid var(--card-line);
+  border-radius: 24px;
+  padding: clamp(24px, 3.5vw, 34px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.obtainium-card.is-primary {
+  background: var(--featured);
+  border-color: var(--get-line);
+}
+
+.obtainium-card:target {
+  border-color: var(--collie);
+  box-shadow: 0 0 0 2px var(--beta-line);
+}
+
+.obtainium-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.obtainium-card h2 {
+  font: 300 clamp(1.45rem, 2.4vw, 1.85rem)/1.2 Sora, system-ui, sans-serif;
+  letter-spacing: -.025em;
+  color: var(--ink);
+}
+
+.obtainium-card p {
+  color: var(--ink-2);
+  font-size: 1rem;
+  line-height: 1.62;
+  font-weight: 400;
+}
+
+.obtainium-card.is-primary p {
+  color: var(--ink);
+}
+
+.obtainium-card .obtainium-note {
+  font-size: .9rem;
+  color: var(--ink-2);
+}
+
+.obtainium-pkg {
+  font-size: .88rem;
+  color: var(--ink-2);
+}
+
+.obtainium-card-cta {
+  margin-block-start: auto;
+  padding-block-start: 8px;
+}
+
+.obtainium-card .button {
+  width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.obtainium-help {
+  margin-block-start: clamp(32px, 5vw, 52px);
+  padding-block-start: clamp(28px, 4vw, 44px);
+  border-block-start: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px clamp(28px, 5vw, 64px);
+}
+
+.obtainium-help-col {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  min-width: 0;
+}
+
+.obtainium-help-col h2 {
+  font: 300 clamp(1.35rem, 2.2vw, 1.65rem)/1.25 Sora, system-ui, sans-serif;
+  letter-spacing: -.02em;
+  color: var(--ink);
+}
+
+.obtainium-help-col p {
+  color: var(--ink-2);
+  font-size: .98rem;
+  line-height: 1.62;
+  font-weight: 400;
+}
+
+.obtainium-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-block-start: 4px;
+  font-weight: 600;
+}
+
+@media (max-width: 960px) {
+  .hero-wrap.obtainium-hero-wrap,
+  [dir="rtl"] .hero-wrap.obtainium-hero-wrap {
+    background-image: none;
+    --hero-bottom-clearance: 48px;
+  }
+}
+
+@media (max-width: 860px) {
+  .obtainium-hero,
+  .obtainium-grid,
+  .obtainium-help {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .obtainium-emblem {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .obtainium-hero-wrap {
+    --hero-bottom-clearance: 44px;
+  }
+  .obtainium-hero {
+    padding-block-start: 16px;
+  }
+  .obtainium-hero h1 {
+    font-size: 1.95rem;
+  }
+  .obtainium-card {
+    border-radius: 20px;
+    padding: 22px 20px;
+  }
+}
+
+@media (forced-colors: active) {
+  .obtainium-card {
+    border: 1px solid CanvasText;
+  }
+}

@@ -24,10 +24,12 @@ import org.signal.core.models.ServiceId.ACI
 import org.signal.core.models.recipients.RecipientId
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.remoteconfig.RemoteConfig
 import org.thoughtcrime.securesms.crypto.storage.SignalBaseIdentityKeyStore
 import org.thoughtcrime.securesms.crypto.storage.SignalIdentityKeyStore
 import org.thoughtcrime.securesms.database.IdentityTable.VerifiedStatus
 import org.thoughtcrime.securesms.database.PendingPniSignatureMessageTable
+import org.thoughtcrime.securesms.database.PendingRetryReceiptCache
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -136,6 +138,27 @@ class IncomingMessageObserverTest_rollbackCaches {
     }
 
     assertThat(identityStore.getIdentity(address)).isEqualTo(committedKey)
+  }
+
+  @Test
+  fun `pending retry receipt deleted in a rolled back transaction is still returned from the cache`() {
+    every { RemoteConfig.retryReceipts } returns true
+    val retryCache = PendingRetryReceiptCache()
+    every { AppDependencies.pendingRetryReceiptCache } returns retryCache
+
+    val recipientId = recipients.createRecipient("Contact")
+    val threadId = recipients.threadFor(recipientId)
+    retryCache.insert(recipientId, 1, SENT_TIMESTAMP, 2_000L, threadId)
+    val initial = checkNotNull(retryCache.get(recipientId, SENT_TIMESTAMP))
+
+    runCatching {
+      IncomingMessageObserver.runInTransactionOrClearCaches {
+        retryCache.delete(initial)
+        throw IllegalStateException()
+      }
+    }
+
+    assertThat(retryCache.get(recipientId, SENT_TIMESTAMP)).isEqualTo(initial)
   }
 
   private fun successfulSend(deviceId: Int): SendMessageResult {

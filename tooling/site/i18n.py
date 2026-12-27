@@ -32,7 +32,7 @@ LANGUAGES = {
 BUILDER_TEXT = ("Priority", "No upcoming features are listed right now. Share an idea in our forum.", "Language")
 # Names stay the same in every language.
 NAMES = {"Collie", "Collie IM", "Collie Desktop", "Collie Pack", "Collieglot", "SpeechDog", "CollieSocket", "Collie Whistle",
-         "Collie Barkup", "Collie Fetch", "Collie Howl", "Obtainium", "AGPL-3.0", "GPL-3.0"}
+         "Collie Barkup", "Collie Fetch", "Collie Howl", "Obtainium", "AGPL-3.0", "GPL-3.0", "Apache-2.0"}
 # These pages contain the companion setup guides, where untranslated prose
 # must be identified as English even on right-to-left pages.
 GUIDE_PAGES = {PurePosixPath("apps/index.html"), PurePosixPath("apps/collieglot/index.html"),

@@ -59,13 +59,13 @@
   height: 58%;
 }
 
-.obtainium-main {
+#main.obtainium-main {
   background-image: none;
   padding-block: clamp(28px, 4.5vw, 52px) clamp(56px, 7vw, 92px);
 }
 
-.obtainium-main::before {
-  display: none;
+#main.obtainium-main::before {
+  content: none;
 }
 
 .obtainium-grid {
@@ -88,6 +88,14 @@
 .obtainium-card.is-primary {
   background: var(--featured);
   border-color: var(--get-line);
+}
+
+@media (prefers-color-scheme: dark) {
+  .obtainium-card.is-primary .status-tag.is-stable {
+    background: rgba(237, 242, 228, .16);
+    border-color: rgba(237, 242, 228, .4);
+    color: var(--mist);
+  }
 }
 
 .obtainium-card:target {
@@ -178,6 +186,12 @@
   font-weight: 600;
 }
 
+@media (max-width: 1080px) {
+  .obtainium-card[id] {
+    scroll-margin-top: var(--header-clearance, calc(3.5rem + 12px));
+  }
+}
+
 @media (max-width: 960px) {
   .hero-wrap.obtainium-hero-wrap,
   [dir="rtl"] .hero-wrap.obtainium-hero-wrap {
@@ -216,5 +230,9 @@
 @media (forced-colors: active) {
   .obtainium-card {
     border: 1px solid CanvasText;
+  }
+  .obtainium-card:target {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }

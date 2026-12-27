@@ -368,6 +368,8 @@ class ObtainiumTest(unittest.TestCase):
             self.assertEqual('im.collie.app.trailblazer', beta_cfg['id'])
             self.assertEqual('https://github.com/0cwa/collieim-android', beta_cfg['url'])
             self.assertIn('href="https://collie.im/#get"', page)
+            self.assertIn("location.hash === '#trailblazer' ? 'open-obtainium-beta' : 'open-obtainium'", page)
+            self.assertIn('href="../obtainium/#trailblazer"', (out / 'features/index.html').read_text())
             self.assertNotIn('GetCollie', page)
             self.assertNotIn('{{', page)
 

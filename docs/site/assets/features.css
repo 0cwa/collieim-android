@@ -5,7 +5,11 @@
   background-position: center bottom;
   background-size: 100% auto;
   background-repeat: no-repeat;
-  --hero-bottom-clearance: clamp(84px, 11vw, 132px);
+  --hero-bottom-clearance: clamp(112px, 14vw, 152px);
+}
+
+.features-page .page-hero .lede {
+  max-width: 36rem;
 }
 
 [dir="rtl"] .features-page .page-hero-wrap {

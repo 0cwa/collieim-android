@@ -930,12 +930,12 @@
 }
 
 /* English fallback prose should read left to right on right-to-left pages. */
-.guide-rail-band :is(p, li, h2, h3, dt, dd, summary):has(> span[lang="en"][dir="ltr"]:only-child) {
+.guide-rail-band :is(p, li, h2, h3, dt, dd, summary > span):has(> span[lang="en"][dir="ltr"]:only-child) {
   direction: ltr;
   text-align: left;
 }
 
-@media (min-width: 961px) {
+@media (min-width: 1081px) {
   .guide-rail-head {
     position: sticky;
     inset-block-start: 32px;

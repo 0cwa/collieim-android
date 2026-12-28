@@ -14,6 +14,7 @@
     if (!target?.matches('details.guide-acc')) return;
     target.open = true;
     target.querySelector('summary').focus({ preventScroll: true });
+    return target;
   };
   window.addEventListener('hashchange', revealGuide);
   // WebKit can reset focus during initial fragment navigation. Wait for
@@ -46,6 +47,17 @@
   });
   document.addEventListener('click', event => {
     if (!event.target.closest('.site-header')) close();
+
+    // Following an unchanged hash does not fire hashchange. Preserve normal
+    // navigation for modified clicks, downloads and links to other targets.
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target.closest('a[href]');
+    if (!link || link.href !== location.href || link.target || link.hasAttribute('download')) return;
+    const guide = revealGuide();
+    if (guide) {
+      event.preventDefault();
+      guide.scrollIntoView();
+    }
   });
   matchMedia('(min-width: 1081px)').addEventListener('change', close);
 })();

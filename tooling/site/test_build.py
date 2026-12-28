@@ -2,6 +2,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,12 @@ import build
 def discussion(number, title, category='upcoming-planned-features', priority=False):
     return {'number': number, 'title': title, 'category': {'slug': category},
             'labels': {'nodes': [{'name': 'priority'}] if priority else []}}
+
+
+class AppGuideTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'requires Node.js')
+    def test_following_a_collapsed_disclosure_again(self):
+        subprocess.run(['node', '--test', str(Path(__file__).with_name('test_app_guide.mjs'))], check=True)
 
 
 class RoadmapTest(unittest.TestCase):

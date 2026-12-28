@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collie Barkup — Collie</title>
+<meta name="description" content="Collie Barkup stores encrypted backups from Collie IM TrailBlazer Beta on your computer or server. It works over your local network or Tailscale, can reuse media files that are already saved, and resumes interrupted uploads.">
+<meta name="theme-color" content="#24130D">
+<link rel="canonical" href="https://collie.im/apps/barkup/">
+<link rel="icon" href="../../assets/collie-icon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://collie.im/apps/barkup/">
+<meta property="og:title" content="Collie Barkup — Collie">
+<meta property="og:description" content="Collie Barkup stores encrypted backups from Collie IM TrailBlazer Beta on your computer or server. It works over your local network or Tailscale, can reuse media files that are already saved, and resumes interrupted uploads.">
+<meta property="og:image" content="https://collie.im/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="../../assets/fonts/manrope.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="../../assets/fonts/sora.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="stylesheet" href="../../assets/apps.css">
+</head>
+<body>
+<svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-crumb" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6.5 10.5L12 16l5.5-5.5M5 20h14"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="site-header">
+  <header class="top shell">
+    <a class="brand" href="../../" aria-label="Collie home">
+      <img src="../../assets/collie-icon.svg" alt="" width="40" height="40">
+      <span>Collie</span>
+    </a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="section-menu">Menu <svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+    <nav id="section-menu" aria-label="Main">
+      <a href="../../features/">Features</a>
+      <a href="../../apps/">Apps</a>
+      <a href="../../#about">About Collie</a>
+      <a href="../../#upcoming">Upcoming features</a>
+      <a class="nav-community" href="../../#community">Community</a>
+      <a class="nav-lang" href="#languages"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.200 6.200-3.600 8.500c-2.400-2.300-3.600-5.100-3.600-8.500s1.200-6.200 3.600-8.500z"/></svg>Language</a>
+      <a class="nav-get" href="../../#get">Get Collie</a>
+    </nav>
+    <a class="nav-get mobile-get" href="../../#get">Get Collie</a>
+  </header>
+</div>
+
+<div class="hero-wrap apps-hero-wrap">
+  <section class="app-hero is-single shell" aria-labelledby="page-title">
+    <div class="hero-copy">
+      <nav class="crumb" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../">Apps</a><svg class="ico ico-dir" aria-hidden="true"><use href="#i-crumb"/></svg></li>
+          <li aria-current="page">Collie Barkup</li>
+        </ol>
+      </nav>
+      <div class="app-hero-head">
+        <div class="app-mark app-mark-glyph" aria-hidden="true">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg>
+        </div>
+        <div class="title-row">
+          <h1 id="page-title">Collie Barkup</h1>
+          <span class="status-badge status-experimental">Experimental</span>
+        </div>
+      </div>
+      <p class="lede">Collie Barkup stores encrypted backups from Collie IM TrailBlazer Beta on your computer or server. It works over your local network or Tailscale, can reuse media files that are already saved, and resumes interrupted uploads.</p>
+      <div class="actions">
+        <a class="button primary" href="../pack/#setup">Set up and test Pack</a>
+        <a class="button ghost" href="#get-barkup">Run Barkup on Linux <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <ul class="facts" aria-label="At a glance">
+        <li>Pack or standalone</li>
+        <li>AGPL-3.0</li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<main id="main" class="apps-main">
+  <section class="editorial-split shell" aria-labelledby="what-title">
+    <h2 id="what-title">Back up to your own computer or server</h2>
+    <div class="editorial-prose">
+      <p>Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
+      <p class="muted">Barkup is turned off by default in Pack. Restoring a backup onto a fresh phone with your saved recovery key has not finished full acceptance testing yet, so keep another backup as well.</p>
+      <p><a href="../pack/#get-pack">Get Collie Pack</a></p>
+    </div>
+  </section>
+
+  <section id="get-barkup" class="get-wrap shell" aria-labelledby="get-title">
+    <div class="get">
+      <div class="get-head">
+        <h2 id="get-title">Run Barkup on Linux</h2>
+        <p>To run just the backup service without Pack, choose a Linux binary or a container.</p>
+      </div>
+      <ol class="ways">
+        <li>
+          <div>
+            <h3 dir="ltr">Linux amd64 · arm64</h3>
+            <p><a href="https://github.com/0cwa/collie-barkup/blob/main/INSTALL.md">Installation guide</a></p>
+            <p><a href="https://github.com/0cwa/collie-barkup/releases/latest/download/SHA256SUMS">Verify the download</a></p>
+          </div>
+          <a class="button primary" href="https://github.com/0cwa/collie-barkup/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Linux downloads</a>
+        </li>
+        <li>
+          <div>
+            <h3 dir="ltr">Docker Compose · Podman Quadlet</h3>
+            <p><code dir="ltr">ghcr.io/0cwa/collie-barkup:v0.1.0</code></p>
+          </div>
+          <a class="button quiet" href="https://github.com/0cwa/collie-barkup/blob/main/deploy/README.md">Installation guide <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </li>
+      </ol>
+      <p class="download-note"><a href="#setup">Enable backups and display a QR code</a></p>
+    </div>
+  </section>
+
+  <section id="setup" class="guide-rail-band shell" aria-labelledby="setup-title">
+    <div class="guide-rail-head">
+      <h2 id="setup-title">Enable backups and display a QR code</h2>
+      <div class="guide-prereq-card">
+        <span class="status-tag is-beta">TrailBlazer Beta</span>
+        <span>Use one backup folder per account. Paired devices can delete saved media.</span>
+      </div>
+    </div>
+    <div class="guide-rail-content">
+      <ol class="guide-steps">
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">1</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">Linux</span>
+            <h3>Backup QR</h3>
+            <p>Follow the <a href="https://github.com/0cwa/collie-barkup#private-phone-pairing">phone pairing guide</a>. Allow port <code dir="ltr">18083</code> only on trusted networks. Show the QR code in private.</p>
+            <p><a href="https://github.com/0cwa/collie-barkup/blob/main/INSTALL.md#optional-direct-private-https-phone-mode"><code dir="ltr">collie-barkup pair create --phone --qr</code></a></p>
+          </div>
+        </li>
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">2</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your phone</span>
+            <h3>Scan, check the computer name, and pair</h3>
+            <p>On the phone, open <strong>Settings</strong> → <strong>Backups</strong> → <strong>Back up to my computer</strong>, choose <strong>Scan QR code</strong>, scan the code, check that the computer name is correct, and confirm with <strong>Pair and enable</strong>.</p>
+          </div>
+        </li>
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">3</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">Save and verify</span>
+            <h3>Save your recovery key and check completion</h3>
+            <p>Save the recovery key separately. Pairing queues the first backup with all media; check on the phone that it finishes. To start another backup, choose <strong>Back up now</strong> and select the media to include.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <nav class="sibling-nav shell" aria-label="Other Collie apps">
+    <p class="sibling-nav-head">Explore the rest of the Collie family</p>
+    <div class="sibling-links">
+      <a href="../">All Collie apps</a>
+      <a href="../android/">Collie IM</a>
+      <a href="../desktop/">Collie Desktop</a>
+      <a href="../pack/">Collie Pack</a>
+      <a href="../collieglot/">Collieglot</a>
+      <a href="../speechdog/">SpeechDog</a>
+    </div>
+  </nav>
+</main>
+
+<footer class="foot">
+  <div class="shell foot-inner">
+    <a class="brand" href="../../" aria-label="Collie home">
+      <img src="../../assets/collie-icon.svg" alt="" width="32" height="32">
+      <span>Collie</span>
+    </a>
+    <ul>
+      <li><a href="https://github.com/0cwa/collie-barkup">Source</a></li>
+      <li><a href="https://github.com/0cwa/collie-barkup/releases">Releases</a></li>
+      <li><a href="https://github.com/0cwa/collie-barkup/issues">Issues</a></li>
+      <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="https://github.com/0cwa/collie-barkup/blob/main/LICENSE">AGPL-3.0</a></li>
+    </ul>
+  </div>
+</footer>
+<script>
+(() => {
+  const toggle = document.querySelector('.menu-toggle');
+  const menu = document.querySelector('#section-menu');
+  const header = document.querySelector('.site-header');
+  const updateHeaderClearance = () => {
+    document.documentElement.style.setProperty('--header-clearance', `${header.getBoundingClientRect().height + 8}px`);
+  };
+  new ResizeObserver(updateHeaderClearance).observe(header);
+  updateHeaderClearance();
+  const close = () => {
+    toggle.setAttribute('aria-expanded', 'false');
+    menu.classList.remove('is-open');
+  };
+  toggle.addEventListener('click', () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    toggle.setAttribute('aria-expanded', String(open));
+    menu.classList.toggle('is-open', open);
+  });
+  menu.addEventListener('click', event => {
+    if (event.target.closest('a')) close();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+      close();
+      toggle.focus();
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('.site-header')) close();
+  });
+  matchMedia('(min-width: 1081px)').addEventListener('change', close);
+})();
+</script>
+</body>
+</html>

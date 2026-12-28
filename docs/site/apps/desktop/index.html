@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Collie Desktop — Collie</title>
-<meta name="description" content="Collie Desktop is an alpha open-source messenger for Windows, macOS, and Linux that links with Collie IM on your phone.">
+<meta name="description" content="A free, open-source messenger for Windows, macOS, and Linux that links with Collie IM on your phone and talks to your Signal contacts.">
 <meta name="theme-color" content="#24130D">
 <link rel="canonical" href="https://collie.im/apps/desktop/">
 <link rel="icon" href="../../assets/collie-icon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://collie.im/apps/desktop/">
 <meta property="og:title" content="Collie Desktop — Collie">
-<meta property="og:description" content="An alpha open-source messenger for Windows, macOS, and Linux that links with Collie IM.">
+<meta property="og:description" content="A free, open-source messenger for Windows, macOS, and Linux that links with Collie IM on your phone and talks to your Signal contacts.">
 <meta property="og:image" content="https://collie.im/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="../../assets/fonts/manrope.ttf" as="font" type="font/ttf" crossorigin>
@@ -61,13 +61,13 @@
         <div class="app-mark"><img src="../../assets/collie-icon.svg" alt="" width="64" height="64"></div>
         <div class="title-row">
           <h1 id="page-title">Collie Desktop</h1>
-          <span class="status-badge status-alpha">Alpha</span>
+          <span class="status-badge status-released">Released</span>
         </div>
       </div>
       <p class="lede">A free, open-source messenger for Windows, macOS, and Linux that links with Collie IM on your phone and talks to your Signal contacts.</p>
       <div class="actions">
-        <a class="button primary" href="#get-desktop">Download alpha</a>
-        <a class="button ghost" href="https://github.com/0cwa/Collie-Desktop">View source <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="button primary" href="#get-desktop">Get Collie Desktop</a>
+        <a class="button ghost" href="#setup">Link your computer <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
       <ul class="facts" aria-label="At a glance">
         <li>Windows, macOS, and Linux</li>
@@ -113,7 +113,6 @@
   <section class="editorial-band shell" aria-labelledby="included-title">
     <div class="section-head">
       <h2 id="included-title">What you can try now</h2>
-      <p class="section-lede">Everything below is included in the current alpha pre-release. Features with platform limits say so directly.</p>
     </div>
 
     <div class="editorial-rows">
@@ -151,21 +150,12 @@
         </div>
         <p>Hide messages containing chosen words until you reveal them, remove local attachments without losing text, preview links without images, set a local message age limit, pause and resume voice notes, and choose which folder and media types local backups use.</p>
       </article>
-
-      <article class="editorial-row">
-        <div class="title-row">
-          <h3>Passphrase lock and offline translation</h3>
-          <span class="status-badge status-alpha">Alpha</span>
-        </div>
-        <p>You can lock the local database with a startup passphrase on Linux when KDE Wallet is available, and translate selected messages offline on Linux. Both features are limited to Linux in this alpha.</p>
-      </article>
     </div>
   </section>
 
   <section class="limits-band shell" aria-labelledby="limits-title">
     <div class="limits-panel">
       <h2 id="limits-title">Before you install</h2>
-      <p class="limits-intro">Collie Desktop is an early alpha pre-release. Keep these current limits in mind before choosing it.</p>
       <dl class="limits-list">
         <div class="limit-item">
           <dt>Unsigned macOS and Windows packages</dt>
@@ -176,8 +166,8 @@
           <dd>A Windows installer is published for 64-bit Intel and AMD computers. Windows ARM64 installers are not published yet.</dd>
         </div>
         <div class="limit-item">
-          <dt>Linux-only features in this alpha</dt>
-          <dd>Local database passphrase lock currently requires Linux with KDE Wallet, and offline message translation is currently available on Linux only.</dd>
+          <dt>Passphrase lock and offline translation</dt>
+          <dd>Passphrase lock requires Linux with KWallet 6 or the Flatpak Secret portal. Standard downloads omit offline translation.</dd>
         </div>
         <div class="limit-item">
           <dt>Manual updates for most packages</dt>
@@ -191,32 +181,67 @@
     <div class="get">
       <div class="get-head">
         <h2 id="get-title">Get Collie Desktop</h2>
-        <p>Collie Desktop is an early preview. Every version is on GitHub Releases.</p>
+        <p><a href="https://github.com/0cwa/Collie-Desktop#install-and-run">Installation guide</a></p>
       </div>
       <ol class="ways">
+        <li>
+          <div>
+            <h3>Flatpak <span class="tag">Recommended</span></h3>
+            <p>Linux x86_64 · <a href="https://0cwa.github.io/flatpaks/">Kaia’s Flatpaks</a></p>
+          </div>
+          <a class="button primary" href="https://0cwa.github.io/flatpaks/io.github._0cwa.CollieDesktop.flatpakref"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Install</a>
+        </li>
         <li>
           <div>
             <h3>Linux</h3>
             <p>Available as a Flatpak bundle for x86_64, plus Debian packages and AppImages for both x86_64 and ARM64.</p>
           </div>
-          <a class="button primary" href="https://github.com/0cwa/Collie-Desktop/releases"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Linux downloads</a>
+          <a class="button quiet" href="https://github.com/0cwa/Collie-Desktop/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Linux downloads</a>
         </li>
         <li>
           <div>
             <h3>macOS</h3>
-            <p>Universal disk image for Apple silicon and Intel Macs, plus separate ARM64 and x64 zip archives. Unsigned pre-release.</p>
+            <p>Universal disk image for Apple silicon and Intel Macs, plus separate ARM64 and x64 zip archives.</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/Collie-Desktop/releases"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> macOS downloads</a>
+          <a class="button quiet" href="https://github.com/0cwa/Collie-Desktop/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> macOS downloads</a>
         </li>
         <li>
           <div>
             <h3>Windows</h3>
-            <p>Installer for 64-bit Intel and AMD Windows computers (x64). Unsigned pre-release.</p>
+            <p>Installer for 64-bit Intel and AMD Windows computers (x64).</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/Collie-Desktop/releases"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Windows download</a>
+          <a class="button quiet" href="https://github.com/0cwa/Collie-Desktop/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Windows download</a>
         </li>
       </ol>
       <p class="download-note">Every release includes a <code>SHA256SUMS.txt</code> file so you can verify your download before installing. Report bugs on <a href="https://github.com/0cwa/Collie-Desktop/issues">GitHub Issues</a>.</p>
+    </div>
+  </section>
+
+  <section id="setup" class="guide-rail-band shell" aria-labelledby="setup-title">
+    <div class="guide-rail-head">
+      <h2 id="setup-title">Link your computer</h2>
+      <p class="guide-rail-lede">Use Collie IM on your primary phone. You don’t need Collie Pack.</p>
+    </div>
+    <div class="guide-rail-content">
+      <ol class="guide-steps">
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">1</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your computer</span>
+            <h3>Install</h3>
+            <p>Install Collie Desktop and open it to display the QR code.</p>
+          </div>
+        </li>
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">2</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your phone</span>
+            <h3>Link a new device</h3>
+            <p><strong>Collie IM</strong> → <strong>Settings</strong> → <strong>Account</strong> → <strong>Linked devices</strong> → <strong>Link a new device</strong></p>
+            <p>Scan the code, confirm the link and check that your computer appears in the list.</p>
+          </div>
+        </li>
+      </ol>
     </div>
   </section>
 
@@ -224,7 +249,7 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../../">Collie IM</a>
+      <a href="../android/">Collie IM</a>
       <a href="../pack/">Collie Pack</a>
       <a href="../collieglot/">Collieglot</a>
       <a href="../speechdog/">SpeechDog</a>

@@ -102,14 +102,14 @@
     <div class="editorial-rows">
       <article class="editorial-row">
         <div class="title-row">
-          <h3>Voice messages in TrailBlazer Beta</h3>
+          <h3><a href="#transcription">Voice messages in TrailBlazer Beta</a></h3>
         </div>
         <p>Transcribe incoming voice notes directly inside Collie IM TrailBlazer Beta and read the text alongside the audio. SpeechDog verifies the calling app before accepting audio.</p>
       </article>
 
       <article class="editorial-row">
         <div class="title-row">
-          <h3>Voice keyboard and dictation</h3>
+          <h3><a href="#dictation">Voice keyboard and dictation</a></h3>
         </div>
         <p>Enable SpeechDog’s voice keyboard or microphone input to dictate in any app, review and edit your draft before sending, and switch back to your usual keyboard anytime.</p>
       </article>
@@ -196,16 +196,16 @@
         <li>
           <div>
             <h3>Obtainium</h3>
-            <p>Use the Obtainium badge in the SpeechDog README to track GitHub releases automatically.</p>
+            <p>Track GitHub releases with Obtainium.</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/SpeechDog#download--verification">Open Obtainium setup</a>
+          <a class="button quiet" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22im.collie.speechdog%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F0cwa%2FSpeechDog%22%2C%22author%22%3A%220cwa%22%2C%22name%22%3A%22SpeechDog%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Espeechdog-.%2A%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D">Open Obtainium setup</a>
         </li>
         <li>
           <div>
             <h3>Direct APK download</h3>
             <p>Download the APK and <code>SHA256SUMS</code> from GitHub Releases.</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/SpeechDog/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Download APK</a>
+          <a class="button quiet" href="https://github.com/0cwa/SpeechDog/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Releases</a>
         </li>
       </ol>
       <p class="download-note">Package ID: <code>im.collie.speechdog</code>. Compare the signing certificate with the fingerprint in the <a href="https://github.com/0cwa/SpeechDog#download--verification">SpeechDog verification instructions</a>.</p>
@@ -219,6 +219,7 @@
       <div class="guide-prereq-card">
         <span class="status-tag is-beta">TrailBlazer Beta</span>
         <span>Collie IM voice-note transcription requires TrailBlazer Beta; Stable does not offer it.</span>
+        <a href="../android/#get-android">Get TrailBlazer Beta</a>
       </div>
     </div>
 
@@ -227,34 +228,29 @@
         <li class="guide-step">
           <div class="guide-marker" aria-hidden="true">1</div>
           <div class="guide-step-body">
-            <span class="guide-step-kicker">Install</span>
-            <h3>Install SpeechDog on your phone</h3>
-            <p>Install SpeechDog on an Android 9 or newer device. Collie IM voice-note transcription requires TrailBlazer Beta; Stable does not offer it.</p>
-          </div>
-        </li>
-        <li class="guide-step">
-          <div class="guide-marker" aria-hidden="true">2</div>
-          <div class="guide-step-body">
             <span class="guide-step-kicker">Offline model</span>
             <h3>Download and import a speech model</h3>
             <p>Open SpeechDog and follow its first-run instructions to download a speech model in your browser and import the file. The APK does not contain a model. After import, recognition runs offline.</p>
           </div>
         </li>
-        <li class="guide-step">
-          <div class="guide-marker" aria-hidden="true">3</div>
+        <li id="transcription" class="guide-step">
+          <div class="guide-marker" aria-hidden="true">2</div>
           <div class="guide-step-body">
             <span class="guide-step-kicker">In chat</span>
             <h3>Transcribe a voice note</h3>
             <p>In a TrailBlazer Beta chat, choose <strong>Transcribe</strong> on a voice note. Read the transcript alongside the audio. Cancel a transcription with <strong>Cancel</strong>.</p>
+            <p>Voice notes need no microphone access. To translate the transcript, copy it into <a href="../collieglot/">Collieglot</a>.</p>
           </div>
         </li>
       </ol>
 
       <div class="guide-disclosures">
-        <details class="guide-acc" open>
+        <details id="dictation" class="guide-acc" open>
           <summary><span>Dictate a reply and turn it off</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="guide-acc-body">
             <p>Optionally, to dictate a reply, enable SpeechDog's voice keyboard using its in-app help and allow microphone access when prompted. Switch to that keyboard, record, and review and edit the draft before pressing Send.</p>
+            <p>Dictated text goes to the active app and may also reach the <a href="https://github.com/0cwa/SpeechDog/blob/main/PRIVACY.md">clipboard</a>.</p>
+            <p>In TrailBlazer Beta, <a href="../collieglot/#replies">preview a translated reply</a> with Collieglot before sending.</p>
             <p>To stop dictating, switch back to your usual keyboard and revoke microphone access in Android app settings if you no longer need it. Voice notes are transcribed when you choose Transcribe.</p>
           </div>
         </details>
@@ -273,10 +269,14 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../../">Collie IM</a>
+      <a href="../android/">Collie IM</a>
       <a href="../desktop/">Collie Desktop</a>
       <a href="../pack/">Collie Pack</a>
+      <a href="../socket/">CollieSocket</a>
+      <a href="../whistle/">Collie Whistle</a>
+      <a href="../barkup/">Collie Barkup</a>
       <a href="../collieglot/">Collieglot</a>
+      <a href="../howl/">Collie Howl</a>
     </div>
   </nav>
 </main>

@@ -192,9 +192,23 @@
 }
 
 @media (max-width: 960px) {
-  .apps-hero-wrap:has(.is-single) {
+  /* Keep the landscape in the artwork row even when translated facts wrap. */
+  .hero-wrap.apps-hero-wrap {
     background-image: none;
+  }
+  .apps-hero-wrap:has(.is-single) {
     --hero-bottom-clearance: 64px;
+  }
+  .apps-hero-wrap:not(:has(.is-single))::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: min(80vw, 340px);
+    background: url(art/landscape-hero-mobile.svg) center bottom / 100% 200% no-repeat;
+    pointer-events: none;
+  }
+  [dir="rtl"] .apps-hero-wrap::before {
+    transform: scaleX(-1);
   }
 }
 

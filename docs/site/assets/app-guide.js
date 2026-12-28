@@ -16,6 +16,14 @@
     target.querySelector('summary').focus({ preventScroll: true });
   };
   window.addEventListener('hashchange', revealGuide);
+  // WebKit can reset focus during initial fragment navigation. Wait for
+  // navigation to finish and avoid stealing focus if the reader has moved on.
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) revealGuide();
+    });
+  });
   revealGuide();
 
   const close = () => {

@@ -312,20 +312,38 @@ def build(out: Path, tag: str, repo: str, roadmap: list[dict] | None = None, don
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(rendered, encoding="utf-8")
 
-    # Every local file the page or stylesheet points at must exist.
+    # Resolve links only against files in the output, including translated
+    # guides whose section links can point into a different app or the homepage.
+    ids = {}
     refs = []
     for source in [*(out / "assets").rglob("*.css"), *out.rglob("*.html")]:
         text = source.read_text(encoding="utf-8")
-        found = [ref for _, ref in re.findall(r"url\((['\"]?)([^)'\"]+)\1\)", text)] if source.suffix == ".css" else re.findall(r'(?:href|src)="([^"]+)"', text)
+        if source.suffix == ".css":
+            found = [ref for _, ref in re.findall(r"url\((['\"]?)([^)'\"]+)\1\)", text)]
+        else:
+            ids[source] = set(re.findall(r'\sid="([^"]+)"', text))
+            found = re.findall(r'(?:href|src)="([^"]+)"', text)
         for ref in found:
-            target = re.split("[?#]", ref.strip(), maxsplit=1)[0]
-            if target and not re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", target):
-                refs.append((source.parent / target).resolve())
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", ref):
+                continue
+            path, _, fragment = ref.strip().partition("#")
+            target = path.partition("?")[0]
+            if target or (fragment and source.suffix == ".html"):
+                refs.append((source, (source.parent / target).resolve() if target else source, fragment))
     root = out.resolve()
-    missing = [os.path.relpath(ref, root) for ref in refs
-               if (ref != root and root not in ref.parents) or not (ref.is_file() or (ref / "index.html").is_file())]
+    missing = []
+    for source, target, fragment in refs:
+        if target != root and root not in target.parents:
+            missing.append(os.path.relpath(target, root))
+            continue
+        if target.is_dir():
+            target /= "index.html"
+        if not target.is_file():
+            missing.append(os.path.relpath(target, root))
+        elif fragment and target in ids and fragment not in ids[target]:
+            missing.append(f"{source.relative_to(root)} -> {target.relative_to(root)}#{fragment}")
     if missing:
-        raise SystemExit(f"missing local files: {missing}")
+        raise SystemExit(f"missing local files or anchors: {missing}")
     report_behind(pipeline.build(out, published=published))
     print(f"built {out} for {tag}")
 

@@ -66,9 +66,11 @@ class TranslationTest(unittest.TestCase):
     def test_untranslated_guide_prose_is_english_in_ltr_and_rtl_locales(self):
         for language in ("fr", "ar"):
             with self.subTest(language=language):
-                page = self.localize(language, {})
-                self.assertIn('<span lang="en" dir="ltr">Read <a class="x"', page)
-                self.assertIn('<strong>try it</strong>.</span>', page)
+                for path in ("apps/index.html", "apps/desktop/index.html", "apps/new/index.html"):
+                    page = i18n.localize(PAGE, PurePosixPath(path), language, ["en", language],
+                                         {"", "apps/", "features/"}, {})
+                    self.assertIn('<span lang="en" dir="ltr">Read <a class="x"', page)
+                    self.assertIn('<strong>try it</strong>.</span>', page)
         other = i18n.localize(PAGE, PurePosixPath("features/index.html"), "ar", ["en", "ar"],
                               {"", "apps/", "features/"}, {})
         self.assertNotIn('<span lang="en" dir="ltr">Read ', other)

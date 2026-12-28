@@ -33,10 +33,6 @@ BUILDER_TEXT = ("Priority", "No upcoming features are listed right now. Share an
 # Names stay the same in every language.
 NAMES = {"Collie", "Collie IM", "Collie Desktop", "Collie Pack", "Collieglot", "SpeechDog", "CollieSocket", "Collie Whistle",
          "Collie Barkup", "Collie Fetch", "Collie Howl", "Obtainium", "AGPL-3.0", "GPL-3.0", "Apache-2.0"}
-# These pages contain the companion setup guides, where untranslated prose
-# must be identified as English even on right-to-left pages.
-GUIDE_PAGES = {PurePosixPath("apps/index.html"), PurePosixPath("apps/collieglot/index.html"),
-               PurePosixPath("apps/pack/index.html"), PurePosixPath("apps/speechdog/index.html")}
 
 TOKEN = re.compile(r"<!--.*?-->|<(script|style|svg)\b.*?</\1>|<[^>]+>|[^<]+", re.S)
 INLINE = {"a", "strong", "em", "code", "span", "b", "i", "small", "kbd"}
@@ -232,7 +228,7 @@ def language_links(page: PurePosixPath, languages: list[str], current: str, titl
 def localize(source: str, page: PurePosixPath, language: str, languages: list[str], pages: set[str], strings: dict[str, str]) -> str:
     """One page in one language, with its links, language list and search engine hints."""
     t = lambda key: strings.get(key) or key
-    missing = (lambda key: not strings.get(key)) if page in GUIDE_PAGES else None
+    missing = (lambda key: not strings.get(key)) if page.parts[0] == "apps" else None
     text = source if language == "en" else translate(source, t, language, missing)
     if language != "en":
         def link(match):

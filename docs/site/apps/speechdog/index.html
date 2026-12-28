@@ -67,7 +67,7 @@
       <p class="lede">Offline speech-to-text on Android with no internet permission. Import a local speech model once and transcribe voice messages privately on your phone, on its own or inside Collie IM TrailBlazer Beta.</p>
       <div class="actions">
         <a class="button primary" href="#get-speechdog">Get SpeechDog</a>
-        <a class="button ghost" href="https://github.com/0cwa/SpeechDog">View source <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="button ghost" href="#setup">Set up and try SpeechDog <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
       <ul class="facts" aria-label="At a glance">
         <li>Android 9 or newer (64-bit ARM or x86_64)</li>
@@ -219,7 +219,7 @@
       <div class="guide-prereq-card">
         <span class="status-tag is-beta">TrailBlazer Beta</span>
         <span>Collie IM voice-note transcription requires TrailBlazer Beta; Stable does not offer it.</span>
-        <a href="../android/#get-android">Get TrailBlazer Beta</a>
+        <a href="../android/#trailblazer-beta">Get TrailBlazer Beta</a>
       </div>
     </div>
 
@@ -269,14 +269,7 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../android/">Collie IM</a>
-      <a href="../desktop/">Collie Desktop</a>
-      <a href="../pack/">Collie Pack</a>
-      <a href="../socket/">CollieSocket</a>
-      <a href="../whistle/">Collie Whistle</a>
-      <a href="../barkup/">Collie Barkup</a>
-      <a href="../collieglot/">Collieglot</a>
-      <a href="../howl/">Collie Howl</a>
+      {{APP_LINKS}}
     </div>
   </nav>
 </main>
@@ -292,44 +285,12 @@
       <li><a href="https://github.com/0cwa/SpeechDog/releases">Releases</a></li>
       <li><a href="https://github.com/0cwa/SpeechDog/issues">Issues</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="../../#donate-title">Donate</a></li>
       <li><a href="https://github.com/0cwa/SpeechDog/blob/main/LICENSE">Apache-2.0</a></li>
     </ul>
   </div>
   <div class="shell"><p class="foot-legal">SpeechDog is based on <a href="https://github.com/notune/android_transcribe_app">Offline Voice Input</a> by notune. Collie is independent of Signal and Molly.</p></div>
 </footer>
-<script>
-(() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const menu = document.querySelector('#section-menu');
-  const header = document.querySelector('.site-header');
-  const updateHeaderClearance = () => {
-    document.documentElement.style.setProperty('--header-clearance', `${header.getBoundingClientRect().height + 8}px`);
-  };
-  new ResizeObserver(updateHeaderClearance).observe(header);
-  updateHeaderClearance();
-  const close = () => {
-    toggle.setAttribute('aria-expanded', 'false');
-    menu.classList.remove('is-open');
-  };
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(open));
-    menu.classList.toggle('is-open', open);
-  });
-  menu.addEventListener('click', event => {
-    if (event.target.closest('a')) close();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-      close();
-      toggle.focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (!event.target.closest('.site-header')) close();
-  });
-  matchMedia('(min-width: 1081px)').addEventListener('change', close);
-})();
-</script>
+<script src="../../assets/app-guide.js"></script>
 </body>
 </html>

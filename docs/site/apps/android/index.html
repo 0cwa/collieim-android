@@ -100,7 +100,7 @@
           <a class="button primary" href="{{APK_URL}}"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Get Collie Stable</a>
         </li>
         <li>
-          <div>
+          <div id="trailblazer-beta">
             <h3>TrailBlazer Beta</h3>
             <p>Install <code dir="ltr">trailblazer-beta.apk</code> alongside Stable to try new features.</p>
             <p class="install-prerequisite"><a href="../../features/">See every feature and status</a></p>
@@ -178,10 +178,7 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../desktop/">Collie Desktop</a>
-      <a href="../pack/">Collie Pack</a>
-      <a href="../collieglot/">Collieglot</a>
-      <a href="../speechdog/">SpeechDog</a>
+      {{APP_LINKS}}
     </div>
   </nav>
 </main>
@@ -197,44 +194,12 @@
       <li><a href="https://github.com/0cwa/collieim-android/releases">Releases</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/issues">Issues</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="../../#donate-title">Donate</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/blob/main/LICENSE">AGPL-3.0</a></li>
     </ul>
   </div>
   <div class="shell"><p class="foot-legal">Collie is independent of Signal and Molly. Signal's <a href="https://signal.org/legal/">Terms and Privacy Policy</a> apply when you use its service.</p></div>
 </footer>
-<script>
-(() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const menu = document.querySelector('#section-menu');
-  const header = document.querySelector('.site-header');
-  const updateHeaderClearance = () => {
-    document.documentElement.style.setProperty('--header-clearance', `${header.getBoundingClientRect().height + 8}px`);
-  };
-  new ResizeObserver(updateHeaderClearance).observe(header);
-  updateHeaderClearance();
-  const close = () => {
-    toggle.setAttribute('aria-expanded', 'false');
-    menu.classList.remove('is-open');
-  };
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(open));
-    menu.classList.toggle('is-open', open);
-  });
-  menu.addEventListener('click', event => {
-    if (event.target.closest('a')) close();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-      close();
-      toggle.focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (!event.target.closest('.site-header')) close();
-  });
-  matchMedia('(min-width: 1081px)').addEventListener('change', close);
-})();
-</script>
+<script src="../../assets/app-guide.js"></script>
 </body>
 </html>

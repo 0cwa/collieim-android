@@ -234,6 +234,7 @@
       <p class="guide-rail-lede">Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
       <div class="guide-prereq-card">
         <span class="status-tag is-beta">TrailBlazer Beta</span>
+        <a href="../android/#trailblazer-beta">Get TrailBlazer Beta</a>
         <span>To back up a phone, use Collie IM TrailBlazer Beta and Collie Pack on a trusted computer. Connect both devices to the same trusted local network. See the <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#back-up-a-phone">backup guide</a> for details.</span>
       </div>
     </div>
@@ -277,6 +278,8 @@
         <details class="guide-acc" id="notifications">
           <summary><span>Notifications, public access, and same-phone linking</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="guide-acc-body">
+            <p><a href="../socket/#setup">Set up phone notifications</a></p>
+            <p><a href="../whistle/#setup">Set up public access</a></p>
             <p>Notifications are not required for backups. For notification setup, see the <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#overview">Pack overview</a>. <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#collie-whistle--public-access">Public access</a> and <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#link-collie-on-the-same-phone">linking Collie on the same phone</a> are optional.</p>
           </div>
         </details>
@@ -316,11 +319,7 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../android/">Collie IM</a>
-      <a href="../desktop/">Collie Desktop</a>
-      <a href="../barkup/">Collie Barkup</a>
-      <a href="../collieglot/">Collieglot</a>
-      <a href="../speechdog/">SpeechDog</a>
+      {{APP_LINKS}}
     </div>
   </nav>
 </main>
@@ -336,50 +335,12 @@
       <li><a href="https://github.com/0cwa/collie-pack/releases">Releases</a></li>
       <li><a href="https://github.com/0cwa/collie-pack/issues">Issues</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="../../#donate-title">Donate</a></li>
       <li><a href="https://github.com/0cwa/collie-pack/blob/main/LICENSE.txt">AGPL-3.0</a></li>
     </ul>
   </div>
   <div class="shell"><p class="foot-legal">Collie Pack is independent of Signal and Molly. Signal's <a href="https://signal.org/legal/">Terms and Privacy Policy</a> apply when you use its service.</p></div>
 </footer>
-<script>
-(() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const menu = document.querySelector('#section-menu');
-  const header = document.querySelector('.site-header');
-  const updateHeaderClearance = () => {
-    document.documentElement.style.setProperty('--header-clearance', `${header.getBoundingClientRect().height + 8}px`);
-  };
-  new ResizeObserver(updateHeaderClearance).observe(header);
-  updateHeaderClearance();
-  const revealGuide = () => {
-    const guide = document.getElementById(location.hash.slice(1));
-    if (guide instanceof HTMLDetailsElement) guide.open = true;
-  };
-  window.addEventListener('hashchange', revealGuide);
-  revealGuide();
-  const close = () => {
-    toggle.setAttribute('aria-expanded', 'false');
-    menu.classList.remove('is-open');
-  };
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(open));
-    menu.classList.toggle('is-open', open);
-  });
-  menu.addEventListener('click', event => {
-    if (event.target.closest('a')) close();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-      close();
-      toggle.focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (!event.target.closest('.site-header')) close();
-  });
-  matchMedia('(min-width: 1081px)').addEventListener('change', close);
-})();
-</script>
+<script src="../../assets/app-guide.js"></script>
 </body>
 </html>

@@ -53,6 +53,10 @@
         <h1 id="page-title">The Collie family</h1>
       </div>
       <p class="lede">Collie starts with Collie IM on your Android phone. Each companion app below handles one clear job, from messaging on your computer to self-hosted push notifications and offline translation.</p>
+      <div class="actions">
+        <a class="button primary" href="android/">Explore Collie IM <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="button ghost" href="#apps-heading">Apps and companions</a>
+      </div>
     </div>
   </section>
 </div>
@@ -112,17 +116,13 @@
                   <span class="arch-pill-copy">
                     <span class="arch-node-title">UnifiedPush app</span>
                     <span class="arch-node-sub">ntfy or other</span>
-                    <span class="arch-node-sub is-quiet">Collie Fetch planned</span>
                   </span>
                 </button>
 
                 <button type="button" class="arch-app is-desktop arch-pick" data-node="desktop" aria-controls="arch-card" aria-expanded="false">
                   <span class="arch-icon is-lg"><img src="../assets/collie-icon.svg" alt="" width="50" height="50"></span>
                   <span class="arch-pill-copy">
-                    <span class="arch-title-line">
-                      <span class="arch-node-title is-hero">Collie Desktop</span>
-                      <span class="arch-alpha-pill">Alpha</span>
-                    </span>
+                    <span class="arch-node-title is-hero">Collie Desktop</span>
                     <span class="arch-node-sub">Windows · macOS · Linux</span>
                   </span>
                 </button>
@@ -160,7 +160,7 @@
                     <span class="arch-ring is-whistle-ring" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.2 11.4h6.8l1.2 1.8 2.1-1.8h2.6a4.5 4.5 0 1 1-4.2 6.1l-2.3-2.5H4.1a1.1 1.1 0 0 1-.9-1.1v-2.5Z"/><circle cx="15.8" cy="15.8" r="1.4"/><path d="M11.6 7V4.6M15.3 7.8l1.5-1.7M8.1 7.8L6.6 6.1"/></svg></span>
                     <span class="arch-pill-copy">
                       <span class="arch-node-title">Collie Whistle</span>
-                      <span class="arch-node-sub">Rust ntfy.sh alt.</span>
+                      <span class="arch-node-sub">Pack or standalone</span>
                     </span>
                   </button>
                 </div>
@@ -265,10 +265,10 @@
                   <dl class="arch-group-list">
                     <div class="arch-detail" id="arch-info-im" data-detail="im">
                       <dt>Collie IM <span class="status-badge status-released">Released</span></dt>
-                      <dd>Your main Android messenger. Chats and calls go directly through Signal; an optional UnifiedPush app wakes Collie IM when new messages arrive. <a href="../">Explore Collie IM</a></dd>
+                      <dd>Your main Android messenger. Chats and calls go directly through Signal; an optional UnifiedPush app wakes Collie IM when new messages arrive. <a href="android/">Explore Collie IM</a></dd>
                     </div>
                     <div class="arch-detail" id="arch-info-desktop" data-detail="desktop">
-                      <dt>Collie Desktop <span class="status-badge status-alpha">Alpha</span></dt>
+                      <dt>Collie Desktop <span class="status-badge status-released">Released</span></dt>
                       <dd>The same chats on Windows, macOS, and Linux, linked to your phone over Signal. UnifiedPush alerts and Collie Pack features for Desktop are planned. <a href="desktop/">Read about Collie Desktop</a></dd>
                     </div>
                     <div class="arch-detail" id="arch-info-collieglot" data-detail="collieglot">
@@ -285,21 +285,21 @@
                 <div class="arch-group">
                   <h3 class="arch-group-title">Push &amp; self-hosting</h3>
                   <dl class="arch-group-list">
+                    <div class="arch-detail" id="arch-info-pack" data-detail="pack">
+                      <dt>Collie Pack <span class="status-badge status-released">Released</span></dt>
+                      <dd>Host notifications with <a href="pack/">Collie Pack</a> on a computer or spare Android phone. Backups require a computer.</dd>
+                    </div>
                     <div class="arch-detail" id="arch-info-socket" data-detail="socket">
                       <dt>CollieSocket <span class="status-badge status-released">Released</span></dt>
-                      <dd>The key piece for Google-free push. Watches Signal with no message keys and sends encrypted wake alerts to your UnifiedPush server. Runs inside Collie Pack or standalone.</dd>
+                      <dd><span>Get alerts without Google Play services. CollieSocket sends an encrypted signal to wake Collie IM, which fetches your messages directly from Signal.</span> <a href="socket/">Read about CollieSocket</a></dd>
                     </div>
                     <div class="arch-detail" id="arch-info-whistle" data-detail="whistle">
                       <dt>Collie Whistle <span class="status-badge status-released">Released</span></dt>
-                      <dd>Minimal Rust ntfy.sh alternative acting as a publicly accessible UnifiedPush endpoint. Runs inside Collie Pack or standalone.</dd>
-                    </div>
-                    <div class="arch-detail" id="arch-info-pack" data-detail="pack">
-                      <dt>Collie Pack <span class="status-badge status-released">Released</span></dt>
-                      <dd>Optional all-in-one bundle for Linux, macOS, Windows, Docker, and spare Android phones. Runs CollieSocket, Collie Whistle, and optional Collie Barkup together. <a href="pack/">Read about Collie Pack</a></dd>
+                      <dd><span>Run your own UnifiedPush server. Collie Whistle delivers encrypted alerts from CollieSocket to ntfy on your phone.</span> <a href="whistle/">Read about Collie Whistle</a></dd>
                     </div>
                     <div class="arch-detail" id="arch-info-barkup" data-detail="barkup">
                       <dt>Collie Barkup <span class="status-badge status-experimental">Experimental</span></dt>
-                      <dd>Stores encrypted phone backups from Collie IM TrailBlazer Beta. Optional sidecar in Collie Pack or standalone.</dd>
+                      <dd><span>Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</span> <a href="barkup/">Read about Collie Barkup</a></dd>
                     </div>
                   </dl>
                 </div>
@@ -317,11 +317,11 @@
                     </div>
                     <div class="arch-detail" id="arch-info-up-app" data-detail="up-app">
                       <dt>UnifiedPush app</dt>
-                      <dd>Runs on your phone to receive encrypted alerts from your UnifiedPush server and wake Collie IM without Google. Use ntfy or another UnifiedPush app today; Collie Fetch is planned.</dd>
+                      <dd>Collie plans its own UnifiedPush app. For now, use ntfy on Android to wake Collie IM.</dd>
                     </div>
                     <div class="arch-detail" id="arch-info-howl" data-detail="howl">
-                      <dt>Collie Howl <span class="status-badge status-coming">Coming</span></dt>
-                      <dd>Standalone write-only encrypted drop box for debug logs from Collie IM and Collie Desktop, sent only when you choose.</dd>
+                      <dt>Collie Howl <span class="status-badge status-released">Released</span></dt>
+                      <dd><span class="status-badge status-beta">TrailBlazer Beta</span> Send an encrypted debug log to <a href="howl/">Collie Howl</a> only when you choose.</dd>
                     </div>
                   </dl>
                 </div>
@@ -333,7 +333,7 @@
             <button type="button" class="arch-howl-btn arch-pick" data-node="howl" aria-controls="arch-card" aria-expanded="false">
               <span class="arch-ring is-xs" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4"/></svg></span>
               <span class="arch-howl-name">Collie Howl</span>
-              <span class="status-badge status-coming">Coming</span>
+              <span class="status-badge status-released">Released</span>
               <span class="arch-howl-sub">Debug-log drop box for developers</span>
             </button>
           </div>
@@ -376,9 +376,13 @@
           </div>
           <p>Collie IM is the main Android messenger for the Signal network. It protects your local chats with a passphrase and connects with the other Collie apps when you choose to add them.</p>
           <p class="family-meta">Android 8.1 or newer.</p>
+          <div class="title-row">
+            <a href="android/#get-android">Get Collie Stable</a>
+            <a href="android/#trailblazer-beta">Get TrailBlazer Beta</a>
+          </div>
         </div>
         <div class="family-action">
-          <a class="button primary" href="../">Explore Collie IM <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <a class="button primary" href="android/">Explore Collie IM <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
       </article>
 
@@ -387,7 +391,7 @@
           <div class="family-icon"><img src="../assets/collie-icon.svg" alt="" width="48" height="48"></div>
           <div class="title-row">
             <h3>Collie Desktop</h3>
-            <span class="status-badge status-alpha">Alpha</span>
+            <span class="status-badge status-released">Released</span>
           </div>
         </div>
         <p>Collie Desktop is a messenger for Windows, macOS, and Linux that links with Collie IM on your phone. It brings Collie themes, chat organization, and privacy controls to your computer.</p>
@@ -405,8 +409,8 @@
             <span class="status-badge status-released">Released</span>
           </div>
         </div>
-        <p>Collie Pack runs on your own computer, server, or spare Android phone to send push notifications to Collie IM without Google. It also includes optional experimental encrypted phone backups.</p>
-        <p class="family-meta">Linux, macOS, Windows, and Android spare-phone host.</p>
+        <p>Host notifications with <a href="pack/#notifications">Collie Pack</a> on a computer or spare Android phone. Backups require a computer.</p>
+        <p class="family-meta">Linux, macOS, Windows, and spare Android phones</p>
         <div class="family-action">
           <a class="family-link" href="pack/">Read about Collie Pack <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
@@ -449,18 +453,45 @@
     <div class="companion-grid">
       <div class="companion-item">
         <div class="title-row">
-          <h3>Collie Fetch</h3>
-          <span class="status-badge status-coming">Coming</span>
+          <h3>CollieSocket</h3>
+          <span class="status-badge status-released">Released</span>
         </div>
-        <p>Collie Fetch is a planned Android app for receiving push notifications from Collie Pack and other UnifiedPush servers. Until it is released, use an existing ntfy-compatible app on your phone.</p>
+        <p>Get alerts without Google Play services. CollieSocket sends an encrypted signal to wake Collie IM, which fetches your messages directly from Signal.</p>
+        <a class="family-link" href="socket/">Read about CollieSocket <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="companion-item">
+        <div class="title-row">
+          <h3>Collie Whistle</h3>
+          <span class="status-badge status-released">Released</span>
+        </div>
+        <p>Run your own UnifiedPush server. Collie Whistle delivers encrypted alerts from CollieSocket to ntfy on your phone.</p>
+        <a class="family-link" href="whistle/">Read about Collie Whistle <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="companion-item">
+        <div class="title-row">
+          <h3>Collie Barkup</h3>
+          <span class="status-badge status-experimental">Experimental</span>
+        </div>
+        <p>Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
+        <a class="family-link" href="barkup/">Read about Collie Barkup <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
       <div class="companion-item">
         <div class="title-row">
           <h3>Collie Howl</h3>
-          <span class="status-badge status-coming">Coming</span>
+          <span class="status-badge status-released">Released</span>
         </div>
-        <p><a href="https://github.com/0cwa/collie-howl">Collie Howl</a> is a standalone write-only encrypted drop box for debug logs, built for developers and server owners.</p>
+        <p>Receive encrypted debug logs on your own server. Collie Howl runs separately from Collie Pack.</p>
+        <p><span class="status-badge status-beta">TrailBlazer Beta</span> Send an encrypted debug log to <a href="howl/#setup">Collie Howl</a> only when you choose.</p>
+        <a class="family-link" href="howl/">Read about Collie Howl <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
+    </div>
+    <div class="companion-item" id="planned-distributor">
+      <div class="title-row">
+        <h3>UnifiedPush app</h3>
+        <span class="status-badge status-coming">Planned</span>
+      </div>
+      <p>Collie plans its own UnifiedPush app. For now, use ntfy on Android to wake Collie IM.</p>
+      <a class="family-link" href="socket/#setup">Notifications without Google <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </div>
   </section>
 
@@ -472,16 +503,16 @@
         <dd>Published on GitHub and ready to install, with any untested platforms noted plainly on the app page.</dd>
       </div>
       <div class="status-legend-item">
-        <dt><span class="status-badge status-alpha">Alpha</span></dt>
-        <dd>Early public preview for testing. Packages may be unsigned and some features may only work on certain systems.</dd>
+        <dt><span class="status-badge status-beta">In beta</span></dt>
+        <dd>Ready to try in TrailBlazer Beta.</dd>
       </div>
       <div class="status-legend-item">
         <dt><span class="status-badge status-experimental">Experimental</span></dt>
         <dd>Available to test by opting in, but still under active verification. Do not rely on it as your only copy or safeguard.</dd>
       </div>
       <div class="status-legend-item">
-        <dt><span class="status-badge status-coming">Coming</span></dt>
-        <dd>Currently being built and tested internally. There is no public download yet.</dd>
+        <dt><span class="status-badge status-coming">Planned</span></dt>
+        <dd>Built in part and not ready to use yet.</dd>
       </div>
     </dl>
   </section>
@@ -494,11 +525,9 @@
       <span>Collie</span>
     </a>
     <ul>
-      <li><a href="../">Collie IM</a></li>
-      <li><a href="desktop/">Collie Desktop</a></li>
-      <li><a href="pack/">Collie Pack</a></li>
-      <li><a href="collieglot/">Collieglot</a></li>
-      <li><a href="speechdog/">SpeechDog</a></li>
+      <li><a href="../#donate-title">Donate</a></li>
+      <li><a href="../#community">Community</a></li>
+      <li><a href="https://github.com/0cwa/collieim-android/issues">Issues</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
     </ul>
   </div>

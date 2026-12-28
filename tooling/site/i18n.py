@@ -30,11 +30,15 @@ LANGUAGES = {
 }
 # Text that the builder adds, so it is not in the page source.
 BUILDER_TEXT = ("Priority", "No upcoming features are listed right now. Share an idea in our forum.", "Language")
-# Names stay the same in every language.
-NAMES = {"Collie", "Collie IM", "Collie Desktop", "Collie Pack", "Collieglot", "SpeechDog", "CollieSocket", "Collie Whistle",
-         "Collie Barkup", "Collie Fetch", "Collie Howl", "Obtainium", "AGPL-3.0", "GPL-3.0", "Apache-2.0"}
+# Shared sibling links, in reading order. Product names stay untranslated.
+APPS = {
+    "android": "Collie IM", "desktop": "Collie Desktop", "pack": "Collie Pack",
+    "collieglot": "Collieglot", "speechdog": "SpeechDog", "socket": "CollieSocket",
+    "whistle": "Collie Whistle", "barkup": "Collie Barkup", "howl": "Collie Howl",
+}
+NAMES = {"Collie", *APPS.values(), "Obtainium", "AGPL-3.0", "GPL-3.0", "Apache-2.0"}
 
-TOKEN = re.compile(r"<!--.*?-->|<(script|style|svg)\b.*?</\1>|<[^>]+>|[^<]+", re.S)
+TOKEN = re.compile(r"<!--.*?-->|<script\b[^>]*></script>|<(script|style|svg)\b.*?</\1>|<[^>]+>|[^<]+", re.S)
 INLINE = {"a", "strong", "em", "code", "span", "b", "i", "small", "kbd"}
 VOID = {"img", "br", "wbr", "input"}
 ATTRIBUTES = re.compile(r'(?<=\s)(aria-label|alt|title|placeholder|data-copied|data-copy-failed)="([^"]+)"')
@@ -176,10 +180,18 @@ def source_pages(source: Path = SOURCE) -> list[PurePosixPath]:
     return sorted(PurePosixPath(p.relative_to(source).as_posix()) for p in source.rglob("*.html"))
 
 
+def read_page(source: Path, page: PurePosixPath) -> str:
+    text = (source / page).read_text(encoding="utf-8")
+    if "{{APP_LINKS}}" in text:
+        links = (f'<a href="../{slug}/">{name}</a>' for slug, name in APPS.items() if slug != page.parent.name)
+        text = text.replace("{{APP_LINKS}}", "\n      ".join(links))
+    return text
+
+
 def english(source: Path = SOURCE) -> dict[str, str]:
     found = dict.fromkeys(BUILDER_TEXT)
     for page in source_pages(source):
-        translate((source / page).read_text(encoding="utf-8"), lambda key: found.setdefault(key) or key)
+        translate(read_page(source, page), lambda key: found.setdefault(key) or key)
     return {key: key for key in found}
 
 

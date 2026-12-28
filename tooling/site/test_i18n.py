@@ -85,6 +85,47 @@ class TranslationTest(unittest.TestCase):
         self.assertRegex(page, r'<a href="../../apps/" lang="en"')
         self.assertIn("Read <a", page)  # missing text stays English
 
+    def test_app_hub_and_guides_keep_local_navigation(self):
+        pages = i18n.source_pages()
+        folders = {i18n.address(page, 'en') for page in pages}
+        apps = {page.parent.name: page for page in pages if page.parent.parent == PurePosixPath('apps')}
+        self.assertEqual(set(i18n.APPS), set(apps))
+        for code in ('en', 'ar'):
+            strings = i18n.load(code)
+
+            def render(page):
+                return i18n.localize(i18n.read_page(i18n.SOURCE, page), page, code, ['en', 'ar'], folders, strings)
+
+            hub = render(PurePosixPath('apps/index.html'))
+            self.assertIn('href="../#donate-title"', hub)
+            for slug, page in apps.items():
+                with self.subTest(language=code, app=slug):
+                    node = 'im' if slug == 'android' else slug
+                    detail = hub.split(f'data-detail="{node}"', 1)[1].split('</dd>', 1)[0]
+                    self.assertIn(f'href="{slug}/"', detail)
+                    self.assertIn(f'href="{slug}/"', hub.split('id="apps-heading"', 1)[1])
+                    guide = render(page)
+                    links = guide.split('class="sibling-links">', 1)[1].split('</div>', 1)[0]
+                    self.assertCountEqual(
+                        ['../', *(f'../{key}/' for key in apps if key != slug)],
+                        re.findall(r'href="([^"]+)"', links))
+                    up = '../../' if code == 'en' else '../../../'
+                    self.assertIn(f'<script src="{up}assets/app-guide.js"></script>', guide)
+                    self.assertIn('href="../../#donate-title"', guide)
+                    self.assertIn('href="https://github.com/0cwa/collieim-android/discussions"', guide)
+                    self.assertIn('id="setup"', guide)
+
+    def test_app_text_is_present_in_every_language(self):
+        keys = set()
+        for page in i18n.source_pages():
+            if page.parts[0] == 'apps':
+                i18n.translate(i18n.read_page(i18n.SOURCE, page), lambda key: keys.add(key) or key)
+        for code in i18n.LANGUAGES:
+            strings = i18n.load(code)
+            with self.subTest(language=code):
+                self.assertEqual([], sorted(key for key in keys if not strings.get(key)
+                                            or i18n.mixed_language_labels(key, strings[key]) is not None))
+
     def test_language_names_are_unique(self):
         self.assertEqual(len(i18n.LANGUAGES), len(set(i18n.LANGUAGES.values())))
         self.assertTrue(all(re.fullmatch(r"[a-z]{2}(-[A-Z][a-z]{3}|-[A-Z]{2})?", code) for code in i18n.LANGUAGES))

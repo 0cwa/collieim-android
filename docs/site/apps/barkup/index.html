@@ -86,6 +86,7 @@
       <p>Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
       <p class="muted">Barkup is turned off by default in Pack. Restoring a backup onto a fresh phone with your saved recovery key has not finished full acceptance testing yet, so keep another backup as well.</p>
       <p><a href="../pack/#get-pack">Get Collie Pack</a></p>
+      <p><a href="../android/#trailblazer-beta">Get TrailBlazer Beta</a></p>
     </div>
   </section>
 
@@ -159,11 +160,7 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../android/">Collie IM</a>
-      <a href="../desktop/">Collie Desktop</a>
-      <a href="../pack/">Collie Pack</a>
-      <a href="../collieglot/">Collieglot</a>
-      <a href="../speechdog/">SpeechDog</a>
+      {{APP_LINKS}}
     </div>
   </nav>
 </main>
@@ -179,43 +176,11 @@
       <li><a href="https://github.com/0cwa/collie-barkup/releases">Releases</a></li>
       <li><a href="https://github.com/0cwa/collie-barkup/issues">Issues</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="../../#donate-title">Donate</a></li>
       <li><a href="https://github.com/0cwa/collie-barkup/blob/main/LICENSE">AGPL-3.0</a></li>
     </ul>
   </div>
 </footer>
-<script>
-(() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const menu = document.querySelector('#section-menu');
-  const header = document.querySelector('.site-header');
-  const updateHeaderClearance = () => {
-    document.documentElement.style.setProperty('--header-clearance', `${header.getBoundingClientRect().height + 8}px`);
-  };
-  new ResizeObserver(updateHeaderClearance).observe(header);
-  updateHeaderClearance();
-  const close = () => {
-    toggle.setAttribute('aria-expanded', 'false');
-    menu.classList.remove('is-open');
-  };
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(open));
-    menu.classList.toggle('is-open', open);
-  });
-  menu.addEventListener('click', event => {
-    if (event.target.closest('a')) close();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-      close();
-      toggle.focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (!event.target.closest('.site-header')) close();
-  });
-  matchMedia('(min-width: 1081px)').addEventListener('change', close);
-})();
-</script>
+<script src="../../assets/app-guide.js"></script>
 </body>
 </html>

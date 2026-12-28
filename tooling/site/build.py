@@ -301,7 +301,7 @@ def build(out: Path, tag: str, repo: str, roadmap: list[dict] | None = None, don
                 values["DONATION_QR"] = "../" + DONATION_QR.as_posix()
             values["UPCOMING_FEATURES"] = values["UPCOMING_FEATURES"].replace("<a ", '<a lang="en" ')
         for page in pages:
-            rendered = i18n.localize((SOURCE / page).read_text(encoding="utf-8"), page, language, languages, folders, strings)
+            rendered = i18n.localize(i18n.read_page(SOURCE, page), page, language, languages, folders, strings)
             rendered = (DONATION_MARKER_RE if donation else DONATION_BLOCK_RE).sub("", rendered)
             for key, value in values.items():
                 rendered = rendered.replace("{{" + key + "}}", value)

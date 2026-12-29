@@ -451,11 +451,15 @@
   align-items: center;
   margin-block: 18px;
 }
-.family-origin::after {
+@media (min-width: 861px) {
+  .family-origin + .family-platform .family-device {
+    margin-inline-end: calc(-1 * var(--branch));
+  }
+}
+.family-origin + .family-platform .family-device::after {
   content: "";
   flex: 1;
   min-width: 20px;
-  margin-inline-end: calc(-1 * var(--branch));
   border-block-start: var(--rail);
 }
 .family-origin h2 {
@@ -475,31 +479,30 @@
   width: 1.1em;
   height: 1.1em;
 }
-.family-origin .family-device {
+.family-platform .family-device {
   color: var(--lichen);
-  margin-block-start: 4px;
-  font-size: 1.05rem;
+  font: 550 1.16rem/1.4 Manrope, sans-serif;
+  gap: .55em;
 }
-.family-intro {
-  font-size: 1.18rem;
-  line-height: 1.55;
-  max-width: 35ch;
+.family-platform + .family-platform {
+  margin-block-start: 10px;
+  padding-block-start: 18px;
+  border-block-start: 1px solid var(--moss);
+}
+.family-platform p {
+  margin-block-start: 6px;
+}
+.family-platform .button {
+  margin-block-start: 12px;
 }
 .family-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-block-start: 20px;
-  font-size: 1rem;
+  gap: 0 20px;
+  margin-block-start: 4px;
   font-weight: 500;
 }
-.family-actions > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 20px;
-}
-.family-actions a:not(.button) {
+.family-actions a {
   color: var(--mist);
   padding-block: 8px;
 }
@@ -570,11 +573,12 @@
 .family-options .title-row {
   gap: 4px 10px;
 }
-.family-backups {
-  margin-block: 3px 6px;
-  padding-inline-start: 1.5em;
-  font-size: .94rem;
-  font-weight: 550;
+.family-options .family-device + .family-device {
+  margin-block-start: 5px;
+  align-items: flex-start;
+}
+.family-options .family-device + .family-device .ico {
+  margin-block-start: .18em;
 }
 .family-options .status-beta {
   white-space: normal;
@@ -614,26 +618,28 @@
   .family-origin h2 {
     font-size: 2rem;
   }
-  .family-origin .family-device,
-  .family-intro {
+  .family-platform .family-device {
     font-size: 1rem;
-    max-width: none;
+  }
+  .family-platform {
+    font-size: .9rem;
+  }
+  .family-platform + .family-platform {
+    margin-block-start: 2px;
+    padding-block-start: 10px;
   }
   .family-actions {
-    margin-block-start: 12px;
-    font-size: .9rem;
-    gap: 0 16px;
-  }
-  .family-actions > div {
+    margin-block-start: 0;
     gap: 0 14px;
   }
-  .family-actions .button {
+  .family-platform .button {
     padding: 10px 14px;
     font-size: .9rem;
     min-height: 44px;
+    margin-block-start: 8px;
   }
   .family-options {
-    margin-block-start: 8px;
+    margin-block-start: 16px;
   }
   .family-options,
   .family-start {
@@ -648,7 +654,7 @@
     border-inline-start: var(--rail);
   }
   .family-start::after {
-    inset-block: 60px -8px;
+    inset-block: 60px -16px;
     width: var(--branch);
     border-block-start: var(--rail);
     border-start-start-radius: 9px;
@@ -660,7 +666,7 @@
     inset-inline-start: calc(-1 * var(--branch));
     inset-block-end: -10px;
   }
-  .family-origin::after {
+  .family-origin + .family-platform .family-device::after {
     display: none;
   }
   .family-options h2 {
@@ -694,7 +700,6 @@
     margin-block: 2px;
   }
   .family-options .family-device,
-  .family-backups,
   .family-product {
     font-size: .875rem;
   }

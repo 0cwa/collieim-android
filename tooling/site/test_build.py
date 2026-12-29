@@ -2,6 +2,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +15,12 @@ import build
 def discussion(number, title, category='upcoming-planned-features', priority=False):
     return {'number': number, 'title': title, 'category': {'slug': category},
             'labels': {'nodes': [{'name': 'priority'}] if priority else []}}
+
+
+class AppGuideTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('node'), 'requires Node.js')
+    def test_following_a_collapsed_disclosure_again(self):
+        subprocess.run(['node', '--test', str(Path(__file__).with_name('test_app_guide.mjs'))], check=True)
 
 
 class RoadmapTest(unittest.TestCase):
@@ -107,7 +115,7 @@ class RoadmapTest(unittest.TestCase):
             (source / 'assets/site.css').write_text('body{}')
             (source / 'assets/apps.css').write_text('.box{background:url(icon.svg)}')
             (source / 'assets/icon.svg').write_text('<svg/>')
-            (source / 'index.html').write_text('<p>{{RELEASE_TAG}}</p><ul>{{UPCOMING_FEATURES}}</ul>')
+            (source / 'index.html').write_text('<p id="features">{{RELEASE_TAG}}</p><ul>{{UPCOMING_FEATURES}}</ul>')
             (source / 'apps/index.html').write_text('<a href="../#features">Features</a><link rel="stylesheet" href="../assets/apps.css">')
             with patch.object(build, 'SOURCE', source):
                 build.build(root / 'out', 'v1.2', 'owner/repo', [])
@@ -115,6 +123,9 @@ class RoadmapTest(unittest.TestCase):
             with patch.object(build, 'SOURCE', source), self.assertRaisesRegex(SystemExit, 'missing.svg'):
                 build.build(root / 'out-bad-css', 'v1.2', 'owner/repo', [])
             (source / 'assets/apps.css').write_text('body{}')
+            (source / 'apps/index.html').write_text('<a href="../#missing-anchor">Broken</a>')
+            with patch.object(build, 'SOURCE', source), self.assertRaisesRegex(SystemExit, 'index.html#missing-anchor'):
+                build.build(root / 'out-bad-anchor', 'v1.2', 'owner/repo', [])
             (source / 'apps/index.html').write_text('<a href="../missing/#features">Broken</a>')
             with patch.object(build, 'SOURCE', source), self.assertRaisesRegex(SystemExit, 'missing'):
                 build.build(root / 'out-bad-link', 'v1.2', 'owner/repo', [])

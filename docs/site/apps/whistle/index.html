@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collie Whistle — Collie</title>
+<meta name="description" content="Run your own UnifiedPush server. Collie Whistle delivers encrypted alerts from CollieSocket to ntfy on your phone.">
+<meta name="theme-color" content="#24130D">
+<link rel="canonical" href="https://collie.im/apps/whistle/">
+<link rel="icon" href="../../assets/collie-icon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://collie.im/apps/whistle/">
+<meta property="og:title" content="Collie Whistle — Collie">
+<meta property="og:description" content="Run your own UnifiedPush server. Collie Whistle delivers encrypted alerts from CollieSocket to ntfy on your phone.">
+<meta property="og:image" content="https://collie.im/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="../../assets/fonts/manrope.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="../../assets/fonts/sora.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+<link rel="stylesheet" href="../../assets/apps.css">
+</head>
+<body>
+<svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-crumb" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-whistle" viewBox="0 0 24 24"><path d="M3.2 11.4h6.8l1.2 1.8 2.1-1.8h2.6a4.5 4.5 0 1 1-4.2 6.1l-2.3-2.5H4.1a1.1 1.1 0 0 1-.9-1.1v-2.5Z"/><circle cx="15.8" cy="15.8" r="1.4"/><path d="M11.6 7V4.6M15.3 7.8l1.5-1.7M8.1 7.8L6.6 6.1"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="site-header">
+  <header class="top shell">
+    <a class="brand" href="../../" aria-label="Collie home">
+      <img src="../../assets/collie-icon.svg" alt="" width="40" height="40">
+      <span>Collie</span>
+    </a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="section-menu">Menu <svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+    <nav id="section-menu" aria-label="Main">
+      <a href="../../features/">Features</a>
+      <a href="../../apps/">Apps</a>
+      <a href="../../#about">About Collie</a>
+      <a href="../../#upcoming">Upcoming features</a>
+      <a class="nav-community" href="../../#community">Community</a>
+      <a class="nav-lang" href="#languages"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.200 6.200-3.600 8.500c-2.400-2.300-3.600-5.100-3.600-8.500s1.200-6.200 3.600-8.500z"/></svg>Language</a>
+      <a class="nav-get" href="../../#get">Get Collie</a>
+    </nav>
+    <a class="nav-get mobile-get" href="../../#get">Get Collie</a>
+  </header>
+</div>
+
+<div class="hero-wrap apps-hero-wrap">
+  <section class="app-hero shell" aria-labelledby="page-title">
+    <div class="hero-copy">
+      <nav class="crumb" aria-label="Breadcrumb">
+        <ol>
+          <li><a href="../">Apps</a><svg class="ico ico-dir" aria-hidden="true"><use href="#i-crumb"/></svg></li>
+          <li aria-current="page">Collie Whistle</li>
+        </ol>
+      </nav>
+      <div class="app-hero-head">
+        <div class="app-mark app-mark-glyph" aria-hidden="true"><svg class="ico"><use href="#i-whistle"/></svg></div>
+        <div class="title-row">
+          <h1 id="page-title">Collie Whistle</h1>
+          <span class="status-badge status-released">Released</span>
+        </div>
+      </div>
+      <p class="lede">Run your own UnifiedPush server. Collie Whistle delivers encrypted alerts from CollieSocket to ntfy on your phone.</p>
+      <div class="actions">
+        <a class="button primary" href="../pack/#get-pack">Get Collie Pack</a>
+        <a class="button ghost" href="#setup">Set up public access <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <ul class="facts" aria-label="At a glance">
+        <li>Pack or standalone</li>
+        <li>Encrypted push</li>
+        <li>AGPL-3.0</li>
+      </ul>
+    </div>
+    <div class="emblem-stage" aria-hidden="true">
+      <svg class="ring" viewBox="0 0 400 400"><circle cx="200" cy="200" r="186"/></svg>
+      <svg class="emblem-art app-mark-glyph" viewBox="-6 -6 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><use href="#i-whistle" width="24" height="24"/></svg>
+    </div>
+  </section>
+</div>
+
+<main id="main" class="apps-main">
+  <section class="editorial-split shell" aria-labelledby="privacy-title">
+    <h2 id="privacy-title">How push privacy works</h2>
+    <div class="editorial-prose">
+      <p>CollieSocket encrypts the notification signal for Collie IM. The push provider and ntfy can see IP addresses, timing, and topics.</p>
+      <p class="muted">Pack protects subscriptions with a password. Restarting Whistle clears pending alerts.</p>
+    </div>
+  </section>
+
+  <section id="setup" class="guide-rail-band shell" aria-labelledby="setup-title">
+    <div class="guide-rail-head">
+      <h2 id="setup-title">Collie Whistle &amp; public access</h2>
+      <p class="guide-rail-lede">Install <a href="../pack/#get-pack">Collie Pack</a> on a computer that stays online and <a href="https://f-droid.org/packages/io.heckel.ntfy/">ntfy</a> on your Android phone.</p>
+      <div class="guide-prereq-card">
+        <span><a href="../pack/#notifications">Notifications, public access, and same-phone linking</a></span>
+        <span><a href="../socket/#setup">Guided phone setup</a></span>
+      </div>
+    </div>
+
+    <div class="guide-rail-content">
+      <ol class="guide-steps">
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">1</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your computer</span>
+            <h3>Set up public access</h3>
+            <p>In Pack, open <strong>Push server settings</strong>. Set up a <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#collie-whistle--public-access">tunnel or HTTPS proxy</a>, enable the server and choose <strong>Check public URL</strong>.</p>
+          </div>
+        </li>
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">2</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your phone</span>
+            <h3>Server URL for ntfy</h3>
+            <p>Set ntfy’s server to the exact HTTPS address shown in Pack. Under <strong>Manage users</strong>, add the subscriber username and password from Pack.</p>
+          </div>
+        </li>
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">3</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your phone</span>
+            <h3><a href="../socket/#setup">Pair Collie IM</a></h3>
+            <p>In Collie IM, open UnifiedPush settings and select <strong>Test my push</strong>. Pack cannot observe whether the phone received the test.</p>
+            <p>If no confirmation arrives, check that Pack is running and ntfy is connected.</p>
+          </div>
+        </li>
+      </ol>
+      <div class="guide-disclosures">
+        <details class="guide-acc">
+          <summary><span>Background services stopped?</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="guide-acc-body">
+            <p>If background services are stopped, choose <strong>Start background services</strong> in Pack's <strong>Overview</strong>. If the button is unavailable, quit and reopen Pack.</p>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="advanced" class="editorial-split shell" aria-labelledby="advanced-title">
+    <h2 id="advanced-title">Standalone on Linux</h2>
+    <div class="editorial-prose">
+      <p>Verify the <code dir="ltr">amd64</code> or <code dir="ltr">arm64</code> archive against <code dir="ltr">SHA256SUMS</code> before installing.</p>
+      <p class="muted">Set a subscriber token. Anyone who knows a topic can still publish to it.</p>
+      <p><a href="https://github.com/0cwa/collie-whistle/releases/latest">Linux downloads</a> · <a href="https://github.com/0cwa/collie-whistle/blob/v0.1.0/INSTALL.md">Install</a> · <a href="https://github.com/0cwa/collie-whistle">View source</a></p>
+    </div>
+  </section>
+
+  <nav class="sibling-nav shell" aria-label="Other Collie apps">
+    <p class="sibling-nav-head">Explore the rest of the Collie family</p>
+    <div class="sibling-links">
+      <a href="../">All Collie apps</a>
+      {{APP_LINKS}}
+    </div>
+  </nav>
+</main>
+
+<footer class="foot">
+  <div class="shell foot-inner">
+    <a class="brand" href="../../" aria-label="Collie home">
+      <img src="../../assets/collie-icon.svg" alt="" width="32" height="32">
+      <span>Collie</span>
+    </a>
+    <ul>
+      <li><a href="https://github.com/0cwa/collie-whistle">Source</a></li>
+      <li><a href="https://github.com/0cwa/collie-whistle/releases">Releases</a></li>
+      <li><a href="https://github.com/0cwa/collie-whistle/issues">Issues</a></li>
+      <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="../../#donate-title">Support Collie</a></li>
+      <li><a href="https://github.com/0cwa/collie-whistle/blob/v0.1.0/LICENSE">AGPL-3.0</a></li>
+    </ul>
+  </div>
+  <div class="shell"><p class="foot-legal">Collie is independent of Signal and Molly. Signal's <a href="https://signal.org/legal/">Terms and Privacy Policy</a> apply when you use its service.</p></div>
+</footer>
+<script src="../../assets/app-guide.js"></script>
+</body>
+</html>

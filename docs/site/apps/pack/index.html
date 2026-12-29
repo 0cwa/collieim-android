@@ -67,7 +67,7 @@
       <p class="lede">Run your own companion host on a computer, Linux server, or spare Android phone to deliver encrypted push notifications to Collie IM without Google, plus optional encrypted backups.</p>
       <div class="actions">
         <a class="button primary" href="#get-pack">Get Collie Pack</a>
-        <a class="button ghost" href="https://github.com/0cwa/collie-pack">View source <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="button ghost" href="#setup">Set up and test Pack <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
       <ul class="facts" aria-label="At a glance">
         <li>Linux, macOS, Windows, and spare Android phones</li>
@@ -95,13 +95,13 @@
   <section class="editorial-band shell" aria-labelledby="parts-title">
     <div class="section-head">
       <h2 id="parts-title">The parts inside Collie Pack</h2>
-      <p class="section-lede">Collie Pack runs three independent background services so you can turn on only what you need, alongside a planned phone receiver app.</p>
+      <p class="section-lede">Choose which services to run. The spare Android phone can host notifications only.</p>
     </div>
 
     <div class="parts-grid">
       <article class="part-card">
         <div class="title-row">
-          <h3>CollieSocket</h3>
+          <h3><a href="../socket/">CollieSocket</a></h3>
           <span class="status-badge status-released">Released</span>
         </div>
         <p>CollieSocket is a fork of MollySocket that links to your Signal account without ever holding your message encryption keys. When new activity arrives, it sends an encrypted wake alert to your push server so Collie IM fetches your messages.</p>
@@ -111,7 +111,7 @@
 
       <article class="part-card">
         <div class="title-row">
-          <h3>Collie Whistle</h3>
+          <h3><a href="../whistle/">Collie Whistle</a></h3>
           <span class="status-badge status-released">Released</span>
         </div>
         <p>Collie Whistle is a small self-hosted UnifiedPush server compatible with ntfy apps on Android and KUnifiedPush on Linux. It protects your notification topics with a private subscriber token so others cannot read your alerts.</p>
@@ -121,7 +121,7 @@
 
       <article class="part-card">
         <div class="title-row">
-          <h3>Collie Barkup</h3>
+          <h3><a href="../barkup/">Collie Barkup</a></h3>
           <span class="status-badge status-experimental">Experimental</span>
         </div>
         <p>Collie Barkup stores encrypted backups from Collie IM TrailBlazer Beta on your computer or server. It works over your local network or Tailscale, can reuse media files that are already saved, and resumes interrupted uploads.</p>
@@ -131,11 +131,9 @@
 
       <article class="part-card">
         <div class="title-row">
-          <h3>Collie Fetch</h3>
-          <span class="status-badge status-coming">Coming</span>
+          <h3>UnifiedPush app</h3>
         </div>
-        <p>Collie Fetch is a planned Android app for receiving push notifications on your phone. It is still in private development and is not available yet.</p>
-        <p>Until Collie Fetch is released, use an ntfy-compatible UnifiedPush distributor app such as ntfy alongside Collie Pack and Collie IM.</p>
+        <p>For notifications, install <a href="https://ntfy.sh/">ntfy</a> or another UnifiedPush app on your phone. Backups work without it.</p>
       </article>
     </div>
   </section>
@@ -194,28 +192,36 @@
       <div class="get-head">
         <h2 id="get-title">Get Collie Pack</h2>
         <p>On the releases page, names that start with “v” are for computers and names that start with “android-v” are for a spare phone.</p>
+        <p><a href="https://github.com/0cwa/collie-pack#install-the-desktop-app">Installation guide</a></p>
       </div>
       <ol class="ways">
         <li>
           <div>
-            <h3>Linux desktop <span class="tag">Recommended</span></h3>
+            <h3>Flatpak <span class="tag">Recommended</span></h3>
+            <p>Linux x86_64 · <a href="https://0cwa.github.io/flatpaks/">Kaia’s Flatpaks</a></p>
+          </div>
+          <a class="button primary" href="https://0cwa.github.io/flatpaks/im.collie.Pack.flatpakref"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Install</a>
+        </li>
+        <li>
+          <div>
+            <h3>Linux desktop</h3>
             <p>Sandboxed Flatpak bundle (<code>im.collie.Pack.flatpak</code>) or an x86_64 AppImage for systems with glibc 2.39 or newer.</p>
           </div>
-          <a class="button primary" href="https://github.com/0cwa/collie-pack/releases"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Linux downloads</a>
+          <a class="button quiet" href="https://github.com/0cwa/collie-pack/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Linux downloads</a>
         </li>
         <li>
           <div>
             <h3>macOS and Windows</h3>
             <p>Unsigned disk images for Apple silicon and Intel Macs, and an unsigned 64-bit Windows installer.</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/collie-pack/releases"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Desktop downloads</a>
+          <a class="button quiet" href="https://github.com/0cwa/collie-pack/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Desktop downloads</a>
         </li>
         <li>
           <div>
             <h3>Spare Android phone</h3>
             <p>Run Pack on a spare phone with Android 10 or newer (<code>arm64-v8a</code> and <code>x86_64</code>) using package <code>im.collie.pack</code>.</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/collie-pack/releases"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Download Android APK</a>
+          <a class="button quiet" href="https://github.com/0cwa/collie-pack/releases/tag/android-v0.6.0"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Download Android APK</a>
         </li>
       </ol>
       <p class="download-note">Each release includes a <code>SHA256SUMS</code> file for verifying your download. If you are upgrading from v0.4.0 or earlier, follow the app ID migration steps in the <a href="https://github.com/0cwa/collie-pack#install-the-desktop-app">Collie Pack README</a> before opening the new version.</p>
@@ -228,6 +234,7 @@
       <p class="guide-rail-lede">Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
       <div class="guide-prereq-card">
         <span class="status-tag is-beta">TrailBlazer Beta</span>
+        <a href="../android/#trailblazer-beta">Get TrailBlazer Beta</a>
         <span>To back up a phone, use Collie IM TrailBlazer Beta and Collie Pack on a trusted computer. Connect both devices to the same trusted local network. See the <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#back-up-a-phone">backup guide</a> for details.</span>
       </div>
     </div>
@@ -239,6 +246,7 @@
           <div class="guide-step-body">
             <span class="guide-step-kicker">On your computer</span>
             <h3>Enable backups and display a QR code</h3>
+            <p>Use one backup folder per account. Paired devices can delete saved media.</p>
             <p>On the computer, open Pack's <strong>Overview</strong>. In the phone backup section, choose <strong>Enable phone backups</strong> and <strong>Pair a phone</strong> to display a QR code.</p>
           </div>
         </li>
@@ -268,14 +276,17 @@
           </div>
         </details>
 
-        <details class="guide-acc">
+        <details class="guide-acc" id="notifications">
           <summary><span>Notifications, public access, and same-phone linking</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="guide-acc-body">
+            <p>Pair your primary phone first using the account QR code. For each additional device, choose <strong>Add linked device</strong> in Pack.</p>
+            <p><a href="../socket/#setup">Set up phone notifications</a></p>
+            <p><a href="../whistle/#setup">Set up public access</a></p>
             <p>Notifications are not required for backups. For notification setup, see the <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#overview">Pack overview</a>. <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#collie-whistle--public-access">Public access</a> and <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#link-collie-on-the-same-phone">linking Collie on the same phone</a> are optional.</p>
           </div>
         </details>
 
-        <details class="guide-acc">
+        <details class="guide-acc" id="qr-codes">
           <summary><span>Which QR code is which?</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="guide-acc-body">
             <p>Pack's notification pairing QR, Signal linked-device QR and backup QR have different purposes. Use the QR requested by each step; a backup QR is single-use and expires after ten minutes.</p>
@@ -310,10 +321,7 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../../">Collie IM</a>
-      <a href="../desktop/">Collie Desktop</a>
-      <a href="../collieglot/">Collieglot</a>
-      <a href="../speechdog/">SpeechDog</a>
+      {{APP_LINKS}}
     </div>
   </nav>
 </main>
@@ -329,44 +337,12 @@
       <li><a href="https://github.com/0cwa/collie-pack/releases">Releases</a></li>
       <li><a href="https://github.com/0cwa/collie-pack/issues">Issues</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="../../#donate-title">Support Collie</a></li>
       <li><a href="https://github.com/0cwa/collie-pack/blob/main/LICENSE.txt">AGPL-3.0</a></li>
     </ul>
   </div>
   <div class="shell"><p class="foot-legal">Collie Pack is independent of Signal and Molly. Signal's <a href="https://signal.org/legal/">Terms and Privacy Policy</a> apply when you use its service.</p></div>
 </footer>
-<script>
-(() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const menu = document.querySelector('#section-menu');
-  const header = document.querySelector('.site-header');
-  const updateHeaderClearance = () => {
-    document.documentElement.style.setProperty('--header-clearance', `${header.getBoundingClientRect().height + 8}px`);
-  };
-  new ResizeObserver(updateHeaderClearance).observe(header);
-  updateHeaderClearance();
-  const close = () => {
-    toggle.setAttribute('aria-expanded', 'false');
-    menu.classList.remove('is-open');
-  };
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(open));
-    menu.classList.toggle('is-open', open);
-  });
-  menu.addEventListener('click', event => {
-    if (event.target.closest('a')) close();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-      close();
-      toggle.focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (!event.target.closest('.site-header')) close();
-  });
-  matchMedia('(min-width: 1081px)').addEventListener('change', close);
-})();
-</script>
+<script src="../../assets/app-guide.js"></script>
 </body>
 </html>

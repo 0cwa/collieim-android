@@ -67,7 +67,7 @@
       <p class="lede">Offline text translation on Android. Download only the language models you need and translate privately on your phone, on its own or inside Collie IM.</p>
       <div class="actions">
         <a class="button primary" href="#get-collieglot">Get Collieglot</a>
-        <a class="button ghost" href="https://github.com/0cwa/Collieglot">View source <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="button ghost" href="#setup">Translate a chat <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
       <ul class="facts" aria-label="At a glance">
         <li>Android 6.0 or newer (64-bit ARM)</li>
@@ -115,9 +115,9 @@
 
       <article class="editorial-row">
         <div class="title-row">
-          <h3>Works inside Collie IM TrailBlazer Beta</h3>
+          <h3><a href="#setup">Translate a chat</a></h3>
         </div>
-        <p>After you grant permission, Collie IM TrailBlazer Beta can request translations directly from Collieglot while keeping your messages offline and keeping Android cloud backups turned off.</p>
+        <p>In Collie IM TrailBlazer Beta, you can also <a href="../speechdog/#transcription">transcribe a voice note</a> or <a href="../speechdog/#dictation">dictate a reply</a> with SpeechDog.</p>
       </article>
 
       <article class="editorial-row">
@@ -126,6 +126,17 @@
         </div>
         <p>Translate typed or shared text, camera views and cropped photos, PDF, ODT, EPUB, and TXT documents, and web pages. An offline word dictionary, text-to-speech, screen overlays, and Collie color themes are also built in.</p>
       </article>
+    </div>
+
+    <div class="guide-disclosures">
+      <details class="guide-acc" open>
+        <summary><span>Set up voice input</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+        <div class="guide-acc-body">
+          <p>Download a voice model in Languages to speak in Collieglot. It works offline, and Android will ask for microphone access.</p>
+          <p>Or use an external speech app such as <a href="../speechdog/#setup">SpeechDog</a> (one model for many languages; no microphone access needed in Collieglot).</p>
+          <p><strong>Settings → Voice input → Always my speech app</strong></p>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -164,7 +175,7 @@
         </div>
         <div class="limit-item">
           <dt>In-chat translation needs TrailBlazer Beta</dt>
-          <dd>Collieglot works on its own on any compatible Android phone, while translating messages directly inside Collie IM currently requires Collie IM TrailBlazer Beta.</dd>
+          <dd>Translate incoming messages and preview translated replies on Android 9 and newer using the Collieglot companion app, while keeping the original text visible.</dd>
         </div>
         <div class="limit-item">
           <dt>Download models before going offline</dt>
@@ -195,16 +206,16 @@
         <li>
           <div>
             <h3>Obtainium</h3>
-            <p>Track GitHub releases for <code>0cwa/Collieglot</code> using the Obtainium badge in the repository README.</p>
+            <p>Track GitHub releases with Obtainium.</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/Collieglot#get-collieglot">Open Obtainium setup</a>
+          <a class="button quiet" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.collieglot.translator%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2F0cwa%2FCollieglot%22%2C%22author%22%3A%220cwa%22%2C%22name%22%3A%22Collieglot%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5ECollieglot-v.%2A-arm64-v8a%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D">Open Obtainium setup</a>
         </li>
         <li>
           <div>
             <h3>Direct APK download</h3>
             <p>Download the APK and its <code>.sha256</code> checksum from GitHub Releases.</p>
           </div>
-          <a class="button quiet" href="https://github.com/0cwa/Collieglot/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Download APK</a>
+          <a class="button quiet" href="https://github.com/0cwa/Collieglot/releases/latest"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg> Releases</a>
         </li>
       </ol>
       <p class="download-note">Package ID: <code>org.collieglot.translator</code>. Check the signing certificate fingerprint in the <a href="https://github.com/0cwa/Collieglot#get-collieglot">Collieglot README</a>.</p>
@@ -217,7 +228,9 @@
       <p class="guide-rail-lede">Download the language directions you need once, authorize Collie IM TrailBlazer Beta, and translate messages without leaving your phone.</p>
       <div class="guide-prereq-card">
         <span class="status-tag is-beta">TrailBlazer Beta</span>
+        <span>Android 9 or newer (64-bit ARM)</span>
         <span>In-chat translation requires a compatible TrailBlazer Beta build; Stable does not offer it.</span>
+        <a href="../android/#trailblazer-beta">Get TrailBlazer Beta</a>
       </div>
     </div>
 
@@ -228,26 +241,27 @@
           <div class="guide-step-body">
             <span class="guide-step-kicker">In Collieglot</span>
             <h3>Download your language models</h3>
-            <p>Install Collieglot and open its language setup. Download the language direction you need while online. Once installed, the model works offline.</p>
+            <p>In <strong>Manage languages</strong>, download both directions for replies. Type or paste text in Collieglot to try it offline.</p>
           </div>
         </li>
         <li class="guide-step">
           <div class="guide-marker" aria-hidden="true">2</div>
           <div class="guide-step-body">
-            <span class="guide-step-kicker">Permissions</span>
-            <h3>Authorize TrailBlazer Beta</h3>
-            <p>For translation inside Collie IM, install a compatible TrailBlazer Beta. Stable does not offer in-chat translation. In TrailBlazer, choose <strong>Authorize in Collieglot</strong>, then <strong>Allow access</strong>.</p>
+            <span class="guide-step-kicker">Incoming messages</span>
+            <h3>Turn on translation in a chat</h3>
+            <p>Open a chat and choose <strong>Translate messages</strong> from its menu, or <strong>Incoming message translation</strong> in chat settings.</p>
           </div>
         </li>
         <li class="guide-step">
           <div class="guide-marker" aria-hidden="true">3</div>
           <div class="guide-step-body">
-            <span class="guide-step-kicker">Incoming messages</span>
-            <h3>Turn on translation in a chat</h3>
-            <p>Open a chat and choose <strong>Translate messages</strong> from its menu, or <strong>Incoming message translation</strong> in chat settings. Select the languages. Eligible incoming messages appear translated alongside the original.</p>
+            <span class="guide-step-kicker">Permissions</span>
+            <h3>Authorize TrailBlazer Beta</h3>
+            <p>In TrailBlazer, choose <strong>Authorize in Collieglot</strong>, then <strong>Allow access</strong>.</p>
+            <p>Select the languages. Eligible incoming messages appear translated alongside the original.</p>
           </div>
         </li>
-        <li class="guide-step">
+        <li id="replies" class="guide-step">
           <div class="guide-marker" aria-hidden="true">4</div>
           <div class="guide-step-body">
             <span class="guide-step-kicker">Replies</span>
@@ -262,6 +276,7 @@
           <summary><span>Turn off translation or revoke access</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
           <div class="guide-acc-body">
             <p>To stop, choose <strong>Turn off translation</strong> in the chat menu. You can also manage access in Collieglot.</p>
+            <p><strong>Settings → Connected apps → Manage → Revoke access</strong></p>
           </div>
         </details>
 
@@ -279,10 +294,7 @@
     <p class="sibling-nav-head">Explore the rest of the Collie family</p>
     <div class="sibling-links">
       <a href="../">All Collie apps</a>
-      <a href="../../">Collie IM</a>
-      <a href="../desktop/">Collie Desktop</a>
-      <a href="../pack/">Collie Pack</a>
-      <a href="../speechdog/">SpeechDog</a>
+      {{APP_LINKS}}
     </div>
   </nav>
 </main>
@@ -298,44 +310,12 @@
       <li><a href="https://github.com/0cwa/Collieglot/releases">Releases</a></li>
       <li><a href="https://github.com/0cwa/Collieglot/issues">Issues</a></li>
       <li><a href="https://github.com/0cwa/collieim-android/discussions">Forum</a></li>
+      <li><a href="../../#donate-title">Support Collie</a></li>
       <li><a href="https://github.com/0cwa/Collieglot/blob/master/LICENSE">License</a></li>
     </ul>
   </div>
   <div class="shell"><p class="foot-legal">Collieglot is a fork of Offline Translator by David Ventura. Language models come from Mozilla's Firefox Translations project.</p></div>
 </footer>
-<script>
-(() => {
-  const toggle = document.querySelector('.menu-toggle');
-  const menu = document.querySelector('#section-menu');
-  const header = document.querySelector('.site-header');
-  const updateHeaderClearance = () => {
-    document.documentElement.style.setProperty('--header-clearance', `${header.getBoundingClientRect().height + 8}px`);
-  };
-  new ResizeObserver(updateHeaderClearance).observe(header);
-  updateHeaderClearance();
-  const close = () => {
-    toggle.setAttribute('aria-expanded', 'false');
-    menu.classList.remove('is-open');
-  };
-  toggle.addEventListener('click', () => {
-    const open = toggle.getAttribute('aria-expanded') !== 'true';
-    toggle.setAttribute('aria-expanded', String(open));
-    menu.classList.toggle('is-open', open);
-  });
-  menu.addEventListener('click', event => {
-    if (event.target.closest('a')) close();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
-      close();
-      toggle.focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (!event.target.closest('.site-header')) close();
-  });
-  matchMedia('(min-width: 1081px)').addEventListener('change', close);
-})();
-</script>
+<script src="../../assets/app-guide.js"></script>
 </body>
 </html>

@@ -417,13 +417,161 @@
   width: 44%;
 }
 
-/* ---------- Suite diagram slot ---------- */
-.suite-diagram-section {
-  padding-block: 0;
+/* ---------- Directory introduction and companion shortcuts ---------- */
+.family-hero {
+  position: relative;
+  overflow: hidden;
+  color: var(--mist);
+  background: var(--hero);
 }
-
-.suite-diagram-section:has(> *) {
-  padding-block: clamp(32px, 4.5vw, 56px) 0;
+.family-hero::before {
+  content: "";
+  position: absolute;
+  inset-inline: 48% 0;
+  inset-block-end: 0;
+  height: min(100%, 33vw, 360px);
+  background: url(art/family-trail.svg) left bottom / auto 100% no-repeat;
+  pointer-events: none;
+}
+.family-hero::after {
+  content: "";
+  position: absolute;
+  inset: auto -10% -1px;
+  height: min(1.2vw, 16px);
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: var(--page);
+}
+[dir="rtl"] .family-hero::before {
+  transform: scaleX(-1);
+}
+.family-hero .shell {
+  position: relative;
+  padding-block: 36px 48px;
+  overflow-wrap: anywhere;
+}
+.family-hero .shell > div {
+  max-width: 50%;
+}
+.family-hero h1 {
+  font: 400 clamp(2.2rem, 4.6vw, 3.65rem)/1.08 Manrope, system-ui, sans-serif;
+  letter-spacing: -.04em;
+  text-wrap: balance;
+}
+.family-hero .lede {
+  margin-block-start: 16px;
+  color: var(--mist);
+  line-height: 1.55;
+}
+.family-hero .actions {
+  margin-block-start: 24px;
+}
+.family-hero .button {
+  white-space: normal;
+  text-align: center;
+  padding-inline: 20px;
+}
+#main.family-directory {
+  background-image: none;
+}
+.family-trail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-block: 14px 18px;
+}
+.family-trail li + li {
+  border-inline-start: 1px solid var(--card-line);
+}
+.family-trail a {
+  display: block;
+  height: 100%;
+  padding: 14px 4px;
+  text-align: center;
+  text-decoration: none;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.family-trail img {
+  border-radius: 24%;
+  margin: 0 auto 12px;
+}
+.family-trail div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .25em;
+  font-weight: 600;
+  font-size: 1.2rem;
+}
+.family-trail .ico {
+  width: 1em;
+  height: 1em;
+  color: var(--icon);
+}
+.family-trail a:is(:hover, :focus-visible) {
+  background: var(--card);
+  border-radius: var(--radius);
+}
+.family-trail a:hover div,
+.family-trail a:focus-visible div {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.family-trail p {
+  margin-block-start: 4px;
+  color: var(--ink-2);
+  font-size: .95rem;
+  font-weight: 400;
+}
+@media (max-width: 960px) {
+  .family-hero .shell {
+    padding-block: 24px 32px;
+  }
+  .family-hero .actions {
+    gap: 8px;
+    margin-block-start: 18px;
+  }
+  .family-hero .button {
+    min-height: 44px;
+    padding: 10px;
+    font-size: .9rem;
+  }
+}
+@media (max-width: 760px) {
+  .family-hero .shell {
+    padding-block: 18px calc(min(46vw, 218px) + 10px);
+  }
+  .family-hero .shell > div {
+    max-width: none;
+  }
+  .family-hero::before {
+    inset-inline-start: max(0px, 50% - 210px);
+    height: min(46vw, 218px);
+  }
+  .family-hero .lede {
+    font-size: 1rem;
+    margin-block-start: 12px;
+  }
+  .family-trail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-block: 12px;
+  }
+  .family-trail li:nth-child(odd) {
+    border: 0;
+  }
+  .family-trail a {
+    padding-block: 12px;
+  }
+  .family-trail img {
+    width: 52px;
+    height: 52px;
+    margin-block-end: 8px;
+  }
+  .family-trail div {
+    font-size: 1rem;
+  }
+  .family-trail p {
+    font-size: .875rem;
+  }
 }
 
 .suite-diagram-section svg,
@@ -1441,7 +1589,12 @@
  * that opens a native <dialog> pinch-zoom & pan explorer.
  */
 .suite {
-  margin-block: clamp(28px, 4.5vw, 56px);
+  padding-block-start: clamp(24px, 2.5vw, 32px);
+  border-block-start: 1px solid var(--rule);
+}
+
+.suite-head h2 {
+  font-size: clamp(1.7rem, 3vw, 2.4rem);
 }
 
 .suite-head {

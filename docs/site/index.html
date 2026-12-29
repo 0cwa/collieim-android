@@ -328,42 +328,43 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
         <article class="donate-card">
           <div class="donate-card-top">
             <div class="donate-ico" aria-hidden="true"><svg class="ico"><use href="#i-code"/></svg></div>
-            <span class="donate-pill">Monthly or one-time</span>
+            <span class="donate-pill"><span class="donate-frequency">Monthly</span> or one-time</span>
           </div>
           <h3>GitHub Sponsors</h3>
-          <p>Support ongoing development through GitHub with a monthly tier or a one-time contribution.</p>
+          <p>Support Collie’s development. GitHub charges no fee on donations from personal accounts.</p>
           <div class="donate-card-cta">
-            <a class="button ghost" href="https://github.com/sponsors/0cwa">Donate on GitHub Sponsors <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            <a class="button primary" href="https://github.com/sponsors/0cwa">Donate on GitHub Sponsors <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </div>
         </article>
         <article class="donate-card">
           <div class="donate-card-top">
             <div class="donate-ico" aria-hidden="true"><svg class="ico"><use href="#i-heart"/></svg></div>
-            <span class="donate-pill">Recurring</span>
+            <span class="donate-pill"><span class="donate-frequency">Recurring</span></span>
           </div>
           <h3>Liberapay</h3>
           <p>Set up a recurring donation through Liberapay, a non-profit platform built for open-source work.</p>
           <div class="donate-card-cta">
-            <a class="button ghost" href="https://liberapay.com/Collie/">Donate on Liberapay <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            <a class="button primary" href="https://liberapay.com/Collie/">Donate on Liberapay <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
           </div>
         </article>
         <!-- donation:start -->
         <article class="donate-card">
           <div class="donate-card-top">
             <div class="donate-ico" aria-hidden="true"><svg class="ico"><use href="#i-shield"/></svg></div>
-            <span class="donate-pill is-direct">Private · Direct</span>
+            <span class="donate-pill">Private · Direct</span>
           </div>
           <h3>{{DONATION_NAME}} ({{DONATION_TICKER}})</h3>
           <p>Send a private, direct cryptocurrency donation from your own wallet with no account required.</p>
           <div class="donate-card-cta">
-            <a class="button primary" href="#donation-address-label" data-donation-open>Show {{DONATION_NAME}} address <svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+            <a class="button primary" href="#donation-address-label" data-donation-open aria-controls="donation-panel">
+              <span>Show {{DONATION_NAME}} address</span><span hidden>Close</span>
+              <svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
           </div>
         </article>
         <!-- donation:end -->
       </div>
       <!-- donation:start -->
-      <details class="crypto-donate" open>
-        <summary><span>Donate with <span class="nowrap">{{DONATION_NAME}} ({{DONATION_TICKER}})</span></span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+      <div class="crypto-donate" id="donation-panel">
         <div class="crypto-panel">
           <div class="crypto-address">
             <p class="crypto-label" id="donation-address-label" tabindex="-1">{{DONATION_NAME}} address</p>
@@ -391,7 +392,7 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
             <form method="dialog"><button class="button quiet" type="submit">Close</button></form>
           </div>
         </dialog>
-      </details>
+      </div>
       <!-- donation:end -->
     </div>
   </section>
@@ -489,10 +490,21 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
 })();
 (() => {
   // Keep the address visible without JavaScript and reveal it for direct links.
-  const donation = document.querySelector('.crypto-donate');
+  const donation = document.querySelector('#donation-panel');
+  const donationOpener = document.querySelector('[data-donation-open]');
+  const syncDonation = () => {
+    if (!donation || !donationOpener) return;
+    const expanded = location.hash === '#donation-address-label';
+    donation.hidden = !expanded;
+    donationOpener.setAttribute('aria-expanded', String(expanded));
+    donationOpener.hash = expanded ? '#donate-title' : '#donation-address-label';
+    const [show, close] = donationOpener.querySelectorAll('span');
+    show.hidden = expanded;
+    close.hidden = !expanded;
+  };
+  syncDonation();
   const revealDonation = () => {
     if (location.hash === '#donation-address-label' && donation) {
-      donation.open = true;
       const addressLabel = document.querySelector('#donation-address-label');
       addressLabel?.focus({ preventScroll: true });
       addressLabel?.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -502,7 +514,6 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
       title?.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
   };
-  if (donation && location.hash !== '#donation-address-label') donation.open = false;
   // Let the browser finish its fragment scroll, unless the visitor has moved on.
   const initialHash = location.hash;
   let navigation = 0;
@@ -512,7 +523,6 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
     }, { capture: true, passive: true });
   }
   const scheduleReveal = () => {
-    if (location.hash === '#donation-address-label' && donation) donation.open = true;
     const currentNavigation = navigation;
     setTimeout(() => {
       if (navigation === currentNavigation) revealDonation();
@@ -523,18 +533,17 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
   });
   window.addEventListener('hashchange', () => {
     navigation++;
+    syncDonation();
     scheduleReveal();
   });
-  const donationOpener = document.querySelector('[data-donation-open]');
-  if (donationOpener && donation) {
-    donationOpener.addEventListener('click', event => {
-      if (location.hash === '#donation-address-label') {
-        event.preventDefault();
-        donation.open = true;
-        revealDonation();
-      }
-    });
-  }
+  // Closing returns to the choices without adding another history entry.
+  donationOpener?.addEventListener('click', event => {
+    if (!donation || donation.hidden || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.replaceState(history.state, '', '#donate-title');
+    syncDonation();
+    donationOpener.focus();
+  });
 
   // Copy the donation address from the address itself or its button.
   const status = document.querySelector('.copy-status');

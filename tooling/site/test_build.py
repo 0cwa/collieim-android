@@ -423,7 +423,7 @@ class DonationTest(unittest.TestCase):
         out = self.build_with(self.monero(''))
         page = (out / 'index.html').read_text()
         self.assertNotIn('{{', page)
-        self.assertNotIn('<details class="crypto-donate"', page)
+        self.assertNotIn('id="donation-panel"', page)
         self.assertNotIn('href="#donation-address-label" data-donation-open', page)
         self.assertNotIn('id="donation-address-label"', page)
         self.assertIn('href="https://github.com/sponsors/0cwa"', page)
@@ -437,7 +437,11 @@ class DonationTest(unittest.TestCase):
         self.assertNotIn('donation:start', page)
         # The public fragments and provider choices also work without scripts.
         self.assertIn('<h2 id="donate-title" tabindex="-1">', page)
-        self.assertIn('<details class="crypto-donate" open>', page)
+        self.assertEqual(page.count('href="#donation-address-label" data-donation-open'), 1)
+        self.assertIn('aria-controls="donation-panel"', page)
+        self.assertIn('<div class="crypto-donate" id="donation-panel">', page)
+        donation = page.split('<section id="donate"', 1)[1].split('</section>', 1)[0]
+        self.assertNotIn('<summary', donation)
         self.assertIn('id="donation-address-label"', page)
         self.assertIn('href="https://github.com/sponsors/0cwa"', page)
         self.assertIn('href="https://liberapay.com/Collie/"', page)

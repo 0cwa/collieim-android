@@ -103,7 +103,7 @@ class TranslationTest(unittest.TestCase):
             self.assertCountEqual(
                 ['android/#get-android', 'android/', 'android/#trailblazer-beta', 'desktop/'],
                 re.findall(r'<a [^>]*href="([^"]+)"', platforms))
-            self.assertIn(strings['Link your computer to your Android phone.'], platforms)
+            self.assertIn(strings['Windows · macOS · Linux'], platforms)
             choices = companions.split('</ul>', 1)[0]
             self.assertCountEqual(
                 ['collieglot/', 'speechdog/', 'pack/'],

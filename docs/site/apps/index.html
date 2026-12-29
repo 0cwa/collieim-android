@@ -23,6 +23,8 @@
 <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-computer" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
 
@@ -46,50 +48,145 @@
   </header>
 </div>
 
-<div class="family-hero">
-  <section class="shell" aria-labelledby="page-title">
-    <div>
-      <h1 id="page-title">The Collie family</h1>
-      <p class="lede">Collie starts with Collie IM on your Android phone. Each companion app below handles one clear job, from messaging on your computer to self-hosted push notifications and offline translation.</p>
-      <div class="actions">
-        <a class="button primary" href="android/">Explore Collie IM <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        <a class="button ghost" href="#apps-heading">Apps and companions</a>
+<main id="main" class="apps-main family-directory">
+  <div class="family-map">
+    <div class="shell">
+      <section id="page-title" class="family-start" aria-labelledby="apps-heading">
+        <h1 id="apps-heading">The Collie family</h1>
+        <div class="family-origin">
+          <img src="../assets/collie-icon.svg" alt="" width="84" height="84">
+          <div>
+            <h2>Collie IM</h2>
+            <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>Android 8.1 or newer</p>
+          </div>
+        </div>
+        <p class="family-intro">You only need Collie IM to start messaging your Signal contacts.</p>
+        <div class="family-actions">
+          <a class="button primary" href="android/#get-android">Get Collie Stable <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          <div>
+            <a href="android/">Set up Collie IM</a>
+            <a href="android/#trailblazer-beta">Get TrailBlazer Beta</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="family-options" aria-labelledby="companions-heading">
+        <div class="title-row">
+          <h2 id="companions-heading">Apps and companions</h2>
+          <span class="status-badge">Optional</span>
+        </div>
+        <ul>
+          <li>
+            <a href="desktop/">
+              <img src="../assets/collie-icon.svg" width="56" height="56" alt="">
+              <div>
+                <h3>Chat on your computer</h3>
+                <div class="family-product">Collie Desktop</div>
+                <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-computer"/></svg>Windows · macOS · Linux</p>
+              </div>
+              <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg>
+            </a>
+          </li>
+          <li>
+            <a href="collieglot/">
+              <img src="../assets/apps/collieglot-icon.webp" width="56" height="56" alt="">
+              <div>
+                <h3>Translate a chat</h3>
+                <div class="title-row">
+                  <div class="family-product">Collieglot</div>
+                  <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg><bdi>Android 9+</bdi></p>
+                </div>
+                <span class="status-badge status-beta">Needs TrailBlazer Beta</span>
+              </div>
+              <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg>
+            </a>
+          </li>
+          <li>
+            <a href="speechdog/">
+              <img src="../assets/apps/speechdog-icon.webp" width="56" height="56" alt="">
+              <div>
+                <h3>Transcribe a voice note</h3>
+                <div class="title-row">
+                  <div class="family-product">SpeechDog</div>
+                  <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg><bdi>Android 9+</bdi></p>
+                </div>
+                <span class="status-badge status-beta">Needs TrailBlazer Beta</span>
+              </div>
+              <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg>
+            </a>
+          </li>
+          <li>
+            <a href="pack/">
+              <img src="../assets/apps/pack-icon.webp" width="56" height="56" alt="">
+              <div>
+                <h3>Host phone notifications</h3>
+                <div class="family-product">Collie Pack</div>
+                <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-computer"/></svg>Windows · macOS · Linux</p>
+                <div class="title-row family-backups">
+                  <div>Backups</div>
+                  <span class="status-badge status-beta">Needs TrailBlazer Beta</span>
+                </div>
+                <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-phone"/></svg>Spare Android phone (10+) for notifications only</p>
+              </div>
+              <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg>
+            </a>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </div>
+
+  <section class="companion-strip shell" aria-labelledby="other-tools-heading">
+    <h2 id="other-tools-heading" class="companion-heading">Also in the Collie project</h2>
+    <div class="companion-grid">
+      <div class="companion-item">
+        <div class="title-row">
+          <h3>CollieSocket</h3>
+          <span class="status-badge status-released">Released</span>
+        </div>
+        <p>Get alerts without Google Play services. CollieSocket sends an encrypted signal to wake Collie IM, which fetches your messages directly from Signal.</p>
+        <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-computer"/></svg>Standalone on Linux</p>
+        <a class="family-link" href="socket/">Read about CollieSocket <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="companion-item">
+        <div class="title-row">
+          <h3>Collie Whistle</h3>
+          <span class="status-badge status-released">Released</span>
+        </div>
+        <p>Run your own UnifiedPush server. Collie Whistle delivers encrypted alerts from CollieSocket to ntfy on your phone.</p>
+        <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-computer"/></svg>Standalone on Linux</p>
+        <a class="family-link" href="whistle/">Read about Collie Whistle <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="companion-item">
+        <div class="title-row">
+          <h3>Collie Barkup</h3>
+          <span class="status-badge status-experimental">Experimental</span>
+        </div>
+        <p>Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
+        <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-computer"/></svg>Standalone on Linux</p>
+        <a class="family-link" href="barkup/">Read about Collie Barkup <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+      <div class="companion-item">
+        <div class="title-row">
+          <h3>Collie Howl</h3>
+          <span class="status-badge status-released">Released</span>
+        </div>
+        <p>Receive encrypted debug logs on your own server. Collie Howl runs separately from Collie Pack.</p>
+        <p><span class="status-badge status-beta">TrailBlazer Beta</span> Send an encrypted debug log to <a href="howl/#setup">Collie Howl</a> only when you choose.</p>
+        <p class="family-device"><svg class="ico" aria-hidden="true"><use href="#i-computer"/></svg>Linux · amd64 / arm64</p>
+        <a class="family-link" href="howl/">Read about Collie Howl <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       </div>
     </div>
+    <div class="companion-item" id="planned-distributor">
+      <div class="title-row">
+        <h3>UnifiedPush app</h3>
+        <span class="status-badge status-coming">Planned</span>
+      </div>
+      <p>Collie plans its own UnifiedPush app. For now, use ntfy on Android to wake Collie IM.</p>
+      <a class="family-link" href="socket/#setup">Notifications without Google <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </div>
   </section>
-</div>
 
-<main id="main" class="apps-main family-directory">
-  <ul class="family-trail shell">
-    <li>
-      <a href="desktop/">
-        <img src="../assets/collie-icon.svg" alt="" width="68" height="68">
-        <div>Collie Desktop <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></div>
-        <p>Link your computer</p>
-      </a>
-    </li>
-    <li>
-      <a href="pack/">
-        <img src="../assets/apps/pack-icon.webp" alt="" width="68" height="68">
-        <div>Collie Pack <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></div>
-        <p>Push &amp; self-hosting</p>
-      </a>
-    </li>
-    <li>
-      <a href="collieglot/">
-        <img src="../assets/apps/collieglot-icon.webp" alt="" width="68" height="68">
-        <div>Collieglot <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></div>
-        <p>Translate a chat</p>
-      </a>
-    </li>
-    <li>
-      <a href="speechdog/">
-        <img src="../assets/apps/speechdog-icon.webp" alt="" width="68" height="68">
-        <div>SpeechDog <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></div>
-        <p>Set up voice input</p>
-      </a>
-    </li>
-  </ul>
   <section class="suite-diagram-section shell">
     <figure class="suite" aria-labelledby="suite-title">
       <figcaption class="suite-head">
@@ -384,143 +481,6 @@
         </dialog>
       </div>
     </figure>
-  </section>
-
-  <section class="family-section shell" aria-labelledby="apps-heading">
-    <div class="section-head">
-      <h2 id="apps-heading">Apps and companions</h2>
-      <p class="section-lede">You only need Collie IM to start messaging your Signal contacts. Add the other apps when you want desktop access, your own push and backup host, or offline language tools.</p>
-    </div>
-
-    <div class="family-grid">
-      <article class="family-card is-primary">
-        <div>
-          <div class="family-card-top">
-            <div class="family-icon"><img src="../assets/collie-icon.svg" alt="" width="48" height="48"></div>
-            <div class="title-row">
-              <h3>Collie IM</h3>
-              <span class="status-badge status-released">Released</span>
-            </div>
-          </div>
-          <p>Collie IM is the main Android messenger for the Signal network. It protects your local chats with a passphrase and connects with the other Collie apps when you choose to add them.</p>
-          <p class="family-meta">Android 8.1 or newer.</p>
-          <div class="title-row">
-            <a href="android/#get-android">Get Collie Stable</a>
-            <a href="android/#trailblazer-beta">Get TrailBlazer Beta</a>
-          </div>
-        </div>
-        <div class="family-action">
-          <a class="button primary" href="android/">Explore Collie IM <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        </div>
-      </article>
-
-      <article class="family-card">
-        <div class="family-card-top">
-          <div class="family-icon"><img src="../assets/collie-icon.svg" alt="" width="48" height="48"></div>
-          <div class="title-row">
-            <h3>Collie Desktop</h3>
-            <span class="status-badge status-released">Released</span>
-          </div>
-        </div>
-        <p>Collie Desktop is a messenger for Windows, macOS, and Linux that links with Collie IM on your phone. It brings Collie themes, chat organization, and privacy controls to your computer.</p>
-        <p class="family-meta">Windows, macOS, and Linux.</p>
-        <div class="family-action">
-          <a class="family-link" href="desktop/">Read about Collie Desktop <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        </div>
-      </article>
-
-      <article class="family-card">
-        <div class="family-card-top">
-          <div class="family-icon"><img src="../assets/apps/pack-icon.webp" alt="" width="48" height="48"></div>
-          <div class="title-row">
-            <h3>Collie Pack</h3>
-            <span class="status-badge status-released">Released</span>
-          </div>
-        </div>
-        <p>Host notifications with <a href="pack/#notifications">Collie Pack</a> on a computer or spare Android phone. Backups require a computer.</p>
-        <p class="family-meta">Linux, macOS, Windows, and spare Android phones</p>
-        <div class="family-action">
-          <a class="family-link" href="pack/">Read about Collie Pack <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        </div>
-      </article>
-
-      <article class="family-card">
-        <div class="family-card-top">
-          <div class="family-icon"><img src="../assets/apps/collieglot-icon.webp" alt="" width="48" height="48"></div>
-          <div class="title-row">
-            <h3>Collieglot</h3>
-            <span class="status-badge status-released">Released</span>
-          </div>
-        </div>
-        <p>Collieglot translates text, photos, and documents completely offline on Android. Once Collie IM TrailBlazer Beta is authorized in Collieglot, it can also translate messages directly inside your chats.</p>
-        <p class="family-meta">Android 6.0 or newer (64-bit ARM).</p>
-        <div class="family-action">
-          <a class="family-link" href="collieglot/">Read about Collieglot <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        </div>
-      </article>
-
-      <article class="family-card">
-        <div class="family-card-top">
-          <div class="family-icon"><img src="../assets/apps/speechdog-icon.webp" alt="" width="48" height="48"></div>
-          <div class="title-row">
-            <h3>SpeechDog</h3>
-            <span class="status-badge status-released">Released</span>
-          </div>
-        </div>
-        <p>SpeechDog transcribes speech completely offline on your Android phone, including voice messages in Collie IM TrailBlazer Beta.</p>
-        <p class="family-meta">Android 9 or newer (64-bit ARM or x86_64).</p>
-        <div class="family-action">
-          <a class="family-link" href="speechdog/">Read about SpeechDog <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-        </div>
-      </article>
-    </div>
-  </section>
-
-  <section class="companion-strip shell" aria-labelledby="other-tools-heading">
-    <h2 id="other-tools-heading" class="companion-heading">Also in the Collie project</h2>
-    <div class="companion-grid">
-      <div class="companion-item">
-        <div class="title-row">
-          <h3>CollieSocket</h3>
-          <span class="status-badge status-released">Released</span>
-        </div>
-        <p>Get alerts without Google Play services. CollieSocket sends an encrypted signal to wake Collie IM, which fetches your messages directly from Signal.</p>
-        <a class="family-link" href="socket/">Read about CollieSocket <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      </div>
-      <div class="companion-item">
-        <div class="title-row">
-          <h3>Collie Whistle</h3>
-          <span class="status-badge status-released">Released</span>
-        </div>
-        <p>Run your own UnifiedPush server. Collie Whistle delivers encrypted alerts from CollieSocket to ntfy on your phone.</p>
-        <a class="family-link" href="whistle/">Read about Collie Whistle <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      </div>
-      <div class="companion-item">
-        <div class="title-row">
-          <h3>Collie Barkup</h3>
-          <span class="status-badge status-experimental">Experimental</span>
-        </div>
-        <p>Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
-        <a class="family-link" href="barkup/">Read about Collie Barkup <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      </div>
-      <div class="companion-item">
-        <div class="title-row">
-          <h3>Collie Howl</h3>
-          <span class="status-badge status-released">Released</span>
-        </div>
-        <p>Receive encrypted debug logs on your own server. Collie Howl runs separately from Collie Pack.</p>
-        <p><span class="status-badge status-beta">TrailBlazer Beta</span> Send an encrypted debug log to <a href="howl/#setup">Collie Howl</a> only when you choose.</p>
-        <a class="family-link" href="howl/">Read about Collie Howl <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-      </div>
-    </div>
-    <div class="companion-item" id="planned-distributor">
-      <div class="title-row">
-        <h3>UnifiedPush app</h3>
-        <span class="status-badge status-coming">Planned</span>
-      </div>
-      <p>Collie plans its own UnifiedPush app. For now, use ntfy on Android to wake Collie IM.</p>
-      <a class="family-link" href="socket/#setup">Notifications without Google <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
-    </div>
   </section>
 
   <section class="status-guide shell" aria-labelledby="status-guide-title">

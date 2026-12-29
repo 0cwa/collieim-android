@@ -417,159 +417,285 @@
   width: 44%;
 }
 
-/* ---------- Directory introduction and companion shortcuts ---------- */
-.family-hero {
-  position: relative;
-  overflow: hidden;
-  color: var(--mist);
-  background: var(--hero);
-}
-.family-hero::before {
-  content: "";
-  position: absolute;
-  inset-inline: 48% 0;
-  inset-block-end: 0;
-  height: min(100%, 33vw, 360px);
-  background: url(art/family-trail.svg) left bottom / auto 100% no-repeat;
-  pointer-events: none;
-}
-.family-hero::after {
-  content: "";
-  position: absolute;
-  inset: auto -10% -1px;
-  height: min(1.2vw, 16px);
-  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-  background: var(--page);
-}
-[dir="rtl"] .family-hero::before {
-  transform: scaleX(-1);
-}
-.family-hero .shell {
-  position: relative;
-  padding-block: 36px 48px;
-  overflow-wrap: anywhere;
-}
-.family-hero .shell > div {
-  max-width: 50%;
-}
-.family-hero h1 {
-  font: 400 clamp(2.2rem, 4.6vw, 3.65rem)/1.08 Manrope, system-ui, sans-serif;
-  letter-spacing: -.04em;
-  text-wrap: balance;
-}
-.family-hero .lede {
-  margin-block-start: 16px;
-  color: var(--mist);
-  line-height: 1.55;
-}
-.family-hero .actions {
-  margin-block-start: 24px;
-}
-.family-hero .button {
-  white-space: normal;
-  text-align: center;
-  padding-inline: 20px;
-}
+/* One starting point with optional branches. The links keep their reading
+ * order when the trunk moves to the start edge on narrow screens. */
 #main.family-directory {
   background-image: none;
 }
-.family-trail {
+.family-map {
+  background: var(--hero);
+  color: var(--mist);
+}
+.family-map .shell {
+  --rail: 2px solid var(--gold-2);
+  --space: 12px;
+  --branch: clamp(24px, 3.5vw, 46px);
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding-block: 14px 18px;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  align-items: center;
+  gap: calc(2 * var(--branch));
+  padding-block: 18px 44px;
 }
-.family-trail li + li {
-  border-inline-start: 1px solid var(--card-line);
+.family-start {
+  position: relative;
 }
-.family-trail a {
-  display: block;
-  height: 100%;
-  padding: 14px 4px;
-  text-align: center;
-  text-decoration: none;
-  color: var(--ink);
-  line-height: 1.4;
+.family-start h1 {
+  font: 600 .94rem/1.4 Sora, sans-serif;
+  letter-spacing: .08em;
+  color: var(--gold-2);
+  text-transform: uppercase;
 }
-.family-trail img {
-  border-radius: 24%;
-  margin: 0 auto 12px;
+.family-origin {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  margin-block: 18px;
 }
-.family-trail div {
+.family-origin::after {
+  content: "";
+  flex: 1;
+  min-width: 20px;
+  margin-inline-end: calc(-1 * var(--branch));
+  border-block-start: var(--rail);
+}
+.family-origin h2 {
+  font: 450 clamp(2.4rem, 4.3vw, 3.5rem)/1.15 Manrope, sans-serif;
+  letter-spacing: -.04em;
+  color: inherit;
+}
+.family-device {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: .25em;
-  font-weight: 600;
-  font-size: 1.2rem;
+  gap: .4em;
+  font-size: .94rem;
+  font-weight: 450;
+  line-height: 1.45;
 }
-.family-trail .ico {
-  width: 1em;
-  height: 1em;
-  color: var(--icon);
+.family-device .ico {
+  width: 1.1em;
+  height: 1.1em;
 }
-.family-trail a:is(:hover, :focus-visible) {
-  background: var(--card);
+.family-origin .family-device {
+  color: var(--lichen);
+  margin-block-start: 4px;
+  font-size: 1.05rem;
+}
+.family-intro {
+  font-size: 1.18rem;
+  line-height: 1.55;
+  max-width: 35ch;
+}
+.family-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 20px;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.family-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.family-actions a:not(.button) {
+  color: var(--mist);
+  padding-block: 8px;
+}
+.family-options > .title-row {
+  margin-block-end: 14px;
+}
+.family-options h2 {
+  font: 400 1.35rem/1.3 Sora, sans-serif;
+  color: inherit;
+}
+.family-options > .title-row .status-badge {
+  color: var(--lichen);
+  border-color: var(--moss);
+}
+.family-options ul,
+.family-options li {
+  position: relative;
+}
+.family-options li::before,
+.family-options li::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.family-options li::before {
+  inset-inline-start: calc(-1 * var(--branch));
+  top: 50%;
+  width: var(--branch);
+  border-block-start: var(--rail);
+}
+.family-options li::after {
+  inset-inline-start: calc(-1 * var(--branch));
+  inset-block: 0 calc(-1 * var(--space));
+  border-inline-start: var(--rail);
+}
+.family-options li:first-child::after {
+  inset-block-start: 50%;
+}
+.family-options li:last-child::after {
+  inset-block-end: 50%;
+}
+.family-options li + li {
+  margin-block-start: var(--space);
+}
+.family-options a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 20px;
+  text-decoration: none;
   border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
-.family-trail a:hover div,
-.family-trail a:focus-visible div {
+.family-options a:hover h3,
+.family-options a:focus-visible h3 {
   text-decoration: underline;
   text-underline-offset: .2em;
 }
-.family-trail p {
-  margin-block-start: 4px;
-  color: var(--ink-2);
-  font-size: .95rem;
-  font-weight: 400;
+.family-options img {
+  border-radius: 23%;
 }
-@media (max-width: 960px) {
-  .family-hero .shell {
-    padding-block: 24px 32px;
-  }
-  .family-hero .actions {
-    gap: 8px;
-    margin-block-start: 18px;
-  }
-  .family-hero .button {
-    min-height: 44px;
-    padding: 10px;
-    font-size: .9rem;
-  }
+.family-options h3 {
+  font: 650 1.22rem/1.3 Manrope, sans-serif;
 }
-@media (max-width: 760px) {
-  .family-hero .shell {
-    padding-block: 18px calc(min(46vw, 218px) + 10px);
+.family-options .title-row {
+  gap: 4px 10px;
+}
+.family-backups {
+  margin-block: 3px 6px;
+  padding-inline-start: 1.5em;
+  font-size: .94rem;
+  font-weight: 550;
+}
+.family-options .status-beta {
+  white-space: normal;
+  max-width: 100%;
+}
+.family-options .ico-dir {
+  color: var(--icon);
+}
+.family-product {
+  color: var(--link);
+  font-weight: 650;
+  font-size: 1rem;
+  line-height: 1.45;
+  margin-block: 3px;
+}
+.family-options .family-device {
+  color: var(--link);
+}
+@media (max-width: 860px) {
+  .family-map .shell {
+    display: block;
+    padding-block: 14px 26px;
+    --branch: 16px;
+    --space: 8px;
   }
-  .family-hero .shell > div {
+  .family-start h1 {
+    font-size: .8rem;
+  }
+  .family-origin {
+    gap: 12px;
+    margin-block: 10px;
+  }
+  .family-origin img {
+    width: 60px;
+    height: 60px;
+  }
+  .family-origin h2 {
+    font-size: 2rem;
+  }
+  .family-origin .family-device,
+  .family-intro {
+    font-size: 1rem;
     max-width: none;
   }
-  .family-hero::before {
-    inset-inline-start: max(0px, 50% - 210px);
-    height: min(46vw, 218px);
-  }
-  .family-hero .lede {
-    font-size: 1rem;
+  .family-actions {
     margin-block-start: 12px;
+    font-size: .9rem;
+    gap: 0 16px;
   }
-  .family-trail {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-block: 12px;
+  .family-actions > div {
+    gap: 0 14px;
   }
-  .family-trail li:nth-child(odd) {
-    border: 0;
+  .family-actions .button {
+    padding: 10px 14px;
+    font-size: .9rem;
+    min-height: 44px;
   }
-  .family-trail a {
-    padding-block: 12px;
+  .family-options {
+    margin-block-start: 8px;
   }
-  .family-trail img {
-    width: 52px;
-    height: 52px;
-    margin-block-end: 8px;
+  .family-options,
+  .family-start {
+    padding-inline-start: calc(var(--branch) + 4px);
   }
-  .family-trail div {
+  .family-start::after,
+  .family-options > .title-row::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 4px;
+    inset-block: 0;
+    border-inline-start: var(--rail);
+  }
+  .family-start::after {
+    inset-block: 60px -8px;
+    width: var(--branch);
+    border-block-start: var(--rail);
+    border-start-start-radius: 9px;
+  }
+  .family-options li:first-child::after {
+    inset-block-start: 0;
+  }
+  .family-options > .title-row::before {
+    inset-inline-start: calc(-1 * var(--branch));
+    inset-block-end: -10px;
+  }
+  .family-origin::after {
+    display: none;
+  }
+  .family-options h2 {
+    font-size: 1.05rem;
+  }
+  .family-options a {
+    padding: 9px 10px;
+    gap: 9px;
+    border-radius: 14px;
+  }
+  .family-options img {
+    width: 40px;
+    height: 40px;
+  }
+  .family-options h3 {
     font-size: 1rem;
   }
-  .family-trail p {
+  .family-options .title-row {
+    gap: 3px 8px;
+  }
+  .family-options .status-badge {
+    white-space: normal;
+    font-size: .72rem;
+    padding: 2px 6px;
+  }
+  .family-options > .title-row {
+    position: relative;
+    margin-block-end: 10px;
+  }
+  .family-product {
+    margin-block: 2px;
+  }
+  .family-options .family-device,
+  .family-backups,
+  .family-product {
     font-size: .875rem;
   }
 }
@@ -578,11 +704,6 @@
 .suite-diagram-section img,
 .suite-diagram-section figure {
   margin-inline: auto;
-}
-
-/* ---------- Overview family grid ---------- */
-.family-section {
-  padding-block: clamp(44px, 6vw, 76px) clamp(40px, 5vw, 64px);
 }
 
 .section-head {
@@ -602,109 +723,6 @@
   font-size: 1.0625rem;
   line-height: 1.65;
   font-weight: 400;
-}
-
-.family-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-  margin-block-start: clamp(28px, 4vw, 44px);
-}
-
-.family-card {
-  background: var(--card);
-  border: 1px solid var(--card-line);
-  border-radius: var(--radius);
-  padding: clamp(22px, 3vw, 30px);
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.family-card.is-primary {
-  grid-column: span 2;
-  background: var(--featured);
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) auto;
-  align-items: center;
-  gap: 20px clamp(24px, 4vw, 48px);
-}
-
-.family-card.is-primary > div:first-child {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-.family-card-top {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-}
-
-.family-icon {
-  flex: none;
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--page);
-  box-shadow: 0 0 0 1px var(--card-line);
-}
-
-.family-icon img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.family-icon-glyph {
-  display: grid;
-  place-items: center;
-  background: var(--soft);
-  color: var(--icon);
-}
-
-@media (prefers-color-scheme: dark) {
-  .family-icon-glyph {
-    background: rgba(242, 152, 43, .14);
-  }
-}
-
-.family-icon-glyph svg {
-  width: 26px;
-  height: 26px;
-}
-
-.family-card h3 {
-  font: 300 clamp(1.3rem, 2vw, 1.55rem)/1.25 Sora, system-ui, sans-serif;
-  letter-spacing: -.02em;
-  color: var(--ink);
-}
-
-.family-card p {
-  color: var(--ink-2);
-  font-size: 1rem;
-  line-height: 1.62;
-  font-weight: 400;
-}
-
-.family-card.is-primary p {
-  color: var(--ink);
-  max-width: 58ch;
-}
-
-.family-meta {
-  font-size: .9rem;
-  color: var(--ink-2);
-}
-
-.family-action {
-  margin-block-start: auto;
-  padding-block-start: 4px;
 }
 
 .family-link {
@@ -1488,16 +1506,11 @@
 }
 
 @media (max-width: 860px) {
-  .family-grid,
   .parts-grid,
   .companion-grid,
   .limits-list,
   .editorial-rows,
   .media-pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .family-card.is-primary {
-    grid-column: auto;
     grid-template-columns: minmax(0, 1fr);
   }
   .section-head,
@@ -1571,7 +1584,6 @@
 
 @media (forced-colors: active) {
   .status-badge,
-  .family-card,
   .part-card,
   .limits-panel,
   .sibling-links a {

@@ -98,12 +98,15 @@ class TranslationTest(unittest.TestCase):
 
             hub = render(PurePosixPath('apps/index.html'))
             self.assertIn('href="../#donate-title"', hub)
+            directory = hub.split('id="apps-heading"', 1)[1].split('data-arch-diagram', 1)[0]
+            self.assertIn('href="android/#get-android"', directory)
+            self.assertIn('href="android/#trailblazer-beta"', directory)
             for slug, page in apps.items():
                 with self.subTest(language=code, app=slug):
                     node = 'im' if slug == 'android' else slug
                     detail = hub.split(f'data-detail="{node}"', 1)[1].split('</dd>', 1)[0]
                     self.assertIn(f'href="{slug}/"', detail)
-                    self.assertIn(f'href="{slug}/"', hub.split('id="apps-heading"', 1)[1])
+                    self.assertIn(f'href="{slug}/"', directory)
                     guide = render(page)
                     links = guide.split('class="sibling-links">', 1)[1].split('</div>', 1)[0]
                     self.assertCountEqual(

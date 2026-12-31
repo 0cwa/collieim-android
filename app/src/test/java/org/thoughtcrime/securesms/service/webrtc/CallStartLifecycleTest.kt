@@ -70,6 +70,7 @@ class CallStartLifecycleTest {
   private var starts = 0
   private var stops = 0
   private var initialize: () -> Unit = {}
+  private var outgoingNoOp = false
 
   @Before
   fun setUp() {
@@ -90,6 +91,7 @@ class CallStartLifecycleTest {
       }
 
       override fun handleOutgoingCall(currentState: WebRtcServiceState, remotePeer: RemotePeer, offerType: OfferMessage.Type): WebRtcServiceState {
+        if (outgoingNoOp) return currentState
         starts++
         return currentState.builder().changeCallInfoState().callRecipient(policy.recipient(remotePeer.id.toLong())).callState(WebRtcViewModel.State.CALL_OUTGOING).build()
       }
@@ -330,6 +332,120 @@ class CallStartLifecycleTest {
     assertEquals(0, initializations)
     assertEquals(0, starts)
     assertNull(EventBus.default.getStickyEvent<WebRtcViewModel>())
+  }
+
+  @Test
+  fun supersessionPostsCancelledBeforeReplacementAndStickyCarriesSecond() {
+    manager.startPreJoinCall(policy.recipient(7))
+    val first = requireNotNull(manager.pendingLocalStart)
+    manager.startPreJoinCall(policy.recipient(8))
+    val second = requireNotNull(manager.pendingLocalStart)
+    queue.drain()
+
+    assertEquals(
+      listOf(
+        first.attemptId to null,
+        first.attemptId to CallRuntime.Result.CANCELLED,
+        second.attemptId to null,
+        second.attemptId to CallRuntime.Result.DISPATCHED
+      ),
+      events.map { it.attemptId to it.result }
+    )
+    assertSame(events.last(), manager.latestLocalStart)
+    val sticky = EventBus.default.getStickyEvent<WebRtcViewModel>()
+    assertEquals(second.attemptId, sticky?.localAttemptId)
+    assertEquals(second.recipientId, sticky?.recipient?.id)
+  }
+
+  @Test
+  fun noOpFreshOutgoingActionCompletesDeniedAndReleasesNewSession() {
+    val recipient = policy.recipient(7)
+    outgoingNoOp = true
+    manager.startOutgoingAudioCall(recipient)
+    queue.drain()
+
+    assertEquals(CallRuntime.Result.DENIED, events.last().result)
+    assertEquals(CallRuntime.Result.DENIED, manager.latestLocalStart?.result)
+    assertEquals(0L, manager.dispatchedLocalAttempt)
+    assertNull(manager.pendingLocalStart)
+    assertNull(CallPermissions.currentOutgoingSession(recipient.id))
+  }
+
+  @Test
+  fun noOpJoinReusingLobbyCompletesDeniedWithoutEndingLobbyOrAttempt() {
+    val recipient = policy.recipient(7)
+    manager.startPreJoinCall(recipient)
+    val lobbyAttempt = requireNotNull(manager.pendingLocalStart).attemptId
+    queue.drain()
+    val lobbySession = requireNotNull(CallPermissions.currentOutgoingSession(recipient.id))
+    assertEquals(lobbyAttempt, manager.dispatchedLocalAttempt)
+
+    outgoingNoOp = true
+    manager.startOutgoingAudioCall(recipient)
+    val joinAttempt = requireNotNull(manager.pendingLocalStart).attemptId
+    queue.drain()
+
+    assertEquals(joinAttempt, events.last().attemptId)
+    assertEquals(CallRuntime.Result.DENIED, events.last().result)
+    assertEquals(CallRuntime.Result.DENIED, manager.latestLocalStart?.result)
+    assertNull(manager.pendingLocalStart)
+    assertEquals(lobbySession, CallPermissions.currentOutgoingSession(recipient.id))
+    assertEquals(lobbyAttempt, manager.dispatchedLocalAttempt)
+    assertEquals(0, stops)
+  }
+
+  @Test
+  fun completedAttemptCancellationRetainsSnapshotWithoutSecondBusEvent() {
+    manager.startOutgoingAudioCall(policy.recipient(7))
+    val pending = requireNotNull(manager.pendingLocalStart)
+    queue.drain()
+    val busCountAfterDispatch = events.size
+
+    assertTrue(manager.cancelPendingLocalStart(pending.attemptId))
+    assertEquals(busCountAfterDispatch, events.size)
+    assertEquals(pending.attemptId, manager.latestLocalStart?.attemptId)
+    assertEquals(CallRuntime.Result.CANCELLED, manager.latestLocalStart?.result)
+    assertFalse(manager.cancelPendingLocalStart(pending.attemptId))
+
+    queue.drain()
+
+    assertEquals(busCountAfterDispatch, events.size)
+    assertEquals(1, stops)
+    assertEquals(0L, manager.dispatchedLocalAttempt)
+    assertFalse(manager.cancelPendingLocalStart(pending.attemptId))
+  }
+
+  @Test
+  fun revokeAndReEnableBeforeDrainEmitsSingleDeniedAndAllowsFreshStart() {
+    val recipient = policy.recipient(7)
+    manager.startPreJoinCall(recipient)
+    val first = requireNotNull(manager.pendingLocalStart)
+    CallPermissions.setAllCallingDisabled(true)
+    CallPermissions.setAllCallingDisabled(false)
+    queue.drain()
+
+    assertEquals(
+      listOf(first.attemptId to null, first.attemptId to CallRuntime.Result.DENIED),
+      events.map { it.attemptId to it.result }
+    )
+    assertEquals(0, starts)
+    assertEquals(0, initializations)
+    assertNull(manager.pendingLocalStart)
+
+    manager.startPreJoinCall(recipient)
+    val second = requireNotNull(manager.pendingLocalStart)
+    queue.drain()
+
+    assertEquals(1, initializations)
+    assertEquals(1, starts)
+    assertNull(manager.pendingLocalStart)
+    assertEquals(second.attemptId, events.last().attemptId)
+    assertEquals(CallRuntime.Result.DISPATCHED, events.last().result)
+    assertSame(events.last(), manager.latestLocalStart)
+    assertEquals(second.attemptId, manager.dispatchedLocalAttempt)
+    val sticky = EventBus.default.getStickyEvent<WebRtcViewModel>()
+    assertEquals(WebRtcViewModel.State.CALL_PRE_JOIN, sticky?.state)
+    assertEquals(second.attemptId, sticky?.localAttemptId)
   }
 
   private class ControlledExecutor : AbstractExecutorService() {

@@ -77,7 +77,6 @@ import org.thoughtcrime.securesms.groups.GroupManager;
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission;
 import org.thoughtcrime.securesms.jobmanager.JobManager;
 import org.thoughtcrime.securesms.jobs.CallSyncEventJob;
-import org.thoughtcrime.securesms.jobs.CallingAssetsDownloadJob;
 import org.thoughtcrime.securesms.jobs.GroupCallUpdateSendJob;
 import org.thoughtcrime.securesms.jobs.RetrieveProfileJob;
 import org.thoughtcrime.securesms.keyvalue.SignalStore;
@@ -131,7 +130,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.TimeUnit;
@@ -168,14 +166,8 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
 
   @Nullable private volatile CallManager callManager;
   private final CallRuntime callRuntime;
-  private final AtomicLong localAttempt = new AtomicLong();
-  private final Object localStartLock = new Object();
-  @Nullable private volatile CallStartEvent pendingLocalStart;
-  @Nullable private LocalStart lastLocalStart;
-  @Nullable private volatile LocalStart localSessionOrigin;
-  private volatile long dispatchedLocalAttempt;
-  private final boolean registerCallingAssets;
-  private boolean assetsDownloadScheduled;
+  private final CollieLocalStarts localStarts = new CollieLocalStarts(() -> this.serviceState);
+  private final CollieCallingAssets assets;
 
   private final Context                     context;
   private final ExecutorService             serviceExecutor;
@@ -206,7 +198,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
     this.linkPeekInfoStore   = new RxStore<>(new HashMap<>(), Schedulers.from(serviceExecutor));
 
     this.callManager = testCallManager;
-    this.registerCallingAssets = testCallManager == null;
+    this.assets = new CollieCallingAssets(testCallManager == null);
     this.callRuntime = new CallPermissionRuntime(new SerializedCallRuntime(serviceExecutor, () -> {
       RingRtcLibrary.initialize(context);
       EglBase eglBase = null;
@@ -257,7 +249,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
                                () -> CallPermissions.isCurrent(generation) && (mode == CallRuntime.Mode.IF_RUNNING || canAcquireEngine(allowColdStart)) && isAuthorized.getAsBoolean(),
                                () -> {
                                  if (!CallPermissions.isCurrent(generation) || !isAuthorized.getAsBoolean()) return;
-                                 prepareCallingAssets();
+                                 assets.prepare();
                                  if (!CallPermissions.isCurrent(generation) || !isAuthorized.getAsBoolean()) return;
                                  dispatched.set(true);
                                  operation.accept(Objects.requireNonNull(callManager));
@@ -266,15 +258,6 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
 
   private boolean canAcquireEngine(boolean allowColdStart) {
     return allowColdStart || isEngineReady() || !CallRuntimePolicy.isOnDemand();
-  }
-
-  private void prepareCallingAssets() {
-    if (!registerCallingAssets || !CallPermissions.isCallingAllowed()) return;
-    CallingAssets.registerAssetsIfNeeded();
-    if (!assetsDownloadScheduled && CallRuntimePolicy.isOnDemand()) {
-      assetsDownloadScheduled = true;
-      AppDependencies.getJobManager().add(new CallingAssetsDownloadJob());
-    }
   }
 
   @NonNull LockManager getLockManager() {
@@ -318,7 +301,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
                               (authorization == null || CallPermissions.isAuthorized(authorization)), () -> {
       Runnable dispatch = () -> {
         if (!isRequestAuthorized.getAsBoolean()) return;
-        prepareCallingAssets();
+        assets.prepare();
         if (needsToSetSelfUuid) {
           try {
             ACI selfAci = SignalStore.account().getAci();
@@ -345,7 +328,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
           FcmFetchManager.release(FCM_HOLD_KEY);
         }
 
-        if (serviceState.getCallInfoState().getCallState() == WebRtcViewModel.State.IDLE) dispatchedLocalAttempt = 0;
+        if (serviceState.getCallInfoState().getCallState() == WebRtcViewModel.State.IDLE) localStarts.onIdle();
         if (previous != serviceState) {
           // Retain the original dispatch epoch for native objects. A callback
           // arriving after revoke/re-enable must never acquire the new epoch.
@@ -379,36 +362,6 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         CallPermissions.runIfCurrent(generation, dispatch);
       }
     }, result -> complete.accept(result == CallRuntime.Result.DISPATCHED && !dispatched.get() ? CallRuntime.Result.DENIED : result));
-  }
-
-  private void onCallPermissionsChanged() {
-    invalidateLocalStart(CallRuntime.Result.DENIED);
-    // This listener belongs to an existing manager; policy changes never obtain
-    // AppDependencies.signalCallManager merely to stop calling.
-    serviceExecutor.execute(() -> {
-      FcmFetchManager.release(FCM_HOLD_KEY);
-      peerGenerations.clear();
-      groupCallGeneration = 0;
-      groupCallOrigin = null;
-      needsToSetSelfUuid = true;
-      CallLinkProfileKeySender.clear();
-      WebRtcActionProcessor processor = serviceState.getActionProcessor();
-      if (serviceState.getCallInfoState().getGroupCall() != null) {
-        serviceState = processor.groupCallFailure(serviceState, "Calling authorization changed", null);
-      } else if (serviceState.getCallInfoState().getActivePeer() != null) {
-        serviceState = processor.callFailure(serviceState, "Calling authorization changed", null);
-      } else {
-        serviceState = processor.handleCancelPreJoinCall(serviceState);
-        if (callManager != null) {
-          try {
-            callManager.reset();
-          } catch (CallException e) {
-            Log.w(TAG, "Unable to reset calling after permission change", e);
-          }
-        }
-      }
-      EventBus.getDefault().removeStickyEvent(WebRtcViewModel.class);
-    });
   }
 
   /**
@@ -475,6 +428,36 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
     }
   }
 
+  private void onCallPermissionsChanged() {
+    localStarts.invalidate(CallRuntime.Result.DENIED);
+    // This listener belongs to an existing manager; policy changes never obtain
+    // AppDependencies.signalCallManager merely to stop calling.
+    serviceExecutor.execute(() -> {
+      FcmFetchManager.release(FCM_HOLD_KEY);
+      peerGenerations.clear();
+      groupCallGeneration = 0;
+      groupCallOrigin = null;
+      needsToSetSelfUuid = true;
+      CallLinkProfileKeySender.clear();
+      WebRtcActionProcessor processor = serviceState.getActionProcessor();
+      if (serviceState.getCallInfoState().getGroupCall() != null) {
+        serviceState = processor.groupCallFailure(serviceState, "Calling authorization changed", null);
+      } else if (serviceState.getCallInfoState().getActivePeer() != null) {
+        serviceState = processor.callFailure(serviceState, "Calling authorization changed", null);
+      } else {
+        serviceState = processor.handleCancelPreJoinCall(serviceState);
+        if (callManager != null) {
+          try {
+            callManager.reset();
+          } catch (CallException e) {
+            Log.w(TAG, "Unable to reset calling after permission change", e);
+          }
+        }
+      }
+      EventBus.getDefault().removeStickyEvent(WebRtcViewModel.class);
+    });
+  }
+
   public void startPreJoinCall(@NonNull Recipient recipient) {
     processLocalStart(recipient, true, (s, p) -> {
       Recipient target = Recipient.resolved(recipient.getId());
@@ -498,231 +481,41 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
 
   /** Passive progress for the UI, including the period before a native call state exists. */
   public @Nullable CallStartEvent getPendingLocalStart() {
-    return pendingLocalStart;
+    return localStarts.pending();
   }
 
   /** Latest actual local intent and terminal result; retained independently of event delivery. */
   public @Nullable CallStartEvent getLatestLocalStart() {
-    synchronized (localStartLock) {
-      return lastLocalStart != null ? lastLocalStart.snapshot : null;
-    }
+    return localStarts.latest();
   }
 
   public long getDispatchedLocalAttempt() {
-    return dispatchedLocalAttempt;
+    return localStarts.dispatchedAttempt();
   }
 
   /** Lets an Activity bind later lifecycle cleanup to the local intent it originally observed. */
   public long getLocalStartVersion() {
-    return localAttempt.get();
+    return localStarts.version();
   }
 
   private void processLocalStart(@NonNull Recipient recipient, boolean preJoin, @NonNull ProcessAction action) {
-    long generation = CallPermissions.generation();
-    CallStartEvent pending;
-    CallStartEvent superseded;
-    LocalStart origin;
-    synchronized (localStartLock) {
-      pending = new CallStartEvent(localAttempt.incrementAndGet(), recipient.getId(), preJoin);
-      WebRtcServiceState current = serviceState;
-      LocalStart predecessor = localSessionOrigin;
-      boolean ownsLobby = !preJoin && current.getCallInfoState().getCallState() == WebRtcViewModel.State.CALL_PRE_JOIN &&
-                          predecessor != null && dispatchedLocalAttempt == predecessor.event.getAttemptId() &&
-                          current.getCallInfoState().getCallRecipient().getId().equals(recipient.getId()) &&
-                          predecessor.event.getRecipientId().equals(recipient.getId());
-      origin = new LocalStart(pending, ownsLobby ? predecessor : null);
-      superseded = pendingLocalStart == null ? null : pendingLocalStart.completed(CallRuntime.Result.CANCELLED);
-      lastLocalStart = origin;
-      pendingLocalStart = pending;
-    }
-    // Never invoke subscribers under localStartLock: a UI subscriber may resolve a recipient
-    // while a database mutation is synchronously invalidating this local start.
-    if (superseded != null) EventBus.getDefault().post(superseded);
-    EventBus.getDefault().post(pending);
-    AtomicBoolean handedOff = new AtomicBoolean();
-    BooleanSupplier authorized = () -> !origin.cancelled.get() && localAttempt.get() == pending.getAttemptId() &&
-                                       !GroupAdmission.isHeld(recipient) && CallPermissions.canStartCall(recipient);
-    process(null, generation, true, authorized, (s, p) -> {
-      // A cancellation may be accepted before its cleanup enters this queue. Finish that exact
-      // predecessor before admitting a replacement, including a replacement for the same peer.
-      if (localSessionOrigin != null && localSessionOrigin.cancelled.get()) {
-        s = cleanupLocalStart(s, localSessionOrigin);
-      }
-      if (!authorized.getAsBoolean()) return s;
-      Recipient target = Recipient.resolved(recipient.getId());
-      if (GroupAdmission.isHeld(target)) return s;
-      origin.session = CallPermissions.beginOutgoingSession(target.getId());
-      if (origin.session == null) return s;
-      LocalStart previousOrigin = localSessionOrigin;
-      boolean ownsNewGrant = previousOrigin == null || !origin.session.equals(previousOrigin.session);
-      if (!authorized.getAsBoolean() || !CallPermissions.isCurrent(generation)) {
-        if (ownsNewGrant) endLocalSession(origin);
-        origin.session = null;
-        return s;
-      }
-      // Pressing Join remains fresh local consent, using the existing Part 1 session contract.
-      if (!preJoin && (target.isGroup() || target.isCallLink()) && !CallPermissions.activateGroup(target.getId())) {
-        if (ownsNewGrant) endLocalSession(origin);
-        origin.session = null;
-        return s;
-      }
-      long previousAttempt = dispatchedLocalAttempt;
-      dispatchedLocalAttempt = pending.getAttemptId();
-      WebRtcServiceState next;
-      try {
-        next = action.process(s, s.getActionProcessor());
-        handedOff.set(next != s);
-      } finally {
-        if (handedOff.get()) {
-          localSessionOrigin = origin;
-        } else {
-          dispatchedLocalAttempt = previousAttempt;
-          if (ownsNewGrant) endLocalSession(origin);
-          origin.session = null;
-        }
-      }
-      if (origin.cancelled.get()) next = cleanupLocalStart(next, origin);
-      return next;
-    }, result -> {
-      boolean stillAuthorized = authorized.getAsBoolean() && CallPermissions.isCurrent(generation);
-      if (result == CallRuntime.Result.FAILED && stillAuthorized) {
-        // Publish the existing failed-call UI from managed state. No processor reset/EGL access is
-        // safe when creation failed. A later user attempt reports the same failure without retry.
-        WebRtcServiceState failed = serviceState.builder().changeCallInfoState()
-                                               .callRecipient(recipient).callState(NETWORK_FAILURE).build();
-        postStateUpdate(failed, pending.getAttemptId());
-      }
-      // A competing session may reject beginOutgoing without changing managed call state.
-      // Do not leave a starting screen alive for an operation that produced no call.
-      boolean hasCallState = serviceState.getCallInfoState().getCallState() != WebRtcViewModel.State.IDLE &&
-                             serviceState.getCallInfoState().getCallRecipient().getId().equals(pending.getRecipientId());
-      completeLocalStart(pending, (result == CallRuntime.Result.DISPATCHED && (!handedOff.get() || !hasCallState)) || !stillAuthorized ? CallRuntime.Result.DENIED : result);
-    });
-  }
-
-  private void completeLocalStart(@NonNull CallStartEvent pending, @NonNull CallRuntime.Result result) {
-    CallStartEvent completed = pending.completed(result);
-    synchronized (localStartLock) {
-      if (pendingLocalStart != pending) return;
-      pendingLocalStart = null;
-      if (lastLocalStart != null && lastLocalStart.event == pending) lastLocalStart.snapshot = completed;
-    }
-    EventBus.getDefault().post(completed);
-  }
-
-  private void invalidateLocalStart(@NonNull CallRuntime.Result result) {
-    invalidateLocalStart(result, () -> {});
-  }
-
-  private void invalidateLocalStart(@NonNull CallRuntime.Result result, @NonNull Runnable beforeNotification) {
-    CallStartEvent completed = null;
-    synchronized (localStartLock) {
-      localAttempt.incrementAndGet();
-      CallStartEvent pending = pendingLocalStart;
-      pendingLocalStart = null;
-      if (pending != null && lastLocalStart != null) {
-        lastLocalStart.cancelled.set(true);
-        completed = pending.completed(result);
-        lastLocalStart.snapshot = completed;
-      }
-    }
-    beforeNotification.run();
-    if (completed != null) EventBus.getDefault().post(completed);
+    CollieLocalStarts.Attempt start = localStarts.begin(recipient, preJoin);
+    process(null, start.generation, true, start::authorized, (s, p) -> start.dispatch(s, action),
+            result -> start.complete(result, this::postStateUpdate));
   }
 
   /** A finishing/Back action belongs only to the starting screen that issued it. */
   public boolean cancelPendingLocalStart(long attemptId) {
-    LocalStart origin;
-    CallStartEvent completed;
-    boolean wasPending;
-    synchronized (localStartLock) {
-      if (lastLocalStart == null || lastLocalStart.event.getAttemptId() != attemptId || localAttempt.get() != attemptId) return false;
-      origin = lastLocalStart;
-      origin.cancelled.set(true);
-      completed = origin.event.completed(CallRuntime.Result.CANCELLED);
-      origin.snapshot = completed;
-      // A queued Join owns the same recipient's existing lobby even before it acquires a session
-      // token of its own. Closing that starting screen must also release that lobby's resources.
-      if (origin.predecessor != null) origin.predecessor.cancelled.set(true);
-      localAttempt.incrementAndGet();
-      wasPending = pendingLocalStart == origin.event;
-      if (wasPending) pendingLocalStart = null;
-    }
-    if (wasPending) EventBus.getDefault().post(completed);
-    WebRtcServiceState current = serviceState;
-    if (current.getCallInfoState().getActivePeer() == null && current.getCallInfoState().getGroupCall() == null) {
-      endLocalSession(origin);
-      if (origin.predecessor != null) endLocalSession(origin.predecessor);
-    }
-    // Completion can race the main thread receiving its first native-state event. Teardown the
-    // same attempt in that case, without allowing an old Activity to stop a newer local start.
-    process((s, p) -> cleanupLocalStart(s, origin));
-    return true;
-  }
-
-  private WebRtcServiceState cleanupLocalStart(@NonNull WebRtcServiceState state, @NonNull LocalStart origin) {
-    if (origin.predecessor != null && origin.predecessor.cancelled.get()) {
-      state = cleanupLocalStart(state, origin.predecessor);
-    }
-    if (dispatchedLocalAttempt == origin.event.getAttemptId() &&
-        state.getCallInfoState().getCallRecipient().getId().equals(origin.event.getRecipientId()) &&
-        state.getCallInfoState().getCallState() != WebRtcViewModel.State.CALL_INCOMING) {
-      WebRtcActionProcessor processor = state.getActionProcessor();
-      state = origin.event.isPreJoin() ? processor.handleCancelPreJoinCall(state) : processor.handleLocalHangup(state);
-      dispatchedLocalAttempt = 0;
-    }
-    endLocalSession(origin);
-    return state;
-  }
-
-  private void endLocalSession(@NonNull LocalStart origin) {
-    CallSessionKey session = origin.session;
-    if (session != null) CallPermissions.endSession(session);
-  }
-
-  private static final class LocalStart {
-    final CallStartEvent event;
-    // Read and written only under localStartLock; unlike notifications, this survives late delivery.
-    CallStartEvent snapshot;
-    @Nullable final LocalStart predecessor;
-    final AtomicBoolean cancelled = new AtomicBoolean();
-    @Nullable volatile CallSessionKey session;
-
-    LocalStart(CallStartEvent event, @Nullable LocalStart predecessor) {
-      this.event = event;
-      this.snapshot = event;
-      this.predecessor = predecessor;
-    }
+    return localStarts.cancel(attemptId, this::process);
   }
 
   public void cancelPreJoin() {
-    invalidateLocalStart(CallRuntime.Result.CANCELLED, this::cancelPreJoinAfterInvalidation);
+    localStarts.invalidate(CallRuntime.Result.CANCELLED, this::cancelPreJoinAfterInvalidation);
   }
 
   /** A stopped Activity must not revoke a newer local intent published by another instance. */
   public void cancelPreJoinIfCurrent(long observedLocalStartVersion) {
-    LocalStart origin;
-    WebRtcServiceState observedState = serviceState;
-    synchronized (localStartLock) {
-      if (localAttempt.get() != observedLocalStartVersion) return;
-      origin = lastLocalStart != null && lastLocalStart.event.getAttemptId() == observedLocalStartVersion ? lastLocalStart : null;
-    }
-    boolean local = origin != null && (pendingLocalStart == origin.event ||
-                                      (origin.session != null && origin.session.equals(CallPermissions.currentOutgoingSession(origin.event.getRecipientId()))));
-    if (local) {
-      cancelPendingLocalStart(observedLocalStartVersion);
-    } else {
-      // Incoming/non-local screens have no outgoing token. Preserve their ordinary queued
-      // teardown only while both the local-intent version and native state still match.
-      process((s, p) -> {
-        if (localAttempt.get() != observedLocalStartVersion ||
-            s.getActionProcessor() != observedState.getActionProcessor() ||
-            s.getCallInfoState().getCallState() != WebRtcViewModel.State.CALL_PRE_JOIN ||
-            !s.getCallInfoState().getCallRecipient().getId().equals(observedState.getCallInfoState().getCallRecipient().getId())) return s;
-        CallPermissions.endAllSessions();
-        return p.handleCancelPreJoinCall(s);
-      });
-    }
+    localStarts.cancelIfCurrent(observedLocalStartVersion, this::process);
   }
 
   private void cancelPreJoinAfterInvalidation() {
@@ -783,24 +576,13 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
   }
 
   public void denyCall() {
-    invalidateLocalStart(CallRuntime.Result.CANCELLED);
-    cancelPendingSessions();
+    localStarts.cancelPendingSessions();
     process((s, p) -> p.handleDenyCall(s));
   }
 
   public void localHangup() {
-    invalidateLocalStart(CallRuntime.Result.CANCELLED);
-    cancelPendingSessions();
+    localStarts.cancelPendingSessions();
     process((s, p) -> p.handleLocalHangup(s));
-  }
-
-  private void cancelPendingSessions() {
-    WebRtcServiceState current = serviceState;
-    // Established calls need their original session long enough to issue normal teardown/cleanup
-    // permits. Cold requests have no native resources and must be revoked without waiting for init.
-    if (current.getCallInfoState().getActivePeer() == null && current.getCallInfoState().getGroupCall() == null) {
-      CallPermissions.endAllSessions();
-    }
   }
 
   public void requestUpdateGroupMembers() {
@@ -839,7 +621,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
   }
 
   public void postStateUpdate(@NonNull WebRtcServiceState state) {
-    postStateUpdate(state, dispatchedLocalAttempt);
+    postStateUpdate(state, localStarts.dispatchedAttempt());
   }
 
   private void postStateUpdate(@NonNull WebRtcServiceState state, long attemptId) {
@@ -995,7 +777,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
 
         if (!CallPermissions.isCurrent(generation) || !CallPermissions.canUseCallLinks()) return;
         CallLinkRootKey callLinkRootKey = new CallLinkRootKey(callLinkRootKeyBytes);
-        nativeIfCurrent(generation, () -> engine.peekCallLinkCall(SignalStore.internal().getGroupCallingServer(), callLinkAuthCredentialPresentation.serialize(), callLinkRootKey, peekInfo -> {
+        CollieNativeCalls.nativeIfCurrent(generation, () -> engine.peekCallLinkCall(SignalStore.internal().getGroupCallingServer(), callLinkAuthCredentialPresentation.serialize(), callLinkRootKey, peekInfo -> {
           if (!CallPermissions.isCurrent(generation) || !CallPermissions.canUseCallLinks()) return;
           PeekInfo info = peekInfo.getValue();
           if (info == null) {
@@ -1058,7 +840,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
 
         List<GroupCall.GroupMemberInfo> members = GroupManager.getUuidCipherTexts(context, groupId).entrySet().stream()
                                                               .map(entry -> new GroupCall.GroupMemberInfo(entry.getKey(), entry.getValue().serialize())).collect(Collectors.toList());
-        nativeIfGroupCurrent(generation, id, () -> {
+        CollieNativeCalls.nativeIfGroupCurrent(generation, id, () -> {
           if (GroupAdmission.isHeld(groupId) || !isRequestAuthorized.getAsBoolean()) return;
           engine.peekGroupCall(SignalStore.internal().getGroupCallingServer(), credential.token.getBytes(Charsets.UTF_8), members, peekInfo -> {
             if (GroupAdmission.isHeld(groupId) || !CallPermissions.isCurrent(generation) || !CallPermissions.canUseGroup(id) || !isRequestAuthorized.getAsBoolean()) return;
@@ -1112,7 +894,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
                                                               .map(entry -> new GroupCall.GroupMemberInfo(entry.getKey(), entry.getValue().serialize()))
                                                               .collect(Collectors.toList());
 
-        nativeIfGroupCurrent(generation, info.getRecipientId(), () -> {
+        CollieNativeCalls.nativeIfGroupCurrent(generation, info.getRecipientId(), () -> {
           if (GroupAdmission.isHeld(groupId) || !isRequestAuthorized.getAsBoolean()) return;
           engine.peekGroupCall(SignalStore.internal().getGroupCallingServer(),
                                     credential.token.getBytes(Charsets.UTF_8),
@@ -1127,30 +909,6 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
         Log.i(TAG, "error peeking for ringing check", e);
       }
     }), result -> {});
-  }
-
-  private void nativeIfCurrent(long generation, @NonNull NativeAction action) throws CallException {
-    CallException[] failure = new CallException[1];
-    CallPermissions.runIfCurrent(generation, () -> {
-      try {
-        action.run();
-      } catch (CallException e) {
-        failure[0] = e;
-      }
-    });
-    if (failure[0] != null) throw failure[0];
-  }
-
-  private void nativeIfGroupCurrent(long generation, @NonNull RecipientId recipientId, @NonNull NativeAction action) throws CallException {
-    nativeIfCurrent(generation, () -> {
-      // Credentials may block on network work while this group is blocked or left.
-      // Those identity changes do not necessarily change the calling-policy generation.
-      if (CallPermissions.canUseGroup(recipientId) && CallPermissions.isCurrent(generation)) action.run();
-    });
-  }
-
-  private interface NativeAction {
-    void run() throws CallException;
   }
 
   void requestGroupMembershipToken(@NonNull GroupId.V2 groupId, @NonNull GroupCall groupCall) {
@@ -1643,7 +1401,7 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
       if (!CallPermissions.isCurrent(generation)) return;
       if (!(result instanceof NetworkResult.Success<?>)) {
         try {
-          nativeIfCurrent(generation, () -> callManager.httpRequestFailed(requestId));
+          CollieNativeCalls.nativeIfCurrent(generation, () -> callManager.httpRequestFailed(requestId));
         } catch (CallException e) {
           Log.i(TAG, "Failed to process HTTP failure", e);
         }
@@ -1653,9 +1411,9 @@ public final class SignalCallManager implements CallManager.Observer, GroupCall.
       try {
         if (response instanceof CallingResponse.Success) {
           CallingResponse.Success success = (CallingResponse.Success) response;
-          nativeIfCurrent(generation, () -> callManager.receivedHttpResponse(requestId, success.getResponseStatus(), success.getResponseBody()));
+          CollieNativeCalls.nativeIfCurrent(generation, () -> callManager.receivedHttpResponse(requestId, success.getResponseStatus(), success.getResponseBody()));
         } else {
-          nativeIfCurrent(generation, () -> callManager.httpRequestFailed(requestId));
+          CollieNativeCalls.nativeIfCurrent(generation, () -> callManager.httpRequestFailed(requestId));
         }
       } catch (CallException e) {
         Log.i(TAG, "Failed to process HTTP response/failure", e);

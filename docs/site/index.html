@@ -316,47 +316,84 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
       <li><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg><div class="community-copy"><strong>Chat on Matrix</strong><p>Get help, chat with the community and hear release news.</p><a class="community-action" href="https://matrix.to/#/#collieim:worldethicaldataforum.org">Join the Matrix group →</a></div></li>
       <li><svg class="ico" aria-hidden="true"><use href="#i-forum"/></svg><div class="community-copy"><strong>Collie forum</strong><p>Questions and feature requests on GitHub Discussions.</p><a class="community-action" href="https://github.com/0cwa/collieim-android/discussions">Browse the forum →</a><a class="community-action secondary-action" href="https://github.com/0cwa/collieim-android/issues">Report a bug →</a></div></li>
     </ul>
-    <div class="community-donations" aria-labelledby="donate-title">
-      <svg class="ico" aria-hidden="true"><use href="#i-heart"/></svg>
-      <div class="community-copy">
-        <h3 id="donate-title">Donate</h3>
-        <div class="donation-actions">
-          <a href="https://github.com/sponsors/0cwa">Donate on GitHub <span class="nowrap">Sponsors →</span></a>
-          <a href="https://liberapay.com/Collie/">Donate on Liberapay →</a>
-        </div>
-        <!-- donation:start -->
-        <details class="crypto-donate">
-          <summary><span>Donate with <span class="nowrap">{{DONATION_NAME}} ({{DONATION_TICKER}})</span></span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
-          <div class="crypto-panel">
-            <a class="qr-thumb" href="{{DONATION_QR}}" data-qr-open aria-label="Enlarge the {{DONATION_NAME}} QR code">
-              <img src="{{DONATION_QR}}" alt="" width="{{DONATION_QR_THUMB}}" height="{{DONATION_QR_THUMB}}" loading="lazy">
-              <span class="qr-zoom"><svg class="ico" aria-hidden="true"><use href="#i-expand"/></svg>Enlarge</span>
-            </a>
-            <div class="crypto-address">
-              <p class="crypto-label" id="donation-address-label">{{DONATION_NAME}} address</p>
-              <div class="address-row">
-                <code class="address" data-copy-text="{{DONATION_ADDRESS}}" title="Click to copy">{{DONATION_ADDRESS_HTML}}</code>
-                <button class="copy-button" type="button" data-copy-text="{{DONATION_ADDRESS}}" data-copied="Copied" aria-describedby="donation-address-label" hidden>
-                  <svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span>
-                </button>
-              </div>
-              <p class="copy-status" role="status" data-copied="Address copied." data-copy-failed="Could not copy. The address is selected; copy it with your keyboard or menu."></p>
-              <p class="crypto-hint">After pasting, check that the first and last six characters match.</p>
-              <a class="wallet-link" href="{{DONATION_URI}}">Open in a wallet app →</a>
-              <p class="crypto-hint wallet-fallback">Nothing opens? Copy the address or scan the QR code instead.</p>
-            </div>
+  </section>
+
+  <section id="donate" class="donate-wrap shell" aria-labelledby="donate-title">
+    <div class="donate-slab">
+      <div class="donate-head">
+        <h2 id="donate-title" tabindex="-1">Support Collie</h2>
+        <p>Collie is free, open source, and independent. Choose the funding method that works best for you.</p>
+      </div>
+      <div class="donate-grid">
+        <article class="donate-card">
+          <div class="donate-card-top">
+            <div class="donate-ico" aria-hidden="true"><svg class="ico"><use href="#i-code"/></svg></div>
+            <span class="donate-pill"><span class="donate-frequency">Monthly</span> or one-time</span>
           </div>
-          <dialog class="qr-dialog" aria-labelledby="qr-dialog-title">
-            <div class="qr-dialog-body">
-              <h3 id="qr-dialog-title">Scan to donate {{DONATION_NAME}}</h3>
-              <img src="{{DONATION_QR}}" alt="QR code for Collie’s {{DONATION_NAME}} address" width="{{DONATION_QR_LARGE}}" height="{{DONATION_QR_LARGE}}" loading="lazy">
-              <code class="address">{{DONATION_ADDRESS_HTML}}</code>
-              <form method="dialog"><button class="button quiet" type="submit">Close</button></form>
-            </div>
-          </dialog>
-        </details>
+          <h3>GitHub Sponsors</h3>
+          <p>Support Collie’s development. GitHub charges no fee on donations from personal accounts.</p>
+          <div class="donate-card-cta">
+            <a class="button primary" href="https://github.com/sponsors/0cwa">Donate on GitHub Sponsors <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+        </article>
+        <article class="donate-card">
+          <div class="donate-card-top">
+            <div class="donate-ico" aria-hidden="true"><svg class="ico"><use href="#i-heart"/></svg></div>
+            <span class="donate-pill"><span class="donate-frequency">Recurring</span></span>
+          </div>
+          <h3>Liberapay</h3>
+          <p>Set up a recurring donation through Liberapay, a non-profit platform built for open-source work.</p>
+          <div class="donate-card-cta">
+            <a class="button primary" href="https://liberapay.com/Collie/">Donate on Liberapay <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+          </div>
+        </article>
+        <!-- donation:start -->
+        <article class="donate-card">
+          <div class="donate-card-top">
+            <div class="donate-ico" aria-hidden="true"><svg class="ico"><use href="#i-shield"/></svg></div>
+            <span class="donate-pill">Private · Direct</span>
+          </div>
+          <h3>{{DONATION_NAME}} ({{DONATION_TICKER}})</h3>
+          <p>Send a private, direct cryptocurrency donation from your own wallet with no account required.</p>
+          <div class="donate-card-cta">
+            <a class="button primary" href="#donation-address-label" data-donation-open aria-controls="donation-panel">
+              <span>Show {{DONATION_NAME}} address</span><span hidden>Close</span>
+              <svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></a>
+          </div>
+        </article>
         <!-- donation:end -->
       </div>
+      <!-- donation:start -->
+      <div class="crypto-donate" id="donation-panel">
+        <div class="crypto-panel">
+          <div class="crypto-address">
+            <p class="crypto-label" id="donation-address-label" tabindex="-1">{{DONATION_NAME}} address</p>
+            <code class="address" dir="ltr" data-copy-text="{{DONATION_ADDRESS}}" title="Click to copy">{{DONATION_ADDRESS_HTML}}</code>
+            <p class="crypto-hint">After pasting, check that the first and last six characters match.</p>
+            <div class="crypto-actions">
+              <button class="button primary copy-button" type="button" data-copy-text="{{DONATION_ADDRESS}}" data-copied="Copied" aria-describedby="donation-address-label" hidden>
+                <svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span>
+              </button>
+              <a class="button ghost wallet-link" href="{{DONATION_URI}}">Open in a wallet app <svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+            </div>
+            <p class="copy-status" role="status" data-copied="Address copied." data-copy-failed="Could not copy. The address is selected; copy it with your keyboard or menu."></p>
+            <p class="crypto-hint wallet-fallback">Nothing opens? Copy the address or scan the QR code instead.</p>
+          </div>
+          <a class="qr-thumb" href="{{DONATION_QR}}" data-qr-open aria-label="Enlarge the {{DONATION_NAME}} QR code">
+            <img src="{{DONATION_QR}}" alt="" width="{{DONATION_QR_THUMB}}" height="{{DONATION_QR_THUMB}}" loading="lazy">
+            <span class="qr-zoom"><svg class="ico" aria-hidden="true"><use href="#i-expand"/></svg>Enlarge</span>
+          </a>
+        </div>
+        <dialog class="qr-dialog" aria-labelledby="qr-dialog-title">
+          <div class="qr-dialog-body">
+            <h3 id="qr-dialog-title">Scan to donate {{DONATION_NAME}}</h3>
+            <img src="{{DONATION_QR}}" alt="QR code for Collie’s {{DONATION_NAME}} address" width="{{DONATION_QR_LARGE}}" height="{{DONATION_QR_LARGE}}" loading="lazy">
+            <code class="address" dir="ltr">{{DONATION_ADDRESS_HTML}}</code>
+            <form method="dialog"><button class="button quiet" type="submit">Close</button></form>
+          </div>
+        </dialog>
+      </div>
+      <!-- donation:end -->
     </div>
   </section>
 
@@ -452,6 +489,62 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
   matchMedia('(min-width: 1081px)').addEventListener('change', close);
 })();
 (() => {
+  // Keep the address visible without JavaScript and reveal it for direct links.
+  const donation = document.querySelector('#donation-panel');
+  const donationOpener = document.querySelector('[data-donation-open]');
+  const syncDonation = () => {
+    if (!donation || !donationOpener) return;
+    const expanded = location.hash === '#donation-address-label';
+    donation.hidden = !expanded;
+    donationOpener.setAttribute('aria-expanded', String(expanded));
+    donationOpener.hash = expanded ? '#donate-title' : '#donation-address-label';
+    const [show, close] = donationOpener.querySelectorAll('span');
+    show.hidden = expanded;
+    close.hidden = !expanded;
+  };
+  syncDonation();
+  const revealDonation = () => {
+    if (location.hash === '#donation-address-label' && donation) {
+      const addressLabel = document.querySelector('#donation-address-label');
+      addressLabel?.focus({ preventScroll: true });
+      addressLabel?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    } else if (location.hash === '#donate-title') {
+      const title = document.querySelector('#donate-title');
+      title?.focus({ preventScroll: true });
+      title?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+  };
+  // Let the browser finish its fragment scroll, unless the visitor has moved on.
+  const initialHash = location.hash;
+  let navigation = 0;
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focusin']) {
+    document.addEventListener(type, event => {
+      if (type !== 'focusin' || event.target.id !== location.hash.slice(1)) navigation++;
+    }, { capture: true, passive: true });
+  }
+  const scheduleReveal = () => {
+    const currentNavigation = navigation;
+    setTimeout(() => {
+      if (navigation === currentNavigation) revealDonation();
+    }, 100);
+  };
+  window.addEventListener('load', () => {
+    if (navigation === 0 && location.hash === initialHash) scheduleReveal();
+  });
+  window.addEventListener('hashchange', () => {
+    navigation++;
+    syncDonation();
+    scheduleReveal();
+  });
+  // Closing returns to the choices without adding another history entry.
+  donationOpener?.addEventListener('click', event => {
+    if (!donation || donation.hidden || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    history.replaceState(history.state, '', '#donate-title');
+    syncDonation();
+    donationOpener.focus();
+  });
+
   // Copy the donation address from the address itself or its button.
   const status = document.querySelector('.copy-status');
   let reset;
@@ -469,9 +562,10 @@ FORM: User-pinned direction (palette, fonts, dark hero with lichen cards), no ro
       try { copied = document.execCommand('copy'); } catch { copied = false; }
       field.remove();
     }
-    const button = source.closest('.address-row')?.querySelector('.copy-button');
+    const container = source.closest('.crypto-address');
+    const button = container?.querySelector('.copy-button');
     if (!copied) {
-      getSelection().selectAllChildren(source.closest('.address-row')?.querySelector('.address') ?? source);
+      getSelection().selectAllChildren(container?.querySelector('.address') ?? source);
       if (status) {
         status.classList.add('is-error');
         status.textContent = status.dataset.copyFailed;

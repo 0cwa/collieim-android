@@ -85,7 +85,7 @@ a:hover{text-decoration-thickness:2px}
 .skip:focus{clip-path:none;width:auto;height:auto;overflow:visible}
 
 /* buttons */
-.button{display:inline-flex;align-items:center;justify-content:center;gap:.5em;min-height:50px;padding:12px 24px;border-radius:999px;font:500 1rem/1.2 Manrope,sans-serif;text-decoration:none;white-space:nowrap;transition:background-color .2s,border-color .2s,transform .2s var(--ease),box-shadow .2s}
+.button{display:inline-flex;align-items:center;justify-content:center;gap:.5em;min-height:50px;padding:12px 24px;border:1px solid transparent;border-radius:999px;font:500 1rem/1.2 Manrope,sans-serif;text-decoration:none;white-space:nowrap;cursor:pointer;transition:background-color .2s,border-color .2s,transform .2s var(--ease),box-shadow .2s}
 .button:hover{transform:translateY(-1px)}
 .button:active{transform:none}
 .button.primary{background:var(--gold-2);color:var(--bark);box-shadow:0 6px 18px -8px rgba(216,91,9,.7)}
@@ -281,61 +281,71 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 .links .secondary-action{margin-top:4px;font-weight:500}
 .community-intro{max-width:60ch;margin-top:20px;color:var(--ink-2);font-size:1.125rem}
 .community-action{margin-top:10px;color:var(--link);font-weight:600;text-decoration:underline;text-underline-offset:.22em}
-/* Donate shares the Matrix/forum row grammar: icon column, Sora title, actions. */
-.community-donations{display:flex;gap:16px;align-items:flex-start;margin-top:0;padding:20px 4px 0;border-top:1px solid var(--rule)}
-.community-donations>.ico{width:40px;height:40px;flex:none;color:var(--icon);margin-top:2px}
-.community-donations>.community-copy{flex:1;min-width:0}
-.community-donations h3{font:300 1.375rem/1.3 Sora,sans-serif;color:var(--ink)}
-.donation-actions{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:6px}
-.community-donations a{display:inline-block;min-height:24px;font-weight:600}
-.community-donations .nowrap{white-space:nowrap}
+/* ---------- donate showcase ---------- */
+.donate-wrap{padding-block:clamp(24px,4vw,44px) clamp(16px,3vw,32px)}
+.donate-slab{position:relative;overflow:hidden;background:var(--hero);color:var(--mist);border-radius:32px;padding:clamp(28px,4.5vw,52px);border:1px solid rgba(183,197,151,.16)}
+@media (min-width:961px){
+  .donate-slab::before{content:"";position:absolute;inset-inline-end:-56px;inset-block-start:-56px;width:112px;height:112px;border-radius:50%;border:3px dashed rgba(216,91,9,.34);pointer-events:none}
+}
+.donate-slab a{color:inherit}
+.donate-head{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:end;gap:14px clamp(24px,5vw,64px)}
+.donate-head h2{color:var(--mist);max-width:16ch}
+.donate-head p{color:var(--lichen);font-size:1.05rem;line-height:1.62;max-width:52ch;font-weight:400}
+.donate-grid{position:relative;z-index:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;margin-block-start:clamp(24px,3.5vw,34px)}
+.donate-card{background:rgba(255,248,240,.045);border:1px solid rgba(183,197,151,.18);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:12px;min-width:0;transition:border-color .2s,background-color .2s}
+.donate-card:hover{border-color:rgba(183,197,151,.34);background:rgba(255,248,240,.065)}
+.donate-card-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.donate-ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(242,152,43,.14);color:var(--gold-2);flex:none}
+.donate-ico .ico{width:20px;height:20px}
+.donate-pill{max-width:100%;padding:3px 10px;border-radius:999px;font:600 .74rem/1.4 Manrope,sans-serif;letter-spacing:.02em;background:rgba(242,152,43,.16);border:1px solid rgba(242,152,43,.38);color:var(--gold-2);text-align:center}
+.donate-frequency{text-decoration:underline;text-underline-offset:.18em}
+.donate-card h3{font:300 1.3rem/1.25 Sora,sans-serif;color:var(--mist);margin-block-start:2px}
+.donate-card p{color:var(--lichen);font-size:.95rem;line-height:1.58;font-weight:400}
+.donate-card-cta{margin-block-start:auto;padding-block-start:10px}
+.donate-card .button{width:100%;min-height:46px;padding:10px 18px;font-size:.95rem;white-space:normal;text-align:center}
 
-/* Crypto donation: one disclosure under the donation links. The QR image is an
+/* Crypto donation disclosure inside the Bark support slab. The QR image is an
    opaque PNG with its own white quiet zone, so dark mode, forced colours and
    page-recolouring extensions can tint the page but never the code. */
-.crypto-donate{margin-top:4px}
-.crypto-donate summary{display:inline-flex;align-items:center;gap:6px;min-height:24px;color:var(--link);font-weight:600;cursor:pointer;list-style:none;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
-.crypto-donate summary::-webkit-details-marker{display:none}
-.crypto-donate summary:hover{text-decoration-thickness:2px}
-.crypto-donate summary .ico{width:16px;height:16px;transition:transform .2s var(--ease)}
-.crypto-donate[open] summary .ico{transform:rotate(180deg)}
-.crypto-panel{display:flex;flex-wrap:wrap;gap:16px 20px;align-items:flex-start;margin-top:14px;padding:16px;border:1px solid var(--card-line);border-radius:16px;background:var(--card);color:var(--ink-2)}
-/* Wrap by the panel's available width: the community column is narrow even
-   on tablets. Keep the address readable, with the QR beside it or below. */
-.crypto-address{flex:1 1 16rem;min-width:0}
-/* The enlarge cue sits under the code, never on it or its quiet zone. */
-.crypto-donate .qr-thumb{display:grid;flex:0 1 177px;min-width:0;order:2;justify-items:center;gap:6px;min-height:0;text-decoration:none}
+.crypto-donate{position:relative;z-index:1;margin-block-start:18px;border-radius:20px;background:rgba(255,248,240,.04);border:1px solid rgba(242,152,43,.38)}
+[data-donation-open][aria-expanded="true"] .ico{transform:rotate(180deg)}
+.crypto-panel{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px 32px;align-items:center;padding:24px;color:var(--lichen)}
+.crypto-address{min-width:0}
+.crypto-donate .qr-thumb{display:grid;justify-items:center;gap:8px;padding:12px;border-radius:16px;background:#fff;box-shadow:0 16px 32px -18px rgba(0,0,0,.65);text-decoration:none}
 .qr-thumb img,.qr-dialog img{height:auto;background:#fff;image-rendering:pixelated}
-.qr-thumb img{border-radius:10px;box-shadow:0 0 0 1px var(--card-line);transition:transform .2s var(--ease)}
+.qr-thumb img{width:168px;border-radius:6px;transition:transform .2s var(--ease)}
 .qr-thumb:hover img{transform:translateY(-1px)}
-.qr-zoom{display:inline-flex;align-items:center;gap:6px;min-height:24px;color:var(--link);font-size:.875rem;font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
+.qr-zoom{display:inline-flex;align-items:center;gap:6px;min-height:24px;color:var(--bark);font-size:.85rem;font-weight:600;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.22em}
 .qr-thumb:hover .qr-zoom{text-decoration-thickness:2px}
-.qr-zoom .ico{width:16px;height:16px}
-.crypto-label{color:var(--ink);font-weight:500;font-size:.95rem}
-.address-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:6px}
-.crypto-donate .address,.qr-dialog .address{display:block;flex:1;min-width:0;padding:10px 12px;border:1px solid var(--card-line);border-radius:10px;background:var(--page);color:var(--ink);font:400 .875rem/1.5 ui-monospace,SFMono-Regular,"Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;letter-spacing:.02em;overflow-wrap:anywhere;word-break:break-all;-webkit-user-select:all;user-select:all}
-.address-row .address{flex:1 1 16rem;cursor:copy}
-.address-edge{color:var(--icon);font-weight:700}
-.copy-button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 14px;border:1px solid var(--ink);border-radius:999px;background:transparent;color:var(--ink);font:500 .9rem/1 Manrope,sans-serif;cursor:pointer;transition:background-color .2s,border-color .2s,color .2s}
-.copy-button:hover{background:var(--page)}
-.copy-button.is-copied{border-color:var(--forest);background:var(--forest);color:var(--mist)}
-.copy-button .ico{width:18px;height:18px}
+.qr-zoom .ico{width:15px;height:15px}
+.crypto-label{color:var(--mist);font:400 1.05rem/1.3 Sora,sans-serif;margin-block-end:10px}
+.crypto-donate .address,.qr-dialog .address{display:block;width:100%;padding:13px 15px;border:1px solid rgba(183,197,151,.22);border-radius:12px;background:rgba(18,9,5,.72);color:var(--mist);font:400 .89rem/1.55 ui-monospace,SFMono-Regular,"Cascadia Mono","Roboto Mono",Menlo,Consolas,monospace;letter-spacing:.02em;overflow-wrap:anywhere;word-break:break-all;-webkit-user-select:all;user-select:all;cursor:copy}
+.qr-dialog .address{background:var(--card);border-color:var(--card-line);color:var(--ink)}
+.address-edge{color:var(--gold-2);font-weight:700}
+.qr-dialog .address-edge{color:var(--icon)}
+.crypto-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-block-start:16px}
+.crypto-actions .button{min-height:44px;padding:10px 20px;font-size:.9375rem}
+.copy-button.is-copied{background:var(--forest);color:var(--mist);box-shadow:none}
+.copy-button .ico{width:17px;height:17px}
 .copy-button[hidden]{display:none}
 /* Success shows on the button; the status line stays for screen readers and
    becomes visible only when copying fails. */
 .copy-status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.copy-status.is-error{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;margin-top:6px;color:var(--ink);font-size:.875rem}
-.crypto-hint{margin-top:8px;font-size:.875rem;line-height:1.45}
-.crypto-donate .wallet-link{margin-top:8px}
+.copy-status.is-error{position:static;width:auto;height:auto;overflow:visible;clip-path:none;white-space:normal;margin-block-start:8px;color:var(--gold-2);font-size:.875rem}
+.crypto-hint{margin-block-start:10px;font-size:.875rem;line-height:1.5;color:var(--lichen)}
 /* Static, so it needs no script: a browser cannot reliably tell whether a wallet opened. */
-.crypto-hint.wallet-fallback{margin-top:2px}
+.crypto-hint.wallet-fallback{margin-block-start:10px;opacity:.9}
 .qr-dialog{width:min(92vw,480px);max-height:94vh;padding:0;border:0;border-radius:24px;background:var(--page);color:var(--ink);box-shadow:0 30px 60px -20px rgba(0,0,0,.6)}
 .qr-dialog::backdrop{background:rgba(27,14,9,.75)}
 .qr-dialog-body{display:grid;justify-items:center;gap:16px;padding:24px}
 .qr-dialog h3{text-align:center}
 .qr-dialog img{width:min(100%,62vh);border-radius:12px}
 .qr-dialog .address{width:100%;flex:none}
-@media (forced-colors:active){.crypto-donate .address,.qr-dialog .address,.copy-button{border-color:CanvasText}}
+/* Keep programmatic fragment focus silent visually; real controls keep :focus-visible. */
+:is(#donate-title,#donation-address-label)[tabindex="-1"]:focus,
+:is(#donate-title,#donation-address-label)[tabindex="-1"]:focus-visible{outline:none}
+#donate-title,#donation-address-label{scroll-margin-top:var(--header-clearance,calc(3.5rem + 16px))}
+@media (forced-colors:active){.donate-slab,.donate-card,.crypto-donate,.crypto-donate .address,.qr-dialog,.qr-dialog .address{border:1px solid CanvasText}}
 
 /* ---------- footer ---------- */
 .foot{background:var(--bark);color:var(--mist);padding-block:36px 44px}
@@ -360,7 +370,7 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 :root:not(:lang(en)) :is(h1,h2,h3,h4,dt,p,a){overflow-wrap:anywhere;hyphens:auto}
 :root:not(:lang(en)) :is(.button,.site-header a,.languages a){overflow-wrap:normal;hyphens:manual}
 .top .nav-get{white-space:nowrap}
-@media (max-width:480px){:root:not(:lang(en)) .community-donations .nowrap{white-space:normal}}
+@media (max-width:480px){:root:not(:lang(en)) .crypto-donate .nowrap{white-space:normal}}
 [dir=rtl] .community::before{transform:scaleX(-1)}
 [dir=rtl] .hero-wrap{background-image:url(art/landscape-hero-rtl.svg)}
 @media (max-width:960px){[dir=rtl] .hero-wrap{background-image:url(art/landscape-hero-mobile-rtl.svg)}}
@@ -378,7 +388,7 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 /* Menu names are long in some languages, so the menu folds early. */
 @media (max-width:1080px){
   html{scroll-padding-top:0}
-  main>section{scroll-margin-top:var(--header-clearance,calc(3.5rem + 8px))}
+  main>section,#donate-title,#donation-address-label{scroll-margin-top:var(--header-clearance,calc(3.5rem + 8px))}
   .site-header{position:sticky;top:0}
   .top{position:relative;min-height:3.5rem;height:auto;padding-block:6px;gap:12px;flex-wrap:wrap;row-gap:4px}
   .menu-toggle{display:inline-flex;margin-inline-start:auto;min-height:44px}
@@ -402,6 +412,8 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
   .links{grid-template-columns:1fr}
   .links{gap:0}
   .community{padding-bottom:40px}
+  .donate-head,.donate-grid,.crypto-panel{grid-template-columns:minmax(0,1fr)}
+  .crypto-donate .qr-thumb{justify-self:start}
 }
 @media (max-width:760px){
   .highlights-head{grid-template-columns:1fr;gap:12px}
@@ -463,11 +475,13 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
   .beta-actions{width:100%;flex-direction:column}
   .beta-cta{width:100%;white-space:normal;text-align:center}
   /* Community rows keep their icons but give the reading column more width. */
-  .links li,.community-donations{gap:14px;padding-inline:0}
-  .links .ico,.community-donations>.ico{width:28px;height:28px;margin-top:2px}
-  .donation-actions{flex-direction:column;align-items:flex-start;gap:8px}
-  .crypto-panel{padding:14px}
-  .copy-button{align-self:flex-start}
+  .links li{gap:14px;padding-inline:0}
+  .links .ico{width:28px;height:28px;margin-top:2px}
+  .donate-slab{border-radius:24px;padding:24px 20px}
+  .donate-card{padding:20px}
+  .crypto-panel{padding:18px;gap:18px}
+  .crypto-actions{flex-direction:column;align-items:stretch}
+  .crypto-actions .button{width:100%;white-space:normal;text-align:center}
   .qr-dialog-body{padding:18px}
   .upcoming-intro{margin-top:16px}
   .upcoming-status{margin-top:12px;line-height:1.5}
@@ -511,7 +525,7 @@ h3{font:300 1.25rem/1.3 Sora,sans-serif;letter-spacing:-.015em}
 
 /* Reserve the canonical mural's real lower ink footprint, not a page-Y guess. */
 @media(min-width:601px){
-  .community .links,.community-donations{max-width:min(560px,calc(50vw - var(--gutter)))}
+  .community .links{max-width:min(560px,calc(50vw - var(--gutter)))}
   .community .links{grid-template-columns:1fr;gap:0}
   .community{padding-bottom:calc(100vw * .13896104 + 36px)}
 }

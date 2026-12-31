@@ -12,12 +12,31 @@ import org.thoughtcrime.securesms.database.MessageTable.SyncMessageId
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
+import org.thoughtcrime.securesms.database.model.databaseprotos.MessageExtras
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.messages.SignalServiceProtoUtil.groupId
 import org.thoughtcrime.securesms.messages.SignalServiceProtoUtil.isMediaMessage
 import org.thoughtcrime.securesms.messages.SignalServiceProtoUtil.serviceIdsToUnidentifiedStatus
+import org.thoughtcrime.securesms.mms.OutgoingMessage
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.whispersystems.signalservice.api.crypto.EnvelopeMetadata
 import org.whispersystems.signalservice.internal.push.SyncMessage.Sent
+
+/** Store the sender's target before insertion attaches the edit to the current local revision. */
+internal fun OutgoingMessage.withSyncedGroupEditTarget(sent: Sent): OutgoingMessage {
+  if (!CollieFlags.cancelSending || sourceKind != MessageSourceKind.SYNCED_SENT_TRANSCRIPT || !threadRecipient.isGroup) return this
+  val target = sent.editMessage?.targetSentTimestamp ?: return this
+  return copy(messageExtras = (messageExtras ?: MessageExtras()).copy(collieSyncedEditTargetTimestamp = target))
+}
+
+private fun MmsMessageRecord.matchesSyncSource(device: Int, updateOnly: Boolean): Boolean {
+  if (device <= 0) return false
+  if (sourceKind == MessageSourceKind.SYNCED_SENT_TRANSCRIPT) return verifiedSourceDeviceId == device
+
+  // Before source tracking, synced rows and untracked local sends had identical provenance.
+  // Allow only a receipt update on an otherwise exact match. Never infer a device or replay content.
+  return updateOnly && sourceKind == MessageSourceKind.UNKNOWN && sourceDeviceId == null && (messageExtras?.collieSendState ?: 0) == 0
+}
 
 /**
  * A lost sync response can cause a full transcript to arrive again with more recipients.
@@ -40,13 +59,19 @@ internal fun mergeRetriedGroupTranscript(sent: Sent, sender: Recipient, metadata
     if (sender.serviceId.orNull() != metadata.sourceServiceId || (data.timestamp != null && data.timestamp != timestamp)) return@runInTransaction true
     val record = messages.getMessageRecordOrNull(id) as? MmsMessageRecord ?: return@runInTransaction true
     if (!record.isOutgoing || !record.isSent || record.toRecipient.id != group || record.isRemoteDelete || record.isUpdate || record.storyType.isStory ||
-      record.sourceKind != MessageSourceKind.SYNCED_SENT_TRANSCRIPT || record.verifiedSourceDeviceId != metadata.sourceDeviceId
+      !record.matchesSyncSource(metadata.sourceDeviceId, updateOnly)
     ) return@runInTransaction true
 
     if (edit != null) {
       val original = record.originalMessageId ?: return@runInTransaction true
       val target = edit.targetSentTimestamp ?: return@runInTransaction true
-      if (messages.getPreviousRevisionId(id, original.id) != messages.getMessageIdOrNull(SyncMessageId(sender.id, target), thread)) return@runInTransaction true
+      val storedTarget = record.messageExtras?.collieSyncedEditTargetTimestamp
+      if (storedTarget != null) {
+        if (storedTarget != target) return@runInTransaction true
+      } else {
+        // Older verified transcripts only have the local revision chain.
+        if (messages.getPreviousRevisionId(id, original.id) != messages.getMessageIdOrNull(SyncMessageId(sender.id, target), thread)) return@runInTransaction true
+      }
     } else if (!updateOnly && record.isEditMessage) {
       return@runInTransaction true
     }

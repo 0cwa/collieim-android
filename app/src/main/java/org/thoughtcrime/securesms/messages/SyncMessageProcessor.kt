@@ -434,7 +434,7 @@ object SyncMessageProcessor {
         isSecure = true,
         bodyRanges = bodyRanges,
         messageToEdit = targetMessage.id
-      ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
+      ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId).withSyncedGroupEditTarget(sent)
 
       messageId = SignalDatabase.messages.insertMessageOutbox(outgoingMessage, threadId, false, GroupReceiptTable.STATUS_UNKNOWN, null).messageId
       updateGroupReceiptStatus(sent, messageId, toRecipient.requireGroupId())
@@ -520,7 +520,7 @@ object SyncMessageProcessor {
       bodyRanges = bodyRanges,
       isSecure = true,
       messageToEdit = targetMessage.id
-    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
+    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId).withSyncedGroupEditTarget(sent)
 
     val messageId: Long = SignalDatabase.messages.insertMessageOutbox(mediaMessage, threadId, false, GroupReceiptTable.STATUS_UNKNOWN, null).messageId
 

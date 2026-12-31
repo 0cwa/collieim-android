@@ -535,6 +535,8 @@ message MessageExtras {
     uint32 collieGroupTargetCount = 1003;
     // The initial transcript for this exact revision reached the server for linked devices.
     bool collieGroupSynced = 1004;
+    // Concurrent linked-device edits can have a different local predecessor.
+    optional int64 collieSyncedEditTargetTimestamp = 1005;
 
     oneof extra {
         GV2UpdateDescription gv2UpdateDescription = 1;

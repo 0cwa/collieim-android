@@ -14,18 +14,26 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.signal.core.util.concurrent.SignalDispatchers
 import org.thoughtcrime.securesms.R
+import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
 import org.thoughtcrime.securesms.database.DatabaseObserver
 import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SendCancellation.Outcome
 import org.thoughtcrime.securesms.database.model.MessageRecord
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 
-internal fun ConversationFragment.cancelSending(record: MessageRecord) {
+/** Text and attachments may be selected separately but belong to the same outgoing revision. */
+internal fun cancelSendingTarget(parts: Set<MultiselectPart>): MessageRecord? {
+  val record = parts.firstOrNull()?.getMessageRecord() ?: return null
+  return record.takeIf { SendCancellation.eligible(it) && parts.all { part -> part.getMessageRecord().id == record.id } }
+}
+
+internal fun ConversationFragment.cancelSending(record: MessageRecord, onCanceled: () -> Unit) {
   if (!SendCancellation.eligible(record)) return
   val scope = viewLifecycleOwner.lifecycleScope
   scope.launch {
     val result = withContext(SignalDispatchers.IO) { SendCancellation.cancel(record) }
     if (result == Outcome.CANCELED) {
+      onCanceled()
       val text = if (record.isEditMessage) R.string.CancelSending__edit_canceled else R.string.CancelSending__canceled
       Snackbar.make(requireView(), text, Snackbar.LENGTH_LONG).show()
       return@launch

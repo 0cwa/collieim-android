@@ -162,6 +162,11 @@ class DraftRepository(
       return ShareOrDraftData.SetEditMessage(messageEdit, draftText, clearQuote = drafts.none { it.type == DraftTable.Draft.QUOTE }) to drafts
     }
 
+    if (CollieFlags.cancelSending) {
+      // A delayed draft save can outlive the pending original. Keep its text and formatting.
+      drafts.removeAll { it.type == DraftTable.Draft.MESSAGE_EDIT }
+    }
+
     val location: SignalPlace? = drafts.firstOrNull { it.type == DraftTable.Draft.LOCATION }?.let { SignalPlace.deserialize(it.value) }
     if (location != null) {
       return ShareOrDraftData.SetLocation(location, draftText) to drafts

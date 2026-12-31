@@ -37,6 +37,12 @@ import org.signal.core.models.recipients.RecipientId
 import org.signal.network.service.MessageService
 import org.signal.network.service.SendRequest
 import org.signal.remoteconfig.RemoteConfig
+import org.thoughtcrime.securesms.conversation.ConversationArgs
+import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.conversation.ConversationMessage
+import org.thoughtcrime.securesms.conversation.drafts.DraftRepository
+import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
+import org.thoughtcrime.securesms.conversation.v2.cancelSendingTarget
 import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.DraftTable
@@ -121,6 +127,31 @@ class SendCancellationTest {
   private fun job(id: Long) = IndividualSendJobV2(id, Recipient.resolved(contact), hasMedia = false, isScheduledSend = false)
 
   @Test
+  fun selectionOffersCancellationForOnePendingRevisionIncludingAttachmentParts() {
+    fun message(id: Long): ConversationMessage {
+      val revision = record(id)
+      return mockk { every { messageRecord } returns revision }
+    }
+    val original = insert(100)
+    SignalDatabase.messages.markAsSent(original)
+    val edit = insert(101, original)
+    val selected = message(edit)
+    val text = MultiselectPart.Text(selected)
+    val attachment = MultiselectPart.Attachments(selected)
+    val next = MultiselectPart.Message(message(insert(102)))
+
+    assertEquals(edit, cancelSendingTarget(setOf(text))?.id)
+    assertEquals(edit, cancelSendingTarget(setOf(attachment))?.id)
+    assertEquals(edit, cancelSendingTarget(setOf(text, attachment))?.id)
+    assertEquals(next.getMessageRecord().id, cancelSendingTarget(setOf(next))?.id)
+    assertNull(cancelSendingTarget(setOf(attachment, next)))
+    assertNull(cancelSendingTarget(setOf(MultiselectPart.Message(message(original)))))
+    assertNull(cancelSendingTarget(emptySet()))
+    every { CollieFlags.cancelSending } returns false
+    assertNull(cancelSendingTarget(setOf(text)))
+  }
+
+  @Test
   fun offlineCancelRetiresOnlySelectedJobsAndRehydratedJobCannotSend() {
     val id = insert(100)
     val next = insert(101)
@@ -147,6 +178,43 @@ class SendCancellationTest {
     SignalDatabase.threads.updateAfterInsert(thread, true)
     assertEquals("Next thought", SignalDatabase.drafts.getDrafts(thread).single().value)
     assertEquals(thread, recipients.threadFor(contact))
+  }
+
+  @Test
+  fun cancelingOriginalDetachesOnlyItsEditDraftAndLateSaveReopensAsUnsentText() {
+    val original = insert(100)
+    val draft = listOf(
+      DraftTable.Draft(DraftTable.Draft.TEXT, "Meet at the main entrance."),
+      DraftTable.Draft(DraftTable.Draft.MESSAGE_EDIT, MessageId(original).serialize())
+    )
+    SignalDatabase.drafts.replaceDrafts(thread, draft)
+    assertEquals(Outcome.CANCELED, SendCancellation.cancel(record(original)))
+    assertEquals(draft.first().value, SignalDatabase.drafts.getDrafts(thread).single().value)
+    assertNull(SignalDatabase.messages.getMessageRecordOrNull(original))
+
+    // A queued save from before cancellation can land after the row is gone.
+    SignalDatabase.drafts.replaceDrafts(thread, draft)
+    every { recipients.signalStore.misc.lastProcessedShareDataTimestamp } returns 0L
+    val args = ConversationArgs(
+      recipientId = contact, threadId = thread, draftText = null, draftMedia = null, draftContentType = null,
+      media = null, stickerLocator = null, isBorderless = false, distributionType = 0, startingPosition = -1,
+      isFirstTimeInSelfCreatedGroup = false, isWithSearchOpen = false, giftBadge = null, shareDataTimestamp = -1,
+      conversationScreenType = ConversationIntents.ConversationScreenType.NORMAL
+    )
+    val restored = checkNotNull(DraftRepository(conversationArguments = args).getShareOrDraftData().blockingGet())
+    assertEquals(DraftRepository.ShareOrDraftData.SetText(draft.first().value), restored.first)
+    assertEquals(draft.first().value, restored.second!!.single().value)
+    assertNull(SignalDatabase.messages.getMessageRecordOrNull(original))
+  }
+
+  @Test
+  fun cancelingAnotherSendLeavesExistingEditDraftAlone() {
+    val other = insert(100)
+    val pending = insert(101)
+    val edit = DraftTable.Draft(DraftTable.Draft.MESSAGE_EDIT, MessageId(other).serialize())
+    SignalDatabase.drafts.replaceDrafts(thread, listOf(edit))
+    assertEquals(Outcome.CANCELED, SendCancellation.cancel(record(pending)))
+    assertEquals(edit.value, SignalDatabase.drafts.getDrafts(thread).single().value)
   }
 
   @Test

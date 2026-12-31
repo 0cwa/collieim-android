@@ -561,7 +561,7 @@ public class InputPanel extends ConstraintLayout
 
     this.messageToEdit = conversationMessageToEdit.getMessageRecord();
 
-    updateEditModeUi();
+    updateEditModeUi(false);
     updateEditModeThumbnail(requestManager);
 
     int maxWidth = composeContainer.getWidth() - mediaKeyboard.getWidth();
@@ -606,16 +606,22 @@ public class InputPanel extends ConstraintLayout
   }
 
   public void exitEditMessageMode() {
+    exitEditMessageMode(false);
+  }
+
+  public void exitEditMessageMode(boolean keepDraft) {
     int originalHeight = composeTextContainer.getMeasuredHeight();
     if (messageToEdit != null) {
-      composeText.setText("");
+      if (!keepDraft) {
+        composeText.setText("");
+      }
       messageToEdit = null;
       if (quoteViewStub.resolved()) {
         quoteViewStub.get().setMessageType(QuoteView.MessageType.PREVIEW);
       }
       clearQuote();
     }
-    updateEditModeUi();
+    updateEditModeUi(keepDraft);
 
     composeTextContainer.measure(0, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
 
@@ -633,7 +639,7 @@ public class InputPanel extends ConstraintLayout
     editMessageAnimator.start();
   }
 
-  private void updateEditModeUi() {
+  private void updateEditModeUi(boolean keepDraft) {
     if (inEditMessageMode()) {
       ViewUtil.focusAndShowKeyboard(composeText);
       if (listener != null) {
@@ -641,7 +647,7 @@ public class InputPanel extends ConstraintLayout
       }
     } else {
       if (listener != null) {
-        listener.onExitEditMode();
+        listener.onExitEditMode(keepDraft);
       }
     }
     animateEditModeReveal(inEditMessageMode());
@@ -1089,7 +1095,7 @@ public class InputPanel extends ConstraintLayout
     void onQuoteCleared();
     void onQuoteClicked(long quoteId, RecipientId authorId);
     void onEnterEditMode();
-    void onExitEditMode();
+    void onExitEditMode(boolean keepDraft);
     void onQuickCameraToggleClicked();
   }
 

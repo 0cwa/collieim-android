@@ -8,7 +8,6 @@ package org.thoughtcrime.securesms.conversation
 import android.content.Context
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.components.menu.ActionItem
-import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.model.MessageRecord
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.recipients.Recipient
@@ -53,10 +52,6 @@ object ReactionMenu {
 
     fun add(iconRes: Int, titleRes: Int, action: ReactionAction) {
       items += ActionItem(iconRes = iconRes, title = context.getString(titleRes), action = { onAction(action) })
-    }
-
-    if (SendCancellation.eligible(conversationMessage.messageRecord)) {
-      add(R.drawable.symbol_stop_24, R.string.CancelSending__action, ReactionAction.CANCEL_SENDING)
     }
 
     if (menuState.shouldShowReplyAction()) {

@@ -14,10 +14,11 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
+import androidx.test.espresso.action.ViewActions.closeSoftKeyboard
 import androidx.test.espresso.action.ViewActions.longClick
+import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.assertion.ViewAssertions.doesNotExist
 import androidx.test.espresso.assertion.ViewAssertions.matches
-import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -28,6 +29,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,7 +39,10 @@ import org.signal.storage.keyvalue.PlainTextKeyValueStore
 import org.thoughtcrime.securesms.MainActivity
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.ScreenLockController
+import org.thoughtcrime.securesms.components.InputPanel
+import org.thoughtcrime.securesms.components.menu.SignalBottomActionBar
 import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
@@ -87,6 +92,7 @@ class CancelSendingDeviceTest {
     val original = "The train leaves at ten."
     val edit = "The train leaves at eleven."
     val pending = "I will bring the tickets."
+    val replacement = "Meet at the main entrance."
     fun insert(body: String, offset: Long, target: Long = 0): Long {
       val message = OutgoingMessage(recipient = recipient, body = body, timestamp = base + offset, isSecure = true, messageToEdit = target)
       return SignalDatabase.messages.insertMessageOutbox(message, thread).messageId
@@ -111,18 +117,40 @@ class CancelSendingDeviceTest {
       scrollToDescendant(R.id.conversation_item_recycler, withText(body), timeoutMs = 20_000)
       compose.waitForIdle()
     }
-    fun menu(body: String) {
+    val device = UiDevice.getInstance(instrumentation)
+    val cancelAction = By.text("Cancel sending")
+    fun select(body: String) {
       show(body)
       onView(withText(body)).perform(longClick())
-      compose.waitForIdle()
-      onView(withId(R.id.signal_context_menu_list)).inRoot(isPlatformPopup()).check(matches(isDisplayed()))
+      onView(withId(R.id.conversation_bottom_action_bar)).check(matches(isDisplayed())).check { view, _ ->
+        // The bar owns all actions, including those moved into More on narrow screens.
+        val actions = (view as SignalBottomActionBar).items
+        assertEquals(if (CollieFlags.cancelSending) 1 else 0, actions.count { it.title == "Cancel sending" })
+      }
+      device.waitForIdle()
+    }
+    fun chooseAction(body: String, title: String, name: String? = null) {
+      select(body)
+      val action = By.text(title)
+      if (!device.hasObject(action)) {
+        onView(withText(R.string.SignalBottomActionBar_more)).perform(click())
+      }
+      assertTrue(device.wait(Until.hasObject(action), 10_000))
+      if (name != null) capture(name)
+      checkNotNull(device.findObject(action)).click()
+    }
+    fun assertDraft() {
+      assertTrue(device.wait(Until.hasObject(By.text(replacement)), 20_000))
+      onView(withId(R.id.embedded_text_editor)).check(matches(withText(replacement)))
+      onView(withId(R.id.conversation_input_panel)).check { view, _ -> assertFalse((view as InputPanel).inEditMessageMode()) }
+      compose.waitUntil(20_000) {
+        val drafts = SignalDatabase.drafts.getDrafts(thread)
+        drafts.getDraftOfType(DraftTable.Draft.TEXT)?.value == replacement && drafts.getDraftOfType(DraftTable.Draft.MESSAGE_EDIT) == null
+      }
+      assertTrue(manager.findMinimalJobs { it.factoryKey == IndividualSendJobV2.KEY }.isEmpty())
     }
     fun cancel(body: String, name: String, id: Long) {
-      menu(body)
-      val action = onView(withText("Cancel sending")).inRoot(isPlatformPopup())
-      action.check(matches(isDisplayed()))
-      capture(name)
-      action.perform(click())
+      chooseAction(body, "Cancel sending", name)
       compose.waitUntil(20_000) { SignalDatabase.messages.getMessageRecordOrNull(id) == null }
     }
 
@@ -130,9 +158,16 @@ class CancelSendingDeviceTest {
       show(pending)
       capture("pending")
       if (!CollieFlags.cancelSending) {
-        menu(pending)
-        onView(withText("Cancel sending")).inRoot(isPlatformPopup()).check(doesNotExist())
+        select(pending)
+        assertFalse(device.hasObject(cancelAction))
         capture("stable-menu")
+        if (device.hasObject(By.text("More"))) {
+          onView(withText(R.string.SignalBottomActionBar_more)).perform(click())
+          assertTrue(device.wait(Until.hasObject(By.text("Delete")), 10_000))
+          assertFalse(device.hasObject(cancelAction))
+          capture("stable-more")
+          device.pressBack()
+        }
         assertEquals(2, manager.getJobSpecs(ids).size)
         return
       }
@@ -161,9 +196,7 @@ class CancelSendingDeviceTest {
       val lateIds = listOf(lateJob.id)
       compose.waitUntil(20_000) { manager.getJobSpecs(lateIds).isNotEmpty() }
       assertTrue(SendCancellation.beginDispatch(latestId))
-      menu(latest)
-      onView(withText("Cancel sending")).inRoot(isPlatformPopup()).perform(click())
-      val device = UiDevice.getInstance(instrumentation)
+      chooseAction(latest, "Cancel sending")
       assertTrue(device.wait(Until.hasObject(By.text("Further attempts stopped. Server receipt is unknown.")), 20_000))
       assertTrue(SendCancellation.stopped(latestId))
       assertTrue(SignalDatabase.messages.getMessageRecord(latestId).isFailed)
@@ -175,6 +208,21 @@ class CancelSendingDeviceTest {
       capture("late-edit")
       onView(withId(android.R.id.button1)).perform(click())
       show(latest)
+
+      val beingEdited = "Meet by the ticket office."
+      val originalId = insert(beingEdited, 5)
+      manager.add(IndividualSendJobV2(originalId, recipient, false, false))
+      chooseAction(beingEdited, "Edit")
+      val editor = By.res(harness.context.packageName, "embedded_text_editor")
+      assertTrue(device.wait(Until.hasObject(editor.text(beingEdited)), 20_000))
+      onView(withId(R.id.embedded_text_editor)).perform(replaceText(replacement), closeSoftKeyboard())
+      cancel(beingEdited, "draft-menu", originalId)
+      assertDraft()
+      capture("draft")
+    }
+    open().use {
+      assertDraft()
+      capture("draft-reopened")
     }
   }
 

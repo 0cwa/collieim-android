@@ -3561,6 +3561,12 @@ class ConversationFragment :
     error("More than one conversation message in set.")
   }
 
+  private fun saveEditDraftNow(target: MessageId?) {
+    textDraftSaveDebouncer.clear()
+    val text = composeText.textTrimmed
+    draftViewModel.setMessageEditDraft(target, text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
+  }
+
   private fun setCorrectActionModeMenuVisibility() {
     val selectedParts = adapter.selectedItems
 
@@ -3579,6 +3585,17 @@ class ConversationFragment :
     )
 
     val items = arrayListOf<ActionItem>()
+
+    cancelSendingTarget(selectedParts)?.let { record ->
+      items.add(ActionItem(R.drawable.symbol_stop_24, getString(R.string.CancelSending__action)) {
+        finishActionMode()
+        // Flush the replacement before cancellation can outlive this view.
+        if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) saveEditDraftNow(MessageId(record.id))
+        cancelSending(record) {
+          if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) inputPanel.exitEditMessageMode(true)
+        }
+      })
+    }
 
     val selectedMessageId = selectedParts.map { it.getMessageRecord().id }.distinct().singleOrNull()
     if (CollieFlags.textFilters && selectedMessageId != null && adapter.isFilteredMessageRevealed(selectedMessageId)) {
@@ -5625,7 +5642,6 @@ class ConversationFragment :
         ReactionAction.EDIT -> handleEditMessage(conversationMessage)
         ReactionAction.FORWARD -> handleForwardMessageParts(conversationMessage.multiselectCollection.toSet())
         ReactionAction.RESEND -> handleResend(conversationMessage)
-        ReactionAction.CANCEL_SENDING -> cancelSending(conversationMessage.messageRecord)
         ReactionAction.DOWNLOAD -> handleSaveAttachment(conversationMessage.messageRecord as MmsMessageRecord)
         ReactionAction.TRANSLATE -> adapter.inlineTranslationRows?.translateManually(conversationMessage.messageRecord)
         ReactionAction.COPY -> handleCopyMessage(conversationMessage.multiselectCollection.toSet())
@@ -6267,8 +6283,8 @@ class ConversationFragment :
       updateLinkPreviewState()
     }
 
-    override fun onExitEditMode() {
-      draftViewModel.deleteMessageEditDraft()
+    override fun onExitEditMode(keepDraft: Boolean) {
+      if (keepDraft && CollieFlags.cancelSending) saveEditDraftNow(null) else draftViewModel.deleteMessageEditDraft()
       mediaKeyboardTabs = null
       previousTab?.let {
         onKeyboardChanged(it)

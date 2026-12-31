@@ -56,7 +56,7 @@ class DraftViewModel @JvmOverloads constructor(
     }
   }
 
-  fun setMessageEditDraft(messageId: MessageId, text: String, mentions: List<Mention>, styleBodyRanges: BodyRangeList?) {
+  fun setMessageEditDraft(messageId: MessageId?, text: String, mentions: List<Mention>, styleBodyRanges: BodyRangeList?) {
     store.update {
       val mentionRanges: BodyRangeList? = MentionUtil.mentionsToBodyRangeList(mentions)
 
@@ -68,7 +68,7 @@ class DraftViewModel @JvmOverloads constructor(
         styleBodyRanges.newBuilder().apply { ranges += mentionRanges.ranges }.build()
       }
 
-      saveDraftsIfChanged(it, it.copy(textDraft = text.toTextDraft(), bodyRangesDraft = bodyRanges?.toDraft(), messageEditDraft = Draft(Draft.MESSAGE_EDIT, messageId.serialize())))
+      saveDraftsIfChanged(it, it.copy(textDraft = text.toTextDraft(), bodyRangesDraft = bodyRanges?.toDraft(), messageEditDraft = messageId?.let { id -> Draft(Draft.MESSAGE_EDIT, id.serialize()) }))
     }
   }
 

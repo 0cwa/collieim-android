@@ -219,6 +219,13 @@ object SendCancellation {
       SignalDatabase.reactions.moveReactionsToNewMessage(previousId, id)
       messages.movePinnedDetailsToNewMessage(previousId, id)
     }
+    if (original == null) {
+      // Detach only a draft editing this unsent original. Its text, mentions and styles remain local.
+      db.execSQL(
+        "DELETE FROM ${DraftTable.TABLE_NAME} WHERE ${DraftTable.THREAD_ID} = ? AND ${DraftTable.DRAFT_TYPE} = ? AND ${DraftTable.DRAFT_VALUE} = ?",
+        arrayOf(record.threadId, DraftTable.Draft.MESSAGE_EDIT, MessageId(id).serialize())
+      )
+    }
     val shared = if (copies.isEmpty()) emptyList() else SignalDatabase.attachments.getAttachmentsForMessage(id).map { it.attachmentId }.filter { it in copies }
     if (shared.isNotEmpty()) SignalDatabase.attachments.updateMessageId(shared, AttachmentTable.PREUPLOAD_MESSAGE_ID, false)
     messages.deleteMessage(id, record.threadId, updateThread = false)

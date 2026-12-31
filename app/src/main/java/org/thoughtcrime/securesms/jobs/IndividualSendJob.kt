@@ -7,7 +7,6 @@ import org.signal.libsignal.protocol.NoSessionException
 import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil
 import org.thoughtcrime.securesms.database.NoSuchMessageException
 import org.thoughtcrime.securesms.database.RecipientTable.SealedSenderAccessMode
-import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.MessageRecord
@@ -69,10 +68,8 @@ class IndividualSendJob private constructor(parameters: Parameters, private val 
   }
 
   override fun onAdded() {
-    SendCancellation.onAdded(messageId)
+    SignalDatabase.messages.markAsSending(messageId)
   }
-
-  override fun run(): Result = SendCancellation.runUnlessStopped(messageId) { super.run() }
 
   @Throws(IOException::class, MmsException::class, NoSuchMessageException::class, UndeliverableMessageException::class, RetryLaterException::class)
   public override fun onPushSend() {
@@ -98,7 +95,7 @@ class IndividualSendJob private constructor(parameters: Parameters, private val 
       val accessMode = recipient.sealedSenderAccessMode
 
       val unidentified = try {
-        deliver(message, originalEditedMessage) ?: return
+        deliver(message, originalEditedMessage)
       } catch (e: NoSessionException) {
         warn(TAG, message.sentTimeMillis.toString(), "Failed to send message, likely due to a missing or corrupt session. Archiving sessions and retrying.", e)
 
@@ -185,13 +182,12 @@ class IndividualSendJob private constructor(parameters: Parameters, private val 
 
   override fun onFailure() {
     SignalLocalMetrics.IndividualMessageSend.cancel(messageId)
-    if (SendCancellation.stopped(messageId)) return
     SignalDatabase.messages.markAsSentFailed(messageId)
     notifyMediaMessageDeliveryFailed(context, messageId)
   }
 
   @Throws(IOException::class, UnregisteredUserException::class, UntrustedIdentityException::class, UndeliverableMessageException::class)
-  private fun deliver(message: OutgoingMessage, originalEditedMessage: MessageRecord?): Boolean? {
+  private fun deliver(message: OutgoingMessage, originalEditedMessage: MessageRecord?): Boolean {
     if (message.body.utf8Size() > SignalServiceMessageLimits.MAX_INLINE_BODY_SIZE_BYTES) {
       throw UndeliverableMessageException("The total body size was greater than our limit of " + SignalServiceMessageLimits.MAX_INLINE_BODY_SIZE_BYTES + " bytes.")
     }
@@ -269,7 +265,6 @@ class IndividualSendJob private constructor(parameters: Parameters, private val 
       }
 
       val mediaMessage = mediaMessageBuilder.build()
-      if (!SendCancellation.beginDispatch(messageId)) return null
 
       if (originalEditedMessage != null) {
         if (SignalStore.account.aci == address.serviceId) {
@@ -287,7 +282,6 @@ class IndividualSendJob private constructor(parameters: Parameters, private val 
             message.isUrgent,
             originalEditedMessage.dateSent
           )
-          if (SendCancellation.hasServerResponse(result)) SendCancellation.accepted(messageId)
           SignalDatabase.messageLog.insertIfPossible(messageRecipient.id, message.sentTimeMillis, result, ContentHint.RESENDABLE, MessageId(messageId), false)
 
           return result.success.isUnidentified
@@ -308,7 +302,6 @@ class IndividualSendJob private constructor(parameters: Parameters, private val 
           messageRecipient.needsPniSignature
         )
 
-        if (SendCancellation.hasServerResponse(result)) SendCancellation.accepted(messageId)
         SignalDatabase.messageLog.insertIfPossible(messageRecipient.id, message.sentTimeMillis, result, ContentHint.RESENDABLE, MessageId(messageId), message.isUrgent)
 
         if (messageRecipient.needsPniSignature) {

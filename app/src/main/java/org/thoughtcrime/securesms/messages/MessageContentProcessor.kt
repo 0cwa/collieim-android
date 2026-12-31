@@ -719,7 +719,8 @@ open class MessageContentProcessor(private val context: Context) {
           messageLogEntry.contentHint,
           messageLogEntry.urgent,
           groupId,
-          distributionId
+          distributionId,
+          messageLogEntry.relatedMessages.singleOrNull()?.id ?: 0
         )
       )
     } else {
@@ -758,7 +759,8 @@ open class MessageContentProcessor(private val context: Context) {
           messageLogEntry.contentHint,
           messageLogEntry.urgent,
           null,
-          null
+          null,
+          messageLogEntry.relatedMessages.singleOrNull()?.id ?: 0
         )
       )
     } else if (archivedSession) {

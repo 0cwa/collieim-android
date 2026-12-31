@@ -7,7 +7,6 @@ package org.thoughtcrime.securesms.conversation.v2
 
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -16,6 +15,7 @@ import org.signal.core.util.concurrent.SignalDispatchers
 import org.thoughtcrime.securesms.R
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
 import org.thoughtcrime.securesms.database.DatabaseObserver
+import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SendCancellation.Outcome
 import org.thoughtcrime.securesms.database.model.MessageRecord
@@ -27,15 +27,13 @@ internal fun cancelSendingTarget(parts: Set<MultiselectPart>): MessageRecord? {
   return record.takeIf { SendCancellation.eligible(it) && parts.all { part -> part.getMessageRecord().id == record.id } }
 }
 
-internal fun ConversationFragment.cancelSending(record: MessageRecord, onCanceled: () -> Unit) {
+internal fun ConversationFragment.cancelSending(record: MessageRecord, replacement: DraftTable.Drafts?, onCanceled: (Int) -> Unit) {
   if (!SendCancellation.eligible(record)) return
   val scope = viewLifecycleOwner.lifecycleScope
   scope.launch {
-    val result = withContext(SignalDispatchers.IO) { SendCancellation.cancel(record) }
+    val result = withContext(SignalDispatchers.IO) { SendCancellation.cancel(record, replacement) }
     if (result == Outcome.CANCELED) {
-      onCanceled()
-      val text = if (record.isEditMessage) R.string.CancelSending__edit_canceled else R.string.CancelSending__canceled
-      Snackbar.make(requireView(), text, Snackbar.LENGTH_LONG).show()
+      onCanceled(if (record.isEditMessage) R.string.CancelSending__edit_canceled else R.string.CancelSending__canceled)
       return@launch
     }
 

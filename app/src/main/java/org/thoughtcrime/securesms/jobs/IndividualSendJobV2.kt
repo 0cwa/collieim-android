@@ -148,7 +148,7 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
       Result.success()
     }
     SignalLocalMetrics.IndividualMessageSend.onJobFinished(messageId)
-    return if (result.isRetry && SendCancellation.stopped(messageId)) Result.success() else result
+    return SendCancellation.finishAttempt(messageId, result)
   }
 
   suspend fun doWork(): Result {
@@ -207,7 +207,7 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
 
     return sendMessage(recipient, dataMessage, originalEditedMessage?.dateSent).fold(
       ifRight = { success ->
-        if (recipient.isSelf && SendCancellation.stopped(messageId)) return Result.success()
+        if (recipient.isSelf && SendCancellation.stopped(messageId) && SendCancellation.confirmation(messageId) != SendCancellation.Outcome.RECEIVED) return Result.success()
         val content = success.envelopeContent.content.get()
 
         val syntheticResult = SendMessageResult.success(
@@ -452,7 +452,17 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
       pniIdentityKey = { pni -> AppDependencies.protocolStore.aci().identities().getIdentity(SignalProtocolAddress(pni.toString(), SignalServiceAddress.DEFAULT_DEVICE_ID)) }
     )
 
-    if (targetRecipient.isSelf && !SendCancellation.beginDispatch(messageId)) throw SendCancellation.Stopped()
+    val guard = if (targetRecipient.isSelf) SendCancellation.beforeSend(messageId) else null
+    if (guard != null) {
+      val request = SendRequest(OutgoingContent.syncSent(transcript), timestamp = timestamp, urgent = true)
+      val sync = SignalNetwork.messageService.sendSyncMessage(
+        request = request,
+        onEncrypted = { SignalLocalMetrics.IndividualMessageSend.onSyncMessageEncrypted(messageId) },
+        beforeSend = guard
+      ).bind()
+      if (sync.devices.isNotEmpty()) SendCancellation.accepted(messageId)
+      return sync
+    }
 
     return SignalNetwork.messageService.sendSyncMessage(
       envelopeContent = OutgoingContent.syncSent(transcript),

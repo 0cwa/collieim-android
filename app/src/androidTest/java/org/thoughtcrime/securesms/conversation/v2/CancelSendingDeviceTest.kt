@@ -8,8 +8,10 @@ package org.thoughtcrime.securesms.conversation.v2
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.View
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
@@ -229,6 +231,18 @@ class CancelSendingDeviceTest {
   private fun capture(name: String) {
     instrumentation.waitForIdleSync()
     instrumentation.uiAutomation.waitForIdle(500, 5_000)
+    if (name == "edit-menu" || name == "draft") {
+      val control = if (name == "edit-menu") R.id.conversation_bottom_action_bar else R.id.embedded_text_editor
+      onView(withId(control)).check { view, _ ->
+        val notice = view.rootView.findViewById<View>(com.google.android.material.R.id.snackbar_text)?.parent as? View
+        val bounds = Rect()
+        if (notice?.getGlobalVisibleRect(bounds) == true) {
+          val controlBounds = Rect()
+          assertTrue(view.getGlobalVisibleRect(controlBounds))
+          assertFalse("Cancellation notice obscures $name", Rect.intersects(bounds, controlBounds))
+        }
+      }
+    }
     val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
     try {
       val resolver = harness.context.contentResolver

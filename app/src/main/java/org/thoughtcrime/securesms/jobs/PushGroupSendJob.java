@@ -297,7 +297,20 @@ public final class PushGroupSendJob extends PushSendJob {
       }
 
       if (!SendCancellation.beginDispatch(messageId)) return;
-      List<SendMessageResult> results = deliver(message, originalEditedMessage, groupRecipient, groupRecord.get(), target, admission);
+      Set<RecipientId> confirmed = SendCancellation.confirmedGroupRecipients(messageId, target);
+      if (!confirmed.isEmpty()) {
+        target = target.stream().filter(r -> !confirmed.contains(r.getId())).collect(Collectors.toList());
+        existingNetworkFailures.removeIf(f -> confirmed.contains(f.getRecipientId()));
+        existingIdentityMismatches.removeIf(f -> confirmed.contains(f.getRecipientId()));
+      }
+      List<SendMessageResult> results;
+      try {
+        results = deliver(message, originalEditedMessage, groupRecipient, groupRecord.get(), target, admission);
+      } catch (IOException e) {
+        // A stopped job cannot retry a failed sync. Preserve a late, fully confirmed primary send.
+        if (!SendCancellation.stopped(messageId) || SendCancellation.INSTANCE.confirmation(messageId) != SendCancellation.Outcome.RECEIVED) throw e;
+        results = Collections.emptyList();
+      }
       processGroupMessageResults(context, messageId, threadId, groupRecipient, message, results, target, skipped, existingNetworkFailures, existingIdentityMismatches);
       ConversationShortcutRankingUpdateJob.enqueueForOutgoingIfNecessary(groupRecipient);
       Log.i(TAG, JobLogger.format(this, "Finished send."));
@@ -540,13 +553,15 @@ public final class PushGroupSendJob extends PushSendJob {
     SignalDatabase.groupReceipts().setUnidentified(successUnidentifiedStatus, messageId);
 
     if (groupRecipient != null && CollieFlags.INSTANCE.getCancelSending()) {
-      long confirmed = successes.stream().filter(SendCancellation::hasServerResponse).count();
-      if (confirmed > 0 && confirmed == target.size() && successIds.size() == target.size() &&
-          skippedRecipients.isEmpty() && existingIdentityMismatches.isEmpty() && existingNetworkFailures.isEmpty()) {
-        SendCancellation.accepted(messageId);
-      } else {
-        if (confirmed > 0) SendCancellation.groupSuccess(messageId, message.getSentTimeMillis());
-        if (SendCancellation.stopped(messageId)) {
+      Set<RecipientId> confirmed = successes.stream().filter(SendCancellation::hasServerResponse).map(r -> accessList.requireIdByAddress(r.getAddress())).collect(Collectors.toSet());
+      SendCancellation.groupSuccess(messageId, message.getSentTimeMillis(), target, confirmed);
+      if (SendCancellation.stopped(messageId)) {
+        if (SendCancellation.INSTANCE.confirmation(messageId) == SendCancellation.Outcome.RECEIVED) {
+          database.setNetworkFailures(messageId, Collections.emptySet());
+          database.setMismatchedIdentities(messageId, Collections.emptySet());
+          existingNetworkFailures.clear();
+          existingIdentityMismatches.clear();
+        } else {
           // Preserve successful recipients and limit any explicit resend to the remaining targets.
           for (Recipient recipient : target) {
             if (!successIds.contains(recipient.getId()) && !skippedRecipients.contains(recipient.getId())) {

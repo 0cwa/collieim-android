@@ -505,6 +505,43 @@ class IndividualSendJobV2Test {
   }
 
   @Test
+  fun noteToSelfGuardsEverySyncRetryAndHonorsLateAcceptance() {
+    mockkObject(SendCancellation)
+    mockkStatic(SendCancellation::class)
+    try {
+      every { outgoingMessage.threadRecipient } returns self
+      every { signalStore.account.isMultiDevice } returns true
+      var stopped = false
+      var accepted = false
+      every { SendCancellation.stopped(messageId) } answers { stopped }
+      every { SendCancellation.beforeSend(messageId) } returns { if (stopped) throw SendCancellation.Stopped() }
+      every { SendCancellation.accepted(messageId) } answers { accepted = true }
+      every { SendCancellation.confirmation(messageId) } answers { if (accepted) SendCancellation.Outcome.RECEIVED else null }
+      coEvery { messageService.sendSyncMessage(request = any(), onEncrypted = any(), beforeSend = any()) } coAnswers {
+        val guard = arg<() -> Unit>(2)
+        guard()
+        stopped = true
+        guard()
+        error("Replayed a stopped sync after a device mismatch")
+      }
+      assertThat(createAndRunJob().isSuccess).isTrue()
+      verify(exactly = 0) { messages.markAsSent(any(), any()) }
+      stopped = false
+      coEvery { messageService.sendSyncMessage(request = any(), onEncrypted = any(), beforeSend = any()) } coAnswers {
+        arg<() -> Unit>(2).invoke()
+        stopped = true
+        MessageService.SendSuccess(arg<SendRequest<EnvelopeContent>>(0).content, false, listOf(2)).right()
+      }
+      assertThat(createAndRunJob().isSuccess).isTrue()
+      assertThat(accepted).isTrue()
+      verify(exactly = 1) { messages.markAsSent(messageId, true) }
+    } finally {
+      unmockkStatic(SendCancellation::class)
+      unmockkObject(SendCancellation)
+    }
+  }
+
+  @Test
   fun primaryAcceptanceIsRecordedBeforeLinkedDeviceSync() {
     mockkStatic(SendCancellation::class)
     try {

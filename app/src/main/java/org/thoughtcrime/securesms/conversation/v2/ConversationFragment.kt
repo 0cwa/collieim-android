@@ -262,6 +262,7 @@ import org.thoughtcrime.securesms.conversation.colors.RecyclerViewColorizer
 import org.thoughtcrime.securesms.conversation.drafts.DraftRepository
 import org.thoughtcrime.securesms.conversation.drafts.DraftRepository.ShareOrDraftData
 import org.thoughtcrime.securesms.conversation.drafts.DraftViewModel
+import org.thoughtcrime.securesms.conversation.drafts.replacementDraft
 import org.thoughtcrime.securesms.conversation.mutiselect.ConversationItemAnimator
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectItemDecoration
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
@@ -548,6 +549,8 @@ class ConversationFragment :
     showScrollToBottomButton = false
     showScrollToMentionButton = false
 
+    cancellationNotice?.dismiss()
+    cancellationNotice = null
     _binding.conversationItemRecycler.adapter = null
 
     textDraftSaveDebouncer.clear()
@@ -3561,13 +3564,17 @@ class ConversationFragment :
     error("More than one conversation message in set.")
   }
 
-  private fun saveEditDraftNow(target: MessageId?) {
+  private var cancellationNotice: Snackbar? = null
+
+  private fun keepReplacementDraft() {
     textDraftSaveDebouncer.clear()
     val text = composeText.textTrimmed
-    draftViewModel.setMessageEditDraft(target, text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
+    draftViewModel.setMessageEditDraft(null, text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
   }
 
   private fun setCorrectActionModeMenuVisibility() {
+    cancellationNotice?.dismiss()
+    cancellationNotice = null
     val selectedParts = adapter.selectedItems
 
     if (isActionModeStarted() && selectedParts.isEmpty()) {
@@ -3589,10 +3596,22 @@ class ConversationFragment :
     cancelSendingTarget(selectedParts)?.let { record ->
       items.add(ActionItem(R.drawable.symbol_stop_24, getString(R.string.CancelSending__action)) {
         finishActionMode()
-        // Flush the replacement before cancellation can outlive this view.
-        if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) saveEditDraftNow(MessageId(record.id))
-        cancelSending(record) {
+        val replacement = if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) {
+          val text = composeText.textTrimmed
+          replacementDraft(text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text)).toDrafts()
+        } else {
+          null
+        }
+        cancelSending(record, replacement) { notice ->
           if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) inputPanel.exitEditMessageMode(true)
+          if (adapter.selectedItems.isEmpty()) {
+            cancellationNotice = Snackbar.make(requireView(), notice, Snackbar.LENGTH_LONG)
+              .setAnchorView(inputPanel)
+              .also {
+                it.setAnchorViewLayoutListenerEnabled(true)
+                it.show()
+              }
+          }
         }
       })
     }
@@ -6284,7 +6303,7 @@ class ConversationFragment :
     }
 
     override fun onExitEditMode(keepDraft: Boolean) {
-      if (keepDraft && CollieFlags.cancelSending) saveEditDraftNow(null) else draftViewModel.deleteMessageEditDraft()
+      if (keepDraft && CollieFlags.cancelSending) keepReplacementDraft() else draftViewModel.deleteMessageEditDraft()
       mediaKeyboardTabs = null
       previousTab?.let {
         onKeyboardChanged(it)

@@ -196,7 +196,17 @@ class DraftRepository(
     require(threadId != -1L)
 
     saveDraftsExecutor.execute {
-      saveDraftsInternal(threadId, drafts)
+      val target = drafts.getDraftOfType(DraftTable.Draft.MESSAGE_EDIT)
+      if (CollieFlags.cancelSending && target != null) {
+        // An older queued edit must not overwrite the replacement saved by cancellation.
+        SignalDatabase.runInTransaction {
+          if (SignalDatabase.messages.getMessageRecordOrNull(MessageId.deserialize(target.value).id) != null) {
+            saveDraftsInternal(threadId, drafts)
+          }
+        }
+      } else {
+        saveDraftsInternal(threadId, drafts)
+      }
     }
   }
 

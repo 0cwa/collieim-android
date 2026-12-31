@@ -7,6 +7,7 @@ package org.thoughtcrime.securesms.database
 
 import androidx.annotation.WorkerThread
 import org.signal.core.models.database.AttachmentId
+import org.signal.core.models.recipients.RecipientId
 import org.thoughtcrime.securesms.database.MessageTable.Companion.DATE_SENT
 import org.thoughtcrime.securesms.database.MessageTable.Companion.ID
 import org.thoughtcrime.securesms.database.MessageTable.Companion.LATEST_REVISION_ID
@@ -26,6 +27,7 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.jobs.AttachmentCopyJob
 import org.thoughtcrime.securesms.ratelimit.RateLimitUtil
+import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.util.hasGiftBadge
 import org.whispersystems.signalservice.api.messages.SendMessageResult
 import java.io.IOException
@@ -81,11 +83,23 @@ object SendCancellation {
   @JvmStatic
   fun stopped(id: Long): Boolean = CollieFlags.cancelSending && ((extras(id)?.collieSendState ?: STOPPED) and STOPPED) != 0
 
+  // Other logged payloads (for example reactions) can reference the same row with their own timestamp.
+  fun stoppedResend(id: Long, timestamp: Long): Boolean {
+    if (!CollieFlags.cancelSending || id == 0L) return false
+    val state = extras(id, timestamp)?.collieSendState ?: return false
+    return state and STOPPED != 0
+  }
+
   @JvmStatic
   fun runUnlessStopped(id: Long, attempt: () -> Job.Result): Job.Result {
     if (stopped(id)) return Job.Result.success()
     val result = attempt()
-    return if (result.isRetry && stopped(id)) Job.Result.success() else result
+    return finishAttempt(id, result)
+  }
+
+  fun finishAttempt(id: Long, result: Job.Result): Job.Result {
+    // A row removed between the initial check and payload lookup yields ordinary failure. Preserve fatal errors.
+    return if ((result.isRetry || result === Job.Result.failure()) && stopped(id)) Job.Result.success() else result
   }
 
   /** The legacy service also returns local success when there were no devices to send to. */
@@ -137,13 +151,39 @@ object SendCancellation {
     }
   }
 
+  /** Both sender-key batches and individual fanout callbacks arrive before the linked-device sync. */
   @JvmStatic
-  fun groupSuccess(id: Long, timestamp: Long) {
-    if (!CollieFlags.cancelSending) return
-    val state = updateState(id, timestamp) {
-      if ((it and STOPPED.inv()) == DISPATCHED) (it and STOPPED) or PARTIAL else it
+  fun groupSuccess(id: Long, timestamp: Long, targets: List<Recipient>, confirmed: Collection<RecipientId>) {
+    if (!CollieFlags.cancelSending || confirmed.isEmpty()) return
+    val eligible = targets.mapTo(mutableSetOf()) { it.id.toLong() }
+    val changed = SignalDatabase.runInTransaction {
+      val old = extras(id, timestamp) ?: return@runInTransaction false
+      if ((old.collieSendState and STOPPED.inv()) !in DISPATCHED..PARTIAL) return@runInTransaction false
+      val accepted = old.collieGroupAccepted.toMutableSet()
+      val expected = maxOf(old.collieGroupTargetCount, (eligible + accepted).size)
+      accepted.addAll(confirmed.map { it.toLong() }.filter { it in eligible })
+      if (accepted.size == old.collieGroupAccepted.size) return@runInTransaction false
+      val complete = accepted.size == expected
+      val updated = old.copy(
+        collieGroupAccepted = if (complete) emptyList() else accepted.toList(),
+        collieGroupTargetCount = if (complete) 0 else expected
+      )
+      writeState(id, updated, (old.collieSendState and STOPPED) or (if (complete) ACCEPTED else PARTIAL))
+      old.collieSendState and STOPPED != 0
     }
-    if (state == (STOPPED or PARTIAL)) AppDependencies.databaseObserver.notifyMessageUpdateObservers(MessageId(id))
+    if (changed) AppDependencies.databaseObserver.notifyMessageUpdateObservers(MessageId(id))
+  }
+
+  /** A retry with no primary targets still goes through the upstream sync-only group path. */
+  @JvmStatic
+  fun confirmedGroupRecipients(id: Long, targets: List<Recipient>): Set<RecipientId> {
+    if (!CollieFlags.cancelSending) return emptySet()
+    val current = extras(id) ?: return emptySet()
+    return if ((current.collieSendState and STOPPED.inv()) == ACCEPTED) {
+      targets.mapTo(mutableSetOf()) { it.id }
+    } else {
+      current.collieGroupAccepted.mapTo(mutableSetOf()) { RecipientId.from(it) }
+    }
   }
 
   /** Only a new, explicit user resend can re-open an uncertain send. */
@@ -154,7 +194,7 @@ object SendCancellation {
   }
 
   @WorkerThread
-  fun cancel(selected: MessageRecord): Outcome {
+  fun cancel(selected: MessageRecord, replacement: DraftTable.Drafts? = null): Outcome {
     if (!eligible(selected)) return Outcome.CHANGED
     val id = selected.id
     // Never enter JobManager under the message transaction. Shared upload sources must outlive this row.
@@ -174,6 +214,8 @@ object SendCancellation {
 
       if (state == QUEUED && !current.hasDeliveryReceipt()) {
         if (!removeUnsent(current, copies)) return@runInTransaction Outcome.CHANGED
+        // The view and its asynchronous draft saver can both disappear before this transaction commits.
+        if (!current.isEditMessage && replacement != null) SignalDatabase.drafts.replaceDrafts(current.threadId, replacement)
         Outcome.CANCELED
       } else {
         writeState(id, extras, state or STOPPED)

@@ -12,8 +12,10 @@ import org.signal.network.service.MessageService
 import org.signal.network.service.SendRequest
 import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil
 import org.thoughtcrime.securesms.database.RecipientTable
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmissionSendGate
@@ -51,6 +53,7 @@ class ResendMessageJob private constructor(
   private val urgent: Boolean,
   groupId: GroupId.V2?,
   private val distributionId: DistributionId?,
+  private val relatedMessageId: Long,
   private var admissionEpisode: String?
 ) : CoroutineJob(parameters) {
 
@@ -63,6 +66,7 @@ class ResendMessageJob private constructor(
     private val TAG = Log.tag(ResendMessageJob::class.java)
 
     private const val KEY_RECIPIENT_ID = "recipient_id"
+    private const val KEY_RELATED_MESSAGE_ID = "related_message_id"
     private const val KEY_SENT_TIMESTAMP = "sent_timestamp"
     private const val KEY_CONTENT = "content"
     private const val KEY_CONTENT_HINT = "content_hint"
@@ -82,7 +86,8 @@ class ResendMessageJob private constructor(
     contentHint: ContentHint,
     urgent: Boolean,
     groupId: GroupId.V2?,
-    distributionId: DistributionId?
+    distributionId: DistributionId?,
+    relatedMessageId: Long = 0
   ) : this(
     parameters = Parameters.Builder()
       .setQueue(recipientId.toQueueKey())
@@ -98,6 +103,7 @@ class ResendMessageJob private constructor(
     urgent = urgent,
     groupId = groupId,
     distributionId = distributionId,
+    relatedMessageId = if (CollieFlags.cancelSending) relatedMessageId else 0,
     admissionEpisode = (groupId ?: groupContext(content)?.groupId)?.let { GroupAdmission.sendEpisode(it).key() }
   )
 
@@ -105,6 +111,7 @@ class ResendMessageJob private constructor(
     return JsonJobData.Builder()
       .putString(KEY_RECIPIENT_ID, recipientId.serialize())
       .putLong(KEY_SENT_TIMESTAMP, sentTimestamp)
+      .apply { if (relatedMessageId != 0L) putLong(KEY_RELATED_MESSAGE_ID, relatedMessageId) }
       .putBlobAsString(KEY_CONTENT, content.encode())
       .putInt(KEY_CONTENT_HINT, contentHint.type)
       .putBoolean(KEY_URGENT, urgent)
@@ -116,7 +123,10 @@ class ResendMessageJob private constructor(
 
   override fun getFactoryKey(): String = KEY
 
+  private fun stopped() = SendCancellation.stoppedResend(relatedMessageId, sentTimestamp)
+
   override suspend fun doRun(): Result {
+    if (stopped()) return Result.success()
     val admission = groupId?.let {
       val current = GroupAdmission.sendEpisode(it)
       val revision = groupContext?.revision ?: return Result.failure()
@@ -183,7 +193,14 @@ class ResendMessageJob private constructor(
 
     val request = SendRequest(EnvelopeContent.encrypted(contentToSend, contentHint, Optional.ofNullable(groupId?.decodedId)), timestamp = sentTimestamp, urgent = urgent)
 
-    val beforeSend = admission?.let { it::requireCurrent }
+    val beforeSend: (() -> Unit)? = if (relatedMessageId != 0L) {
+      {
+        if (stopped()) throw SendCancellation.Stopped()
+        admission?.requireCurrent()
+      }
+    } else {
+      admission?.let { it::requireCurrent }
+    }
     val result = try {
       admission?.requireCurrent()
       if (serviceId == SignalStore.account.aci) {
@@ -196,10 +213,13 @@ class ResendMessageJob private constructor(
           beforeSend = beforeSend
         )
       }
+    } catch (_: SendCancellation.Stopped) {
+      return Result.success()
     } catch (_: GroupAdmissionSendGate.HeldGroupException) {
       return Result.failure()
     }
 
+    if (stopped()) return Result.success()
     return result.fold(
       ifRight = { success ->
         if (distributionId != null) {
@@ -277,6 +297,7 @@ class ResendMessageJob private constructor(
         urgent = data.getBooleanOrDefault(KEY_URGENT, true),
         groupId = groupId,
         distributionId = distributionId,
+        relatedMessageId = data.getLongOrDefault(KEY_RELATED_MESSAGE_ID, 0),
         admissionEpisode = data.getStringOrDefault(KEY_ADMISSION_EPISODE, null)
       )
     }

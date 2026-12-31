@@ -957,17 +957,10 @@ public final class GroupSendUtil {
     }
   }
 
-  private static final class SenderKeyMetricEventListener implements SenderKeyGroupEvents {
-
-    private final long messageId;
+  private static final class SenderKeyMetricEventListener extends SendCancellation.GroupSyncEvents implements SenderKeyGroupEvents {
 
     private SenderKeyMetricEventListener(long messageId) {
-      this.messageId = messageId;
-    }
-
-    @Override
-    public List<SendMessageResult> getSyncResults(long timestamp, List<SendMessageResult> results) {
-      return SendCancellation.groupSyncResults(messageId, timestamp, results);
+      super(messageId);
     }
 
     @Override
@@ -996,17 +989,10 @@ public final class GroupSendUtil {
     }
   }
 
-  private static final class LegacyMetricEventListener implements LegacyGroupEvents {
-
-    private final long messageId;
+  private static final class LegacyMetricEventListener extends SendCancellation.GroupSyncEvents implements LegacyGroupEvents {
 
     private LegacyMetricEventListener(long messageId) {
-      this.messageId = messageId;
-    }
-
-    @Override
-    public List<SendMessageResult> getSyncResults(long timestamp, List<SendMessageResult> results) {
-      return SendCancellation.groupSyncResults(messageId, timestamp, results);
+      super(messageId);
     }
 
     @Override

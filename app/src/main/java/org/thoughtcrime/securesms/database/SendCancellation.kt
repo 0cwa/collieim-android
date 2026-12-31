@@ -29,8 +29,11 @@ import org.thoughtcrime.securesms.jobs.AttachmentCopyJob
 import org.thoughtcrime.securesms.ratelimit.RateLimitUtil
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.util.hasGiftBadge
+import org.whispersystems.signalservice.api.SignalServiceMessageSender.GroupSyncBuilder
+import org.whispersystems.signalservice.api.SignalServiceMessageSender.SendEvents
 import org.whispersystems.signalservice.api.messages.SendMessageResult
 import org.whispersystems.signalservice.api.push.SignalServiceAddress
+import org.whispersystems.signalservice.internal.push.Content
 import java.io.IOException
 import java.util.Optional
 
@@ -182,11 +185,34 @@ object SendCancellation {
     if (changed) AppDependencies.databaseObserver.notifyMessageUpdateObservers(MessageId(id))
   }
 
+  /** A sender-key transcript may succeed before fanout fails. Only an actual sync response establishes it. */
+  abstract class GroupSyncEvents(@JvmField protected val messageId: Long) : SendEvents {
+    override fun onGroupSyncResult(timestamp: Long, result: SendMessageResult) {
+      if (!hasServerResponse(result)) return
+      SignalDatabase.runInTransaction {
+        val old = extras(messageId, timestamp) ?: return@runInTransaction
+        if (old.collieSendState != 0 && !old.collieGroupSynced) {
+          writeState(messageId, old.copy(collieGroupSynced = true), old.collieSendState)
+        }
+      }
+    }
+
+    @JvmSuppressWildcards
+    override fun createGroupSync(content: Content, timestamp: Long, results: List<SendMessageResult>, isRecipientUpdate: Boolean, builder: GroupSyncBuilder): Content {
+      val state = if (CollieFlags.cancelSending) extras(messageId, timestamp) else null
+      if (state == null || state.collieSendState == 0) return builder.build(content, results, isRecipientUpdate)
+
+      // An edit wrapper would reapply the edit before Android checks isRecipientUpdate.
+      // Route the receipt update through its group data message, keeping the revision timestamp.
+      val update = state.collieGroupSynced || (isRecipientUpdate && SignalDatabase.messages.getMessageRecordOrNull(messageId)?.isSent == true)
+      val edit = content.editMessage?.dataMessage
+      val payload = if (update && edit?.groupV2 != null) Content(dataMessage = edit) else content
+      return builder.build(payload, groupSyncResults(state.collieGroupAccepted, results), update)
+    }
+  }
+
   /** Only the linked-device transcript sees earlier successes. Transport and the send log get real results. */
-  @JvmStatic
-  fun groupSyncResults(id: Long, timestamp: Long, results: List<SendMessageResult>): List<SendMessageResult> {
-    if (!CollieFlags.cancelSending) return results
-    val prior = extras(id, timestamp)?.collieGroupAccepted ?: return results
+  private fun groupSyncResults(prior: List<Long>, results: List<SendMessageResult>): List<SendMessageResult> {
     if (prior.isEmpty()) return results
     val included = results.filter { it.isSuccess }.mapTo(mutableSetOf()) { it.address.serviceId }
     val additional = prior.mapNotNull { recipient ->
@@ -202,8 +228,8 @@ object SendCancellation {
     if (!CollieFlags.cancelSending) return
     SignalDatabase.runInTransaction {
       val old = extras(id) ?: return@runInTransaction
-      if (old.collieGroupAccepted.isNotEmpty() && (old.collieSendState and STOPPED.inv()) == ACCEPTED) {
-        writeState(id, old.copy(collieGroupAccepted = emptyList()), old.collieSendState)
+      if ((old.collieGroupSynced || old.collieGroupAccepted.isNotEmpty()) && (old.collieSendState and STOPPED.inv()) == ACCEPTED) {
+        writeState(id, old.copy(collieGroupAccepted = emptyList(), collieGroupSynced = false), old.collieSendState)
       }
     }
   }

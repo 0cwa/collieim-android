@@ -45,13 +45,17 @@ import org.thoughtcrime.securesms.conversation.drafts.replacementDraft
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
 import org.thoughtcrime.securesms.conversation.v2.cancelSendingTarget
 import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil
+import org.thoughtcrime.securesms.crypto.SenderKeyUtil
 import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.GroupReceiptTable
 import org.thoughtcrime.securesms.database.GroupTable
 import org.thoughtcrime.securesms.database.MessageTestHelper
 import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SendCancellation.Outcome
 import org.thoughtcrime.securesms.database.SignalDatabase
+import org.thoughtcrime.securesms.database.model.GroupRecord
+import org.thoughtcrime.securesms.database.model.GroupSendEndorsementRecords
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
@@ -66,7 +70,9 @@ import org.thoughtcrime.securesms.jobmanager.JobManager
 import org.thoughtcrime.securesms.jobmanager.JsonJobData
 import org.thoughtcrime.securesms.jobmanager.persistence.JobSpec
 import org.thoughtcrime.securesms.messages.GroupSendUtil
+import org.thoughtcrime.securesms.messages.OneTimeBatchCache
 import org.thoughtcrime.securesms.messages.SignalServiceProtoUtil.serviceIdsToUnidentifiedStatus
+import org.thoughtcrime.securesms.messages.SyncMessageProcessor
 import org.thoughtcrime.securesms.mms.OutgoingMessage
 import org.thoughtcrime.securesms.mms.QuoteId
 import org.thoughtcrime.securesms.mms.QuoteMissingState
@@ -78,12 +84,16 @@ import org.thoughtcrime.securesms.util.toDataMessage
 import org.whispersystems.signalservice.api.SignalServiceMessageSender
 import org.whispersystems.signalservice.api.crypto.ContentHint
 import org.whispersystems.signalservice.api.crypto.EnvelopeContent
+import org.whispersystems.signalservice.api.crypto.EnvelopeMetadata
 import org.whispersystems.signalservice.api.messages.SendMessageResult
 import org.whispersystems.signalservice.api.messages.SignalServiceDataMessage
+import org.whispersystems.signalservice.api.messages.SignalServiceEditMessage
 import org.whispersystems.signalservice.api.push.SignalServiceAddress
 import org.whispersystems.signalservice.internal.push.Content
 import org.whispersystems.signalservice.internal.push.DataMessage
 import org.whispersystems.signalservice.internal.push.EditMessage
+import org.whispersystems.signalservice.internal.push.Envelope
+import org.whispersystems.signalservice.internal.push.http.PartialSendBatchCompleteListener
 import org.whispersystems.signalservice.internal.push.http.PartialSendCompleteListener
 import java.io.IOException
 import java.util.Optional
@@ -496,94 +506,169 @@ class SendCancellationTest {
   }
 
   @Test
-  fun failedGroupSyncRetriesTranscriptWithAllConfirmedRecipientsAndNoPrimarySends() {
+  fun failedFirstGroupSyncRetriesWithFullMessageAndAllConfirmedRecipients() = groupSyncRetry(edit = false, mixed = false)
+
+  @Test
+  fun failedFirstEditSyncRetriesWithFullEditAndAllConfirmedRecipients() = groupSyncRetry(edit = true, mixed = false)
+
+  @Test
+  fun failedFanoutSyncUpdatesExistingLinkedMessageAfterSenderKeySync() = groupSyncRetry(edit = false, mixed = true)
+
+  @Test
+  fun failedFanoutSyncUpdatesExistingLinkedEditAfterSenderKeySync() = groupSyncRetry(edit = true, mixed = true)
+
+  private fun groupSyncRetry(edit: Boolean, mixed: Boolean) {
     val other = recipients.createRecipient("Taylor")
     val group = recipients.createGroup(contact, other)
     val targets = listOf(Recipient.resolved(contact), Recipient.resolved(other))
     val addresses = targets.map { SignalServiceAddress(it.requireServiceId()) }
-    val id = recipients.insertOutgoingMessage(group.recipientId, sentTimeMillis = 100)
+    val original = if (edit) recipients.insertOutgoingMessage(group.recipientId, sentTimeMillis = 99).also { SignalDatabase.messages.markAsSent(it) } else 0L
+    val recipient = Recipient.resolved(group.recipientId)
+    val id = recipients.insertOutgoingMessage(
+      OutgoingMessage(recipient = recipient, body = "Revision", timestamp = 100, isSecure = true, messageToEdit = original),
+      recipients.threadFor(group.recipientId)
+    )
     val selected = record(id)
     assertTrue(SendCancellation.beginDispatch(id))
+    val data = DataMessage(timestamp = 100, body = "Revision", groupV2 = group.groupV2Context)
+    val content = if (edit) Content(editMessage = EditMessage(targetSentTimestamp = 99, dataMessage = data)) else Content(dataMessage = data)
+    val message = SignalServiceDataMessage.newBuilder().withTimestamp(100).build()
     val sender = mockk<SignalServiceMessageSender>()
+    val realGroups = SignalDatabase.groups
     val groups = mockk<GroupTable>()
-    every { groups.getGroup(group.groupId) } returns Optional.empty()
+    val groupRecord = mockk<GroupRecord> {
+      every { this@mockk.id } returns group.groupId
+      every { hasV2GroupProperties } returns true
+      every { groupSendEndorsementExpiration } returns System.currentTimeMillis() + 86_400_000
+      every { members } returns listOf(contact)
+      every { requireV2GroupProperties().groupMasterKey } returns group.masterKey
+    }
+    every { groups.getGroup(group.groupId) } returns if (mixed) Optional.of(groupRecord) else Optional.empty()
+    every { groups.getGroupSendEndorsements(group.groupId) } returns GroupSendEndorsementRecords(mapOf(contact to mockk()))
     every { groups.getOrCreateDistributionId(group.groupId) } returns mockk()
     every { SignalDatabase.groups } returns groups
     every { AppDependencies.signalServiceMessageSender } returns sender
     every { RemoteConfig.retryReceipts } returns false
-    every { recipients.signalStore.internal.removeSenderKeyMinimum } returns false
-    mockkStatic(GroupAdmission::class, SealedSenderAccessUtil::class, RecipientUtil::class)
+    every { recipients.signalStore.internal.removeSenderKeyMinimum } returns true
+    every { recipients.signalStore.account.isMultiDevice } returns true
+
+    // Use the production transcript builder while stopping at the encrypted transport boundary.
+    val transcriptSender = SignalServiceMessageSender(
+      mockk {
+        every { credentialsProvider } returns mockk {
+          every { aci } returns recipients.selfAci
+          every { e164 } returns recipients.selfE164
+          every { deviceId } returns 1
+          every { pni } returns null
+        }
+      },
+      mockk {
+        every { aci() } returns mockk()
+        every { pniOrNull() } returns null
+      },
+      mockk(), mockk(), mockk(), Optional.empty(), mockk(), 0, 0, { false }, mockk(), mockk()
+    )
+    val builder = SignalServiceMessageSender::class.java.getDeclaredMethod(
+      "createGroupSentTranscriptContent", Content::class.java, Optional::class.java, Long::class.javaPrimitiveType,
+      List::class.java, Boolean::class.javaPrimitiveType, SignalServiceMessageSender.SendEvents::class.java
+    ).apply { isAccessible = true }
+    fun transcript(events: SignalServiceMessageSender.SendEvents, results: List<SendMessageResult>, update: Boolean): Content =
+      builder.invoke(transcriptSender, content, Optional.empty<SignalServiceAddress>(), 100L, results, update, events) as Content
+    fun success(address: SignalServiceAddress) = SendMessageResult.success(address, listOf(1), true, false, 1, Optional.empty())
+    fun send(to: List<Recipient>) = GroupSendUtil.sendResendableDataMessage(
+      AppDependencies.application, group.groupId, null, to, false, ContentHint.RESENDABLE, MessageId(id),
+      message, true, false, if (edit) SignalServiceEditMessage(99, message) else null, null
+    )
+    val primary = mutableListOf<SignalServiceAddress>()
+    lateinit var retry: Content
+    mockkStatic(GroupAdmission::class, SealedSenderAccessUtil::class, RecipientUtil::class, SenderKeyUtil::class)
     try {
       every { GroupAdmission.sendEpisode(group.groupId) } returns GroupAdmission.SendEpisode(null, null, null, false)
+      every { SenderKeyUtil.getCreateTimeForOurKey(any()) } returns -1L
       every { SealedSenderAccessUtil.getSealedSenderCertificate() } returns mockk()
       every { SealedSenderAccessUtil.getAccessMapFor(targets, false) } returns targets.associate { it.id to Optional.empty() }
+      every { SealedSenderAccessUtil.getAccessMapFor(emptyList(), false) } returns emptyMap()
       every { RecipientUtil.toSignalServiceAddressesFromResolved(any(), targets) } returns addresses
-      every { sender.sendDataMessage(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
-        val listener = arg<PartialSendCompleteListener>(6)
-        addresses.forEachIndexed { index, address ->
-          listener.onPartialSendComplete(SendMessageResult.success(address, listOf(1), true, false, 1, Optional.empty()))
-          assertEquals(if (index == 0) Outcome.SOME_RECIPIENTS else Outcome.RECEIVED, SendCancellation.confirmation(id))
+      every { RecipientUtil.toSignalServiceAddressesFromResolved(any(), emptyList()) } returns emptyList()
+      every { sender.sendGroupDataMessage(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        assertTrue(mixed)
+        val batch = arg<List<SignalServiceAddress>>(1)
+        assertEquals(addresses.take(1), batch)
+        primary.addAll(batch)
+        val results = batch.map(::success)
+        arg<PartialSendBatchCompleteListener>(11).onPartialSendComplete(results)
+        val events = arg<SignalServiceMessageSender.SenderKeyGroupEvents>(7)
+        val first = transcript(events, results, arg(4)).syncMessage!!.sent!!
+        assertEquals(false, first.isRecipientUpdate)
+        assertEquals(content.editMessage, first.editMessage)
+        assertEquals(setOf(targets.first().requireServiceId()), first.serviceIdsToUnidentifiedStatus.keys)
+        events.onGroupSyncResult(100, success(SignalServiceAddress(recipients.selfAci)))
+        results
+      }
+      fun fanout(batch: List<SignalServiceAddress>, events: SignalServiceMessageSender.LegacyGroupEvents, listener: PartialSendCompleteListener, update: Boolean): List<SendMessageResult> {
+        if (batch.isEmpty()) {
+          retry = transcript(events, emptyList(), update)
+          return emptyList()
         }
+        primary.addAll(batch)
+        val results = batch.map(::success)
+        for (result in results) {
+          listener.onPartialSendComplete(result)
+          assertEquals(if (result.address == addresses.first()) Outcome.SOME_RECIPIENTS else Outcome.RECEIVED, SendCancellation.confirmation(id))
+        }
+        val failed = transcript(events, results, update).syncMessage!!.sent!!
+        assertEquals(mixed, failed.isRecipientUpdate)
+        assertEquals(2, failed.unidentifiedStatus.size)
         throw IOException("Synthetic sync failure")
       }
-      assertThrows(IOException::class.java) {
-        GroupSendUtil.sendResendableDataMessage(
-          AppDependencies.application, group.groupId, null, targets, false, ContentHint.RESENDABLE, MessageId(id),
-          SignalServiceDataMessage.newBuilder().withTimestamp(100).build(), true, false, null, null
-        )
+      every { sender.sendDataMessage(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        assertFalse(edit)
+        fanout(firstArg(), arg(5), arg(6), arg(2))
       }
+      every { sender.sendEditMessage(any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        assertTrue(edit)
+        fanout(firstArg(), arg(5), arg(6), arg(2))
+      }
+      assertThrows(IOException::class.java) { send(targets) }
       assertEquals(Outcome.RECEIVED, SendCancellation.cancel(selected))
       assertFalse(record(id).isFailed)
       assertTrue(SendCancellation.beginDispatch(id))
       val confirmed = SendCancellation.confirmedGroupRecipients(id, targets)
       assertEquals(setOf(contact, other), confirmed)
-      every { recipients.signalStore.account.isMultiDevice } returns true
-      every { SealedSenderAccessUtil.getAccessMapFor(emptyList(), false) } returns emptyMap()
-      every { RecipientUtil.toSignalServiceAddressesFromResolved(any(), emptyList()) } returns emptyList()
-      lateinit var retryEvents: SignalServiceMessageSender.LegacyGroupEvents
-      every { sender.sendDataMessage(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
-        assertTrue(firstArg<List<SignalServiceAddress>>().isEmpty())
-        retryEvents = arg(5)
-        emptyList()
-      }
-      GroupSendUtil.sendResendableDataMessage(
-        AppDependencies.application, group.groupId, null, targets.filterNot { it.id in confirmed }, false, ContentHint.RESENDABLE, MessageId(id),
-        SignalServiceDataMessage.newBuilder().withTimestamp(100).build(), true, false, null, null
-      )
-
-      // Exercise the real private transcript builder without sending the encrypted envelope.
-      val transcriptSender = SignalServiceMessageSender(
-        mockk {
-          every { credentialsProvider } returns mockk {
-            every { aci } returns recipients.selfAci
-            every { e164 } returns recipients.selfE164
-            every { deviceId } returns 1
-            every { pni } returns null
-          }
-        },
-        mockk {
-          every { aci() } returns mockk()
-          every { pniOrNull() } returns null
-        },
-        mockk(), mockk(), mockk(), Optional.empty(), mockk(), 0, 0, { false }, mockk(), mockk()
-      )
-      val builder = SignalServiceMessageSender::class.java.getDeclaredMethod(
-        "createGroupSentTranscriptContent", Content::class.java, Optional::class.java, Long::class.javaPrimitiveType,
-        List::class.java, Boolean::class.javaPrimitiveType, SignalServiceMessageSender.SendEvents::class.java
-      ).apply { isAccessible = true }
-      val data = DataMessage(timestamp = 100)
-      val edit = EditMessage(targetSentTimestamp = 99, dataMessage = data)
-      for (content in listOf(Content(dataMessage = data), Content(editMessage = edit))) {
-        val results = if (content.editMessage == null) emptyList() else listOf(SendMessageResult.success(addresses.first(), listOf(1), true, false, 1, Optional.empty()))
-        val sync = builder.invoke(transcriptSender, content, Optional.empty<SignalServiceAddress>(), 100L, results, false, retryEvents) as Content
-        val sent = sync.syncMessage!!.sent!!
-        assertEquals(2, sent.unidentifiedStatus.size)
-        assertEquals(targets.map { it.requireServiceId() }.toSet(), sent.serviceIdsToUnidentifiedStatus.keys)
-        assertEquals(content.editMessage, sent.editMessage)
-      }
+      send(targets.filterNot { it.id in confirmed })
+      assertEquals(addresses, primary)
     } finally {
-      unmockkStatic(GroupAdmission::class, SealedSenderAccessUtil::class, RecipientUtil::class)
+      every { SignalDatabase.groups } returns realGroups
+      unmockkStatic(GroupAdmission::class, SealedSenderAccessUtil::class, RecipientUtil::class, SenderKeyUtil::class)
     }
+
+    val sent = retry.syncMessage!!.sent!!
+    assertEquals(2, sent.unidentifiedStatus.size)
+    assertEquals(targets.map { it.requireServiceId() }.toSet(), sent.serviceIdsToUnidentifiedStatus.keys)
+    assertEquals(mixed, sent.isRecipientUpdate)
+    if (!mixed) {
+      assertEquals(content.editMessage, sent.editMessage)
+      assertEquals(content.dataMessage, sent.message)
+      return
+    }
+
+    // Model the linked database after the first transcript. Feed the retry through the real receiver.
+    assertNull(sent.editMessage)
+    assertEquals(data, sent.message)
+    SignalDatabase.messages.markAsSent(id)
+    SignalDatabase.groupReceipts.deleteRowsForMessage(id)
+    SignalDatabase.groupReceipts.insert(listOf(contact), id, GroupReceiptTable.STATUS_READ, 100)
+    SignalDatabase.groupReceipts.insert(listOf(other), id, GroupReceiptTable.STATUS_UNKNOWN, 100)
+    SyncMessageProcessor.process(
+      AppDependencies.application, Recipient.resolved(recipients.self), recipient,
+      Envelope(clientTimestamp = 100, serverTimestamp = 100), retry,
+      EnvelopeMetadata(recipients.selfAci, null, 2, false, null, recipients.selfAci, 0), null, OneTimeBatchCache()
+    )
+    assertEquals(id, SignalDatabase.messages.getMessageFor(100, recipients.self)?.id)
+    assertNull(record(id).latestRevisionId)
+    if (edit) assertEquals(MessageId(id), record(original).latestRevisionId)
+    val statuses = SignalDatabase.groupReceipts.getGroupReceiptInfo(id).associate { it.recipientId to it.status }
+    assertEquals(mapOf(contact to GroupReceiptTable.STATUS_READ, other to GroupReceiptTable.STATUS_UNDELIVERED), statuses)
   }
 
   @Test

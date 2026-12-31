@@ -533,6 +533,8 @@ message MessageExtras {
     // Retain primary recipients through linked-device sync. Never promote a retry subset to full acceptance.
     repeated int64 collieGroupAccepted = 1002;
     uint32 collieGroupTargetCount = 1003;
+    // The initial transcript for this exact revision reached the server for linked devices.
+    bool collieGroupSynced = 1004;
 
     oneof extra {
         GV2UpdateDescription gv2UpdateDescription = 1;

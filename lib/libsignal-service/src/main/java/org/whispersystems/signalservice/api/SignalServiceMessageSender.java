@@ -611,7 +611,8 @@ public class SignalServiceMessageSender {
       Content         syncMessage        = createGroupSentTranscriptContent(content, Optional.empty(), message.getTimestamp(), results, isRecipientUpdate, sendEvents);
       EnvelopeContent syncMessageContent = EnvelopeContent.encrypted(syncMessage, ContentHint.IMPLICIT, Optional.empty());
 
-      sendMessage(localAddress, SealedSenderAccess.NONE, message.getTimestamp(), syncMessageContent, false, cancelationSignal, sendEvents, false, false);
+      SendMessageResult syncResult = sendMessage(localAddress, SealedSenderAccess.NONE, message.getTimestamp(), syncMessageContent, false, cancelationSignal, sendEvents, false, false);
+      sendEvents.onGroupSyncResult(message.getTimestamp(), syncResult);
     }
 
     sendEvents.onSyncMessageSent();
@@ -662,7 +663,8 @@ public class SignalServiceMessageSender {
       Content         syncMessage        = createGroupSentTranscriptContent(content, recipient, timestamp, results, isRecipientUpdate, sendEvents);
       EnvelopeContent syncMessageContent = EnvelopeContent.encrypted(syncMessage, ContentHint.IMPLICIT, Optional.empty());
 
-      sendMessage(localAddress, SealedSenderAccess.NONE, timestamp, syncMessageContent, false, cancelationSignal, sendEvents, false, false);
+      SendMessageResult syncResult = sendMessage(localAddress, SealedSenderAccess.NONE, timestamp, syncMessageContent, false, cancelationSignal, sendEvents, false, false);
+      sendEvents.onGroupSyncResult(timestamp, syncResult);
     }
 
     sendEvents.onSyncMessageSent();
@@ -714,7 +716,8 @@ public class SignalServiceMessageSender {
       Content         syncMessage        = createGroupSentTranscriptContent(content, recipient, timestamp, results, isRecipientUpdate, sendEvents);
       EnvelopeContent syncMessageContent = EnvelopeContent.encrypted(syncMessage, ContentHint.IMPLICIT, Optional.empty());
 
-      sendMessage(localAddress, SealedSenderAccess.NONE, timestamp, syncMessageContent, false, cancelationSignal, sendEvents, false, false);
+      SendMessageResult syncResult = sendMessage(localAddress, SealedSenderAccess.NONE, timestamp, syncMessageContent, false, cancelationSignal, sendEvents, false, false);
+      sendEvents.onGroupSyncResult(timestamp, syncResult);
     }
 
     sendEvents.onSyncMessageSent();
@@ -1432,7 +1435,8 @@ public class SignalServiceMessageSender {
 
   private Content createGroupSentTranscriptContent(Content content, Optional<SignalServiceAddress> recipient, long timestamp,
                                                    List<SendMessageResult> results, boolean isRecipientUpdate, SendEvents events) {
-    return createMultiDeviceSentTranscriptContent(content, recipient, timestamp, events.getSyncResults(timestamp, results), isRecipientUpdate, Collections.emptySet());
+    return events.createGroupSync(content, timestamp, results, isRecipientUpdate, (payload, recipients, update) ->
+        createMultiDeviceSentTranscriptContent(payload, recipient, timestamp, recipients, update, Collections.emptySet()));
   }
 
   private Content createMultiDeviceSentTranscriptContent(SentTranscriptMessage transcript) throws IOException {
@@ -3309,9 +3313,16 @@ public class SignalServiceMessageSender {
     void onSecurityEvent(SignalServiceAddress address);
   }
 
+  public interface GroupSyncBuilder {
+    Content build(Content content, List<SendMessageResult> results, boolean isRecipientUpdate);
+  }
+
   public interface SendEvents {
-    /** Include prior primary successes when retrying a group sync with fewer transport targets. */
-    default List<SendMessageResult> getSyncResults(long timestamp, List<SendMessageResult> results) { return results; }
+    default Content createGroupSync(Content content, long timestamp, List<SendMessageResult> results, boolean isRecipientUpdate, GroupSyncBuilder builder) {
+      return builder.build(content, results, isRecipientUpdate);
+    }
+
+    default void onGroupSyncResult(long timestamp, SendMessageResult result) { }
 
     void onMessageEncrypted();
     void onMessageSent();

@@ -23,7 +23,6 @@
 <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13.5 6.5L19 12l-5.5 5.5"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
-  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 12v0M8 8.5v7M12 5v14M16 8.5v7M20 12v0"/></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
 
@@ -99,8 +98,8 @@
                       <span class="arch-icon is-sm"><img src="../assets/apps/collieglot-icon.webp" alt="" width="26" height="26"></span>
                       <span class="arch-sat-name">Collieglot</span>
                     </button>
-                    <button type="button" class="arch-sat is-planned arch-pick" data-node="speechdog" aria-controls="arch-card" aria-expanded="false">
-                      <span class="arch-ring is-xs" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12v0M8 8.5v7M12 5v14M16 8.5v7M20 12v0"/></svg></span>
+                    <button type="button" class="arch-sat arch-pick" data-node="speechdog" aria-controls="arch-card" aria-expanded="false">
+                      <span class="arch-icon is-sm"><img src="../assets/apps/speechdog-icon.webp" alt="" width="26" height="26"></span>
                       <span class="arch-sat-name">SpeechDog</span>
                     </button>
                   </div>
@@ -277,8 +276,8 @@
                       <dd>Translates messages completely offline on your Android phone, in-chat with Collie IM TrailBlazer Beta or standalone. <a href="collieglot/">Read about Collieglot</a></dd>
                     </div>
                     <div class="arch-detail" id="arch-info-speechdog" data-detail="speechdog">
-                      <dt>SpeechDog <span class="status-badge status-coming">Coming</span></dt>
-                      <dd>Planned offline speech-to-text companion on Android that transcribes Collie IM voice messages on your phone. <a href="speechdog/">Read about SpeechDog</a></dd>
+                      <dt>SpeechDog <span class="status-badge status-released">Released</span></dt>
+                      <dd>Offline speech-to-text on Android, including voice-note transcription in Collie IM TrailBlazer Beta. <a href="speechdog/">Read about SpeechDog</a></dd>
                     </div>
                   </dl>
                 </div>
@@ -421,7 +420,7 @@
             <span class="status-badge status-released">Released</span>
           </div>
         </div>
-        <p>Collieglot translates text, photos, and documents completely offline on Android. When paired with Collie IM TrailBlazer Beta, it also translates messages directly inside your chats.</p>
+        <p>Collieglot translates text, photos, and documents completely offline on Android. Once Collie IM TrailBlazer Beta is authorized in Collieglot, it can also translate messages directly inside your chats.</p>
         <p class="family-meta">Android 6.0 or newer (64-bit ARM).</p>
         <div class="family-action">
           <a class="family-link" href="collieglot/">Read about Collieglot <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
@@ -430,14 +429,14 @@
 
       <article class="family-card">
         <div class="family-card-top">
-          <div class="family-icon family-icon-glyph" aria-hidden="true"><svg class="ico"><use href="#i-wave"/></svg></div>
+          <div class="family-icon"><img src="../assets/apps/speechdog-icon.webp" alt="" width="48" height="48"></div>
           <div class="title-row">
             <h3>SpeechDog</h3>
-            <span class="status-badge status-coming">Coming</span>
+            <span class="status-badge status-released">Released</span>
           </div>
         </div>
-        <p>SpeechDog is a planned offline speech-to-text companion on Android that transcribes voice messages inside Collie IM without sending audio to a server.</p>
-        <p class="family-meta">Android companion. In development and not yet released.</p>
+        <p>SpeechDog transcribes speech completely offline on your Android phone, including voice messages in Collie IM TrailBlazer Beta.</p>
+        <p class="family-meta">Android 9 or newer (64-bit ARM or x86_64).</p>
         <div class="family-action">
           <a class="family-link" href="speechdog/">Read about SpeechDog <svg class="ico ico-dir" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
@@ -575,7 +574,7 @@
       im: 'direct', desktop: 'direct', signal: 'direct', collieglot: 'direct',
       pack: 'push', socket: 'push', whistle: 'push', 'public-up': 'push', 'up-app': 'push',
       barkup: 'backup',
-      speechdog: 'planned', howl: 'planned',
+      speechdog: 'direct', howl: 'planned',
     };
 
     const EDGES = {

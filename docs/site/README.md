@@ -63,6 +63,8 @@ Palette roles, fonts and responsive styling are defined in
 | `assets/apps/collieglot-icon.webp` | `0cwa/Collieglot` tag `collieglot-v0.3.1` (`6855b85f9bd2653c35ef7e9dabedb5b381d089b2`), `fastlane/metadata/android/en-US/images/icon.png` (512×512) resized to 256×256 with `cwebp -q 88` |
 | `assets/apps/desktop-chat.webp`, `desktop-details.webp`, `desktop-starred.webp` | `0cwa/Collie-Desktop` tag `v8.40.0-alpha.4` (`7957b1ec1ab781657c6c4fca33c08e76eefc899c`), `docs/evidence/workstream-5/after-timeline-dm-desktop-dark.png`, `after-details-dm-collie-desktop-pure-black.png`, and `after-starred-global-desktop-light.png` (fictional Alice Smith / Synthetic book club test data, 1200×800), resized to 960×640 with `cwebp -q 82` |
 | `assets/apps/collieglot-translate.webp`, `collieglot-translate-dark.webp`, `collieglot-languages.webp` | `0cwa/Collieglot` tag `collieglot-v0.3.1` (`6855b85f9bd2653c35ef7e9dabedb5b381d089b2`), `fastlane/metadata/android/en-US/images/phoneScreenshots/01_translate.png`, `02_translate_dark.png`, and `03_languages.png` (1080×1920), resized to 540×960 with `cwebp -q 82` |
+| `assets/apps/speechdog-icon.webp` | `0cwa/SpeechDog` tag `v1.0.3` (`6a2c4b1ea130231271566bfcf128105fd03d0a9b`), `fastlane/metadata/android/en-US/images/icon.png` (512×512) resized to 256×256 with `cwebp -q 90 -alpha_q 100` |
+| `assets/apps/speechdog-home.webp`, `speechdog-models.webp`, `speechdog-settings.webp` | `0cwa/SpeechDog` tag `v1.0.3` (`6a2c4b1ea130231271566bfcf128105fd03d0a9b`), `fastlane/metadata/android/en-US/images/phoneScreenshots/01_home.png`, `02_models.png`, and `03_settings.png` (1080×1920), resized to 540×960 with `cwebp -q 82` |
 
 ## Upcoming features
 

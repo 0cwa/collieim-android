@@ -88,7 +88,7 @@
     <h2 id="what-title">Push notifications and backups you host yourself</h2>
     <div class="editorial-prose">
       <p>Collie Pack is for people who want reliable notifications on Android without Google Play services, or who want encrypted backups stored on hardware they own. You do not need to manage separate servers by hand: Pack bundles the background services in one desktop app, a headless Linux CLI and web interface, or an Android app for a spare phone left plugged in at home.</p>
-      <p class="muted">You pair your phone with Pack by scanning a QR code in Collie IM. Your phone keeps its own message encryption keys and receives alerts through a UnifiedPush distributor app such as ntfy. If you want alerts while away from home, Pack can also connect through tuns.sh, Cloudflare Tunnel, Tailscale Funnel, or your own HTTPS address.</p>
+      <p class="muted">For notifications, pair your phone with Pack by scanning a QR code in Collie IM and use a UnifiedPush distributor app such as ntfy to receive alerts. Your phone keeps its own message encryption keys. For alerts away from home, you can configure a tunnel or your own HTTPS address. Local backups need neither notifications nor a tunnel.</p>
     </div>
   </section>
 
@@ -219,6 +219,90 @@
         </li>
       </ol>
       <p class="download-note">Each release includes a <code>SHA256SUMS</code> file for verifying your download. If you are upgrading from v0.4.0 or earlier, follow the app ID migration steps in the <a href="https://github.com/0cwa/collie-pack#install-the-desktop-app">Collie Pack README</a> before opening the new version.</p>
+    </div>
+  </section>
+
+  <section id="setup" class="guide-rail-band shell" aria-labelledby="pack-guides-title">
+    <div class="guide-rail-head">
+      <h2 id="pack-guides-title">Set up and test Pack</h2>
+      <p class="guide-rail-lede">Back up Collie IM TrailBlazer Beta to a trusted computer over your local network, with no cloud server or push setup required.</p>
+      <div class="guide-prereq-card">
+        <span class="status-tag is-beta">TrailBlazer Beta</span>
+        <span>To back up a phone, use Collie IM TrailBlazer Beta and Collie Pack on a trusted computer. Connect both devices to the same trusted local network. See the <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#back-up-a-phone">backup guide</a> for details.</span>
+      </div>
+    </div>
+
+    <div class="guide-rail-content">
+      <ol class="guide-steps">
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">1</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your computer</span>
+            <h3>Enable backups and display a QR code</h3>
+            <p>On the computer, open Pack's <strong>Overview</strong>. In the phone backup section, choose <strong>Enable phone backups</strong> and <strong>Pair a phone</strong> to display a QR code.</p>
+          </div>
+        </li>
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">2</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">On your phone</span>
+            <h3>Scan, check the computer name, and pair</h3>
+            <p>On the phone, open <strong>Settings</strong> → <strong>Backups</strong> → <strong>Back up to my computer</strong>, choose <strong>Scan QR code</strong>, scan the code, check that the computer name is correct, and confirm with <strong>Pair and enable</strong>.</p>
+          </div>
+        </li>
+        <li class="guide-step">
+          <div class="guide-marker" aria-hidden="true">3</div>
+          <div class="guide-step-body">
+            <span class="guide-step-kicker">Save and verify</span>
+            <h3>Save your recovery key and check completion</h3>
+            <p>Save the recovery key separately. Pairing queues the first backup with all media; check on the phone that it finishes. To start another backup, choose <strong>Back up now</strong> and select the media to include.</p>
+          </div>
+        </li>
+      </ol>
+
+      <div class="guide-disclosures">
+        <details class="guide-acc" open>
+          <summary><span>Restore on a replacement phone</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="guide-acc-body">
+            <p>To restore on a replacement phone, use the same Pack backup folder and create a fresh backup QR on the computer. During phone setup, choose <strong>Restore on-device backup</strong>, then <strong>Restore from computer</strong>. Scan the QR and enter the saved recovery key.</p>
+          </div>
+        </details>
+
+        <details class="guide-acc">
+          <summary><span>Notifications, public access, and same-phone linking</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="guide-acc-body">
+            <p>Notifications are not required for backups. For notification setup, see the <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#overview">Pack overview</a>. <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#collie-whistle--public-access">Public access</a> and <a href="https://github.com/0cwa/collie-pack/blob/v0.6.0/desktop/README.md#link-collie-on-the-same-phone">linking Collie on the same phone</a> are optional.</p>
+          </div>
+        </details>
+
+        <details class="guide-acc">
+          <summary><span>Which QR code is which?</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="guide-acc-body">
+            <p>Pack's notification pairing QR, Signal linked-device QR and backup QR have different purposes. Use the QR requested by each step; a backup QR is single-use and expires after ten minutes.</p>
+            <dl class="guide-qr-grid">
+              <div class="guide-qr-item">
+                <dt>Backup QR</dt>
+                <dd>Pairs phone backups or restores a snapshot. Single-use and expires after ten minutes.</dd>
+              </div>
+              <div class="guide-qr-item">
+                <dt>Notification pairing QR</dt>
+                <dd>Connects CollieSocket and your UnifiedPush app for encrypted wake alerts.</dd>
+              </div>
+              <div class="guide-qr-item">
+                <dt>Signal linked-device QR</dt>
+                <dd>Links Collie Desktop or CollieSocket as a linked device on your Signal account.</dd>
+              </div>
+            </dl>
+          </div>
+        </details>
+
+        <details class="guide-acc">
+          <summary><span>Background services stopped?</span><svg class="ico" aria-hidden="true"><use href="#i-chevron"/></svg></summary>
+          <div class="guide-acc-body">
+            <p>If background services are stopped, choose <strong>Start background services</strong> in Pack's <strong>Overview</strong>. If the button is unavailable, quit and reopen Pack.</p>
+          </div>
+        </details>
+      </div>
     </div>
   </section>
 

@@ -22,6 +22,7 @@ import org.thoughtcrime.securesms.jobs.SendDeliveryReceiptJob
 import org.thoughtcrime.securesms.jobs.protos.GroupCallPeekJobData
 import org.thoughtcrime.securesms.messages.SignalServiceProtoUtil.groupMasterKey
 import org.thoughtcrime.securesms.messages.SignalServiceProtoUtil.hasGroupContext
+import org.thoughtcrime.securesms.messages.durable.IncomingFollowUp
 import org.whispersystems.signalservice.internal.push.DataMessage
 import java.util.Optional
 
@@ -179,6 +180,35 @@ class ReusedBatchCache : BatchCache() {
 
   override fun requiresEarlyMessageProcessing() {
     earlyMessageProcessingNeeded = true
+  }
+
+  /** Worker path. Apply message-table changes and snapshot deferred jobs in the receiving transaction. */
+  internal fun prepareForCommit(operations: List<MessageDecryptor.FollowUpOperation>): List<IncomingFollowUp> {
+    check(SignalDatabase.inTransaction)
+    try {
+      val work = mutableListOf<IncomingFollowUp>()
+      deliveryReceipts.flatMapTo(batchedJobs) { (key, accumulator) ->
+        SendDeliveryReceiptJob.create(key.first, accumulator.timestamps, accumulator.messageIds)
+      }
+      for (job in batchedJobs) work += IncomingFollowUp.Enqueue(listOf(listOf(job)))
+      groupCallPeeks.values.forEach { work += IncomingFollowUp.RefreshGroupCall(it) }
+      if (earlyMessageProcessingNeeded) work += IncomingFollowUp.ProcessEarly
+      threadUpdates.forEach { flushIncomingMessageInsertThreadUpdate(it) }
+      mslDeletes.forEach { (key, timestamps) -> flushMslDelete(key.first, key.second, timestamps) }
+      for (operation in operations) {
+        val chain = operation.run { work += IncomingFollowUp.ScheduleRetry(it) }
+        if (chain != null) work += IncomingFollowUp.Enqueue(chain.jobListChain)
+      }
+      return work
+    } finally {
+      super.flushAndClear()
+      deliveryReceipts.clear()
+      batchedJobs.clear()
+      groupCallPeeks.clear()
+      earlyMessageProcessingNeeded = false
+      threadUpdates.clear()
+      mslDeletes.clear()
+    }
   }
 
   override fun flushAndClear() {

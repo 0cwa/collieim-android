@@ -138,6 +138,7 @@ class IncomingMessageObserver(
           SignalDatabase.threads.clearCache()
           AppDependencies.recipientCache.clear()
           SignalDatabase.pendingPniSignatureMessages.clearCache()
+          AppDependencies.pendingRetryReceiptCache.clear()
         }
       }
       return committed

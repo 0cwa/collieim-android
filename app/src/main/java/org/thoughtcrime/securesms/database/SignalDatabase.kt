@@ -22,6 +22,7 @@ import org.thoughtcrime.securesms.database.helpers.SignalDatabaseMigrations
 import org.thoughtcrime.securesms.database.helpers.migration.MigrationDependencies
 import org.thoughtcrime.securesms.database.helpers.migration.OwnerMigrationDependencies
 import org.thoughtcrime.securesms.database.model.AvatarPickerDatabase
+import org.thoughtcrime.securesms.flags.CollieFlags
 import java.io.File
 import java.util.function.BinaryOperator
 import org.thoughtcrime.securesms.database.SQLiteDatabase as SignalSQLiteDatabase
@@ -301,6 +302,15 @@ open class SignalDatabase @JvmOverloads constructor(private val context: Applica
     @VisibleForTesting
     fun setSignalDatabaseInstanceForTesting(signalDatabase: SignalDatabase) {
       this.instance = signalDatabase
+    }
+
+    /** Worker callers must never fall back to a different process database or a memory-only queue. */
+    internal fun incomingOwner(context: Application): SignalDatabase? {
+      if (context !is AccountDatabaseContext) return null
+      check(CollieFlags.multipleAccounts)
+      val owner = checkNotNull(instance)
+      check(owner.context === context && owner.isPrimaryDatabase)
+      return owner
     }
 
     @JvmStatic

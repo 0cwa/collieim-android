@@ -114,7 +114,7 @@ class DeletedMessageCleanupUpgradeDeviceTest {
     assertEquals(82, ids.size)
     val db = SignalDatabase.writableDatabase
     assertEquals(SignalDatabaseMigrations.DATABASE_VERSION.toString(), scalar(db, "PRAGMA user_version"))
-    assertEquals("5", scalar(db, "SELECT schema_version FROM collie_schema_meta WHERE id=1"))
+    assertEquals(expectedCollieSchemaVersion(), scalar(db, "SELECT schema_version FROM collie_schema_meta WHERE id=1"))
     assertEquals("2", scalar(db, "SELECT count(*) FROM sqlite_schema WHERE name IN ('message_shared_link_date_index', 'message_thread_shared_link_date_index')"))
     assertEquals("0", scalar(db, "SELECT count(*) FROM collie_schema_meta_deleted_cleanup"))
     assertEquals(state.getJSONArray("inventory").toString(), inventory(db, ids).toString())
@@ -124,6 +124,13 @@ class DeletedMessageCleanupUpgradeDeviceTest {
     db.execSQL("INSERT INTO message_fts(message_fts,rank) VALUES('integrity-check',1)")
     android.util.Log.i("CollieWalUpgradeTest", "335 upgrade preserved 82 messages, attachment bytes, reactions and search")
   }
+
+  // Compiled against both pinned Beta 335 (before CollieDatabaseMigrations existed) and candidate.
+  private fun expectedCollieSchemaVersion(): String =
+    Class.forName("org.thoughtcrime.securesms.database.helpers.CollieDatabaseMigrations")
+      .getField("DATABASE_VERSION")
+      .getInt(null)
+      .toString()
 
   private fun assumeUpgradeRunner() = assumeTrue(InstrumentationRegistry.getArguments().getString("collieWalUpgrade") == "true")
 

@@ -12,7 +12,7 @@ import org.whispersystems.signalservice.internal.push.Envelope
  * we want to temporarily hold on (i.e. keep a memory cache) to these messages and apply them after
  * we receive the referenced message.
  */
-class EarlyMessageCache @VisibleForTesting constructor(private val maxBytes: Long) {
+open class EarlyMessageCache @VisibleForTesting constructor(private val maxBytes: Long) {
 
   companion object {
     private const val MAX_KEYS = 100
@@ -28,7 +28,7 @@ class EarlyMessageCache @VisibleForTesting constructor(private val maxBytes: Lon
    * Returns a snapshot of all of the [ServiceMessageId]s referenced in the cache at the moment of inquiry.
    * There is no guarantee that this will be relevant for any amount of time afterwards.
    */
-  val allReferencedIds: Set<ServiceMessageId>
+  open val allReferencedIds: Set<ServiceMessageId>
     @Synchronized get() = cache.keys.toSet()
 
   /**
@@ -36,7 +36,7 @@ class EarlyMessageCache @VisibleForTesting constructor(private val maxBytes: Lon
    * @param targetSentTimestamp The sent timestamp of the message this message depends on.
    */
   @Synchronized
-  fun store(targetSender: RecipientId, targetSentTimestamp: Long, cacheEntry: EarlyMessageCacheEntry) {
+  open fun store(targetSender: RecipientId, targetSentTimestamp: Long, cacheEntry: EarlyMessageCacheEntry) {
     val bucket = cache.getOrPut(ServiceMessageId(targetSender, targetSentTimestamp)) { Bucket() }
     val size = cacheEntry.estimateSize()
 
@@ -47,6 +47,11 @@ class EarlyMessageCache @VisibleForTesting constructor(private val maxBytes: Lon
     trim()
   }
 
+  /** Process and remove entries together. Persistent subclasses restore them on rollback. */
+  internal open fun consume(sender: RecipientId, sentTimestamp: Long, process: (List<EarlyMessageCacheEntry>) -> Unit) {
+    retrieve(sender, sentTimestamp)?.let(process)
+  }
+
   /**
    * Returns and removes any content that is dependent on the provided message id.
    *
@@ -54,7 +59,7 @@ class EarlyMessageCache @VisibleForTesting constructor(private val maxBytes: Lon
    * @param sentTimestamp The sent timestamp of the message in question.
    */
   @Synchronized
-  fun retrieve(sender: RecipientId, sentTimestamp: Long): List<EarlyMessageCacheEntry>? {
+  open fun retrieve(sender: RecipientId, sentTimestamp: Long): List<EarlyMessageCacheEntry>? {
     val bucket = cache.remove(ServiceMessageId(sender, sentTimestamp)) ?: return null
     totalBytes -= bucket.bytes
     return bucket.entries

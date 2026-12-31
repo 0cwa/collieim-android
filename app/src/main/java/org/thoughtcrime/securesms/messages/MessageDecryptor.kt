@@ -400,7 +400,7 @@ object MessageDecryptor {
       ContentHint.RESENDABLE -> {
         Log.w(TAG, "${logPrefix(envelope, senderServiceId)} The content hint is $contentHint, so we can try to resend the message.", true)
 
-        followUpOperations += FollowUpOperation {
+        followUpOperations += FollowUpOperation { deferRetry ->
           val groupId: GroupId? = protocolException.parseGroupId(envelope)
 
           val threadId: Long? = if (groupId != null) {
@@ -420,8 +420,13 @@ object MessageDecryptor {
             return@FollowUpOperation null
           }
 
-          AppDependencies.pendingRetryReceiptCache.insert(sender.id, senderDevice, envelope.clientTimestamp!!, receivedTimestamp, threadId)
-          AppDependencies.pendingRetryReceiptManager.scheduleIfNecessary()
+          val receipts = AppDependencies.pendingRetryReceiptCache
+          if (deferRetry != null) {
+            receipts.insertForCommit(sender.id, senderDevice, envelope.clientTimestamp!!, receivedTimestamp, threadId)?.let(deferRetry)
+          } else {
+            receipts.insert(sender.id, senderDevice, envelope.clientTimestamp!!, receivedTimestamp, threadId)
+            AppDependencies.pendingRetryReceiptManager.scheduleIfNecessary()
+          }
           null
         }
 
@@ -704,6 +709,8 @@ object MessageDecryptor {
   )
 
   fun interface FollowUpOperation {
-    fun run(): JobManager.Chain?
+    fun run(deferRetry: ((Long) -> Unit)?): JobManager.Chain?
+
+    fun run(): JobManager.Chain? = run(null)
   }
 }

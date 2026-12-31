@@ -386,15 +386,13 @@ open class MessageContentProcessor(private val context: Context) {
     handleMessage(senderRecipient, envelope, content, metadata, serverDeliveredTimestamp, processingEarlyContent, localMetric, batchCache, callQueueReceipt)
     SignalTrace.endSection()
 
-    val earlyCacheEntries: List<EarlyMessageCacheEntry>? = AppDependencies
-      .earlyMessageCache
-      .retrieve(senderRecipient.id, envelope.clientTimestamp!!)
-
-    if (!processingEarlyContent && earlyCacheEntries != null) {
-      log(envelope.clientTimestamp!!, "Found " + earlyCacheEntries.size + " dependent item(s) that were retrieved earlier. Processing.")
-      for (entry in earlyCacheEntries) {
-        val earlyEntrySender = Recipient.externalPush(SignalServiceAddress(entry.metadata.sourceServiceId, entry.metadata.sourceE164))
-        handleMessage(senderRecipient = earlyEntrySender, entry.envelope, entry.content, entry.metadata, entry.serverDeliveredTimestamp, processingEarlyContent = true, localMetric = null, batchCache)
+    if (!processingEarlyContent) {
+      AppDependencies.earlyMessageCache.consume(senderRecipient.id, envelope.clientTimestamp!!) { earlyCacheEntries ->
+        log(envelope.clientTimestamp!!, "Found " + earlyCacheEntries.size + " dependent item(s) that were retrieved earlier. Processing.")
+        for (entry in earlyCacheEntries) {
+          val earlyEntrySender = Recipient.externalPush(SignalServiceAddress(entry.metadata.sourceServiceId, entry.metadata.sourceE164))
+          handleMessage(senderRecipient = earlyEntrySender, entry.envelope, entry.content, entry.metadata, entry.serverDeliveredTimestamp, processingEarlyContent = true, localMetric = null, batchCache)
+        }
       }
     }
   }

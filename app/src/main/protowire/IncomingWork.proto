@@ -1,0 +1,45 @@
+/*
+ * Copyright 2026 Collie contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+syntax = "proto2";
+
+package collie.incoming;
+
+option java_package = "org.thoughtcrime.securesms.messages.durable.proto";
+
+// Local only. The encrypted message database owns these records until durable queue import.
+message IncomingWork {
+  required uint32 version = 1;
+  oneof operation {
+    IncomingChain enqueue = 2;
+    bytes groupPeek = 3;
+    bool processEarly = 4;
+    int64 scheduleRetry = 5;
+  }
+}
+
+message IncomingChain {
+  repeated IncomingStage stages = 1;
+}
+
+message IncomingStage {
+  repeated IncomingJob jobs = 1;
+}
+
+message IncomingJob {
+  required string id = 1;
+  required string factoryKey = 2;
+  optional string queueKey = 3;
+  required int64 createTime = 4;
+  required int32 maxAttempts = 5;
+  required int64 lifespan = 6;
+  required bytes serializedData = 7;
+  repeated string constraints = 8;
+  required int32 maxInstancesForFactory = 9;
+  required int32 maxInstancesForQueue = 10;
+  required int32 globalPriority = 11;
+  required int32 queuePriority = 12;
+  required int64 initialDelay = 13;
+}

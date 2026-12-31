@@ -646,3 +646,12 @@ v2_backup = false
 device_export = false
 match_keys = ["account-storage", "catalog.db", "catalog.lock"]
 reason = "Installation-local multi-account catalog, lifecycle journal, sealed per-account database keys, and recovery snapshots bound to this device install"
+
+[settings."collie.database.incoming_followup"]
+layer = "account-storage"
+storage = "database"
+owner = "account"
+v2_backup = false
+device_export = false
+match_keys = ["collie_incoming_delivery", "collie_incoming_followup", "collie_early_message"]
+reason = "Device-local durable incoming delivery deduplication, pending follow-up work, and encrypted early-message staging excluded from backups and device transfer"

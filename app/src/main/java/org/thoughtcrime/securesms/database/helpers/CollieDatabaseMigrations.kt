@@ -14,6 +14,7 @@ import org.signal.core.database.withinTransaction
 import org.signal.core.util.logging.Log
 import org.signal.core.util.readToSingleIntOrNull
 import org.thoughtcrime.securesms.database.CollieDeleteSanitizer
+import org.thoughtcrime.securesms.database.IncomingFollowUpTable
 import org.thoughtcrime.securesms.database.MessageTable
 import org.thoughtcrime.securesms.database.SQLiteDatabase as SignalSqliteDatabase
 
@@ -36,7 +37,7 @@ object CollieDatabaseMigrations {
   private const val LEGACY_DOWNGRADE_MIN_VERSION = 334
   private const val LEGACY_DOWNGRADE_MAX_VERSION = 335
 
-  const val DATABASE_VERSION = 6
+  const val DATABASE_VERSION = 7
 
   private const val CREATE_META_TABLE = """
     CREATE TABLE IF NOT EXISTS $META_TABLE_NAME (
@@ -55,13 +56,15 @@ object CollieDatabaseMigrations {
     3 to C003_AddDeletedMessageCleanupState,
     4 to C004_IndexSharedLinks,
     5 to C005_IndexSharedLinksByThread,
-    6 to C006_AddLocalMessageExpiry
+    6 to C006_AddLocalMessageExpiry,
+    7 to C007_AddIncomingFollowUp,
   )
 
   @JvmStatic
   fun onCreate(db: SignalSqliteDatabase) {
     db.execSQL(CREATE_META_TABLE)
     CollieDeleteSanitizer.createTable(db)
+    IncomingFollowUpTable.create(db)
     writeVersion(db, DATABASE_VERSION)
   }
 
@@ -267,6 +270,12 @@ object CollieDatabaseMigrations {
         db.execSQL("ALTER TABLE ${MessageTable.TABLE_NAME} ADD COLUMN ${MessageTable.LOCAL_EXPIRE_STARTED} INTEGER NOT NULL DEFAULT 0")
       }
       db.execSQL(MessageTable.CREATE_LOCAL_MESSAGE_EXPIRY_INDEX)
+    }
+  }
+
+  private object C007_AddIncomingFollowUp : Migration {
+    override fun migrate(context: Application, db: SignalSqliteDatabase) {
+      IncomingFollowUpTable.create(db)
     }
   }
 }

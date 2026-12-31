@@ -59,6 +59,7 @@ object LockedPushState {
   }
 
   internal fun savePairingConfirmation(context: Context, pending: PairingConfirmation): Boolean = try {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val json = JSONObject()
       .put("session", pending.sessionId).put("instance", pending.instance).put("distributor", pending.distributor)
       .put("vapid", pending.vapid).put("provider", pending.providerOrigin).put("expires", pending.expiresAt)
@@ -67,7 +68,7 @@ object LockedPushState {
       .put("receiver", pending.receiverId).put("previousDistributor", pending.previousDistributor)
       .put("previousInstance", pending.previousInstance)
     val sealed = KeyStoreHelper.seal(json.toString().toByteArray(Charsets.UTF_8))
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PAIRING_CONFIRMATION, sealed.serialize()).commit()
+    prefs.edit().putString(PAIRING_CONFIRMATION, sealed.serialize()).commit()
   } catch (_: Exception) {
     Log.w(TAG, "Could not retain the pairing confirmation.")
     false
@@ -156,9 +157,9 @@ object LockedPushState {
 
   fun trySavePending(context: Context, endpoint: Endpoint): Boolean {
     try {
-      val fields = listOf(endpoint.url.orEmpty(), endpoint.p256dh.orEmpty(), endpoint.auth.orEmpty(), endpoint.instance)
-      val sealed = KeyStoreHelper.seal(fields.joinToString(SEPARATOR.toString()).toByteArray(Charsets.UTF_8))
-      return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PENDING, sealed.serialize()).commit()
+      val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+      val sealed = KeyStoreHelper.seal(serialize(endpoint))
+      return prefs.edit().putString(PENDING, sealed.serialize()).commit()
     } catch (e: Throwable) {
       Log.w(TAG, "Could not keep the endpoint received while locked.", e)
       return false
@@ -167,8 +168,9 @@ object LockedPushState {
 
   /** Atomically save a route tombstone and a recoverable registration intent before changing distributors. */
   fun trySaveSelection(context: Context, endpoint: Endpoint, id: String, distributor: String): Boolean = try {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val sealed = KeyStoreHelper.seal(serialize(endpoint))
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+    prefs.edit()
       .putString(PENDING, sealed.serialize())
       .putString(REGISTRATION_ID, id)
       .putString(REGISTRATION_DISTRIBUTOR, distributor)

@@ -18,6 +18,7 @@ import okio.ByteString.Companion.encodeUtf8
 import org.signal.archive.local.proto.Metadata
 import org.signal.core.models.backup.MessageBackupKey
 import org.signal.core.util.Result
+import org.thoughtcrime.securesms.account.BarkupDirectory
 import org.thoughtcrime.securesms.backup.v2.BackupRepository
 import org.thoughtcrime.securesms.backup.v2.ImportResult
 import org.thoughtcrime.securesms.backup.v2.local.ArchiveFileSystem
@@ -86,12 +87,19 @@ internal data class BarkupStagedSnapshot(
   val referencedMedia: List<String>,
   val mediaFiles: Map<String, File>
 ) {
+  private fun requireOwner(context: Context, target: File) {
+    val root = checkedRestoreRoot(BarkupDirectory.RESTORE.forOwner(context))
+    if (!target.canonicalFile.toPath().startsWith(root)) throw IOException("Snapshot belongs to another account")
+  }
+
   fun openArchiveFileSystem(context: Context): ArchiveFileSystem {
+    requireOwner(context, archiveRoot)
     return ArchiveFileSystem.openForRestore(context, DocumentFile.fromFile(archiveRoot))
       ?: throw IOException("Unable to open staged Barkup archive")
   }
 
   fun openSnapshotFileSystem(context: Context): SnapshotFileSystem {
+    requireOwner(context, snapshotDir)
     return SnapshotFileSystem(context, DocumentFile.fromFile(snapshotDir))
   }
 }
@@ -101,7 +109,7 @@ internal data class BarkupStagedSnapshot(
  * Strictly gated behind [CollieFlags.barkupRemoteBackup].
  */
 internal class BarkupRestoreRepository(
-  private val stagingRoot: File,
+  owner: Context,
   private val httpFactory: () -> OkHttpClient = BarkupClient::newHttpClient,
   private val isEnabled: () -> Boolean = { CollieFlags.barkupRemoteBackup },
   private val activeEnrollmentProvider: () -> CollieBarkupValues.Enrollment? = {
@@ -114,7 +122,6 @@ internal class BarkupRestoreRepository(
   private val usableSpaceProvider: (File) -> Long = { it.usableSpace }
 ) {
   companion object {
-    internal const val STAGING_DIR_NAME = "barkup-restore"
     internal const val MAX_METADATA_BYTES = 64 * 1024L
     internal const val MAX_FILES_MANIFEST_BYTES = 16 * 1024 * 1024L
     internal const val MAX_FILES_MANIFEST_ENTRIES = 200_000
@@ -128,7 +135,7 @@ internal class BarkupRestoreRepository(
     private val stagingLocks = ConcurrentHashMap<String, ReentrantLock>()
 
     fun createDefault(): BarkupRestoreRepository {
-      return BarkupRestoreRepository(File(AppDependencies.application.noBackupFilesDir, STAGING_DIR_NAME))
+      return BarkupRestoreRepository(AppDependencies.application)
     }
 
     internal fun stagingIdentity(session: BarkupRestoreSession, timestamp: String): String {
@@ -267,6 +274,8 @@ internal class BarkupRestoreRepository(
     require(downloadChunkBytes > 0L) { "Invalid downloadChunkBytes" }
   }
 
+  private val application = owner.applicationContext
+  private val stagingRoot = BarkupDirectory.RESTORE.forOwner(application)
   private val activeDir = File(stagingRoot, "active")
   private val stateDir = File(activeDir, "state")
   private val signalBackupsDir = File(activeDir, ArchiveFileSystem.MAIN_DIRECTORY_NAME)
@@ -367,7 +376,7 @@ internal class BarkupRestoreRepository(
 
   /** Returns a restore session from the active account's Barkup pairing, or null when disabled or unpaired. */
   fun activeSession(): BarkupRestoreSession? {
-    if (!isEnabled()) return null
+    if (!isEnabled() || application !== AppDependencies.application) return null
     val enrollment = activeEnrollmentProvider() ?: return null
     return BarkupRestoreSession.fromEnrollment(enrollment)
   }
@@ -404,6 +413,9 @@ internal class BarkupRestoreRepository(
   ): BarkupStagedSnapshot {
     val activeCheck = guardedCheckActive(checkActive)
     activeCheck()
+    if (context != null && BarkupDirectory.RESTORE.forOwner(context) != stagingRoot) {
+      throw IOException("Restore context belongs to another account")
+    }
     if (messageBackupKey != null) {
       requireNotNull(context) { "Context is required to verify snapshot decryption" }
     }
@@ -448,7 +460,7 @@ internal class BarkupRestoreRepository(
   ): BarkupStagedSnapshot {
     val activeCheck = guardedCheckActive(checkActive)
     activeCheck()
-    validateStagedForMediaFetch(staged)
+    validateStagedSnapshot(staged)
     return withStagingLock {
       withClient(session, activeCheck) { client ->
         fetchSnapshotMediaLocked(session, client, staged, activeCheck)
@@ -465,7 +477,7 @@ internal class BarkupRestoreRepository(
   ): List<String> {
     val activeCheck = guardedCheckActive(checkActive)
     activeCheck()
-    val mediaNames = parseFilesManifest(filesManifest)
+    val mediaNames = parseFilesManifest(requireContainedInStaging(filesManifest))
     withClient(session, activeCheck) { client ->
       for (mediaName in mediaNames) {
         activeCheck()
@@ -484,6 +496,9 @@ internal class BarkupRestoreRepository(
     messageBackupKey: MessageBackupKey
   ): Boolean {
     requireEnabled()
+    validateStagedSnapshot(staged)
+    requireContainedInStaging(staged.metadataFile)
+    requireContainedInStaging(staged.mainFile)
     return canDecryptSnapshotInternal(context, staged, messageBackupKey)
   }
 
@@ -507,6 +522,10 @@ internal class BarkupRestoreRepository(
     },
     runImport: suspend (() -> ImportResult) -> ImportResult
   ): RestoreResult = withContext(Dispatchers.IO) {
+    // LocalArchiver and its media jobs still target the legacy process-wide database.
+    check(application === AppDependencies.application && context.applicationContext === application) {
+      "Barkup import requires the legacy account"
+    }
     val coroutineContext = currentCoroutineContext()
     coroutineContext.ensureActive()
     val activeCheck = guardedCheckActive {
@@ -740,7 +759,7 @@ internal class BarkupRestoreRepository(
     return headerStaged.copy(referencedMedia = referencedMedia)
   }
 
-  private fun validateStagedForMediaFetch(staged: BarkupStagedSnapshot) {
+  private fun validateStagedSnapshot(staged: BarkupStagedSnapshot) {
     require(BARKUP_TIMESTAMP.matches(staged.timestamp)) { "Invalid Barkup snapshot timestamp" }
     for (mediaName in staged.referencedMedia) {
       require(BARKUP_MEDIA_NAME.matches(mediaName)) { "Invalid Barkup media name" }
@@ -765,7 +784,7 @@ internal class BarkupRestoreRepository(
     staged: BarkupStagedSnapshot,
     activeCheck: () -> Unit
   ): BarkupStagedSnapshot {
-    validateStagedForMediaFetch(staged)
+    validateStagedSnapshot(staged)
     verifyStagingIdentityLocked(session, staged.timestamp)
 
     val mediaDoneDir = File(stateDir, "media")
@@ -921,13 +940,7 @@ internal class BarkupRestoreRepository(
     return lock.withLock(block)
   }
 
-  private fun canonicalRootPath(): Path {
-    val rootPath = stagingRoot.toPath()
-    if (Files.isSymbolicLink(rootPath)) {
-      throw IOException("Barkup staging root must not be a symbolic link")
-    }
-    return stagingRoot.canonicalFile.toPath()
-  }
+  private fun canonicalRootPath(): Path = checkedRestoreRoot(stagingRoot)
 
   private fun requireContainedInStaging(target: File, allowRootItself: Boolean = false): File {
     val canonicalRoot = canonicalRootPath()
@@ -1041,40 +1054,48 @@ internal class BarkupRestoreRepository(
       runCatching { Files.deleteIfExists(temp.toPath()) }
     }
   }
+}
 
-  private fun deleteTreeNoFollow(root: File) {
-    val start = root.toPath()
-    if (Files.isSymbolicLink(start)) {
-      Files.deleteIfExists(start)
-      return
-    }
-    if (!Files.exists(start, LinkOption.NOFOLLOW_LINKS)) {
-      return
-    }
-    Files.walkFileTree(
-      start,
-      object : SimpleFileVisitor<Path>() {
-        override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+private fun checkedRestoreRoot(stagingRoot: File): Path {
+  val rootPath = stagingRoot.toPath()
+  if (Files.isSymbolicLink(rootPath)) {
+    throw IOException("Barkup staging root must not be a symbolic link")
+  }
+  return stagingRoot.canonicalFile.toPath()
+}
+
+internal fun deleteTreeNoFollow(root: File) {
+  val start = root.toPath()
+  if (Files.isSymbolicLink(start)) {
+    Files.deleteIfExists(start)
+    return
+  }
+  if (!Files.exists(start, LinkOption.NOFOLLOW_LINKS)) {
+    return
+  }
+  Files.walkFileTree(
+    start,
+    object : SimpleFileVisitor<Path>() {
+      override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+        Files.deleteIfExists(file)
+        return FileVisitResult.CONTINUE
+      }
+
+      override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
+        if (Files.isSymbolicLink(file)) {
           Files.deleteIfExists(file)
           return FileVisitResult.CONTINUE
         }
-
-        override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult {
-          if (Files.isSymbolicLink(file)) {
-            Files.deleteIfExists(file)
-            return FileVisitResult.CONTINUE
-          }
-          throw exc
-        }
-
-        override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-          if (exc != null) throw exc
-          Files.deleteIfExists(dir)
-          return FileVisitResult.CONTINUE
-        }
+        throw exc
       }
-    )
-  }
+
+      override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+        if (exc != null) throw exc
+        Files.deleteIfExists(dir)
+        return FileVisitResult.CONTINUE
+      }
+    }
+  )
 }
 
 internal class BarkupRestoreDisabledException : IOException("Barkup remote restore is not enabled")

@@ -294,7 +294,7 @@ class BarkupConformanceTest {
         incrementalMacChunkSize = 0
       ).use { assertArrayEquals(plain, it.readBytes()) }
 
-      val restore = BarkupRestoreRepository(temp.newFolder(), httpFactory = { transport() }, isEnabled = { true })
+      val restore = BarkupRestoreRepository(context, httpFactory = { transport() }, isEnabled = { true })
       val session = BarkupRestoreSession.fromCredentials(offer.api, credentials)
       val restored = restore.fetchSnapshot(session, timestamp, context = context, messageBackupKey = key)
       assertArrayEquals(saved.readBytes(), restored.mediaFiles.getValue(mediaName).readBytes())

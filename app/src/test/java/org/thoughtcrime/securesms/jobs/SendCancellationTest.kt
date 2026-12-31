@@ -57,14 +57,20 @@ import org.thoughtcrime.securesms.database.model.MessageSourceKind
 import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.ReactionRecord
 import org.thoughtcrime.securesms.database.model.RecipientRecord
+import org.thoughtcrime.securesms.database.model.StoryType
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission
 import org.thoughtcrime.securesms.jobmanager.Job
 import org.thoughtcrime.securesms.jobmanager.JobManager
+import org.thoughtcrime.securesms.jobmanager.JsonJobData
 import org.thoughtcrime.securesms.jobmanager.persistence.JobSpec
 import org.thoughtcrime.securesms.messages.GroupSendUtil
+import org.thoughtcrime.securesms.messages.SignalServiceProtoUtil.serviceIdsToUnidentifiedStatus
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import org.thoughtcrime.securesms.mms.QuoteId
+import org.thoughtcrime.securesms.mms.QuoteMissingState
+import org.thoughtcrime.securesms.mms.QuoteModel
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.recipients.RecipientUtil
 import org.thoughtcrime.securesms.testutil.RecipientTestRule
@@ -77,6 +83,7 @@ import org.whispersystems.signalservice.api.messages.SignalServiceDataMessage
 import org.whispersystems.signalservice.api.push.SignalServiceAddress
 import org.whispersystems.signalservice.internal.push.Content
 import org.whispersystems.signalservice.internal.push.DataMessage
+import org.whispersystems.signalservice.internal.push.EditMessage
 import org.whispersystems.signalservice.internal.push.http.PartialSendCompleteListener
 import java.io.IOException
 import java.util.Optional
@@ -204,6 +211,13 @@ class SendCancellationTest {
 
     // A queued save from before cancellation can land after the row is gone.
     SignalDatabase.drafts.replaceDrafts(thread, draft)
+    val restored = restoreDraft()
+    assertEquals(DraftRepository.ShareOrDraftData.SetText(draft.first().value), restored.first)
+    assertEquals(draft.first().value, restored.second!!.single().value)
+    assertNull(SignalDatabase.messages.getMessageRecordOrNull(original))
+  }
+
+  private fun restoreDraft(): Pair<DraftRepository.ShareOrDraftData?, DraftTable.Drafts?> {
     every { recipients.signalStore.misc.lastProcessedShareDataTimestamp } returns 0L
     val args = ConversationArgs(
       recipientId = contact, threadId = thread, draftText = null, draftMedia = null, draftContentType = null,
@@ -211,15 +225,18 @@ class SendCancellationTest {
       isFirstTimeInSelfCreatedGroup = false, isWithSearchOpen = false, giftBadge = null, shareDataTimestamp = -1,
       conversationScreenType = ConversationIntents.ConversationScreenType.NORMAL
     )
-    val restored = checkNotNull(DraftRepository(conversationArguments = args).getShareOrDraftData().blockingGet())
-    assertEquals(DraftRepository.ShareOrDraftData.SetText(draft.first().value), restored.first)
-    assertEquals(draft.first().value, restored.second!!.single().value)
-    assertNull(SignalDatabase.messages.getMessageRecordOrNull(original))
+    return checkNotNull(DraftRepository(conversationArguments = args).getShareOrDraftData().blockingGet())
   }
 
   @Test
   fun cancellationCommitsReplacementEvenIfComposerIsDisposedAndAnOlderSaveRunsLast() {
-    val original = insert(100)
+    val quoted = insert(99)
+    SignalDatabase.messages.markAsSent(quoted)
+    val reply = QuoteModel(99, recipients.self, "Revision 99", QuoteMissingState.None, null, null, QuoteModel.Type.NORMAL, null)
+    val original = recipients.insertOutgoingMessage(
+      OutgoingMessage(recipient = Recipient.resolved(contact), body = "Original", timestamp = 100, isSecure = true, quote = reply),
+      thread
+    )
     val writes = mutableListOf<Runnable>()
     val repository = DraftRepository(saveDraftsExecutor = { writes += it })
     val old = DraftTable.Drafts(listOf(
@@ -227,16 +244,19 @@ class SendCancellationTest {
       DraftTable.Draft(DraftTable.Draft.MESSAGE_EDIT, MessageId(original).serialize())
     ))
     repository.saveDrafts(thread, old)
-    val replacement = replacementDraft("New unsent text", emptyList(), null).toDrafts()
+    val replacement = replacementDraft("New unsent text", emptyList(), null, reply).toDrafts()
     assertEquals(Outcome.CANCELED, SendCancellation.cancel(record(original), replacement))
 
     // No view-model save or UI completion callback runs.
     assertNull(SignalDatabase.messages.getMessageRecordOrNull(original))
-    assertEquals("New unsent text", SignalDatabase.drafts.getDrafts(thread).single().value)
+    val saved = SignalDatabase.drafts.getDrafts(thread)
+    assertEquals("New unsent text", saved.getDraftOfType(DraftTable.Draft.TEXT)?.value)
+    assertEquals(QuoteId(reply.id, reply.author).serialize(), saved.getDraftOfType(DraftTable.Draft.QUOTE)?.value)
+    assertNull(saved.getDraftOfType(DraftTable.Draft.MESSAGE_EDIT))
     writes.single().run()
-    val draft = SignalDatabase.drafts.getDrafts(thread).single()
-    assertEquals(DraftTable.Draft.TEXT, draft.type)
-    assertEquals("New unsent text", draft.value)
+    val restored = restoreDraft().first as DraftRepository.ShareOrDraftData.SetQuote
+    assertEquals("New unsent text", restored.draftText.toString())
+    assertEquals(quoted, restored.quote.messageRecord.id)
   }
 
   @Test
@@ -345,15 +365,47 @@ class SendCancellationTest {
     assertTrue(record(latest).isPending)
   }
 
+  private fun attach(owner: Long) = AttachmentId(db.insert(AttachmentTable.TABLE_NAME, null, contentValuesOf(
+    AttachmentTable.MESSAGE_ID to owner,
+    AttachmentTable.TRANSFER_STATE to AttachmentTable.TRANSFER_PROGRESS_STARTED,
+    AttachmentTable.CONTENT_TYPE to "application/pdf"
+  )))
+
+  @Test
+  fun chatCancellationBetweenBroadcastsProtectsStoryUploadUntilItsCopyJobFinishes() {
+    val source = attach(AttachmentTable.PREUPLOAD_MESSAGE_ID)
+    val path = AppDependencies.application.cacheDir.resolve("shared-story-upload").absolutePath
+    db.execSQL("UPDATE attachment SET data_file = ?, data_random = ? WHERE _id = ?", arrayOf(path, ByteArray(32), source.id))
+    var destination: AttachmentId? = null
+    SendCancellation.withBroadcastSources(setOf(source)) {
+      val chat = insert(100)
+      SignalDatabase.attachments.updateMessageId(listOf(source), chat, false)
+      assertEquals(Outcome.CANCELED, SendCancellation.cancel(record(chat)))
+      SignalDatabase.attachments.deleteAbandonedPreuploadedAttachments()
+      assertEquals(AttachmentTable.PREUPLOAD_MESSAGE_ID, SignalDatabase.attachments.getMessageId(source))
+
+      val story = recipients.insertOutgoingMessage(
+        OutgoingMessage(recipient = Recipient.resolved(contact), body = "Story", timestamp = 101, isSecure = true, storyType = StoryType.STORY_WITH_REPLIES),
+        thread
+      )
+      val copy = attach(story)
+      destination = copy
+      queue(AttachmentCopyJob.KEY, AttachmentCopyJob(source, listOf(copy)).serialize(), "story-copy")
+    }
+    SignalDatabase.attachments.deleteAbandonedPreuploadedAttachments()
+    assertEquals(AttachmentTable.PREUPLOAD_MESSAGE_ID, SignalDatabase.attachments.getMessageId(source))
+    val copy = checkNotNull(destination)
+    assertTrue(AttachmentCopyJob(source, listOf(copy)).run().isSuccess)
+    jobs.clear()
+    SignalDatabase.attachments.deleteAbandonedPreuploadedAttachments()
+    assertNull(SignalDatabase.attachments.getAttachment(source))
+    assertEquals(path, SignalDatabase.attachments.getDataFilePath(copy))
+  }
+
   @Test
   fun uploadSourceSurvivesCancellationAndAbandonedUploadSweep() {
     val id = insert(100)
     val next = insert(101)
-    fun attach(owner: Long) = AttachmentId(db.insert(AttachmentTable.TABLE_NAME, null, contentValuesOf(
-      AttachmentTable.MESSAGE_ID to owner,
-      AttachmentTable.TRANSFER_STATE to AttachmentTable.TRANSFER_PROGRESS_STARTED,
-      AttachmentTable.CONTENT_TYPE to "application/pdf"
-    )))
     val source = attach(id)
     val privateFile = attach(id)
     val destination = attach(next)
@@ -444,7 +496,7 @@ class SendCancellationTest {
   }
 
   @Test
-  fun fanoutRecordsEachPrimaryResponseEvenWhenSyncThrowsBeforeReturningResults() {
+  fun failedGroupSyncRetriesTranscriptWithAllConfirmedRecipientsAndNoPrimarySends() {
     val other = recipients.createRecipient("Taylor")
     val group = recipients.createGroup(contact, other)
     val targets = listOf(Recipient.resolved(contact), Recipient.resolved(other))
@@ -482,40 +534,76 @@ class SendCancellationTest {
       }
       assertEquals(Outcome.RECEIVED, SendCancellation.cancel(selected))
       assertFalse(record(id).isFailed)
-      assertEquals(setOf(contact, other), SendCancellation.confirmedGroupRecipients(id, targets))
+      assertTrue(SendCancellation.beginDispatch(id))
+      val confirmed = SendCancellation.confirmedGroupRecipients(id, targets)
+      assertEquals(setOf(contact, other), confirmed)
+      every { recipients.signalStore.account.isMultiDevice } returns true
+      every { SealedSenderAccessUtil.getAccessMapFor(emptyList(), false) } returns emptyMap()
+      every { RecipientUtil.toSignalServiceAddressesFromResolved(any(), emptyList()) } returns emptyList()
+      lateinit var retryEvents: SignalServiceMessageSender.LegacyGroupEvents
+      every { sender.sendDataMessage(any(), any(), any(), any(), any(), any(), any(), any(), any()) } answers {
+        assertTrue(firstArg<List<SignalServiceAddress>>().isEmpty())
+        retryEvents = arg(5)
+        emptyList()
+      }
+      GroupSendUtil.sendResendableDataMessage(
+        AppDependencies.application, group.groupId, null, targets.filterNot { it.id in confirmed }, false, ContentHint.RESENDABLE, MessageId(id),
+        SignalServiceDataMessage.newBuilder().withTimestamp(100).build(), true, false, null, null
+      )
+
+      // Exercise the real private transcript builder without sending the encrypted envelope.
+      val transcriptSender = SignalServiceMessageSender(
+        mockk {
+          every { credentialsProvider } returns mockk {
+            every { aci } returns recipients.selfAci
+            every { e164 } returns recipients.selfE164
+            every { deviceId } returns 1
+            every { pni } returns null
+          }
+        },
+        mockk {
+          every { aci() } returns mockk()
+          every { pniOrNull() } returns null
+        },
+        mockk(), mockk(), mockk(), Optional.empty(), mockk(), 0, 0, { false }, mockk(), mockk()
+      )
+      val builder = SignalServiceMessageSender::class.java.getDeclaredMethod(
+        "createGroupSentTranscriptContent", Content::class.java, Optional::class.java, Long::class.javaPrimitiveType,
+        List::class.java, Boolean::class.javaPrimitiveType, SignalServiceMessageSender.SendEvents::class.java
+      ).apply { isAccessible = true }
+      val data = DataMessage(timestamp = 100)
+      val edit = EditMessage(targetSentTimestamp = 99, dataMessage = data)
+      for (content in listOf(Content(dataMessage = data), Content(editMessage = edit))) {
+        val results = if (content.editMessage == null) emptyList() else listOf(SendMessageResult.success(addresses.first(), listOf(1), true, false, 1, Optional.empty()))
+        val sync = builder.invoke(transcriptSender, content, Optional.empty<SignalServiceAddress>(), 100L, results, false, retryEvents) as Content
+        val sent = sync.syncMessage!!.sent!!
+        assertEquals(2, sent.unidentifiedStatus.size)
+        assertEquals(targets.map { it.requireServiceId() }.toSet(), sent.serviceIdsToUnidentifiedStatus.keys)
+        assertEquals(content.editMessage, sent.editMessage)
+      }
     } finally {
       unmockkStatic(GroupAdmission::class, SealedSenderAccessUtil::class, RecipientUtil::class)
     }
   }
 
   @Test
-  fun senderKeyAndFanoutCallbacksSurviveSyncFailureWithoutResendingConfirmedTargets() {
-    val other = recipients.createRecipient("Taylor")
-    val group = recipients.createGroup(contact, other)
-    val targets = listOf(Recipient.resolved(contact), Recipient.resolved(other))
-    for (batch in listOf(true, false)) {
-      val timestamp = if (batch) 100L else 101L
-      val id = recipients.insertOutgoingMessage(group.recipientId, sentTimeMillis = timestamp)
-      val selected = record(id)
-      assertTrue(SendCancellation.beginDispatch(id))
-      // Stop at the primary callback boundary. The final result processor never sees these results.
-      val retry = SendCancellation.runUnlessStopped(id) {
-        if (batch) {
-          SendCancellation.groupSuccess(id, timestamp, targets, setOf(contact, other))
-        } else {
-          SendCancellation.groupSuccess(id, timestamp, targets, setOf(contact))
-          SendCancellation.groupSuccess(id, timestamp, targets, setOf(contact))
-          assertEquals(Outcome.SOME_RECIPIENTS, SendCancellation.confirmation(id))
-          SendCancellation.groupSuccess(id, timestamp, targets, setOf(other))
-        }
-        Job.Result.retry(60_000) // Linked-device sync failed.
-      }
-      assertTrue(retry.isRetry)
-      assertEquals(Outcome.RECEIVED, SendCancellation.cancel(selected))
-      assertFalse(record(id).isFailed)
-      assertEquals(setOf(contact, other), SendCancellation.confirmedGroupRecipients(id, targets))
-      assertTrue(SendCancellation.beginDispatch(id)) // sync-only retry
-    }
+  fun linkedLogResendCannotOutliveLocalDeletionOfAStoppedSend() {
+    val id = insert(100)
+    assertTrue(SendCancellation.beginDispatch(id))
+    fun resend(timestamp: Long) = ResendMessageJob(contact, timestamp, Content(dataMessage = DataMessage(timestamp = timestamp)), ContentHint.RESENDABLE, true, null, null, id)
+    fun linkedId(job: ResendMessageJob) = JsonJobData.deserialize(job.serialize()).getLongOrDefault("related_message_id", 0)
+    val saved = resend(100)
+    val bytes = saved.serialize()
+    assertEquals(id, linkedId(saved))
+    assertEquals(0L, linkedId(resend(101)))
+    every { CollieFlags.cancelSending } returns false
+    assertEquals(0L, linkedId(resend(100)))
+    every { CollieFlags.cancelSending } returns true
+    assertEquals(Outcome.UNCERTAIN, SendCancellation.cancel(record(id)))
+    SignalDatabase.messages.deleteMessage(id, thread, updateThread = false)
+    assertNull(SignalDatabase.messages.getMessageRecordOrNull(id))
+    assertTrue(SendCancellation.stoppedResend(id, 100))
+    assertTrue(ResendMessageJob.Factory().create(saved.parameters, bytes).run().isSuccess)
   }
 
   @Test
@@ -554,7 +642,7 @@ class SendCancellationTest {
     assertEquals(Outcome.SOME_RECIPIENTS, SendCancellation.cancel(record(id)))
     assertTrue(ResendMessageJob.Factory().create(saved.parameters, bytes).run().isSuccess)
     assertTrue(SendCancellation.stoppedResend(id, 100))
-    assertFalse(SendCancellation.stoppedResend(id, 101))
+    assertEquals(0L, SendCancellation.trackedResendId(id, 101))
     assertFalse(SendCancellation.stoppedResend(0, 100))
     SendCancellation.resume(id)
     assertEquals(setOf(contact), SendCancellation.confirmedGroupRecipients(id, targets))

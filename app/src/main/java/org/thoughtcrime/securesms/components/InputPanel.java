@@ -619,7 +619,9 @@ public class InputPanel extends ConstraintLayout
       if (quoteViewStub.resolved()) {
         quoteViewStub.get().setMessageType(QuoteView.MessageType.PREVIEW);
       }
-      clearQuote();
+      if (!keepDraft) {
+        clearQuote();
+      }
     }
     updateEditModeUi(keepDraft);
 

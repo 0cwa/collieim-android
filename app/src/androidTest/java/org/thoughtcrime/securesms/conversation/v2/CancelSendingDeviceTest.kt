@@ -13,6 +13,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.view.View
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.core.view.children
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -44,6 +46,7 @@ import org.thoughtcrime.securesms.ScreenLockController
 import org.thoughtcrime.securesms.components.InputPanel
 import org.thoughtcrime.securesms.components.menu.SignalBottomActionBar
 import org.thoughtcrime.securesms.conversation.ConversationIntents
+import org.thoughtcrime.securesms.conversationlist.ConversationListItem
 import org.thoughtcrime.securesms.database.DraftTable
 import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
@@ -52,6 +55,9 @@ import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.jobs.IndividualSendJobV2
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.mms.OutgoingMessage
+import org.thoughtcrime.securesms.mms.QuoteId
+import org.thoughtcrime.securesms.mms.QuoteMissingState
+import org.thoughtcrime.securesms.mms.QuoteModel
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.testing.DisableAnimationsRule
 import org.thoughtcrime.securesms.testing.SignalActivityRule
@@ -95,8 +101,10 @@ class CancelSendingDeviceTest {
     val edit = "The train leaves at eleven."
     val pending = "I will bring the tickets."
     val replacement = "Meet at the main entrance."
-    fun insert(body: String, offset: Long, target: Long = 0): Long {
-      val message = OutgoingMessage(recipient = recipient, body = body, timestamp = base + offset, isSecure = true, messageToEdit = target)
+    val latest = "The train leaves at noon."
+    val reply = QuoteModel(base + 4, Recipient.self().id, latest, QuoteMissingState.None, null, null, QuoteModel.Type.NORMAL, null)
+    fun insert(body: String, offset: Long, target: Long = 0, quote: QuoteModel? = null): Long {
+      val message = OutgoingMessage(recipient = recipient, body = body, timestamp = base + offset, isSecure = true, messageToEdit = target, quote = quote)
       return SignalDatabase.messages.insertMessageOutbox(message, thread).messageId
     }
     val confirmed = insert(original, 1)
@@ -141,14 +149,23 @@ class CancelSendingDeviceTest {
       if (name != null) capture(name)
       checkNotNull(device.findObject(action)).click()
     }
+    fun savedReply(): Boolean {
+      val drafts = SignalDatabase.drafts.getDrafts(thread)
+      return drafts.getDraftOfType(DraftTable.Draft.TEXT)?.value == replacement &&
+        drafts.getDraftOfType(DraftTable.Draft.QUOTE)?.value == QuoteId(reply.id, reply.author).serialize() &&
+        drafts.getDraftOfType(DraftTable.Draft.MESSAGE_EDIT) == null
+    }
     fun assertDraft() {
+      onView(withId(R.id.conversation_item_recycler)).check(matches(isDisplayed()))
       assertTrue(device.wait(Until.hasObject(By.text(replacement)), 20_000))
       onView(withId(R.id.embedded_text_editor)).check(matches(withText(replacement)))
-      onView(withId(R.id.conversation_input_panel)).check { view, _ -> assertFalse((view as InputPanel).inEditMessageMode()) }
-      compose.waitUntil(20_000) {
-        val drafts = SignalDatabase.drafts.getDrafts(thread)
-        drafts.getDraftOfType(DraftTable.Draft.TEXT)?.value == replacement && drafts.getDraftOfType(DraftTable.Draft.MESSAGE_EDIT) == null
+      onView(withId(R.id.conversation_input_panel)).check { view, _ ->
+        val panel = view as InputPanel
+        assertFalse(panel.inEditMessageMode())
+        assertEquals(reply.id, panel.quote.get().id)
+        assertEquals(reply.author, panel.quote.get().author)
       }
+      compose.waitUntil(20_000) { savedReply() }
       assertTrue(manager.findMinimalJobs { it.factoryKey == IndividualSendJobV2.KEY }.isEmpty())
     }
     fun cancel(body: String, name: String, id: Long) {
@@ -191,7 +208,6 @@ class CancelSendingDeviceTest {
       capture("reopened")
 
       // Simulate the transport boundaries without making a network request.
-      val latest = "The train leaves at noon."
       val latestId = insert(latest, 4, confirmed)
       val lateJob = IndividualSendJobV2(latestId, recipient, false, false)
       manager.add(lateJob)
@@ -212,7 +228,7 @@ class CancelSendingDeviceTest {
       show(latest)
 
       val beingEdited = "Meet by the ticket office."
-      val originalId = insert(beingEdited, 5)
+      val originalId = insert(beingEdited, 5, quote = reply)
       manager.add(IndividualSendJobV2(originalId, recipient, false, false))
       chooseAction(beingEdited, "Edit")
       val editor = By.res(harness.context.packageName, "embedded_text_editor")
@@ -222,7 +238,19 @@ class CancelSendingDeviceTest {
       assertDraft()
       capture("draft")
     }
-    open().use {
+    assertTrue("The reply draft survived activity teardown", savedReply())
+    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+      // Use the row for this exact thread. Replaying a launch intent can leave the list on screen.
+      var opened = false
+      compose.waitUntil(20_000) {
+        scenario.onActivity { activity ->
+          val list = activity.findViewById<RecyclerView>(R.id.list)
+          val row = list?.children?.filterIsInstance<ConversationListItem>()?.firstOrNull { it.threadId == thread && it.isShown }
+          opened = row?.performClick() == true
+        }
+        opened
+      }
+      show(latest)
       assertDraft()
       capture("draft-reopened")
     }

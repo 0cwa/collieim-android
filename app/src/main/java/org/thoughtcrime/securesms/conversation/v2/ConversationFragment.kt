@@ -3598,7 +3598,7 @@ class ConversationFragment :
         finishActionMode()
         val replacement = if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) {
           val text = composeText.textTrimmed
-          replacementDraft(text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text)).toDrafts()
+          replacementDraft(text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text), inputPanel.quote.orNull()).toDrafts()
         } else {
           null
         }

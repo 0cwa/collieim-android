@@ -966,6 +966,11 @@ public final class GroupSendUtil {
     }
 
     @Override
+    public List<SendMessageResult> getSyncResults(long timestamp, List<SendMessageResult> results) {
+      return SendCancellation.groupSyncResults(messageId, timestamp, results);
+    }
+
+    @Override
     public void onSenderKeyShared() {
       SignalLocalMetrics.GroupMessageSend.onSenderKeyShared(messageId);
     }
@@ -997,6 +1002,11 @@ public final class GroupSendUtil {
 
     private LegacyMetricEventListener(long messageId) {
       this.messageId = messageId;
+    }
+
+    @Override
+    public List<SendMessageResult> getSyncResults(long timestamp, List<SendMessageResult> results) {
+      return SendCancellation.groupSyncResults(messageId, timestamp, results);
     }
 
     @Override

@@ -608,7 +608,7 @@ public class SignalServiceMessageSender {
     sendEvents.onMessageSent();
 
     if (aciStore.isMultiDevice()) {
-      Content         syncMessage        = createMultiDeviceSentTranscriptContent(content, Optional.empty(), message.getTimestamp(), results, isRecipientUpdate, Collections.emptySet());
+      Content         syncMessage        = createGroupSentTranscriptContent(content, Optional.empty(), message.getTimestamp(), results, isRecipientUpdate, sendEvents);
       EnvelopeContent syncMessageContent = EnvelopeContent.encrypted(syncMessage, ContentHint.IMPLICIT, Optional.empty());
 
       sendMessage(localAddress, SealedSenderAccess.NONE, message.getTimestamp(), syncMessageContent, false, cancelationSignal, sendEvents, false, false);
@@ -659,7 +659,7 @@ public class SignalServiceMessageSender {
         recipient = Optional.of(recipients.get(0));
       }
 
-      Content         syncMessage        = createMultiDeviceSentTranscriptContent(content, recipient, timestamp, results, isRecipientUpdate, Collections.emptySet());
+      Content         syncMessage        = createGroupSentTranscriptContent(content, recipient, timestamp, results, isRecipientUpdate, sendEvents);
       EnvelopeContent syncMessageContent = EnvelopeContent.encrypted(syncMessage, ContentHint.IMPLICIT, Optional.empty());
 
       sendMessage(localAddress, SealedSenderAccess.NONE, timestamp, syncMessageContent, false, cancelationSignal, sendEvents, false, false);
@@ -711,7 +711,7 @@ public class SignalServiceMessageSender {
         recipient = Optional.of(recipients.get(0));
       }
 
-      Content         syncMessage        = createMultiDeviceSentTranscriptContent(content, recipient, timestamp, results, isRecipientUpdate, Collections.emptySet());
+      Content         syncMessage        = createGroupSentTranscriptContent(content, recipient, timestamp, results, isRecipientUpdate, sendEvents);
       EnvelopeContent syncMessageContent = EnvelopeContent.encrypted(syncMessage, ContentHint.IMPLICIT, Optional.empty());
 
       sendMessage(localAddress, SealedSenderAccess.NONE, timestamp, syncMessageContent, false, cancelationSignal, sendEvents, false, false);
@@ -1428,6 +1428,11 @@ public class SignalServiceMessageSender {
                                              .build());
 
     return container.syncMessage(builder.build()).build();
+  }
+
+  private Content createGroupSentTranscriptContent(Content content, Optional<SignalServiceAddress> recipient, long timestamp,
+                                                   List<SendMessageResult> results, boolean isRecipientUpdate, SendEvents events) {
+    return createMultiDeviceSentTranscriptContent(content, recipient, timestamp, events.getSyncResults(timestamp, results), isRecipientUpdate, Collections.emptySet());
   }
 
   private Content createMultiDeviceSentTranscriptContent(SentTranscriptMessage transcript) throws IOException {
@@ -3305,6 +3310,9 @@ public class SignalServiceMessageSender {
   }
 
   public interface SendEvents {
+    /** Include prior primary successes when retrying a group sync with fewer transport targets. */
+    default List<SendMessageResult> getSyncResults(long timestamp, List<SendMessageResult> results) { return results; }
+
     void onMessageEncrypted();
     void onMessageSent();
     void onSyncMessageSent();

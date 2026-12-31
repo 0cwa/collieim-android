@@ -15,7 +15,6 @@ import org.thoughtcrime.securesms.database.RecipientTable
 import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
-import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmissionSendGate
@@ -103,7 +102,7 @@ class ResendMessageJob private constructor(
     urgent = urgent,
     groupId = groupId,
     distributionId = distributionId,
-    relatedMessageId = if (CollieFlags.cancelSending) relatedMessageId else 0,
+    relatedMessageId = SendCancellation.trackedResendId(relatedMessageId, sentTimestamp),
     admissionEpisode = (groupId ?: groupContext(content)?.groupId)?.let { GroupAdmission.sendEpisode(it).key() }
   )
 

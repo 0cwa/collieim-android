@@ -30,7 +30,9 @@ import org.thoughtcrime.securesms.ratelimit.RateLimitUtil
 import org.thoughtcrime.securesms.recipients.Recipient
 import org.thoughtcrime.securesms.util.hasGiftBadge
 import org.whispersystems.signalservice.api.messages.SendMessageResult
+import org.whispersystems.signalservice.api.push.SignalServiceAddress
 import java.io.IOException
+import java.util.Optional
 
 /** The message row, not the lifetime of a particular job or process, owns the dispatch decision. */
 object SendCancellation {
@@ -84,9 +86,15 @@ object SendCancellation {
   fun stopped(id: Long): Boolean = CollieFlags.cancelSending && ((extras(id)?.collieSendState ?: STOPPED) and STOPPED) != 0
 
   // Other logged payloads (for example reactions) can reference the same row with their own timestamp.
+  fun trackedResendId(id: Long, timestamp: Long): Long {
+    if (!CollieFlags.cancelSending || id == 0L) return 0
+    return if ((extras(id, timestamp)?.collieSendState ?: 0) != 0) id else 0
+  }
+
   fun stoppedResend(id: Long, timestamp: Long): Boolean {
     if (!CollieFlags.cancelSending || id == 0L) return false
-    val state = extras(id, timestamp)?.collieSendState ?: return false
+    // A linked job still owns its payload after local deletion. Never send without its original row.
+    val state = extras(id, timestamp)?.collieSendState ?: return true
     return state and STOPPED != 0
   }
 
@@ -165,13 +173,39 @@ object SendCancellation {
       if (accepted.size == old.collieGroupAccepted.size) return@runInTransaction false
       val complete = accepted.size == expected
       val updated = old.copy(
-        collieGroupAccepted = if (complete) emptyList() else accepted.toList(),
+        collieGroupAccepted = accepted.toList(),
         collieGroupTargetCount = if (complete) 0 else expected
       )
       writeState(id, updated, (old.collieSendState and STOPPED) or (if (complete) ACCEPTED else PARTIAL))
       old.collieSendState and STOPPED != 0
     }
     if (changed) AppDependencies.databaseObserver.notifyMessageUpdateObservers(MessageId(id))
+  }
+
+  /** Only the linked-device transcript sees earlier successes. Transport and the send log get real results. */
+  @JvmStatic
+  fun groupSyncResults(id: Long, timestamp: Long, results: List<SendMessageResult>): List<SendMessageResult> {
+    if (!CollieFlags.cancelSending) return results
+    val prior = extras(id, timestamp)?.collieGroupAccepted ?: return results
+    if (prior.isEmpty()) return results
+    val included = results.filter { it.isSuccess }.mapTo(mutableSetOf()) { it.address.serviceId }
+    val additional = prior.mapNotNull { recipient ->
+      val serviceId = Recipient.resolved(RecipientId.from(recipient)).serviceId.orElse(null) ?: return@mapNotNull null
+      if (!included.add(serviceId)) return@mapNotNull null
+      SendMessageResult.success(SignalServiceAddress(serviceId), emptyList(), false, true, -1, Optional.empty())
+    }
+    return results + additional
+  }
+
+  @JvmStatic
+  fun groupSendFinished(id: Long) {
+    if (!CollieFlags.cancelSending) return
+    SignalDatabase.runInTransaction {
+      val old = extras(id) ?: return@runInTransaction
+      if (old.collieGroupAccepted.isNotEmpty() && (old.collieSendState and STOPPED.inv()) == ACCEPTED) {
+        writeState(id, old.copy(collieGroupAccepted = emptyList()), old.collieSendState)
+      }
+    }
   }
 
   /** A retry with no primary targets still goes through the upstream sync-only group path. */
@@ -233,11 +267,33 @@ object SendCancellation {
     return outcome
   }
 
+  // Chat and story broadcasts commit separately. Reserve shared sources until both have inserted copy jobs.
+  private val broadcasting = mutableMapOf<AttachmentId, Int>()
+
+  internal fun withBroadcastSources(sources: Set<AttachmentId>, enqueue: () -> Unit) {
+    if (!CollieFlags.cancelSending || sources.isEmpty()) return enqueue()
+    synchronized(broadcasting) {
+      sources.forEach { broadcasting[it] = (broadcasting[it] ?: 0) + 1 }
+    }
+    try {
+      enqueue()
+    } finally {
+      synchronized(broadcasting) {
+        sources.forEach {
+          val remaining = broadcasting.getValue(it) - 1
+          if (remaining == 0) broadcasting.remove(it) else broadcasting[it] = remaining
+        }
+      }
+    }
+  }
+
   internal fun copySources(): Set<AttachmentId> {
     if (!CollieFlags.cancelSending) return emptySet()
+    // Snapshot first. A reservation that has already ended handed off to the durable queue.
+    val reserved = synchronized(broadcasting) { broadcasting.keys.toSet() }
     val manager = AppDependencies.jobManager
     val jobs = manager.findMinimalJobs { it.factoryKey == AttachmentCopyJob.KEY }
-    return manager.getJobSpecs(jobs.map { it.id }).map { AttachmentCopyJob.sourceId(it.serializedData) }.toSet()
+    return reserved + manager.getJobSpecs(jobs.map { it.id }).map { AttachmentCopyJob.sourceId(it.serializedData) }
   }
 
   private fun removeUnsent(record: MessageRecord, copies: Set<AttachmentId>): Boolean {

@@ -530,7 +530,7 @@ message ExternalLaunchTransactionState {
 message MessageExtras {
     // Local outbox state only. Zero denotes an untracked message.
     uint32 collieSendState = 1001;
-    // Only while a group send is partial. Never promote a retry subset to full acceptance.
+    // Retain primary recipients through linked-device sync. Never promote a retry subset to full acceptance.
     repeated int64 collieGroupAccepted = 1002;
     uint32 collieGroupTargetCount = 1003;
 

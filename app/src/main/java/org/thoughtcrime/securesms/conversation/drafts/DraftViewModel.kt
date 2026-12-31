@@ -13,6 +13,7 @@ import org.thoughtcrime.securesms.database.model.Mention
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.databaseprotos.BodyRangeList
 import org.thoughtcrime.securesms.mms.QuoteId
+import org.thoughtcrime.securesms.mms.QuoteModel
 import org.thoughtcrime.securesms.util.rx.RxStore
 
 /**
@@ -145,7 +146,7 @@ class DraftViewModel @JvmOverloads constructor(
   }
 }
 
-internal fun replacementDraft(text: String, mentions: List<Mention>, styleBodyRanges: BodyRangeList?): DraftState {
+internal fun replacementDraft(text: String, mentions: List<Mention>, styleBodyRanges: BodyRangeList?, quote: QuoteModel? = null): DraftState {
   val mentionRanges: BodyRangeList? = MentionUtil.mentionsToBodyRangeList(mentions)
 
   val bodyRanges: BodyRangeList? = if (styleBodyRanges == null) {
@@ -156,7 +157,11 @@ internal fun replacementDraft(text: String, mentions: List<Mention>, styleBodyRa
     styleBodyRanges.newBuilder().apply { ranges += mentionRanges.ranges }.build()
   }
 
-  return DraftState(textDraft = text.toTextDraft(), bodyRangesDraft = bodyRanges?.toDraft())
+  return DraftState(
+    textDraft = text.toTextDraft(),
+    bodyRangesDraft = bodyRanges?.toDraft(),
+    quoteDraft = quote?.let { Draft(Draft.QUOTE, QuoteId(it.id, it.author).serialize()) }
+  )
 }
 
 private fun String.toTextDraft(): Draft? {

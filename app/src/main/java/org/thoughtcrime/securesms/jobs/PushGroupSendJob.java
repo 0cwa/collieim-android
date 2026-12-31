@@ -585,6 +585,7 @@ public final class PushGroupSendJob extends PushSendJob {
 
     if (existingNetworkFailures.isEmpty() && existingIdentityMismatches.isEmpty()) {
       database.markAsSent(messageId);
+      if (groupRecipient != null) SendCancellation.groupSendFinished(messageId);
 
       markAttachmentsUploaded(messageId, message);
 

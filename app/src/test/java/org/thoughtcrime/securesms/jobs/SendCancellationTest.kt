@@ -646,15 +646,17 @@ class SendCancellationTest {
     assertEquals(2, sent.unidentifiedStatus.size)
     assertEquals(targets.map { it.requireServiceId() }.toSet(), sent.serviceIdsToUnidentifiedStatus.keys)
     assertEquals(mixed, sent.isRecipientUpdate)
-    if (!mixed) {
+    if (mixed) {
+      assertNull(sent.editMessage)
+      assertEquals(data, sent.message)
+    } else {
       assertEquals(content.editMessage, sent.editMessage)
       assertEquals(content.dataMessage, sent.message)
-      return
     }
 
-    // Model the linked database after the first transcript. Feed the retry through the real receiver.
-    assertNull(sent.editMessage)
-    assertEquals(data, sent.message)
+    // The first transcript can reach the linked device even when the sender lost the response.
+    // Feed the real receiver both the full retry and the acknowledged recipient-update form.
+    db.execSQL("UPDATE message SET source_kind = ?, source_device_id = 2 WHERE _id = ?", arrayOf(MessageSourceKind.SYNCED_SENT_TRANSCRIPT.databaseValue, id))
     SignalDatabase.messages.markAsSent(id)
     SignalDatabase.groupReceipts.deleteRowsForMessage(id)
     SignalDatabase.groupReceipts.insert(listOf(contact), id, GroupReceiptTable.STATUS_READ, 100)

@@ -66,6 +66,7 @@ import org.thoughtcrime.securesms.database.model.toBodyRangeList
 import org.thoughtcrime.securesms.database.withAttachments
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.dependencies.KeyTransparencyApi
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.BadGroupIdException
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission
@@ -229,6 +230,8 @@ object SyncMessageProcessor {
         SignalStore.misc.lastSyncMessageSeenTimeMs = System.currentTimeMillis()
         return
       }
+
+      if (CollieFlags.cancelSending && mergeRetriedGroupTranscript(sent, senderRecipient, metadata)) return
 
       if (sent.editMessage != null) {
         handleSynchronizeSentEditMessage(context, envelope, sent, senderRecipient, earlyMessageCacheEntry, batchCache, sourceKind, sourceDeviceId)

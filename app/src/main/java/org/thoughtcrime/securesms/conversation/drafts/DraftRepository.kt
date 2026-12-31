@@ -35,6 +35,7 @@ import org.thoughtcrime.securesms.database.model.MmsMessageRecord
 import org.thoughtcrime.securesms.database.model.databaseprotos.BodyRangeList
 import org.thoughtcrime.securesms.database.withAttachments
 import org.thoughtcrime.securesms.dependencies.AppDependencies
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.keyboard.KeyboardUtil
 import org.thoughtcrime.securesms.keyvalue.SignalStore
 import org.thoughtcrime.securesms.mms.GifSlide
@@ -161,6 +162,11 @@ class DraftRepository(
       return ShareOrDraftData.SetEditMessage(messageEdit, draftText, clearQuote = drafts.none { it.type == DraftTable.Draft.QUOTE }) to drafts
     }
 
+    if (CollieFlags.cancelSending) {
+      // A delayed draft save can outlive the pending original. Keep its text and formatting.
+      drafts.removeAll { it.type == DraftTable.Draft.MESSAGE_EDIT }
+    }
+
     val location: SignalPlace? = drafts.firstOrNull { it.type == DraftTable.Draft.LOCATION }?.let { SignalPlace.deserialize(it.value) }
     if (location != null) {
       return ShareOrDraftData.SetLocation(location, draftText) to drafts
@@ -190,7 +196,17 @@ class DraftRepository(
     require(threadId != -1L)
 
     saveDraftsExecutor.execute {
-      saveDraftsInternal(threadId, drafts)
+      val target = drafts.getDraftOfType(DraftTable.Draft.MESSAGE_EDIT)
+      if (CollieFlags.cancelSending && target != null) {
+        // An older queued edit must not overwrite the replacement saved by cancellation.
+        SignalDatabase.runInTransaction {
+          if (SignalDatabase.messages.getMessageRecordOrNull(MessageId.deserialize(target.value).id) != null) {
+            saveDraftsInternal(threadId, drafts)
+          }
+        }
+      } else {
+        saveDraftsInternal(threadId, drafts)
+      }
     }
   }
 
@@ -261,6 +277,10 @@ class DraftRepository(
   private fun loadDraftMessageEditInternal(serialized: String): ConversationMessage? {
     val messageId = MessageId.deserialize(serialized)
     var messageRecord: MessageRecord = SignalDatabase.messages.getMessageRecordOrNull(messageId.id) ?: return null
+    if (CollieFlags.cancelSending) {
+      val tip = (messageRecord as? MmsMessageRecord)?.latestRevisionId
+      if (tip != null) messageRecord = SignalDatabase.messages.getMessageRecordOrNull(tip.id) ?: messageRecord
+    }
     messageRecord = messageRecord.withAttachments()
     val threadRecipient: Recipient = requireNotNull(SignalDatabase.threads.getRecipientForThreadId(messageRecord.threadId))
     if (messageRecord.hasTextSlide()) {

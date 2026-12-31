@@ -262,6 +262,7 @@ import org.thoughtcrime.securesms.conversation.colors.RecyclerViewColorizer
 import org.thoughtcrime.securesms.conversation.drafts.DraftRepository
 import org.thoughtcrime.securesms.conversation.drafts.DraftRepository.ShareOrDraftData
 import org.thoughtcrime.securesms.conversation.drafts.DraftViewModel
+import org.thoughtcrime.securesms.conversation.drafts.replacementDraft
 import org.thoughtcrime.securesms.conversation.mutiselect.ConversationItemAnimator
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectItemDecoration
 import org.thoughtcrime.securesms.conversation.mutiselect.MultiselectPart
@@ -291,6 +292,7 @@ import org.thoughtcrime.securesms.conversation.v2.items.ChatColorsDrawable
 import org.thoughtcrime.securesms.conversation.v2.items.InteractiveConversationElement
 import org.thoughtcrime.securesms.conversation.v2.keyboard.AttachmentKeyboardFragment
 import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.StickerTables
 import org.thoughtcrime.securesms.database.model.IdentityRecord
@@ -547,6 +549,8 @@ class ConversationFragment :
     showScrollToBottomButton = false
     showScrollToMentionButton = false
 
+    cancellationNotice?.dismiss()
+    cancellationNotice = null
     _binding.conversationItemRecycler.adapter = null
 
     textDraftSaveDebouncer.clear()
@@ -3375,7 +3379,7 @@ class ConversationFragment :
     body: String = composeText.editableText.toString().trim(),
     mentions: List<Mention> = composeText.mentions,
     bodyRanges: BodyRangeList? = composeText.styling,
-    messageToEdit: MessageId? = inputPanel.editMessageId,
+    messageToEdit: MessageId? = inputPanel.editMessage?.let(SendCancellation::editAnchor),
     quote: QuoteModel? = inputPanel.quote.orNull(),
     scheduledDate: Long = -1,
     slideDeck: SlideDeck? = if (attachmentManager.isAttachmentPresent) attachmentManager.buildSlideDeck() else null,
@@ -3560,7 +3564,17 @@ class ConversationFragment :
     error("More than one conversation message in set.")
   }
 
+  private var cancellationNotice: Snackbar? = null
+
+  private fun keepReplacementDraft() {
+    textDraftSaveDebouncer.clear()
+    val text = composeText.textTrimmed
+    draftViewModel.setMessageEditDraft(null, text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
+  }
+
   private fun setCorrectActionModeMenuVisibility() {
+    cancellationNotice?.dismiss()
+    cancellationNotice = null
     val selectedParts = adapter.selectedItems
 
     if (isActionModeStarted() && selectedParts.isEmpty()) {
@@ -3578,6 +3592,29 @@ class ConversationFragment :
     )
 
     val items = arrayListOf<ActionItem>()
+
+    cancelSendingTarget(selectedParts)?.let { record ->
+      items.add(ActionItem(R.drawable.symbol_stop_24, getString(R.string.CancelSending__action)) {
+        finishActionMode()
+        val replacement = if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) {
+          val text = composeText.textTrimmed
+          replacementDraft(text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text), inputPanel.quote.orNull()).toDrafts()
+        } else {
+          null
+        }
+        cancelSending(record, replacement) { notice ->
+          if (!record.isEditMessage && inputPanel.editMessage?.id == record.id) inputPanel.exitEditMessageMode(true)
+          if (adapter.selectedItems.isEmpty()) {
+            cancellationNotice = Snackbar.make(requireView(), notice, Snackbar.LENGTH_LONG)
+              .setAnchorView(inputPanel)
+              .also {
+                it.setAnchorViewLayoutListenerEnabled(true)
+                it.show()
+              }
+          }
+        }
+      })
+    }
 
     val selectedMessageId = selectedParts.map { it.getMessageRecord().id }.distinct().singleOrNull()
     if (CollieFlags.textFilters && selectedMessageId != null && adapter.isFilteredMessageRevealed(selectedMessageId)) {
@@ -6109,7 +6146,7 @@ class ConversationFragment :
     private fun handleSaveDraftOnTextChange(text: CharSequence) {
       val save = Runnable {
         if (inputPanel.inEditMessageMode()) {
-          draftViewModel.setMessageEditDraft(inputPanel.editMessageId!!, text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
+          draftViewModel.setMessageEditDraft(SendCancellation.editAnchor(inputPanel.editMessage!!), text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
         } else {
           draftViewModel.setTextDraft(text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
         }
@@ -6265,8 +6302,8 @@ class ConversationFragment :
       updateLinkPreviewState()
     }
 
-    override fun onExitEditMode() {
-      draftViewModel.deleteMessageEditDraft()
+    override fun onExitEditMode(keepDraft: Boolean) {
+      if (keepDraft && CollieFlags.cancelSending) keepReplacementDraft() else draftViewModel.deleteMessageEditDraft()
       mediaKeyboardTabs = null
       previousTab?.let {
         onKeyboardChanged(it)

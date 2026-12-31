@@ -26,12 +26,14 @@ import org.signal.remoteconfig.RemoteConfig;
 import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil;
 import org.thoughtcrime.securesms.crypto.SenderKeyUtil;
 import org.thoughtcrime.securesms.database.MessageSendLogTables;
+import org.thoughtcrime.securesms.database.SendCancellation;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.model.DistributionListId;
 import org.thoughtcrime.securesms.database.model.GroupRecord;
 import org.thoughtcrime.securesms.database.model.GroupSendEndorsementRecords;
 import org.thoughtcrime.securesms.database.model.MessageId;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.groups.GroupId;
 import org.thoughtcrime.securesms.groups.GroupManager;
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmissionSendGate;
@@ -422,6 +424,10 @@ public final class GroupSendUtil {
             return;
           }
 
+          if (relatedMessageId != null && groupId != null && CollieFlags.INSTANCE.getCancelSending()) {
+            SendCancellation.groupSuccess(relatedMessageId.getId(), sendOperation.getSentTimestamp(), registeredTargets,
+                                          partialResults.stream().filter(SendCancellation::hasServerResponse).map(r -> recipients.requireRecipientId(r.getAddress())).collect(Collectors.toSet()));
+          }
           synchronized (entryId) {
             if (entryId.get() == -1) {
               entryId.set(messageLogDatabase.insertIfPossible(sendOperation.getSentTimestamp(), senderKeyTargets, partialResults, sendOperation.getContentHint(), sendOperation.getRelatedMessageId(), sendOperation.isUrgent()));
@@ -528,6 +534,9 @@ public final class GroupSendUtil {
           return;
         }
 
+        if (relatedMessageId != null && groupId != null && SendCancellation.hasServerResponse(result)) {
+          SendCancellation.groupSuccess(relatedMessageId.getId(), sendOperation.getSentTimestamp(), registeredTargets, Collections.singleton(recipients.requireRecipientId(result.getAddress())));
+        }
         synchronized (entryId) {
           if (entryId.get() == -1) {
             entryId.set(messageLogDatabase.insertIfPossible(recipients.requireRecipientId(result.getAddress()), sendOperation.getSentTimestamp(), result, sendOperation.getContentHint(), sendOperation.getRelatedMessageId(), sendOperation.isUrgent()));
@@ -948,12 +957,10 @@ public final class GroupSendUtil {
     }
   }
 
-  private static final class SenderKeyMetricEventListener implements SenderKeyGroupEvents {
-
-    private final long messageId;
+  private static final class SenderKeyMetricEventListener extends SendCancellation.GroupSyncEvents implements SenderKeyGroupEvents {
 
     private SenderKeyMetricEventListener(long messageId) {
-      this.messageId = messageId;
+      super(messageId);
     }
 
     @Override
@@ -982,12 +989,10 @@ public final class GroupSendUtil {
     }
   }
 
-  private static final class LegacyMetricEventListener implements LegacyGroupEvents {
-
-    private final long messageId;
+  private static final class LegacyMetricEventListener extends SendCancellation.GroupSyncEvents implements LegacyGroupEvents {
 
     private LegacyMetricEventListener(long messageId) {
-      this.messageId = messageId;
+      super(messageId);
     }
 
     @Override

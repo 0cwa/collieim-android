@@ -19,6 +19,7 @@ import org.thoughtcrime.securesms.database.GroupTable;
 import org.thoughtcrime.securesms.database.MessageTable;
 import org.thoughtcrime.securesms.database.NoSuchMessageException;
 import org.thoughtcrime.securesms.database.RecipientTable;
+import org.thoughtcrime.securesms.database.SendCancellation;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.documents.IdentityKeyMismatch;
 import org.thoughtcrime.securesms.database.documents.NetworkFailure;
@@ -27,6 +28,7 @@ import org.thoughtcrime.securesms.database.model.MessageId;
 import org.thoughtcrime.securesms.database.model.MessageRecord;
 import org.thoughtcrime.securesms.database.model.RecipientRecord;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.groups.GroupAccessControl;
 import org.thoughtcrime.securesms.groups.GroupId;
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission;
@@ -199,7 +201,12 @@ public final class PushGroupSendJob extends PushSendJob {
 
   @Override
   public void onAdded() {
-    SignalDatabase.messages().markAsSending(messageId);
+    SendCancellation.onAdded(messageId);
+  }
+
+  @Override
+  public @NonNull Result run() {
+    return SendCancellation.runUnlessStopped(messageId, super::run);
   }
 
   @Override
@@ -239,7 +246,7 @@ public final class PushGroupSendJob extends PushSendJob {
       // Jobs queued by older builds acquire an episode on their first run with this code.
       admissionEpisode = GroupAdmission.sendEpisode(groupId).key();
     }
-    GroupAdmissionSendGate.EpisodeCancellation admission = new GroupAdmissionSendGate.EpisodeCancellation(groupId, admissionEpisode, null);
+    GroupAdmissionSendGate.EpisodeCancellation admission = new GroupAdmissionSendGate.EpisodeCancellation(groupId, admissionEpisode, () -> SendCancellation.stopped(messageId));
     admission.requireCurrent();
 
     if (!GroupAdmissionSendGate.canSend(message)) {
@@ -289,7 +296,21 @@ public final class PushGroupSendJob extends PushSendJob {
         return;
       }
 
-      List<SendMessageResult> results = deliver(message, originalEditedMessage, groupRecipient, groupRecord.get(), target, admission);
+      if (!SendCancellation.beginDispatch(messageId)) return;
+      Set<RecipientId> confirmed = SendCancellation.confirmedGroupRecipients(messageId, target);
+      if (!confirmed.isEmpty()) {
+        target = target.stream().filter(r -> !confirmed.contains(r.getId())).collect(Collectors.toList());
+        existingNetworkFailures.removeIf(f -> confirmed.contains(f.getRecipientId()));
+        existingIdentityMismatches.removeIf(f -> confirmed.contains(f.getRecipientId()));
+      }
+      List<SendMessageResult> results;
+      try {
+        results = deliver(message, originalEditedMessage, groupRecipient, groupRecord.get(), target, admission);
+      } catch (IOException e) {
+        // A stopped job cannot retry a failed sync. Preserve a late, fully confirmed primary send.
+        if (!SendCancellation.stopped(messageId) || SendCancellation.INSTANCE.confirmation(messageId) != SendCancellation.Outcome.RECEIVED) throw e;
+        results = Collections.emptyList();
+      }
       processGroupMessageResults(context, messageId, threadId, groupRecipient, message, results, target, skipped, existingNetworkFailures, existingIdentityMismatches);
       ConversationShortcutRankingUpdateJob.enqueueForOutgoingIfNecessary(groupRecipient);
       Log.i(TAG, JobLogger.format(this, "Finished send."));
@@ -311,7 +332,7 @@ public final class PushGroupSendJob extends PushSendJob {
 
   @Override
   public void onFailure() {
-    SignalDatabase.messages().markAsSentFailed(messageId);
+    if (!SendCancellation.stopped(messageId)) SignalDatabase.messages().markAsSentFailed(messageId);
   }
 
   private List<SendMessageResult> deliver(OutgoingMessage message, @Nullable MessageRecord originalEditedMessage, @NonNull Recipient groupRecipient, @NonNull GroupRecord groupRecord, @NonNull List<Recipient> destinations, @NonNull GroupAdmissionSendGate.EpisodeCancellation admission)
@@ -531,6 +552,28 @@ public final class PushGroupSendJob extends PushSendJob {
 
     SignalDatabase.groupReceipts().setUnidentified(successUnidentifiedStatus, messageId);
 
+    if (groupRecipient != null && CollieFlags.INSTANCE.getCancelSending()) {
+      Set<RecipientId> confirmed = successes.stream().filter(SendCancellation::hasServerResponse).map(r -> accessList.requireIdByAddress(r.getAddress())).collect(Collectors.toSet());
+      SendCancellation.groupSuccess(messageId, message.getSentTimeMillis(), target, confirmed);
+      if (SendCancellation.stopped(messageId)) {
+        if (SendCancellation.INSTANCE.confirmation(messageId) == SendCancellation.Outcome.RECEIVED) {
+          database.setNetworkFailures(messageId, Collections.emptySet());
+          database.setMismatchedIdentities(messageId, Collections.emptySet());
+          existingNetworkFailures.clear();
+          existingIdentityMismatches.clear();
+        } else {
+          // Preserve successful recipients and limit any explicit resend to the remaining targets.
+          for (Recipient recipient : target) {
+            if (!successIds.contains(recipient.getId()) && !skippedRecipients.contains(recipient.getId())) {
+              existingNetworkFailures.add(new NetworkFailure(recipient.getId()));
+            }
+          }
+          database.setNetworkFailures(messageId, existingNetworkFailures);
+          return;
+        }
+      }
+    }
+
     if (proofRequired != null) {
       ProofRequiredExceptionHandler.Result result = ProofRequiredExceptionHandler.handle(context, proofRequired, groupRecipient, threadId, messageId);
       if (result.isRetry()) {
@@ -542,6 +585,7 @@ public final class PushGroupSendJob extends PushSendJob {
 
     if (existingNetworkFailures.isEmpty() && existingIdentityMismatches.isEmpty()) {
       database.markAsSent(messageId);
+      if (groupRecipient != null) SendCancellation.groupSendFinished(messageId);
 
       markAttachmentsUploaded(messageId, message);
 

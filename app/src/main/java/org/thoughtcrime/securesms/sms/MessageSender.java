@@ -41,6 +41,7 @@ import org.thoughtcrime.securesms.database.MessageTable.InsertResult;
 import org.thoughtcrime.securesms.database.MessageTable;
 import org.thoughtcrime.securesms.database.NoSuchMessageException;
 import org.thoughtcrime.securesms.database.RecipientTable;
+import org.thoughtcrime.securesms.database.SendCancellation;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.ThreadTable;
 import org.thoughtcrime.securesms.database.model.MessageId;
@@ -208,7 +209,7 @@ public class MessageSender {
     onMessageSent();
 
     for (long threadId : threads) {
-      threadTable.update(threadId, true, true);
+      threadTable.updateAfterInsert(threadId, true);
     }
   }
 
@@ -242,7 +243,7 @@ public class MessageSender {
 
       sendMessageInternal(context, recipient, sendType, messageId, insertResult.getQuoteAttachmentId(), Collections.emptyList());
       onMessageSent();
-      threadTable.update(allocatedThreadId, true, true);
+      threadTable.updateAfterInsert(allocatedThreadId, true);
 
       return allocatedThreadId;
     } catch (MmsException e) {
@@ -272,7 +273,7 @@ public class MessageSender {
 
       sendMessageInternal(context, recipient, sendType, messageId, insertResult.getQuoteAttachmentId(), Collections.emptyList());
       onMessageSent();
-      SignalDatabase.threads().update(allocatedThreadId, true, true);
+      SignalDatabase.threads().updateAfterInsert(allocatedThreadId, true);
 
       return allocatedThreadId;
     } catch (MmsException e) {
@@ -323,7 +324,7 @@ public class MessageSender {
 
       sendMessageInternal(context, recipient, SendType.SIGNAL, messageId, insertResult.getQuoteAttachmentId(), jobIds);
       onMessageSent();
-      threadTable.update(allocatedThreadId, true, true);
+      threadTable.updateAfterInsert(allocatedThreadId, true);
 
       return true;
     } catch (MmsException e) {
@@ -548,6 +549,7 @@ public class MessageSender {
 
   public static void resendGroupMessage(@NonNull Context context, @NonNull MessageRecord messageRecord, @NonNull Set<RecipientId> filterRecipientIds) {
     if (!messageRecord.isMms()) throw new AssertionError("Not Group");
+    if (messageRecord.isFailed() && !messageRecord.isPending()) SendCancellation.resume(messageRecord.getId());
     sendGroupPush(context, messageRecord.getToRecipient(), messageRecord.getId(), filterRecipientIds, Collections.emptyList());
     onMessageSent();
   }
@@ -567,6 +569,7 @@ public class MessageSender {
       return;
     }
 
+    if (messageRecord.isFailed() && !messageRecord.isPending()) SendCancellation.resume(messageRecord.getId());
     long       messageId   = messageRecord.getId();
     boolean    forceSms    = messageRecord.isForcedSms();
     Recipient  recipient   = messageRecord.getToRecipient();

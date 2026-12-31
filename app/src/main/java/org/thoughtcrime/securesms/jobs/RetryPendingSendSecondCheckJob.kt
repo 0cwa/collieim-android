@@ -6,6 +6,7 @@
 package org.thoughtcrime.securesms.jobs
 
 import org.signal.core.util.logging.Log
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.jobmanager.Job
@@ -42,7 +43,8 @@ class RetryPendingSendSecondCheckJob private constructor(parameters: Parameters,
   override fun getFactoryKey(): String = KEY
 
   override fun run(): Result {
-    val messageRecord = SignalDatabase.messages.getMessageRecord(messageId.id)
+    if (SendCancellation.stopped(messageId.id)) return Result.success()
+    val messageRecord = SignalDatabase.messages.getMessageRecordOrNull(messageId.id) ?: return Result.success()
 
     if (!messageRecord.isPending) {
       return Result.success()

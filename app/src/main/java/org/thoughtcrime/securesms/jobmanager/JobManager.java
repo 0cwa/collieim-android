@@ -334,6 +334,11 @@ public class JobManager implements ConstraintObserver.Notifier {
     return jobController.findMinimalJobs(predicate);
   }
 
+  /** Complete an obsolete queued job without failing work ordered behind it. */
+  public void completeIfPending(@NonNull String id) {
+    runOnExecutor(() -> jobController.completeIfPending(id));
+  }
+
   /**
    * Gets the full {@link JobSpec} for each still enqueued job id. Unlike {@link #find(Predicate)}, this only loads the requested jobs instead of every job.
    */

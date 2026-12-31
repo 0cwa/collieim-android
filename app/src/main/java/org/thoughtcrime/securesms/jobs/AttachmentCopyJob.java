@@ -91,16 +91,19 @@ public class AttachmentCopyJob extends BaseJob {
   @Override
   public void onFailure() { }
 
+  public static @NonNull AttachmentId sourceId(@Nullable byte[] serializedData) throws IOException {
+    return JsonUtils.fromJson(JsonJobData.deserialize(serializedData).getString(KEY_SOURCE_ID), AttachmentId.class);
+  }
+
   public static final class Factory implements Job.Factory<AttachmentCopyJob> {
     @Override
     public @NonNull AttachmentCopyJob create(@NonNull Parameters parameters, @Nullable byte[] serializedData) {
       JsonJobData data = JsonJobData.deserialize(serializedData);
 
       try {
-        String   sourceIdStrings      = data.getString(KEY_SOURCE_ID);
         String[] destinationIdStrings = data.getStringArray(KEY_DESTINATION_IDS);
 
-        AttachmentId       sourceId       = JsonUtils.fromJson(sourceIdStrings, AttachmentId.class);
+        AttachmentId       sourceId       = sourceId(serializedData);
         List<AttachmentId> destinationIds = new ArrayList<>(destinationIdStrings.length);
 
         for (String idString : destinationIdStrings) {

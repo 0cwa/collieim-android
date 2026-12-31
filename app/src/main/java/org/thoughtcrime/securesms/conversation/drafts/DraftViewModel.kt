@@ -13,6 +13,7 @@ import org.thoughtcrime.securesms.database.model.Mention
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.database.model.databaseprotos.BodyRangeList
 import org.thoughtcrime.securesms.mms.QuoteId
+import org.thoughtcrime.securesms.mms.QuoteModel
 import org.thoughtcrime.securesms.util.rx.RxStore
 
 /**
@@ -56,19 +57,10 @@ class DraftViewModel @JvmOverloads constructor(
     }
   }
 
-  fun setMessageEditDraft(messageId: MessageId, text: String, mentions: List<Mention>, styleBodyRanges: BodyRangeList?) {
+  fun setMessageEditDraft(messageId: MessageId?, text: String, mentions: List<Mention>, styleBodyRanges: BodyRangeList?) {
     store.update {
-      val mentionRanges: BodyRangeList? = MentionUtil.mentionsToBodyRangeList(mentions)
-
-      val bodyRanges: BodyRangeList? = if (styleBodyRanges == null) {
-        mentionRanges
-      } else if (mentionRanges == null) {
-        styleBodyRanges
-      } else {
-        styleBodyRanges.newBuilder().apply { ranges += mentionRanges.ranges }.build()
-      }
-
-      saveDraftsIfChanged(it, it.copy(textDraft = text.toTextDraft(), bodyRangesDraft = bodyRanges?.toDraft(), messageEditDraft = Draft(Draft.MESSAGE_EDIT, messageId.serialize())))
+      val draft = replacementDraft(text, mentions, styleBodyRanges)
+      saveDraftsIfChanged(it, it.copy(textDraft = draft.textDraft, bodyRangesDraft = draft.bodyRangesDraft, messageEditDraft = messageId?.let { id -> Draft(Draft.MESSAGE_EDIT, id.serialize()) }))
     }
   }
 
@@ -152,6 +144,24 @@ class DraftViewModel @JvmOverloads constructor(
       }
       .observeOn(AndroidSchedulers.mainThread())
   }
+}
+
+internal fun replacementDraft(text: String, mentions: List<Mention>, styleBodyRanges: BodyRangeList?, quote: QuoteModel? = null): DraftState {
+  val mentionRanges: BodyRangeList? = MentionUtil.mentionsToBodyRangeList(mentions)
+
+  val bodyRanges: BodyRangeList? = if (styleBodyRanges == null) {
+    mentionRanges
+  } else if (mentionRanges == null) {
+    styleBodyRanges
+  } else {
+    styleBodyRanges.newBuilder().apply { ranges += mentionRanges.ranges }.build()
+  }
+
+  return DraftState(
+    textDraft = text.toTextDraft(),
+    bodyRangesDraft = bodyRanges?.toDraft(),
+    quoteDraft = quote?.let { Draft(Draft.QUOTE, QuoteId(it.id, it.author).serialize()) }
+  )
 }
 
 private fun String.toTextDraft(): Draft? {

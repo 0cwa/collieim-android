@@ -66,6 +66,7 @@ import org.thoughtcrime.securesms.database.model.toBodyRangeList
 import org.thoughtcrime.securesms.database.withAttachments
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.dependencies.KeyTransparencyApi
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.BadGroupIdException
 import org.thoughtcrime.securesms.groups.GroupId
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission
@@ -229,6 +230,8 @@ object SyncMessageProcessor {
         SignalStore.misc.lastSyncMessageSeenTimeMs = System.currentTimeMillis()
         return
       }
+
+      if (CollieFlags.cancelSending && mergeRetriedGroupTranscript(sent, senderRecipient, metadata)) return
 
       if (sent.editMessage != null) {
         handleSynchronizeSentEditMessage(context, envelope, sent, senderRecipient, earlyMessageCacheEntry, batchCache, sourceKind, sourceDeviceId)
@@ -431,7 +434,7 @@ object SyncMessageProcessor {
         isSecure = true,
         bodyRanges = bodyRanges,
         messageToEdit = targetMessage.id
-      ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
+      ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId).withSyncedGroupEditTarget(sent)
 
       messageId = SignalDatabase.messages.insertMessageOutbox(outgoingMessage, threadId, false, GroupReceiptTable.STATUS_UNKNOWN, null).messageId
       updateGroupReceiptStatus(sent, messageId, toRecipient.requireGroupId())
@@ -517,7 +520,7 @@ object SyncMessageProcessor {
       bodyRanges = bodyRanges,
       isSecure = true,
       messageToEdit = targetMessage.id
-    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId)
+    ).copy(sourceKind = sourceKind, sourceDeviceId = sourceDeviceId).withSyncedGroupEditTarget(sent)
 
     val messageId: Long = SignalDatabase.messages.insertMessageOutbox(mediaMessage, threadId, false, GroupReceiptTable.STATUS_UNKNOWN, null).messageId
 

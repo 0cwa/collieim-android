@@ -58,6 +58,7 @@ import org.thoughtcrime.securesms.database.MessageTypes
 import org.thoughtcrime.securesms.database.PendingPniSignatureMessageTable
 import org.thoughtcrime.securesms.database.RecipientTable
 import org.thoughtcrime.securesms.database.RecipientTable.SealedSenderAccessMode
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.database.model.MessageId
@@ -483,6 +484,81 @@ class IndividualSendJobV2Test {
     createAndRunJob()
 
     verify { recipientsTable.setSealedSenderAccessMode(recipientId, SealedSenderAccessMode.DISABLED) }
+  }
+
+  @Test
+  fun canceledAtTransportBoundarySkipsSyncAndDoesNotRetry() {
+    mockkObject(SendCancellation)
+    try {
+      every { SendCancellation.beforeSend(messageId) } returns { throw SendCancellation.Stopped() }
+      every { signalStore.account.isMultiDevice } returns true
+      coEvery { messageService.sendMessage(any(), any(), any(), any(), any()) } coAnswers {
+        arg<() -> Unit>(4).invoke()
+        error("A canceled request passed the transport check")
+      }
+      assertThat(createAndRunJob().isSuccess).isTrue()
+      verify(exactly = 0) { messages.markAsSent(any(), any()) }
+      coVerify(exactly = 0) { messageService.sendSyncMessage(timestamp = any(), envelopeContent = any(), urgent = any(), onEncrypted = any()) }
+    } finally {
+      unmockkObject(SendCancellation)
+    }
+  }
+
+  @Test
+  fun noteToSelfGuardsEverySyncRetryAndHonorsLateAcceptance() {
+    mockkObject(SendCancellation)
+    mockkStatic(SendCancellation::class)
+    try {
+      every { outgoingMessage.threadRecipient } returns self
+      every { signalStore.account.isMultiDevice } returns true
+      var stopped = false
+      var accepted = false
+      every { SendCancellation.stopped(messageId) } answers { stopped }
+      every { SendCancellation.beforeSend(messageId) } returns { if (stopped) throw SendCancellation.Stopped() }
+      every { SendCancellation.accepted(messageId) } answers { accepted = true }
+      every { SendCancellation.confirmation(messageId) } answers { if (accepted) SendCancellation.Outcome.RECEIVED else null }
+      coEvery { messageService.sendSyncMessage(request = any(), onEncrypted = any(), beforeSend = any()) } coAnswers {
+        val guard = arg<() -> Unit>(2)
+        guard()
+        stopped = true
+        guard()
+        error("Replayed a stopped sync after a device mismatch")
+      }
+      assertThat(createAndRunJob().isSuccess).isTrue()
+      verify(exactly = 0) { messages.markAsSent(any(), any()) }
+      stopped = false
+      coEvery { messageService.sendSyncMessage(request = any(), onEncrypted = any(), beforeSend = any()) } coAnswers {
+        arg<() -> Unit>(2).invoke()
+        stopped = true
+        MessageService.SendSuccess(arg<SendRequest<EnvelopeContent>>(0).content, false, listOf(2)).right()
+      }
+      assertThat(createAndRunJob().isSuccess).isTrue()
+      assertThat(accepted).isTrue()
+      verify(exactly = 1) { messages.markAsSent(messageId, true) }
+    } finally {
+      unmockkStatic(SendCancellation::class)
+      unmockkObject(SendCancellation)
+    }
+  }
+
+  @Test
+  fun primaryAcceptanceIsRecordedBeforeLinkedDeviceSync() {
+    mockkStatic(SendCancellation::class)
+    try {
+      every { signalStore.account.isMultiDevice } returns true
+      var primaryAccepted = false
+      every { SendCancellation.accepted(messageId) } answers { primaryAccepted = true }
+      stubSuccessfulSend()
+      coEvery { messageService.sendSyncMessage(timestamp = any(), envelopeContent = any(), urgent = any(), onEncrypted = any()) } coAnswers {
+        check(primaryAccepted)
+        MessageService.SendError.NetworkError(IOException()).left()
+      }
+      assertThat(createAndRunJob().isRetry).isTrue()
+      verify(exactly = 1) { SendCancellation.accepted(messageId) }
+      verify(exactly = 0) { messages.markAsSent(any(), any()) }
+    } finally {
+      unmockkStatic(SendCancellation::class)
+    }
   }
 
   @Test

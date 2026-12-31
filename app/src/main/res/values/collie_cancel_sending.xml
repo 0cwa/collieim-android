@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="CancelSending__action">Cancel sending</string>
+    <string name="CancelSending__canceled">Message canceled.</string>
+    <string name="CancelSending__edit_canceled">Edit canceled.</string>
+    <string name="CancelSending__received">The server received the message before it could be canceled.</string>
+    <string name="CancelSending__edit_received">The server received the edit before it could be canceled.</string>
+    <string name="CancelSending__partial">The server received it for some recipients. Further attempts stopped.</string>
+    <string name="CancelSending__uncertain">Further attempts stopped. Server receipt is unknown.</string>
+    <string name="CancelSending__changed">This message is no longer available to cancel.</string>
+</resources>

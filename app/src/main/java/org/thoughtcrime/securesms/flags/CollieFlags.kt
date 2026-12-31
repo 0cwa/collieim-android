@@ -213,6 +213,10 @@ object CollieFlags {
   val donateScreen: Boolean
     get() = BuildConfig.TRAILBLAZER_BETA
 
+  /** Stops pending outgoing message revisions on this device. */
+  val cancelSending: Boolean
+    get() = BuildConfig.TRAILBLAZER_BETA
+
   /** Gates Android Auto and connected-device notification privacy controls and enforcement in TrailBlazer Beta. */
   val androidAuto: Boolean
     get() = BuildConfig.TRAILBLAZER_BETA

@@ -20,6 +20,7 @@ import org.signal.mediasend.MediaValidator
 import org.signal.mediasend.screens.edit.video.VideoTrimData
 import org.thoughtcrime.securesms.contacts.paged.ContactSearchKey
 import org.thoughtcrime.securesms.conversation.MessageSendType
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.Mention
 import org.thoughtcrime.securesms.database.model.StoryType
@@ -417,20 +418,23 @@ class MediaSelectionRepository(context: Context) {
       }
     }
 
-    if (nonStoryMessages.isNotEmpty()) {
-      Log.d(TAG, "Sending ${nonStoryMessages.size} preupload messages to chats")
-      MessageSender.sendMediaBroadcast(
-        context,
-        nonStoryMessages,
-        preUploadResults,
-        true
-      )
-    }
+    val shared = if (nonStoryMessages.isEmpty()) emptySet() else storyPreUploadMessages.keys.mapTo(mutableSetOf()) { it.attachmentId }
+    SendCancellation.withBroadcastSources(shared) {
+      if (nonStoryMessages.isNotEmpty()) {
+        Log.d(TAG, "Sending ${nonStoryMessages.size} preupload messages to chats")
+        MessageSender.sendMediaBroadcast(
+          context,
+          nonStoryMessages,
+          preUploadResults,
+          true
+        )
+      }
 
-    if (storyPreUploadMessages.isNotEmpty()) {
-      Log.d(TAG, "Sending ${storyPreUploadMessages.size} preload messages to stories")
-      storyPreUploadMessages.forEach { (preUploadResult, messages) ->
-        MessageSender.sendMediaBroadcast(context, messages, Collections.singleton(preUploadResult), nonStoryMessages.isEmpty())
+      if (storyPreUploadMessages.isNotEmpty()) {
+        Log.d(TAG, "Sending ${storyPreUploadMessages.size} preload messages to stories")
+        storyPreUploadMessages.forEach { (preUploadResult, messages) ->
+          MessageSender.sendMediaBroadcast(context, messages, Collections.singleton(preUploadResult), nonStoryMessages.isEmpty())
+        }
       }
     }
 

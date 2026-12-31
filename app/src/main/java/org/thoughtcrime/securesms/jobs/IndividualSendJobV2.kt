@@ -28,6 +28,7 @@ import org.thoughtcrime.securesms.attachments.DatabaseAttachment
 import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil
 import org.thoughtcrime.securesms.database.MessageTypes
 import org.thoughtcrime.securesms.database.RecipientTable.SealedSenderAccessMode
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.model.MessageId
 import org.thoughtcrime.securesms.dependencies.AppDependencies
@@ -136,14 +137,18 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
   override fun getFactoryKey(): String = KEY
 
   override fun onAdded() {
-    SignalDatabase.messages.markAsSending(messageId)
+    SendCancellation.onAdded(messageId)
   }
 
   override suspend fun doRun(): Result {
     SignalLocalMetrics.IndividualMessageSend.onJobStarted(messageId)
-    val result = doWork()
+    val result = try {
+      if (SendCancellation.stopped(messageId)) Result.success() else doWork()
+    } catch (_: SendCancellation.Stopped) {
+      Result.success()
+    }
     SignalLocalMetrics.IndividualMessageSend.onJobFinished(messageId)
-    return result
+    return if (result.isRetry && SendCancellation.stopped(messageId)) Result.success() else result
   }
 
   suspend fun doWork(): Result {
@@ -202,6 +207,7 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
 
     return sendMessage(recipient, dataMessage, originalEditedMessage?.dateSent).fold(
       ifRight = { success ->
+        if (recipient.isSelf && SendCancellation.stopped(messageId)) return Result.success()
         val content = success.envelopeContent.content.get()
 
         val syntheticResult = SendMessageResult.success(
@@ -269,6 +275,7 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
         Result.success()
       },
       ifLeft = { error ->
+        if (SendCancellation.stopped(messageId)) return Result.success()
         when (error) {
           is MessageService.SendError.IdentityMismatch -> {
             Log.w(TAG, "${logPrefix(message.sentTimeMillis)} Identity mismatch for ${error.serviceId}", error.exception)
@@ -378,6 +385,7 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
       dataMessage = dataMessage,
       editMessageTarget = editMessageTarget
     ).also {
+      if (!recipient.isSelf && it.devices.isNotEmpty()) SendCancellation.accepted(messageId)
       SignalLocalMetrics.IndividualMessageSend.onMessageSent(messageId)
     }
 
@@ -425,7 +433,8 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
       serviceId = recipient.requireServiceId(),
       sealedSenderAccess = SealedSenderAccessUtil.getSealedSenderAccessFor(recipient),
       request = SendRequest(envelopeContent, timestamp = dataMessage.timestamp!!, urgent = content.isUrgent()),
-      onEncrypted = { SignalLocalMetrics.IndividualMessageSend.onMessageEncrypted(messageId) }
+      onEncrypted = { SignalLocalMetrics.IndividualMessageSend.onMessageEncrypted(messageId) },
+      beforeSend = SendCancellation.beforeSend(messageId)
     ).bind()
   }
 
@@ -443,12 +452,17 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
       pniIdentityKey = { pni -> AppDependencies.protocolStore.aci().identities().getIdentity(SignalProtocolAddress(pni.toString(), SignalServiceAddress.DEFAULT_DEVICE_ID)) }
     )
 
+    if (targetRecipient.isSelf && !SendCancellation.beginDispatch(messageId)) throw SendCancellation.Stopped()
+
     return SignalNetwork.messageService.sendSyncMessage(
       envelopeContent = OutgoingContent.syncSent(transcript),
       timestamp = timestamp,
       urgent = true,
       onEncrypted = { SignalLocalMetrics.IndividualMessageSend.onSyncMessageEncrypted(messageId) }
-    ).bind()
+    ).getOrElse { error ->
+      // A late primary success still owns sent bookkeeping even if sync failed after we stopped retries.
+      if (!targetRecipient.isSelf && SendCancellation.stopped(messageId)) primaryResult else raise(error)
+    }
   }
 
   override fun onRetry() {
@@ -460,6 +474,7 @@ class IndividualSendJobV2 private constructor(parameters: Parameters, private va
 
   override fun onFailure() {
     SignalLocalMetrics.IndividualMessageSend.cancel(messageId)
+    if (SendCancellation.stopped(messageId)) return
     SignalDatabase.messages.markAsSentFailed(messageId)
     PushSendJob.notifyMediaMessageDeliveryFailed(context, messageId)
   }

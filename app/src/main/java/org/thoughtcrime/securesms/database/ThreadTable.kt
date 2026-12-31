@@ -1933,6 +1933,15 @@ class ThreadTable(context: Context, databaseHelper: SignalDatabase) : DatabaseTa
     )
   }
 
+  /** A delayed insert notification may arrive after the only pending send was canceled. */
+  fun updateAfterInsert(threadId: Long, unarchive: Boolean) {
+    update(threadId, unarchive, allowDeletion = !CollieFlags.cancelSending, syncThreadDelete = true)
+  }
+
+  internal fun refreshAfterSendCancellation(threadId: Long) {
+    update(threadId, unarchive = false, allowDeletion = false, notifyListeners = true, syncThreadDelete = false, clearSnippetIfEmpty = true)
+  }
+
   /**
    * Finishes preview rewrites that a delete did not live to run: any preview built from a message that no longer exists.
    * Only rewrites or clears the preview. A chat left empty keeps its remaining rows and drafts.

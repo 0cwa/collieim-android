@@ -291,6 +291,7 @@ import org.thoughtcrime.securesms.conversation.v2.items.ChatColorsDrawable
 import org.thoughtcrime.securesms.conversation.v2.items.InteractiveConversationElement
 import org.thoughtcrime.securesms.conversation.v2.keyboard.AttachmentKeyboardFragment
 import org.thoughtcrime.securesms.database.DraftTable
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.StickerTables
 import org.thoughtcrime.securesms.database.model.IdentityRecord
@@ -3375,7 +3376,7 @@ class ConversationFragment :
     body: String = composeText.editableText.toString().trim(),
     mentions: List<Mention> = composeText.mentions,
     bodyRanges: BodyRangeList? = composeText.styling,
-    messageToEdit: MessageId? = inputPanel.editMessageId,
+    messageToEdit: MessageId? = inputPanel.editMessage?.let(SendCancellation::editAnchor),
     quote: QuoteModel? = inputPanel.quote.orNull(),
     scheduledDate: Long = -1,
     slideDeck: SlideDeck? = if (attachmentManager.isAttachmentPresent) attachmentManager.buildSlideDeck() else null,
@@ -5624,6 +5625,7 @@ class ConversationFragment :
         ReactionAction.EDIT -> handleEditMessage(conversationMessage)
         ReactionAction.FORWARD -> handleForwardMessageParts(conversationMessage.multiselectCollection.toSet())
         ReactionAction.RESEND -> handleResend(conversationMessage)
+        ReactionAction.CANCEL_SENDING -> cancelSending(conversationMessage.messageRecord)
         ReactionAction.DOWNLOAD -> handleSaveAttachment(conversationMessage.messageRecord as MmsMessageRecord)
         ReactionAction.TRANSLATE -> adapter.inlineTranslationRows?.translateManually(conversationMessage.messageRecord)
         ReactionAction.COPY -> handleCopyMessage(conversationMessage.multiselectCollection.toSet())
@@ -6109,7 +6111,7 @@ class ConversationFragment :
     private fun handleSaveDraftOnTextChange(text: CharSequence) {
       val save = Runnable {
         if (inputPanel.inEditMessageMode()) {
-          draftViewModel.setMessageEditDraft(inputPanel.editMessageId!!, text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
+          draftViewModel.setMessageEditDraft(SendCancellation.editAnchor(inputPanel.editMessage!!), text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
         } else {
           draftViewModel.setTextDraft(text.toString(), MentionAnnotation.getMentionsFromAnnotations(text), getStyling(text))
         }

@@ -383,6 +383,15 @@ class JobController {
     return jobSpecs;
   }
 
+  /** A durable no-op satisfies ordering dependencies. Never interrupt a running job's result handling. */
+  synchronized void completeIfPending(@NonNull String id) {
+    if (runningJobs.containsKey(id)) return;
+    JobSpec spec = jobStorage.getJobSpec(id);
+    if (spec != null && !spec.isRunning()) {
+      onSuccess(createJob(spec, jobStorage.getConstraintSpecs(id)), null);
+    }
+  }
+
   @WorkerThread
   synchronized void onRetry(@NonNull Job job, long backoffInterval) {
     if (backoffInterval < 0) {

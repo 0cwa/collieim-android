@@ -14,6 +14,7 @@ enum class ReactionAction {
   EDIT,
   FORWARD,
   RESEND,
+  CANCEL_SENDING,
   DOWNLOAD,
   COPY,
   COPY_TRANSCRIPT,

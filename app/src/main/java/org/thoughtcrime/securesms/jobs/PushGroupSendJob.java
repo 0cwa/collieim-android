@@ -19,6 +19,7 @@ import org.thoughtcrime.securesms.database.GroupTable;
 import org.thoughtcrime.securesms.database.MessageTable;
 import org.thoughtcrime.securesms.database.NoSuchMessageException;
 import org.thoughtcrime.securesms.database.RecipientTable;
+import org.thoughtcrime.securesms.database.SendCancellation;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.documents.IdentityKeyMismatch;
 import org.thoughtcrime.securesms.database.documents.NetworkFailure;
@@ -27,6 +28,7 @@ import org.thoughtcrime.securesms.database.model.MessageId;
 import org.thoughtcrime.securesms.database.model.MessageRecord;
 import org.thoughtcrime.securesms.database.model.RecipientRecord;
 import org.thoughtcrime.securesms.dependencies.AppDependencies;
+import org.thoughtcrime.securesms.flags.CollieFlags;
 import org.thoughtcrime.securesms.groups.GroupAccessControl;
 import org.thoughtcrime.securesms.groups.GroupId;
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission;
@@ -199,7 +201,12 @@ public final class PushGroupSendJob extends PushSendJob {
 
   @Override
   public void onAdded() {
-    SignalDatabase.messages().markAsSending(messageId);
+    SendCancellation.onAdded(messageId);
+  }
+
+  @Override
+  public @NonNull Result run() {
+    return SendCancellation.runUnlessStopped(messageId, super::run);
   }
 
   @Override
@@ -239,7 +246,7 @@ public final class PushGroupSendJob extends PushSendJob {
       // Jobs queued by older builds acquire an episode on their first run with this code.
       admissionEpisode = GroupAdmission.sendEpisode(groupId).key();
     }
-    GroupAdmissionSendGate.EpisodeCancellation admission = new GroupAdmissionSendGate.EpisodeCancellation(groupId, admissionEpisode, null);
+    GroupAdmissionSendGate.EpisodeCancellation admission = new GroupAdmissionSendGate.EpisodeCancellation(groupId, admissionEpisode, () -> SendCancellation.stopped(messageId));
     admission.requireCurrent();
 
     if (!GroupAdmissionSendGate.canSend(message)) {
@@ -289,6 +296,7 @@ public final class PushGroupSendJob extends PushSendJob {
         return;
       }
 
+      if (!SendCancellation.beginDispatch(messageId)) return;
       List<SendMessageResult> results = deliver(message, originalEditedMessage, groupRecipient, groupRecord.get(), target, admission);
       processGroupMessageResults(context, messageId, threadId, groupRecipient, message, results, target, skipped, existingNetworkFailures, existingIdentityMismatches);
       ConversationShortcutRankingUpdateJob.enqueueForOutgoingIfNecessary(groupRecipient);
@@ -311,7 +319,7 @@ public final class PushGroupSendJob extends PushSendJob {
 
   @Override
   public void onFailure() {
-    SignalDatabase.messages().markAsSentFailed(messageId);
+    if (!SendCancellation.stopped(messageId)) SignalDatabase.messages().markAsSentFailed(messageId);
   }
 
   private List<SendMessageResult> deliver(OutgoingMessage message, @Nullable MessageRecord originalEditedMessage, @NonNull Recipient groupRecipient, @NonNull GroupRecord groupRecord, @NonNull List<Recipient> destinations, @NonNull GroupAdmissionSendGate.EpisodeCancellation admission)
@@ -530,6 +538,26 @@ public final class PushGroupSendJob extends PushSendJob {
     database.setMismatchedIdentities(messageId, existingIdentityMismatches);
 
     SignalDatabase.groupReceipts().setUnidentified(successUnidentifiedStatus, messageId);
+
+    if (groupRecipient != null && CollieFlags.INSTANCE.getCancelSending()) {
+      long confirmed = successes.stream().filter(SendCancellation::hasServerResponse).count();
+      if (confirmed > 0 && confirmed == target.size() && successIds.size() == target.size() &&
+          skippedRecipients.isEmpty() && existingIdentityMismatches.isEmpty() && existingNetworkFailures.isEmpty()) {
+        SendCancellation.accepted(messageId);
+      } else {
+        if (confirmed > 0) SendCancellation.groupSuccess(messageId, message.getSentTimeMillis());
+        if (SendCancellation.stopped(messageId)) {
+          // Preserve successful recipients and limit any explicit resend to the remaining targets.
+          for (Recipient recipient : target) {
+            if (!successIds.contains(recipient.getId()) && !skippedRecipients.contains(recipient.getId())) {
+              existingNetworkFailures.add(new NetworkFailure(recipient.getId()));
+            }
+          }
+          database.setNetworkFailures(messageId, existingNetworkFailures);
+          return;
+        }
+      }
+    }
 
     if (proofRequired != null) {
       ProofRequiredExceptionHandler.Result result = ProofRequiredExceptionHandler.handle(context, proofRequired, groupRecipient, threadId, messageId);

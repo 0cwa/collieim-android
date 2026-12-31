@@ -16,7 +16,7 @@ object RateLimitUtil {
 
   private val TAG = Log.tag(RateLimitUtil::class)
 
-  private val SEND_JOB_KEYS = setOf(IndividualSendJob.KEY, IndividualSendJobV2.KEY, PushGroupSendJob.KEY)
+  internal val SEND_JOB_KEYS = setOf(IndividualSendJob.KEY, IndividualSendJobV2.KEY, PushGroupSendJob.KEY)
 
   /**
    * Forces a retry of all rate limited messages by editing jobs that are in the queue.
@@ -73,7 +73,7 @@ object RateLimitUtil {
     }
   }
 
-  private fun getSendJobMessageId(job: JobSpec): Long? {
+  internal fun getSendJobMessageId(job: JobSpec): Long? {
     return when (job.factoryKey) {
       IndividualSendJob.KEY -> IndividualSendJob.getMessageId(job.serializedData)
       IndividualSendJobV2.KEY -> IndividualSendJobV2.getMessageId(job.serializedData)

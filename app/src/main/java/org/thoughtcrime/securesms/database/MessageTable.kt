@@ -2524,7 +2524,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
   /**
    * Returns the id of the revision that [messageId] was created as an edit of, or 0 if it isn't an edit.
    */
-  private fun getPreviousRevisionId(messageId: Long, originalMessageId: Long): Long {
+  internal fun getPreviousRevisionId(messageId: Long, originalMessageId: Long): Long {
     if (originalMessageId <= 0) {
       return 0
     }
@@ -2550,7 +2550,7 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     return getLatestRevisionIdForChain(if (chainOriginalId > 0) chainOriginalId else messageId)
   }
 
-  private fun getLatestRevisionIdForChain(chainOriginalId: Long): Long {
+  internal fun getLatestRevisionIdForChain(chainOriginalId: Long): Long {
     return readableDatabase
       .select(ID)
       .from(TABLE_NAME)
@@ -3786,6 +3786,13 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     defaultReceiptStatus: Int,
     insertListener: InsertListener?
   ): InsertResult {
+    // Resolve the previous revision and move the chain atomically with respect to cancellation.
+    if (CollieFlags.cancelSending && message.isMessageEdit && !writableDatabase.inTransaction()) {
+      return writableDatabase.withinTransaction {
+        insertMessageOutbox(message, threadId, forceSms, defaultReceiptStatus, insertListener)
+      }
+    }
+
     var type = MessageTypes.BASE_SENDING_TYPE
     var hasSpecialType = false
 
@@ -3994,7 +4001,14 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     contentValues.put(PARENT_STORY_ID, parentStoryId)
     contentValues.put(SCHEDULED_DATE, message.scheduledDate)
     contentValues.putNull(LATEST_REVISION_ID)
-    contentValues.put(MESSAGE_EXTRAS, message.messageExtras?.stripGroupStateForStorage()?.encode())
+    val extras = message.messageExtras?.stripGroupStateForStorage()
+    if (CollieFlags.cancelSending && extras == null && message.isSecure && !forceSms && !message.isGroup && !hasSpecialType &&
+      !message.isExpirationUpdate && !message.storyType.isStory && message.scheduledDate == -1L && message.sourceKind == MessageSourceKind.UNKNOWN
+    ) {
+      contentValues.put(MESSAGE_EXTRAS, MessageExtras(collieSendState = SendCancellation.QUEUED).encode())
+    } else {
+      contentValues.put(MESSAGE_EXTRAS, extras?.encode())
+    }
 
     if (editedMessage != null) {
       contentValues.put(ORIGINAL_MESSAGE_ID, editedMessage.getOriginalOrOwnMessageId().id)
@@ -4102,10 +4116,12 @@ open class MessageTable(context: Context?, databaseHelper: SignalDatabase) : Dat
     }
 
     if (editedMessage != null) {
-      writableDatabase.update(TABLE_NAME)
-        .values(QUOTE_ID to message.sentTimeMillis)
-        .where("$QUOTE_ID = ?", editedMessage.dateSent)
-        .run()
+      val quotes = writableDatabase.update(TABLE_NAME).values(QUOTE_ID to message.sentTimeMillis)
+      if (CollieFlags.cancelSending) {
+        quotes.where("$THREAD_ID = ? AND $QUOTE_AUTHOR = ? AND $QUOTE_ID = ?", threadId, editedMessage.fromRecipient.id.serialize(), editedMessage.dateSent).run()
+      } else {
+        quotes.where("$QUOTE_ID = ?", editedMessage.dateSent).run()
+      }
 
       val chainOriginalId = editedMessage.getOriginalOrOwnMessageId().id
       writableDatabase.update(TABLE_NAME)

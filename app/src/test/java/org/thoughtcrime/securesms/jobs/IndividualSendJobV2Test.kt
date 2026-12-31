@@ -58,6 +58,7 @@ import org.thoughtcrime.securesms.database.MessageTypes
 import org.thoughtcrime.securesms.database.PendingPniSignatureMessageTable
 import org.thoughtcrime.securesms.database.RecipientTable
 import org.thoughtcrime.securesms.database.RecipientTable.SealedSenderAccessMode
+import org.thoughtcrime.securesms.database.SendCancellation
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.database.ThreadTable
 import org.thoughtcrime.securesms.database.model.MessageId
@@ -483,6 +484,44 @@ class IndividualSendJobV2Test {
     createAndRunJob()
 
     verify { recipientsTable.setSealedSenderAccessMode(recipientId, SealedSenderAccessMode.DISABLED) }
+  }
+
+  @Test
+  fun canceledAtTransportBoundarySkipsSyncAndDoesNotRetry() {
+    mockkObject(SendCancellation)
+    try {
+      every { SendCancellation.beforeSend(messageId) } returns { throw SendCancellation.Stopped() }
+      every { signalStore.account.isMultiDevice } returns true
+      coEvery { messageService.sendMessage(any(), any(), any(), any(), any()) } coAnswers {
+        arg<() -> Unit>(4).invoke()
+        error("A canceled request passed the transport check")
+      }
+      assertThat(createAndRunJob().isSuccess).isTrue()
+      verify(exactly = 0) { messages.markAsSent(any(), any()) }
+      coVerify(exactly = 0) { messageService.sendSyncMessage(timestamp = any(), envelopeContent = any(), urgent = any(), onEncrypted = any()) }
+    } finally {
+      unmockkObject(SendCancellation)
+    }
+  }
+
+  @Test
+  fun primaryAcceptanceIsRecordedBeforeLinkedDeviceSync() {
+    mockkStatic(SendCancellation::class)
+    try {
+      every { signalStore.account.isMultiDevice } returns true
+      var primaryAccepted = false
+      every { SendCancellation.accepted(messageId) } answers { primaryAccepted = true }
+      stubSuccessfulSend()
+      coEvery { messageService.sendSyncMessage(timestamp = any(), envelopeContent = any(), urgent = any(), onEncrypted = any()) } coAnswers {
+        check(primaryAccepted)
+        MessageService.SendError.NetworkError(IOException()).left()
+      }
+      assertThat(createAndRunJob().isRetry).isTrue()
+      verify(exactly = 1) { SendCancellation.accepted(messageId) }
+      verify(exactly = 0) { messages.markAsSent(any(), any()) }
+    } finally {
+      unmockkStatic(SendCancellation::class)
+    }
   }
 
   @Test

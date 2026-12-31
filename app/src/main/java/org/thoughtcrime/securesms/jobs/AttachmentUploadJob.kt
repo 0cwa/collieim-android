@@ -36,6 +36,7 @@ import org.thoughtcrime.securesms.database.AttachmentTable
 import org.thoughtcrime.securesms.database.SignalDatabase
 import org.thoughtcrime.securesms.dependencies.AppDependencies
 import org.thoughtcrime.securesms.events.PartProgressEvent
+import org.thoughtcrime.securesms.flags.CollieFlags
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmission
 import org.thoughtcrime.securesms.groups.v2.admission.GroupAdmissionSendGate
 import org.thoughtcrime.securesms.jobmanager.Job
@@ -441,7 +442,7 @@ class AttachmentUploadJob private constructor(
   }
 
   override fun onShouldRetry(exception: Exception): Boolean {
-    return isAttachmentUploadRetryable(exception)
+    return isAttachmentUploadRetryable(exception) && (!CollieFlags.cancelSending || SignalDatabase.attachments.getAttachment(attachmentId) != null)
   }
 
   internal fun releaseSnapshot(store: AttachmentUploadSnapshot) {
@@ -454,7 +455,7 @@ class AttachmentUploadJob private constructor(
     AttachmentSecretProvider.getInstance(context, AppAttachmentSecretStore).getOrCreateAttachmentSecret()
   )
 
-  private fun isGroupHeld(attachment: DatabaseAttachment): Boolean {
+  private fun shouldStopUpload(attachment: DatabaseAttachment): Boolean {
     if (admissionRejected) {
       return true
     }
@@ -463,7 +464,8 @@ class AttachmentUploadJob private constructor(
       return true
     }
     // Re-read the current owner: a pre-upload may have acquired a message while queued.
-    val current = SignalDatabase.attachments.getAttachment(attachment.attachmentId) ?: return false
+    // A canceled send removes its attachment. Broadcast sources stay attached to the shared pre-upload.
+    val current = SignalDatabase.attachments.getAttachment(attachment.attachmentId) ?: return CollieFlags.cancelSending
     if (current.mmsId == AttachmentTable.PREUPLOAD_MESSAGE_ID) {
       return false
     }
@@ -473,7 +475,7 @@ class AttachmentUploadJob private constructor(
   }
 
   private fun requireGroupAdmission(attachment: DatabaseAttachment) {
-    if (isGroupHeld(attachment)) {
+    if (shouldStopUpload(attachment)) {
       throw GroupAdmissionSendGate.HeldGroupException()
     }
   }
@@ -489,7 +491,7 @@ class AttachmentUploadJob private constructor(
       AttachmentUploadUtil.buildSignalServiceAttachmentStream(
         context = context,
         attachment = attachment,
-        cancellationSignal = { isCanceled || (attachment is DatabaseAttachment && isGroupHeld(attachment)) },
+        cancellationSignal = { isCanceled || (attachment is DatabaseAttachment && shouldStopUpload(attachment)) },
         inputStream = input,
         inputLength = length,
         snapshotVisualHash = visualHash,
@@ -502,7 +504,7 @@ class AttachmentUploadJob private constructor(
           }
 
           override fun shouldCancel(): Boolean {
-            return isCanceled || (attachment is DatabaseAttachment && isGroupHeld(attachment))
+            return isCanceled || (attachment is DatabaseAttachment && shouldStopUpload(attachment))
           }
         }
       )

@@ -26,6 +26,7 @@ import org.signal.remoteconfig.RemoteConfig;
 import org.thoughtcrime.securesms.crypto.SealedSenderAccessUtil;
 import org.thoughtcrime.securesms.crypto.SenderKeyUtil;
 import org.thoughtcrime.securesms.database.MessageSendLogTables;
+import org.thoughtcrime.securesms.database.SendCancellation;
 import org.thoughtcrime.securesms.database.SignalDatabase;
 import org.thoughtcrime.securesms.database.model.DistributionListId;
 import org.thoughtcrime.securesms.database.model.GroupRecord;
@@ -422,6 +423,9 @@ public final class GroupSendUtil {
             return;
           }
 
+          if (relatedMessageId != null && partialResults.stream().anyMatch(SendCancellation::hasServerResponse)) {
+            SendCancellation.groupSuccess(relatedMessageId.getId(), sendOperation.getSentTimestamp());
+          }
           synchronized (entryId) {
             if (entryId.get() == -1) {
               entryId.set(messageLogDatabase.insertIfPossible(sendOperation.getSentTimestamp(), senderKeyTargets, partialResults, sendOperation.getContentHint(), sendOperation.getRelatedMessageId(), sendOperation.isUrgent()));
@@ -528,6 +532,9 @@ public final class GroupSendUtil {
           return;
         }
 
+        if (relatedMessageId != null && SendCancellation.hasServerResponse(result)) {
+          SendCancellation.groupSuccess(relatedMessageId.getId(), sendOperation.getSentTimestamp());
+        }
         synchronized (entryId) {
           if (entryId.get() == -1) {
             entryId.set(messageLogDatabase.insertIfPossible(recipients.requireRecipientId(result.getAddress()), sendOperation.getSentTimestamp(), result, sendOperation.getContentHint(), sendOperation.getRelatedMessageId(), sendOperation.isUrgent()));

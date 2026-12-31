@@ -1921,6 +1921,7 @@ class AttachmentTable(
    * pre-uploaded.
    */
   fun deleteAbandonedPreuploadedAttachments(): Int {
+    val copySources = SendCancellation.copySources()
     var count = 0
 
     writableDatabase
@@ -1930,8 +1931,10 @@ class AttachmentTable(
       .run()
       .forEach { cursor ->
         val id = AttachmentId(cursor.requireLong(ID))
-        deleteAttachment(id)
-        count++
+        if (id !in copySources) {
+          deleteAttachment(id)
+          count++
+        }
       }
 
     return count

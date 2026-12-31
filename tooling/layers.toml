@@ -722,3 +722,9 @@ kind = "feature"
 about = "In-app Donate to Collie screen opened from Settings, the main menus, setup and the donation reminder"
 edition = "beta"
 flag = "donateScreen"
+
+[layers.cancel-sending]
+kind = "feature"
+about = "Best-effort cancellation of pending messages and edits"
+edition = "beta"
+flag = "cancelSending"

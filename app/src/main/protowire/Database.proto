@@ -528,6 +528,9 @@ message ExternalLaunchTransactionState {
 }
 
 message MessageExtras {
+    // Local outbox state only. Zero denotes an untracked message.
+    uint32 collieSendState = 1001;
+
     oneof extra {
         GV2UpdateDescription gv2UpdateDescription = 1;
         signalservice.GroupContext gv1Context = 2;
